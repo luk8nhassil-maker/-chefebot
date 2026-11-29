@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { redis } from "@/lib/redis";
+import { chaveArquivoFinanceiroPedidos, type PedidoFinanceiroArquivado } from "@/lib/arquivoFinanceiroPedidos.server";
 
 // Lock GLOBAL da chave Redis "pedidos" (achado da auditoria de lost update:
 // ver docs/architecture/REDIS_KEY_INVENTORY.md, seção 1, e o relatório do
@@ -120,8 +121,45 @@ export async function persistirPedidosComRevisao<TPedido>(pedidos: TPedido[]): P
   await tx.exec();
 }
 
+// Renovações/retries podem regravar o hash pelo mesmo ID, sem duplicá-lo.
+const PERSISTIR_COM_ARQUIVO_FINANCEIRO_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+local grupos = cjson.decode(ARGV[3])
+for i, grupo in ipairs(grupos) do
+  for _, entrada in ipairs(grupo) do
+    redis.call("HSET", KEYS[i + 3], entrada[1], entrada[2])
+  end
+end
+redis.call("INCR", KEYS[3])
+redis.call("SET", KEYS[2], ARGV[2])
+return 1
+`;
+
+async function persistirPedidosComArquivoFinanceiro<TPedido>(
+  pedidos: TPedido[],
+  registros: PedidoFinanceiroArquivado[],
+  token: string,
+): Promise<void> {
+  const porMes = new Map<string, Array<[string, string]>>();
+  for (const registro of registros) {
+    const chave = chaveArquivoFinanceiroPedidos(registro.expediente.slice(0, 7));
+    const entradas = porMes.get(chave) ?? [];
+    entradas.push([registro.pedidoId, JSON.stringify(registro)]);
+    porMes.set(chave, entradas);
+  }
+
+  // Se o Redis falhar durante a escrita do arquivo, o array original ainda
+  // está intacto. O script também bloqueia commits de um cron cujo lock venceu.
+  const salvo = await redis.eval(
+    PERSISTIR_COM_ARQUIVO_FINANCEIRO_LUA,
+    [CHAVE_MUTEX_PEDIDOS, "pedidos", CHAVE_REVISAO_PEDIDOS, ...porMes.keys()],
+    [token, JSON.stringify(pedidos), JSON.stringify([...porMes.values()])],
+  );
+  if (salvo !== 1) throw new MutexPedidosIndisponivelError("o lock expirou antes de arquivar os pedidos");
+}
+
 export type ResultadoMutacaoPedidos<TPedido, TResultado> =
-  | { persistir: true; pedidos: TPedido[]; resultado: TResultado }
+  | { persistir: true; pedidos: TPedido[]; resultado: TResultado; arquivoFinanceiro?: PedidoFinanceiroArquivado[] }
   | { persistir: false; resultado: TResultado };
 
 /**
@@ -167,7 +205,11 @@ export async function mutarPedidos<TPedido, TResultado>(
     const pedidosFrescos = (await redis.get<TPedido[]>("pedidos")) || [];
     const resultado = await fn(pedidosFrescos);
     if (resultado.persistir) {
-      await persistirPedidosComRevisao(resultado.pedidos);
+      if (resultado.arquivoFinanceiro?.length) {
+        await persistirPedidosComArquivoFinanceiro(resultado.pedidos, resultado.arquivoFinanceiro, token);
+      } else {
+        await persistirPedidosComRevisao(resultado.pedidos);
+      }
     }
     return resultado.resultado;
   } finally {
