@@ -3,6 +3,8 @@ import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { timestampCriacaoPedido } from "@/lib/expedienteOperacional";
 import { ehProjetoVercelLegado } from "@/lib/vercelProjeto";
 import { ranking3 } from "@/lib/ranking3/server";
+import { prepararPedidoFinanceiro, type PedidoFinanceiroArquivado } from "@/lib/arquivoFinanceiroPedidos.server";
+import { emPreviewVercel } from "@/lib/previewSafety";
 
 type Pedido = {
   id: string;
@@ -17,12 +19,17 @@ const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function GET(req: Request) {
   const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  const segredo = process.env.CRON_SECRET;
+  if (!segredo || auth !== `Bearer ${segredo}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   if (ehProjetoVercelLegado()) {
     return NextResponse.json({ ok: true, skipped: true, motivo: "projeto_vercel_legado" });
+  }
+
+  if (emPreviewVercel()) {
+    return NextResponse.json({ ok: true, skipped: true, motivo: "preview" });
   }
 
   try {
@@ -32,9 +39,9 @@ export async function GET(req: Request) {
     // automaticamente. Ele atravessa a virada das 03:00 como pendência até que
     // uma pessoa registre uma decisão. O cron fica restrito à retenção de
     // pedidos TERMINAIS antigos e não controla mais a identidade do expediente.
-    const { total, removidos, mantidos } = await mutarPedidos<
+    const { total, removidos, mantidos, pendentesArquivo } = await mutarPedidos<
       Pedido,
-      { total: number; removidos: number; mantidos: number }
+      { total: number; removidos: number; mantidos: number; pendentesArquivo: number }
     >(async (pedidosFrescos) => {
       // Só consulta direitos de pedidos já candidatos à retenção. Lote pequeno
       // sob o mesmo mutex; não conserva endereço/telefone indefinidamente após
@@ -44,6 +51,8 @@ export async function GET(req: Request) {
         return p.premioRankingId && ["entregue", "cancelado"].includes(p.status) && criado !== null && agoraMs - criado >= SETE_DIAS_MS;
       }).map((p) => String(p.premioRankingId)))].slice(0, 20);
       const direitos = new Map(await Promise.all(ids.map(async (id) => [id, await ranking3().premio(id)] as const)));
+      const arquivoFinanceiro: PedidoFinanceiroArquivado[] = [];
+      let pendentesArquivo = 0;
       const limpo = pedidosFrescos.filter((p: Pedido) => {
         if (p.premioRankingId) {
           const direito = direitos.get(String(p.premioRankingId));
@@ -57,31 +66,44 @@ export async function GET(req: Request) {
         // apagados por uma inferência frágil baseada apenas em HH:MM.
         const criadoEm = timestampCriacaoPedido(p, agoraMs);
         if (criadoEm === null) return true;
-        return agoraMs - criadoEm < SETE_DIAS_MS;
+        if (agoraMs - criadoEm < SETE_DIAS_MS) return true;
+        const registro = prepararPedidoFinanceiro(p, agoraMs);
+        if (!registro) {
+          pendentesArquivo++;
+          return true;
+        }
+        arquivoFinanceiro.push(registro);
+        return false;
       });
 
       const resultado = {
         total: pedidosFrescos.length,
         removidos: pedidosFrescos.length - limpo.length,
         mantidos: limpo.length,
+        pendentesArquivo,
       };
 
       return pedidosFrescos.length !== limpo.length
-        ? { persistir: true, pedidos: limpo, resultado }
+        ? { persistir: true, pedidos: limpo, resultado, arquivoFinanceiro }
         : { persistir: false, resultado };
     });
 
     // O contador usa uma chave por expediente e TTL próprio. Deletar uma chave
     // por data de calendário aqui poderia cortar a numeração no meio do turno;
     // por isso o cron não mexe mais no contador.
+    if (pendentesArquivo > 0) {
+      console.warn("[ChefeBot][arquivo-financeiro] Pedidos mantidos para conferência:", pendentesArquivo);
+    }
     return NextResponse.json({
       ok: true,
       acao: "limpeza_historico_terminal",
       total,
       removidos,
       mantidos,
+      pendentesArquivo,
     });
   } catch {
+    console.error("[ChefeBot][arquivo-financeiro] Falha ao arquivar e limpar pedidos.");
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }
