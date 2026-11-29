@@ -6,6 +6,7 @@ type PedidoParaArquivo = PedidoDashboardTemporal & {
   id: string;
   status: string;
   total?: unknown;
+  escalonado?: unknown;
   snapshotOficial?: { totalCents?: number };
 };
 
@@ -14,6 +15,7 @@ export type PedidoFinanceiroArquivado = {
   expediente: string;
   status: "entregue" | "cancelado";
   totalCentavos: number | null;
+  escalonado?: boolean; // ausente em registros anteriores a esta correção
 };
 
 const MES_VALIDO = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -42,7 +44,7 @@ export function prepararPedidoFinanceiro(pedido: PedidoParaArquivo, agora: numbe
 
   // Um pedido entregue sem valor confiável continua na origem para conferência.
   if (totalCentavos === null && pedido.status === "entregue") return null;
-  return { pedidoId: pedido.id, expediente, status: pedido.status, totalCentavos };
+  return { pedidoId: pedido.id, expediente, status: pedido.status, totalCentavos, escalonado: Boolean(pedido.escalonado) };
 }
 
 /** Fonte para a futura leitura do extrato. Mês vazio descreve somente este arquivo. */

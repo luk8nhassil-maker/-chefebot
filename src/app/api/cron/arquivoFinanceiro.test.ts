@@ -85,6 +85,7 @@ describe("arquivo financeiro antes da limpeza diária de pedidos", () => {
       id: `novembro-${index}`,
       criadoEm: "2026-11-10T20:05:00.000Z",
       total: index === 0 ? 0 : "39.90",
+      escalonado: index === 1,
     }));
     const novo = { ...pedido, id: "novo", status: "novo" };
     const recente = { ...pedido, id: "recente", criadoEm: "2026-11-25T20:05:00.000Z" };
@@ -102,9 +103,11 @@ describe("arquivo financeiro antes da limpeza diária de pedidos", () => {
     expect(novembro).toHaveLength(1003);
     expect(novembro[0].totalCentavos).toBe(0);
     expect(novembro[1].totalCentavos).toBe(3990);
+    expect(novembro[1].escalonado).toBe(true);
+    expect(novembro[0].escalonado).toBe(false);
     expect(await lerArquivoFinanceiroPedidos("2026-10")).toEqual([
-      { pedidoId: "venda-1", expediente: "2026-10-31", status: "entregue", totalCentavos: 3990 },
-      { pedidoId: "cancelado", expediente: "2026-10-31", status: "cancelado", totalCentavos: null },
+      { pedidoId: "venda-1", expediente: "2026-10-31", status: "entregue", totalCentavos: 3990, escalonado: false },
+      { pedidoId: "cancelado", expediente: "2026-10-31", status: "cancelado", totalCentavos: null, escalonado: false },
     ]);
 
     expect((await executarCron()).status).toBe(200);
