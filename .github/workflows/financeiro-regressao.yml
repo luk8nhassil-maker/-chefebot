@@ -1,0 +1,38 @@
+name: financeiro-regressao
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/financeiro-regressao.yml'
+      - 'src/app/api/financeiro/**'
+      - 'src/app/financeiro/**'
+      - 'src/app/contador/**'
+      - 'src/lib/extratoFinanceiro.ts'
+      - 'src/lib/adminDashboardPedidos.ts'
+      - 'src/lib/expedienteOperacional.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conferir-extrato:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Conferir extrato, fechamento e virada do mês com dados simulados
+        run: >-
+          npm test --
+          src/app/api/financeiro/route.test.ts
+          src/app/financeiro/extrato.test.tsx
+          src/lib/adminDashboardPedidos.test.ts
+      - name: Conferir tipos do projeto
+        run: npx tsc --noEmit

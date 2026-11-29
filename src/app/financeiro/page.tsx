@@ -2,26 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
-type Custo = {
-  id: string
-  descricao: string
-  valor: number
-  categoria: string
-  data: string
-  mes: string
-}
-
-type Pedido = {
-  id: string
-  cliente: string
-  total: number
-  status: string
-  horario: string
-  itens?: string[]
-  data?: string
-}
-
-type Periodo = 'hoje' | 'semana' | 'mes'
+import { buscarExtratoFinanceiro, dataFinanceira, mesFinanceiro, rotuloMesFinanceiro, somarValoresFinanceiros, type ExtratoFinanceiro, type PeriodoFinanceiro } from '@/lib/extratoFinanceiro'
 
 type Transacao = {
   id: string
@@ -50,7 +31,6 @@ const CATEGORIAS = [
 const FONT   = "'Archivo', sans-serif"
 const BG     = 'var(--background)'
 const CARD   = 'var(--surface)'
-const BORDER = '1px solid var(--surface)'
 const TEXT   = 'var(--foreground)'
 const TEXT2  = 'var(--foreground-secondary)'
 const DIM    = 'var(--foreground-muted)'
@@ -60,8 +40,6 @@ const RED    = 'var(--danger)'
 
 const fmt = (v: number) =>
   v.toFixed(2).replace('.', ',')
-
-const hoje = () => new Date().toLocaleDateString('pt-BR')
 
 // ── Avatar circular: inicial (pedido) ou emoji (custo) ──────────────────────
 function Avatar({ tx }: { tx: Transacao }) {
@@ -81,34 +59,37 @@ function Avatar({ tx }: { tx: Transacao }) {
 
 export default function FinanceiroPage() {
   const router = useRouter()
-  const [custos, setCustos]           = useState<Custo[]>([])
-  const [pedidos, setPedidos]         = useState<Pedido[]>([])
-  const [loading, setLoading]         = useState(true)
-  const [salvando, setSalvando]       = useState(false)
-  const [mensagem, setMensagem]       = useState('')
-  const [periodo, setPeriodo]         = useState<Periodo>('mes')
+  const mesAtual = mesFinanceiro()
+  const [mesSelecionado, setMesSelecionado] = useState(mesAtual)
+  const [periodo, setPeriodo] = useState<PeriodoFinanceiro>('mes')
+  const [consulta, setConsulta] = useState<{ chave: string; extrato?: ExtratoFinanceiro } | null>(null)
+  const [tentativa, setTentativa] = useState(0)
+  const [salvando, setSalvando] = useState(false)
+  const [mensagem, setMensagem] = useState('')
   const [modalAberto, setModalAberto] = useState(false)
   const [novoDescricao, setNovoDescricao] = useState('')
-  const [novoValor, setNovoValor]         = useState('')
+  const [novoValor, setNovoValor] = useState('')
   const [novaCategoria, setNovaCategoria] = useState('ingredientes')
-  const [mesAtual] = useState(new Date().toISOString().slice(0, 7))
-  const [mesLabel] = useState(new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }))
+  const mesConsulta = periodo === 'mes' ? mesSelecionado : mesAtual
+  const chave = [mesConsulta, periodo, tentativa].join(':')
+  const resultado = consulta?.chave === chave ? consulta : null
+  const extrato = resultado?.extrato
+  const custos = extrato?.custos ?? []
+  const pedidos = extrato?.pedidos ?? []
+  const podeRegistrar = Boolean(extrato && !extrato.status.fechado && mesConsulta === mesAtual)
 
   useEffect(() => {
-    Promise.all([
-      fetch(`/api/financeiro?mes=${mesAtual}`).then(r => r.json()),
-      fetch('/api/orders').then(r => r.json()),
-    ]).then(([cs, pds]) => {
-      setCustos(Array.isArray(cs) ? cs : [])
-      setPedidos(Array.isArray(pds) ? pds.filter((p: Pedido) => p.status === 'entregue') : [])
-      setLoading(false)
-    })
-  }, [mesAtual])
+    const controller = new AbortController()
+    buscarExtratoFinanceiro(mesConsulta, periodo, controller.signal)
+      .then(extrato => { if (!controller.signal.aborted) setConsulta({ chave, extrato }) })
+      .catch(() => { if (!controller.signal.aborted) setConsulta({ chave }) })
+    return () => controller.abort()
+  }, [chave, mesConsulta, periodo])
 
   const msg = (m: string) => { setMensagem(m); setTimeout(() => setMensagem(''), 3000) }
 
   const adicionarCusto = async () => {
-    if (!novoDescricao.trim() || !novoValor.trim()) return
+    if (!podeRegistrar || salvando || !novoDescricao.trim() || !novoValor.trim()) return
     setSalvando(true)
     try {
       const res = await fetch('/api/financeiro', {
@@ -118,51 +99,34 @@ export default function FinanceiroPage() {
       })
       const d = await res.json()
       if (d.ok) {
-        setCustos(prev => [...prev, d.custo])
+        setTentativa(atual => atual + 1)
         setNovoDescricao(''); setNovoValor('')
         setModalAberto(false)
         msg('✅ Custo registrado!')
-      }
+      } else msg(d.error ?? '❌ Erro ao salvar.')
     } catch { msg('❌ Erro ao salvar.') }
     setSalvando(false)
   }
 
   const removerCusto = async (id: string) => {
     try {
-      await fetch('/api/financeiro', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mes: mesAtual }) })
-      setCustos(prev => prev.filter(c => c.id !== id))
+      const resposta = await fetch('/api/financeiro', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, mes: mesConsulta }) })
+      if (!resposta.ok) throw new Error('Falha ao remover lançamento.')
+      setTentativa(atual => atual + 1)
       msg('✅ Removido!')
-    } catch { msg('❌ Erro.') }
+    } catch { msg('❌ Não foi possível remover o custo.') }
   }
 
-  // ── Filtros de período ──────────────────────────────────────────────────────
-  const now      = new Date()
-  const dataHoje = hoje()
-
-  const isNoPeriodo = (dataStr: string | undefined): boolean => {
-    if (!dataStr) return true
-    const [d, m, y] = dataStr.split('/').map(Number)
-    const data = new Date(y, m - 1, d)
-    const diff = Math.floor((now.getTime() - data.getTime()) / 86400000)
-    if (periodo === 'hoje')   return dataStr === dataHoje
-    if (periodo === 'semana') return diff <= 6
-    return true
-  }
-
-  const custosFiltrados  = custos.filter(c => isNoPeriodo(c.data))
-  const pedidosFiltrados = pedidos.filter(p => isNoPeriodo(p.data ?? dataHoje))
-
-  const faturamento = pedidosFiltrados.reduce((s, p) => s + (Number(p.total) || 0), 0)
-  const totalCustos = custosFiltrados.reduce((s, c) => s + c.valor, 0)
-  const lucro       = faturamento - totalCustos
-
-  const fatHoje = pedidos
-    .filter(p => (p.data ?? dataHoje) === dataHoje)
-    .reduce((s, p) => s + (Number(p.total) || 0), 0)
+  const now = new Date()
+  const dataHoje = dataFinanceira(now.getTime())
+  const faturamento = extrato?.faturamento ?? 0
+  const totalCustos = somarValoresFinanceiros(custos, custo => custo.valor)
+  const lucro = faturamento - totalCustos
+  const fatHoje = somarValoresFinanceiros(pedidos.filter(p => p.data === dataHoje), p => p.total)
 
   // ── Extrato unificado ────────────────────────────────────────────────────────
   const transacoes: Transacao[] = [
-    ...pedidosFiltrados.map(p => ({
+    ...pedidos.map(p => ({
       id:        'p_' + p.id,
       tipo:      'pedido' as const,
       emoji:     '🍕',
@@ -173,7 +137,7 @@ export default function FinanceiroPage() {
       data:      p.data ?? dataHoje,
       horario:   p.horario ?? '',
     })),
-    ...custosFiltrados.map(c => {
+    ...custos.map(c => {
       const cat = CATEGORIAS.find(x => x.key === c.categoria)
       return {
         id:        'c_' + c.id,
@@ -185,7 +149,7 @@ export default function FinanceiroPage() {
         valor:     c.valor,
         data:      c.data ?? dataHoje,
         horario:   '',
-        custoId:   c.id,
+        custoId:   !podeRegistrar || c.mes !== mesConsulta ? undefined : c.id,
       }
     }),
   ].sort((a, b) => {
@@ -199,8 +163,8 @@ export default function FinanceiroPage() {
 
   const labelData = (dateStr: string) => {
     if (dateStr === dataHoje) return 'Hoje'
-    const ontem = new Date(now); ontem.setDate(ontem.getDate() - 1)
-    if (dateStr === ontem.toLocaleDateString('pt-BR')) return 'Ontem'
+    const ontem = now.getTime() - 86400000
+    if (dateStr === dataFinanceira(ontem)) return 'Ontem'
     return dateStr.slice(0, 5)
   }
 
@@ -210,16 +174,6 @@ export default function FinanceiroPage() {
     const g = grupos.find(x => x.label === label)
     if (g) g.items.push(tx); else grupos.push({ label, items: [tx] })
   }
-
-  // ── Loading ──────────────────────────────────────────────────────────────────
-  if (loading) return (
-    <div style={{ minHeight: '100svh', background: BG, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: FONT }}>
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ width: 52, height: 52, borderRadius: 26, background: 'color-mix(in srgb, var(--primary) 12%, transparent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, margin: '0 auto 14px' }}>💰</div>
-        <p style={{ color: DIM, fontSize: 13, margin: 0, fontWeight: 600 }}>Carregando...</p>
-      </div>
-    </div>
-  )
 
   return (
     <div style={{ minHeight: '100svh', background: BG, fontFamily: FONT, overflowX: 'hidden', paddingBottom: 'calc(env(safe-area-inset-bottom) + 100px)' }}>
@@ -242,12 +196,34 @@ export default function FinanceiroPage() {
           <button onClick={() => router.push('/admin')} style={{ background: 'rgba(var(--overlay-rgb), 0.05)', border: '1px solid rgba(var(--overlay-rgb), 0.08)', color: DIM, borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 14, minHeight: 44, fontFamily: FONT, fontWeight: 700, flexShrink: 0 }}>←</button>
           <div style={{ textAlign: 'center', flex: 1, margin: '0 12px', minWidth: 0 }}>
             <p style={{ color: TEXT, fontSize: 14, fontWeight: 800, margin: 0 }}>Financeiro</p>
-            <p style={{ color: DIM, fontSize: 10, margin: 0, textTransform: 'uppercase', letterSpacing: '0.7px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{mesLabel}</p>
+            <p style={{ color: DIM, fontSize: 10, margin: 0, textTransform: 'uppercase', letterSpacing: '0.7px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rotuloMesFinanceiro(mesConsulta)}</p>
           </div>
           <button onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login'))} style={{ background: 'rgba(var(--overlay-rgb), 0.05)', border: '1px solid rgba(var(--overlay-rgb), 0.08)', color: DIM, borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 12, minHeight: 44, fontFamily: FONT, flexShrink: 0 }}>Sair</button>
         </div>
       </div>
 
+      <div style={{ maxWidth: 375, margin: '14px auto', padding: '0 20px' }}>
+        <label style={{ display: 'block', color: TEXT2 }}>
+          Mês do extrato
+          <input type="month" value={mesSelecionado} max={mesAtual} disabled={salvando}
+            onChange={e => {
+              if (!e.target.value || e.target.value > mesAtual) return
+              setMesSelecionado(e.target.value)
+              setPeriodo('mes')
+            }} />
+        </label>
+        {([['hoje', '1D'], ['semana', '1S'], ['mes', '1M']] as [PeriodoFinanceiro, string][]).map(([p, label]) => (
+          <button key={p} type="button" aria-pressed={periodo === p} disabled={salvando}
+            onClick={() => setPeriodo(p)}
+            style={{ margin: '8px 4px 0 0', padding: '9px 14px', borderRadius: 9, border: 0, background: periodo === p ? ACCENT : CARD, color: TEXT }}>
+            {label}
+          </button>
+        ))}
+        {!resultado && <p role="status" style={{ color: TEXT2 }}>Carregando extrato…</p>}
+        {resultado && !extrato && <p role="alert" style={{ color: TEXT2 }}>Não foi possível carregar o extrato. <button onClick={() => setTentativa(atual => atual + 1)}>Tentar novamente</button></p>}
+      </div>
+
+      {extrato && <>
       {/* ── Hero — saldo com gradiente radial e glow ─────────────────────────── */}
       <div style={{ position: 'relative', overflow: 'hidden', background: 'radial-gradient(ellipse 120% 140% at 50% -10%, var(--danger-soft) 0%, var(--background) 40%, var(--background) 75%)', padding: '40px 20px 32px', textAlign: 'center' }}>
         {/* Glow blob laranja */}
@@ -284,17 +260,6 @@ export default function FinanceiroPage() {
 
       <div style={{ maxWidth: 375, margin: '0 auto', padding: '0 20px' }}>
 
-        {/* ── Filtro de período estilo trading ──────────────────────────────── */}
-        <div style={{ display: 'flex', gap: 4, marginTop: 24, marginBottom: 28, background: 'rgba(var(--overlay-rgb), 0.04)', border: '1px solid rgba(var(--overlay-rgb), 0.07)', borderRadius: 12, padding: 4 }}>
-          {([['hoje', '1D'], ['semana', '1S'], ['mes', '1M']] as [Periodo, string][]).map(([p, label]) => (
-            <button
-              key={p}
-              onClick={() => setPeriodo(p)}
-              style={{ flex: 1, padding: '9px 0', minHeight: 42, borderRadius: 9, border: 'none', cursor: 'pointer', fontWeight: 800, fontSize: 13, fontFamily: FONT, transition: 'all .15s', background: periodo === p ? ACCENT : 'transparent', color: periodo === p ? 'var(--foreground)' : DIM, letterSpacing: '0.5px' }}
-            >{label}</button>
-          ))}
-        </div>
-
         {/* ── Transações ────────────────────────────────────────────────────── */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
           <p style={{ color: TEXT, fontSize: 16, fontWeight: 800, margin: 0, letterSpacing: '-0.3px' }}>Transações</p>
@@ -307,7 +272,7 @@ export default function FinanceiroPage() {
           <div style={{ textAlign: 'center', padding: '56px 20px', color: DIM }}>
             <p style={{ fontSize: 40, margin: '0 0 16px' }}>📊</p>
             <p style={{ margin: 0, fontWeight: 700, fontSize: 14, color: TEXT2 }}>Sem transações neste período</p>
-            <p style={{ margin: '6px 0 0', fontSize: 12 }}>Toque em + para registrar um custo</p>
+            <p style={{ margin: '6px 0 0', fontSize: 12 }}>{podeRegistrar ? 'Toque em + para registrar um custo' : 'Escolha outro período para consultar.'}</p>
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
@@ -347,12 +312,14 @@ export default function FinanceiroPage() {
         )}
       </div>
 
+      </>}
+
       {/* ── FAB "+" ──────────────────────────────────────────────────────────── */}
-      <button
+      {podeRegistrar && <button
         onClick={() => setModalAberto(true)}
         aria-label="Adicionar custo"
         style={{ position: 'fixed', bottom: 'calc(env(safe-area-inset-bottom) + 24px)', right: 20, width: 56, height: 56, borderRadius: 28, background: `linear-gradient(135deg, var(--primary) 0%, var(--primary) 100%)`, border: 'none', color: 'var(--primary-foreground)', fontSize: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 30px color-mix(in srgb, var(--primary) 55%, transparent), 0 2px 8px rgba(0,0,0,0.4)', zIndex: 90, lineHeight: 1, fontFamily: FONT }}
-      >+</button>
+      >+</button>}
 
       {/* ── Bottom sheet — registrar custo ───────────────────────────────────── */}
       {modalAberto && (
