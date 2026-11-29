@@ -5,6 +5,7 @@ const { store, redisMock } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
   const redisMock = {
     get: vi.fn(async (key: string) => store.get(key) ?? null),
+    hgetall: vi.fn(async (key: string) => store.get(key) ?? null),
     set: vi.fn(async (key: string, value: unknown) => { store.set(key, value); return "OK"; }),
   };
   return { store, redisMock };
@@ -38,6 +39,7 @@ beforeEach(() => {
   store.clear();
   verifyTokenMock.mockReset();
   redisMock.get.mockClear();
+  redisMock.hgetall.mockClear();
   redisMock.set.mockClear();
 });
 
@@ -274,3 +276,53 @@ describe("extrato financeiro compartilhado", () => {
     expect(redisMock.set).not.toHaveBeenCalled()
   })
 })
+
+describe("arquivo financeiro mensal", () => {
+  const registro = (pedidoId: string, expediente = "2026-11-10", totalCentavos = 3990) => ({
+    pedidoId, expediente, totalCentavos, status: "entregue", escalonado: false,
+  });
+  const chave = "financeiro:pedidos:v1:2026-11";
+  it("combina 1103 vendas arquivadas com vendas atuais, exclui cancelados e escalonados e elimina sobreposição", async () => {
+    verifyTokenMock.mockResolvedValue({ role: "financeiro" });
+    const registros = Array.from({ length: 1103 }, (_, i) => registro("venda-" + i));
+    store.set(chave, Object.fromEntries([...registros,
+      { ...registro("cancelado"), status: "cancelado" },
+      { ...registro("agendado"), escalonado: true },
+      registro("cancelado-atual"),
+    ].map(r => [r.pedidoId, r])));
+    store.set("pedidos", [
+      { id: "venda-0", status: "entregue", data: "10/11/2026", total: 40, cliente: "Atual" },
+      { id: "novo", status: "entregue", data: "29/11/2026", total: 10 },
+      { id: "cancelado-atual", status: "cancelado", data: "10/11/2026", total: 39.9 },
+    ]);
+    const resposta = await GET(reqGET("?mes=2026-11&extrato=mes"));
+    expect(resposta.status).toBe(200);
+    const extrato = await resposta.json();
+    expect(extrato.pedidos).toHaveLength(1104);
+    expect(extrato.faturamento).toBe((1102 * 3990 + 4000 + 1000) / 100);
+    expect(extrato.pedidos.find((p: { id: string }) => p.id === "venda-0").cliente).toBe("Atual");
+    expect(redisMock.set).not.toHaveBeenCalled();
+    expect(redisMock.get.mock.invocationCallOrder[2]).toBeLessThan(redisMock.hgetall.mock.invocationCallOrder[0]);
+  });
+  it("considera os dois meses da semana e ignora registros fora do intervalo", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-11-02T15:00:00Z"));
+      verifyTokenMock.mockResolvedValue({ role: "contador" });
+      store.set("financeiro:pedidos:v1:2026-10", { a: registro("a", "2026-10-31"), b: registro("b", "2026-10-01") });
+      store.set(chave, { c: registro("c", "2026-11-01"), d: registro("d", "2026-11-03") });
+      const res = await GET(reqGET("?mes=2026-11&extrato=semana"));
+      expect(res.status).toBe(200);
+      expect((await res.json()).faturamento).toBe(79.8);
+    } finally { vi.useRealTimers(); }
+  });
+  it("falha explicitamente quando o arquivo não pode ser consultado ou não comprova elegibilidade", async () => {
+    verifyTokenMock.mockResolvedValue({ role: "contador", username: "contador01" });
+    redisMock.hgetall.mockRejectedValueOnce(new Error("offline"));
+    expect((await GET(reqGET("?mes=2026-11&extrato=mes"))).status).toBe(503);
+    store.set(chave, { legado: { ...registro("legado"), escalonado: undefined } });
+    expect((await GET(reqGET("?mes=2026-11&extrato=mes"))).status).toBe(503);
+    expect((await PATCH(reqBody("PATCH", { mes: "2026-11" }))).status).toBe(500);
+    expect(redisMock.set).not.toHaveBeenCalled();
+  });
+});
