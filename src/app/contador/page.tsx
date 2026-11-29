@@ -2,21 +2,13 @@
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 
-type Custo = {
-  id: string
-  descricao: string
-  valor: number
-  categoria: string
-  data: string
-  mes: string
-}
+import { buscarExtratoFinanceiro, mesFinanceiro, rotuloMesFinanceiro, somarValoresFinanceiros, type ExtratoFinanceiro } from '@/lib/extratoFinanceiro'
 
 type Mensagem = {
   role: 'user' | 'assistant'
   content: string
 }
 
-type PedidoFaturamento = { status?: string; total?: number | string }
 
 const CATEGORIAS = [
   { key: 'ingredientes', label: '🧄 Ingredientes', cor: 'var(--primary)' },
@@ -32,11 +24,17 @@ const CATEGORIAS = [
 export default function ContadorPage() {
   const router = useRouter()
   const [aba, setAba] = useState<'resumo' | 'chat'>('resumo')
-  const [custos, setCustos] = useState<Custo[]>([])
-  const [faturamento, setFaturamento] = useState(0)
-  const [mesFechado, setMesFechado] = useState(false)
+  const mesAtual = mesFinanceiro()
+  const [mesSelecionado, setMesSelecionado] = useState(mesAtual)
+  const [consulta, setConsulta] = useState<{ chave: string; extrato?: ExtratoFinanceiro } | null>(null)
+  const [tentativa, setTentativa] = useState(0)
+  const chave = [mesSelecionado, tentativa].join(':')
+  const resultado = consulta?.chave === chave ? consulta : null
+  const extrato = resultado?.extrato
+  const custos = extrato?.custos ?? []
+  const faturamento = extrato?.faturamento ?? 0
+  const mesFechado = extrato?.status.fechado ?? false
   const [fechandoMes, setFechandoMes] = useState(false)
-  const [loading, setLoading] = useState(true)
   const [mensagem, setMensagem] = useState('')
   const [mensagens, setMensagens] = useState<Mensagem[]>([{
     role: 'assistant',
@@ -44,26 +42,16 @@ export default function ContadorPage() {
   }])
   const [input, setInput] = useState('')
   const [chatLoading, setChatLoading] = useState(false)
-  const mesAtual = new Date().toISOString().slice(0, 7)
-  const mesLabel = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
+  const mesLabel = rotuloMesFinanceiro(mesSelecionado)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    Promise.all([
-      fetch(`/api/financeiro?mes=${mesAtual}`).then(r => r.json()),
-      fetch('/api/orders').then(r => r.json()),
-    ]).then(([fin, pedidos]) => {
-      if (fin?.custos) { setCustos(fin.custos); setMesFechado(fin.status?.fechado || false) }
-      if (Array.isArray(pedidos)) {
-        const fat = (pedidos as PedidoFaturamento[])
-          .filter((p) => p.status === 'entregue')
-          .reduce((s, p) => s + (Number(p.total) || 0), 0)
-        setFaturamento(fat)
-      }
-      setLoading(false)
-    })
-
-  }, [mesAtual])
+    const controller = new AbortController()
+    buscarExtratoFinanceiro(mesSelecionado, 'mes', controller.signal)
+      .then(extrato => { if (!controller.signal.aborted) setConsulta({ chave, extrato }) })
+      .catch(() => { if (!controller.signal.aborted) setConsulta({ chave }) })
+    return () => controller.abort()
+  }, [chave, mesSelecionado])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -72,11 +60,14 @@ export default function ContadorPage() {
   const msg = (m: string) => { setMensagem(m); setTimeout(() => setMensagem(''), 3000) }
 
   const fecharMes = async () => {
+    if (!extrato || mesFechado || fechandoMes) return
     if (!confirm(`Tem certeza que deseja fechar ${mesLabel}? Após fechar, nenhum lançamento poderá ser editado.`)) return
     setFechandoMes(true)
     try {
-      const res = await fetch('/api/financeiro', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mes: mesAtual, fechadoPor: 'contador' }) })
-      if (res.ok) { setMesFechado(true); msg('✅ Mês fechado com sucesso!') }
+      const res = await fetch('/api/financeiro', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mes: mesSelecionado }) })
+      if (!res.ok) throw new Error('Falha ao fechar o mês.')
+      setTentativa(atual => atual + 1)
+      msg('✅ Mês fechado com sucesso!')
     } catch { msg('❌ Erro ao fechar mês.') }
     setFechandoMes(false)
   }
@@ -89,7 +80,7 @@ export default function ContadorPage() {
     setInput('')
     setChatLoading(true)
     try {
-      const totalCustos = custos.reduce((s, c) => s + c.valor, 0)
+      const totalCustos = somarValoresFinanceiros(custos, custo => custo.valor)
       const lucro = faturamento - totalCustos
       const res = await fetch('/api/anthropic', {
         method: 'POST',
@@ -106,17 +97,11 @@ export default function ContadorPage() {
     setChatLoading(false)
   }
 
-  const totalCustos = custos.reduce((s, c) => s + c.valor, 0)
+  const totalCustos = somarValoresFinanceiros(custos, custo => custo.valor)
   const lucro = faturamento - totalCustos
   const custosPorCategoria = CATEGORIAS.map(cat => ({ ...cat, total: custos.filter(c => c.categoria === cat.key).reduce((s, c) => s + c.valor, 0) })).filter(c => c.total > 0)
 
   const inp = { width: '100%', background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', borderRadius: 10, padding: '11px 14px', color: 'var(--foreground)', fontSize: 14, outline: 'none', boxSizing: 'border-box' as const }
-
-  if (loading) return (
-    <div style={{ minHeight: '100vh', background: 'var(--background)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <p style={{ color: 'var(--surface-elevated)' }}>Carregando...</p>
-    </div>
-  )
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--background)', fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", paddingBottom: 80 }}>
@@ -128,7 +113,7 @@ export default function ContadorPage() {
           <div style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--success-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>📊</div>
           <div>
             <p style={{ color: 'var(--foreground)', fontSize: 15, fontWeight: 700, margin: 0 }}>Painel do Contador</p>
-            <p style={{ color: 'var(--border-strong)', fontSize: 10, margin: 0 }}>{mesLabel} {mesFechado ? '· 🔒 Fechado' : '· Em aberto'}</p>
+            <p style={{ color: 'var(--border-strong)', fontSize: 10, margin: 0 }}>{mesLabel} {extrato ? (mesFechado ? '· 🔒 Fechado' : '· Em aberto') : ''}</p>
           </div>
         </div>
         <button onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login'))} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--border-strong)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 12 }}>Sair</button>
@@ -140,6 +125,20 @@ export default function ContadorPage() {
         </div>
       )}
 
+      <div style={{ padding: '12px 16px 0' }}>
+        <label>
+          Mês do extrato
+          <input type="month" value={mesSelecionado} max={mesAtual} disabled={fechandoMes || chatLoading}
+            onChange={e => {
+              if (!e.target.value || e.target.value > mesAtual) return
+              setMesSelecionado(e.target.value)
+              setMensagens(atual => atual.slice(0, 1))
+            }} />
+        </label>
+        {!resultado && <p role="status">Carregando extrato…</p>}
+        {resultado && !extrato && <p role="alert">Não foi possível carregar o extrato. <button onClick={() => setTentativa(atual => atual + 1)}>Tentar novamente</button></p>}
+      </div>
+      {extrato && <>
       {/* Abas */}
       <div style={{ display: 'flex', gap: 6, padding: '12px 16px 0' }}>
         {[{ key: 'resumo', label: '📋 Resumo' }, { key: 'chat', label: '🤖 Assistente' }].map(a => (
@@ -256,6 +255,7 @@ export default function ContadorPage() {
           </div>
         </div>
       )}
+      </>}
     </div>
   )
 }

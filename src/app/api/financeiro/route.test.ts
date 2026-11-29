@@ -208,3 +208,69 @@ describe("respostas de erro não vazam dados sensíveis", () => {
     expect(text).not.toMatch(/at\s+.*\(.*:\d+:\d+\)/); // stack trace shape
   });
 });
+
+describe("extrato financeiro compartilhado", () => {
+  const custo = { id: "c1", descricao: "Farinha", valor: 15.9, categoria: "ingredientes", data: "31/10/2026", mes: "2026-10" }
+
+  it("Financeiro e Contador leem os mesmos pedidos arquivados e despesas do mês", async () => {
+    store.set("custos:2026-10", [custo])
+    store.set("custos:2026-11", [{ ...custo, id: "c2", data: "01/11/2026", mes: "2026-11" }])
+    store.set("pedidos", [
+      { id: "arquivado", status: "entregue", isArchived: true, data: "29/10/2026", total: "35.10", telefone: "privado" },
+      { id: "virada", status: "entregue", criadoEm: "2026-11-01T05:59:00.000Z", total: 24.2 },
+      { id: "novembro", status: "entregue", criadoEm: "2026-11-01T06:00:00.000Z", total: 99 },
+      { id: "cancelado", status: "cancelado", data: "31/10/2026", total: 100 },
+    ])
+    for (const role of ["financeiro", "contador"]) {
+      verifyTokenMock.mockResolvedValue({ role })
+      const res = await GET(reqGET("?mes=2026-10&extrato=mes"))
+      expect(res.status).toBe(200)
+      expect(res.headers.get("Cache-Control")).toBe("private, no-store")
+      const extrato = await res.json()
+      expect(extrato.custos).toEqual([custo])
+      expect(extrato.pedidos.map((pedido: { id: string }) => pedido.id)).toEqual(["arquivado", "virada"])
+      expect(extrato.pedidos[0]).not.toHaveProperty("telefone")
+      expect(extrato.faturamento).toBe(59.3)
+    }
+    expect(redisMock.set).not.toHaveBeenCalled()
+  })
+
+  it("a semana cruza a virada do mês sem incluir datas futuras", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-11-02T15:00:00Z"))
+      verifyTokenMock.mockResolvedValue({ role: "financeiro" })
+      store.set("custos:2026-10", [custo, { ...custo, id: "antigo", data: "20/10/2026" }])
+      store.set("custos:2026-11", [{ ...custo, id: "c2", data: "01/11/2026" }])
+      store.set("pedidos", [
+        { id: "entregue", status: "entregue", data: "31/10/2026", total: 15 },
+        { id: "futuro", status: "entregue", data: "03/11/2026", total: 50 },
+      ])
+      const extrato = await (await GET(reqGET("?mes=2026-11&extrato=semana"))).json()
+      expect(extrato.custos.map((item: { id: string }) => item.id)).toEqual(["c1", "c2"])
+      expect(extrato.faturamento).toBe(15)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("rejeita mês inválido e perfil operacional sem ler os dados", async () => {
+    verifyTokenMock.mockResolvedValue({ role: "financeiro" })
+    expect((await GET(reqGET("?mes=2026-13&extrato=mes"))).status).toBe(400)
+    verifyTokenMock.mockResolvedValue({ role: "atendente" })
+    expect((await GET(reqGET("?mes=2026-10&extrato=mes"))).status).toBe(403)
+    expect(redisMock.get).not.toHaveBeenCalled()
+  })
+
+  it("uma falha de leitura retorna erro explícito e impede o fechamento", async () => {
+    verifyTokenMock.mockResolvedValue({ role: "contador", username: "contador01" })
+    redisMock.get.mockRejectedValueOnce(new Error("offline"))
+    const leitura = await GET(reqGET("?mes=2026-10&extrato=mes"))
+    expect(leitura.status).toBe(503)
+    expect(await leitura.json()).toMatchObject({ ok: false })
+    redisMock.get.mockRejectedValueOnce(new Error("offline"))
+    const fechamento = await PATCH(reqBody("PATCH", { mes: "2026-10" }))
+    expect(fechamento.status).toBe(500)
+    expect(redisMock.set).not.toHaveBeenCalled()
+  })
+})
