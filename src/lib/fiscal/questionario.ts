@@ -13,7 +13,7 @@ export type CampoFiscal = typeof CAMPOS_FISCAIS[number];
  * mas não são pedidos ao dono nem conferem autorização para emissão.
  */
 export const CAMPOS_FORMULARIO_FISCAL = CAMPOS_FISCAIS.filter(
-  campo => campo !== "tipoEstabelecimento" && campo !== "vendaOutroEndereco",
+  campo => campo !== "tipoEstabelecimento" && campo !== "vendaOutroEndereco" && campo !== "certificadoNaWlg",
 );
 
 export type RespostasFiscais = Record<CampoFiscal, string>;

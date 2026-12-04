@@ -465,7 +465,7 @@ export default function ConfiguracoesPage() {
             {aba === 'geral' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
-                {/* Autoatendimento fiscal — sem enviar certificados ao ChefeBot */}
+                {/* Acesso ao emissor fiscal pelo painel de administrador */}
                 {isAdmin && getUserRole() === 'admin' && (
                   <SectionCard>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -473,7 +473,7 @@ export default function ConfiguracoesPage() {
                       <div>
                         <strong style={{ display: 'block', fontSize: 15, color: TEXT }}>Nota fiscal da pizzaria</strong>
                         <span style={{ display: 'block', fontSize: 12, color: TEXT2, lineHeight: 1.5 }}>
-                          Cadastre sua empresa na WLG e acompanhe o que falta para emitir.
+                          Configure o emissor do ChefeBot e acompanhe o que falta para emitir.
                         </span>
                       </div>
                     </div>

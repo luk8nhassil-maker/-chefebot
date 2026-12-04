@@ -27,7 +27,6 @@ const grupos: { titulo: string; descricao: string; campos: { id: CampoFiscal; ro
   { titulo: "Informações para o contador", descricao: "Não informe valores ou impostos por suposição.", campos: [
     { id: "regimeTributario", rotulo: "Regime tributário" },
     { id: "credenciamentoNfce", rotulo: "Credenciamento para NFC-e" },
-    { id: "certificadoNaWlg", rotulo: "Certificado digital configurado na WLG?" },
     { id: "orientacoesProdutos", rotulo: "Regras fiscais dos produtos", dica: "NCM, CFOP, CST/CSOSN e orientações por produto. Não substitui a futura configuração item a item." },
     { id: "observacoes", rotulo: "Observações" },
   ] },
@@ -203,7 +202,7 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
                     autoComplete="off" style={fieldStyle}/>}
               </label>)}
             </section>)}
-            <p style={{...textMuted,fontSize:12}}>Não cole senhas, certificado A1, CSC, tokens nem credenciais WLG. Os dados serão revisados antes de qualquer emissão.</p>
+            <p style={{...textMuted,fontSize:12}}>Não cole senhas, certificado A1, CSC ou tokens. Os dados serão revisados antes de qualquer emissão.</p>
             {erro && <p role="alert" style={{margin:0,color:"var(--danger)",fontSize:13}}>{erro}</p>}
             {info && <p role="status" style={{margin:0,color:"var(--success)",fontSize:13}}>{info}</p>}
             <button type="submit" disabled={busy||loading} style={{...acaoStyle,background:"var(--primary)",color:"var(--primary-foreground)",padding:15,fontSize:15}}>
