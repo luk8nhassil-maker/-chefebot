@@ -6,7 +6,7 @@ import type { CadastroFiscalGuardado } from "./cadastroFiscal";
 const DURA_SEGUNDOS = 72 * 60 * 60;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const nomeValido = (name: string) => /^[A-Za-z0-9_.-]{1,100}$/.test(name);
-const chave = (owner: string) => {
+export const chaveQuestionarioFiscal = (owner: string) => {
   if (!nomeValido(owner)) throw new Error("Identidade inválida");
   return "fiscal:questionario:v1:" + hash(owner);
 };
@@ -18,7 +18,7 @@ export function respostasPublicas(doc: QuestionarioFiscal) {
 }
 
 export async function carregarQuestionario(owner: string): Promise<QuestionarioFiscal> {
-  const existing = await redis.get<QuestionarioFiscal>(chave(owner));
+  const existing = await redis.get<QuestionarioFiscal>(chaveQuestionarioFiscal(owner));
   if (existing) {
     if (existing.schemaVersion !== 1 || existing.titularConta !== owner ||
         existing.situacao !== "rascunho_pendente_vinculo" ||
@@ -64,13 +64,13 @@ export async function salvarQuestionario(
     schemaVersion: 1, titularConta: owner, situacao: "rascunho_pendente_vinculo",
     versao: versao + 1, atualizadoEm: new Date().toISOString(), respostas: valid,
   };
-  const ok = await redis.eval(CAS, [chave(owner)], [versao, JSON.stringify(doc)]);
+  const ok = await redis.eval(CAS, [chaveQuestionarioFiscal(owner)], [versao, JSON.stringify(doc)]);
   return ok === 1 ? doc : null;
 }
 
 type Convite = { owner: string; digest: string; expiresAt: number };
 export async function criarConvite(owner: string) {
-  chave(owner);
+  chaveQuestionarioFiscal(owner);
   const token = randomBytes(32).toString("base64url");
   const digest = hash(token);
   const expiresAt = Date.now() + DURA_SEGUNDOS * 1000;
@@ -81,11 +81,11 @@ export async function criarConvite(owner: string) {
   return { token, expiresAt };
 }
 export async function existeConvite(owner: string): Promise<boolean> {
-  chave(owner);
+  chaveQuestionarioFiscal(owner);
   return Boolean(await redis.get<string>(ativoChave(owner)));
 }
 export async function revogarConvite(owner: string): Promise<void> {
-  chave(owner);
+  chaveQuestionarioFiscal(owner);
   // Nunca deixar um convite antigo ativo; o seu registro expira por TTL.
   await redis.del(ativoChave(owner));
 }

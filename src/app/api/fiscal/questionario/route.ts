@@ -13,8 +13,12 @@ export function mesmaOrigem(req: NextRequest) {
   const origin = req.headers.get("origin");
   const host = req.headers.get("host");
   if (!origin || !host) return false;
-  try { return new URL(origin).host === host && new URL(origin).protocol === "https:" ||
-    new URL(origin).host === "localhost" && host === "localhost" && new URL(origin).protocol === "http:"; }
+  try {
+    const url = new URL(origin);
+    return url.host === host && (url.protocol === "https:" ||
+      (url.protocol === "http:" && process.env.NODE_ENV !== "production" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)));
+  }
   catch { return false; }
 }
 export async function corpoSeguro(req: NextRequest): Promise<Record<string, unknown>> {

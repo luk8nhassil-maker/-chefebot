@@ -685,6 +685,8 @@ export default function AdminPage() {
         </div>
       )}
 
+      <style>{".cb-admin-mobile-fiscal{margin:0 0 12px}@media(min-width:768px){.cb-admin-mobile-fiscal{display:none}}"}</style>
+
       {/* Navegação por abas — visível só em desktop/tablet (>=768px); no mobile a navegação é a bottom nav */}
       <div className="cb-admin-desktop-tabs">
         {ABA_TABS.map(({ key, Icon, label }) => (
@@ -818,6 +820,18 @@ export default function AdminPage() {
                   </div>
                 </div>
                 <button onClick={() => { if (dataInicio && dataFim) { setPeriodo('personalizado'); setShowPeriodo(false) } }} style={{ width: '100%', background: 'var(--primary)', border: 'none', borderRadius: 10, padding: '14px', color: 'var(--primary-foreground)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>Aplicar</button>
+              </div>
+            )}
+
+            {getUserInfo()?.role === 'admin' && (
+              <div className="cb-admin-mobile-fiscal">
+                <button
+                  type="button"
+                  onClick={() => router.push('/configuracoes/nota-fiscal')}
+                  style={{ width: '100%', minHeight: 44, background: 'var(--surface)', border: '1px solid var(--surface-elevated)', borderRadius: 12, color: 'var(--foreground)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Nota Fiscal
+                </button>
               </div>
             )}
 

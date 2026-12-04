@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { chaveCadastroFiscal as chavePorDono } from "@/lib/fiscal/chaveCadastro.server";
 import { NextRequest, NextResponse } from "next/server";
 import { autenticarRequisicao, exigirRole } from "@/lib/apiAuth";
 import { emPreviewVercel } from "@/lib/previewSafety";
@@ -12,17 +12,6 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const HEADERS = { "Cache-Control": "private, no-store, max-age=0" };
-
-/**
- * Temporário: um rascunho por identidade de DONO autenticado no ChefeBot.
- * NÃO é tenantId nem autoriza operações WLG. Uma futura migração exige
- * mapear contas de dono para estabelecimentos de maneira verificável.
- */
-function chavePorDono(username: string): string {
-  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(username)) throw new Error("identidade_invalida");
-  const digest = createHash("sha256").update(username, "utf8").digest("hex");
-  return "fiscal:cadastro-dono:v1:" + digest;
-}
 
 async function autorizar(req: NextRequest) {
   const user = await autenticarRequisicao(req);
