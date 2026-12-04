@@ -27,6 +27,45 @@ const rotuloCenario: Record<CenarioNfce, string> = {
   autorizar: "Autorização simulada", rejeitar: "Rejeição simulada",
   sem_resposta: "Envio sem resposta", reenvio: "Chave ausente antes do reenvio",
 };
+const nomeEtapa = { homologacao: "Teste na SEFAZ", producao: "Emissão oficial" };
+const ajudaRegra: Record<keyof RegraNfce, { titulo: string; dica: string }> = {
+  ncm: { titulo: "Código do produto na tabela fiscal (NCM)", dica: "São 8 números. Para revenda, confira a nota de compra do mesmo produto. Para um prato feito aqui, consulte o código do prato pronto, não o dos ingredientes." },
+  cfop: { titulo: "Código do tipo de venda (CFOP)", dica: "Identifica esta venda. Não copie o código da compra do fornecedor." },
+  csosn: { titulo: "Código do ICMS no Simples Nacional (CSOSN)", dica: "Indica como o ICMS entra na nota desta venda." },
+  origem: { titulo: "Código de origem do produto", dica: "Indica a origem fiscal do item vendido, por exemplo, nacional ou importado." },
+  pis: { titulo: "Código do PIS (CST)", dica: "Indica como o PIS entra na nota deste item." },
+  cofins: { titulo: "Código da Cofins (CST)", dica: "Indica como a Cofins entra na nota deste item." },
+  unidade: { titulo: "Como o produto é vendido (unidade)", dica: "Informe a sigla da unidade usada na venda, por exemplo, UN para uma unidade." },
+  gtin: { titulo: "Código de barras (GTIN)", dica: "Informe o código do produto vendido. Se não tiver código de barras, escreva SEM GTIN." },
+  cest: { titulo: "Código de substituição tributária (CEST)", dica: "Preencha apenas se esse código se aplicar ao item. Não é um campo obrigatório para todos os produtos." },
+};
+const nomesPendencias: Record<string, string> = {
+  "Cadastro do emitente": "Cadastrar a empresa que vai emitir a nota",
+  "Emitente do Maranhão, Simples Nacional, CNPJ numérico, IE e nomes válidos para o leiaute": "Conferir UF, regime, CNPJ, inscrição estadual e nomes da empresa",
+  "Endereço fiscal completo": "Completar o endereço da empresa",
+  "Natureza da operação": "Preencher a descrição da venda",
+  "Série do contribuinte e número inicial": "Preencher a série e o próximo número de nota",
+  "CSC e ID do CSC": "Preencher o código do QR versão 2 e seu identificador",
+  "Regra fiscal de pelo menos um produto": "Completar os códigos de pelo menos um produto",
+};
+function Obrigatorio({ quando = true }: { quando?: boolean }) {
+  return quando ? <><span aria-hidden="true" className="ml-1 font-bold text-red-600 dark:text-red-400">*</span><span className="sr-only"> (obrigatório)</span></> : null;
+}
+
+function SituacaoCampo({ estado, texto }: { estado: "salvo" | "pendente" | "novo"; texto?: string }) {
+  return <span className={estado === "salvo"
+    ? "w-fit rounded-md border border-red-500/40 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300"
+    : "w-fit rounded-md border border-amber-500/50 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300"}>
+    {estado === "salvo" ? <span aria-hidden="true">✓ </span> : null}
+    {texto ?? (estado === "salvo" ? "Salvo" : estado === "novo" ? "Alteração não salva" : "Pendente")}
+  </span>;
+}
+function EstadoValor({ atual, salvo, obrigatorio = true }: { atual: string; salvo?: string; obrigatorio?: boolean }) {
+  if (atual !== (salvo ?? "")) return <SituacaoCampo estado="novo" />;
+  if (salvo) return <SituacaoCampo estado="salvo" />;
+  return obrigatorio ? <SituacaoCampo estado="pendente" /> : null;
+}
+
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 async function requisitar(url = api, dados?: object): Promise<Resposta> {
@@ -49,7 +88,7 @@ function CamposEndereco({ valor, onChange, prefixo }: {
   valor: EnderecoNfce; onChange: (v: EnderecoNfce) => void; prefixo: string;
 }) {
   return <div className={grid}>{camposEndereco.map(([k, label]) => <label key={k} className="grid gap-1 text-sm">
-    {prefixo} {label}
+    <span>{prefixo} {k === "logradouro" ? "Rua ou avenida" : k === "codigoMunicipio" ? "Código da cidade (IBGE)" : label}<Obrigatorio /></span>
     <input className={input} value={valor[k]} onChange={e => onChange({ ...valor, [k]: e.target.value })} />
   </label>)}</div>;
 }
@@ -100,6 +139,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
     (selecionado?.modalidade !== "retirada" || retiradaPresencial || ambiente === "simulacao");
   const temArtefato = nota?.estado === "simulada" || nota?.estado === "autorizada";
   const regra = config.regras[produto] ?? regraVazia;
+  const produtoSalvo = painel?.pedidos.flatMap(p => p.produtos).find(p => p.codigo === produto);
 
   async function executar(operacao: () => Promise<void>) {
     setOcupado(true);
@@ -167,81 +207,105 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
       {homologacaoLocal ? <p className="rounded-lg border border-[var(--border)] p-3">
         Homologação da SEFAZ · um pedido fictício, sem consumidor identificado. Produção bloqueada.
       </p> : null}
-      <Caixa titulo="Emitente e situação">
+      <Caixa titulo="Empresa e situação das notas">
         <p>{painel.emitente ? painel.emitente.nome + " — " + painel.emitente.uf : "Cadastre o emitente para começar."}</p>
-        <Link href="/configuracoes/nota-fiscal/dados" className="w-fit text-sm font-semibold underline">Editar dados do emitente e abrir formulário do contador</Link>
+        <Link href="/configuracoes/nota-fiscal/dados" className="w-fit text-sm font-semibold underline">Editar dados da empresa</Link>
         <p><strong>{painel.ativa ? "Emissão real liberada para uso manual" : "Emissão real bloqueada"}</strong></p>
         <p>{painel.homologada ? "Homologação autorizada pela SEFAZ para esta configuração." : "Aguardando autorização em homologação."}</p>
         {(["homologacao", "producao"] as const).filter(a => !homologacaoLocal || a === "homologacao").map(a => <div key={a} className="text-sm">
-          <strong>{tituloAmbiente[a]}</strong>
-          {painel.faltas[a].length ? <ul className="list-disc pl-5">{painel.faltas[a].map(f => <li key={f}>{f}</li>)}</ul>
+          <strong>{nomeEtapa[a]}</strong>
+          {painel.faltas[a].length ? <ul className="list-disc pl-5">{painel.faltas[a].map(f => <li key={f}>{nomesPendencias[f] ?? f}</li>)}</ul>
             : <p>Dados básicos preenchidos.</p>}
         </div>)}
       </Caixa>
       <form onSubmit={configurar} className="grid gap-4">
         <fieldset disabled={ocupado} className="grid gap-4">
-          <Caixa titulo="Operação fiscal">
-            <label className="grid gap-1 text-sm">Natureza da operação
+          <Caixa titulo="1. Descrição da venda">
+            <p className="text-sm"><Obrigatorio /> Obrigatório para a etapa indicada. ✓ Salvo quer dizer que o dado foi guardado, não que a SEFAZ já aprovou. Você pode completar depois.</p>
+            <label className="grid gap-1 text-sm"><span>O que aparece na nota (natureza da operação)<Obrigatorio /></span>
               <input className={input} value={config.natureza} maxLength={60}
                 onChange={e => setConfig({ ...config, natureza: e.target.value })} />
+              <span>Exemplo: Venda ao consumidor.</span>
+              <EstadoValor atual={config.natureza} salvo={painel.configuracao.natureza} />
             </label>
           </Caixa>
-          <Caixa titulo="Séries, certificado e CSC">
+          <Caixa titulo="2. Certificado e numeração das notas">
             <div className={grid}>
-              <label className="grid gap-1 text-sm">Arquivo de certificado A1 (.pfx ou .p12)
+              <label className="grid gap-1 text-sm"><span>Arquivo para assinar a nota (certificado A1)<Obrigatorio quando={!painel.segredosSalvos.a1} /></span>
+                <span>Escolha o arquivo .pfx ou .p12.</span>
                 <input className={input} type="file" name="a1" accept=".pfx,.p12" />
-                {painel.segredosSalvos.a1 ? <span>Certificado salvo. Informe outro arquivo apenas para substituir.</span> : null}
+                {painel.segredosSalvos.a1
+                  ? <><SituacaoCampo estado="salvo" texto="Certificado salvo" /><span>Envie outro arquivo só se quiser substituir o certificado.</span></>
+                  : <SituacaoCampo estado="pendente" texto="Pendente · adicione o certificado" />}
               </label>
-              <label className="grid gap-1 text-sm">Senha do A1
+              <label className="grid gap-1 text-sm"><span>Senha do arquivo do certificado<Obrigatorio quando={!painel.segredosSalvos.a1} /></span>
                 <input className={input} name="senha" type="password" autoComplete="new-password" />
+                <SituacaoCampo estado={painel.segredosSalvos.a1 ? "salvo" : "pendente"} texto={painel.segredosSalvos.a1 ? "Senha guardada" : "Pendente · informe a senha"} />
               </label>
             </div>
             {(["homologacao", "producao"] as const).filter(a => !homologacaoLocal || a === "homologacao").map(a => <div key={a} className="grid gap-2 border-t border-[var(--border)] pt-2">
-              <h3 className="font-semibold">{tituloAmbiente[a]}</h3>
+              <h3 className="font-semibold">{nomeEtapa[a]}</h3>
+              <p className="text-sm">{a === "homologacao" ? "Preencha esta parte para testar com a SEFAZ, sem emitir nota oficial." : "Preencha só quando for emitir notas oficiais. Não copie a numeração usada no teste."}</p>
               <div className={grid}>
-                <label className="grid gap-1 text-sm">{tituloAmbiente[a]} · Versão do QR Code
+                <label className="grid gap-1 text-sm"><span>Versão do QR da nota<Obrigatorio /></span>
                   <select className={input} value={config.series[a].qrVersao}
                     onChange={e => setConfig({ ...config, series: { ...config.series,
                       [a]: { ...config.series[a], qrVersao: e.target.value as "2" | "3" },
                     } })}>
                     <option value="3">Versão 3</option><option value="2">Versão 2 com CSC</option>
                   </select>
+                  {painel.configuracao.series[a].serie && painel.configuracao.series[a].inicio ? <EstadoValor atual={config.series[a].qrVersao} salvo={painel.configuracao.series[a].qrVersao} /> : null}
                 </label>
-                {([["serie", "Série"], ["inicio", "Número inicial"], ["cscId", "ID do CSC"]] as const).map(([k, label]) => <label key={k} className="grid gap-1 text-sm">
-                  {tituloAmbiente[a]} · {label}
+                {([
+                  ["serie", "Série das notas", "Identifica qual sequência de notas a empresa usa nesta etapa."],
+                  ["inicio", "Próximo número de nota", "Informe o próximo número ainda não usado nessa série."],
+                  ["cscId", "Identificador do código do QR (ID do CSC)", "Só é necessário com o QR versão 2."],
+                ] as const).map(([k, label, dica]) => <label key={k} className="grid gap-1 text-sm">
+                  <span>{label}<Obrigatorio quando={k !== "cscId" || config.series[a].qrVersao === "2"} /></span>
                   <input className={input} inputMode="numeric" value={config.series[a][k]} onChange={e => setConfig({
                     ...config, series: { ...config.series, [a]: { ...config.series[a], [k]: e.target.value } },
                   })} />
+                  <span>{dica}</span>
+                  <EstadoValor atual={config.series[a][k]} salvo={painel.configuracao.series[a][k]} obrigatorio={k !== "cscId" || config.series[a].qrVersao === "2"} />
                 </label>)}
-                <label className="grid gap-1 text-sm">{tituloAmbiente[a]} · CSC
+                <label className="grid gap-1 text-sm"><span>Código secreto do QR (CSC)<Obrigatorio quando={config.series[a].qrVersao === "2" && !painel.segredosSalvos[a]} /></span>
+                  <span>Só é necessário com o QR versão 2.</span>
                   <input className={input} type="password" name={"csc-" + a} autoComplete="new-password" />
-                  {painel.segredosSalvos[a] ? <span>CSC salvo.</span> : null}
+                  {painel.segredosSalvos[a] ? <SituacaoCampo estado="salvo" texto="CSC salvo" />
+                    : config.series[a].qrVersao === "2" ? <SituacaoCampo estado="pendente" texto="Pendente · adicione o código" /> : null}
                 </label>
               </div>
             </div>)}
           </Caixa>
-          <Caixa titulo="Regras fiscais dos produtos">
-            <p className="text-sm">Preencha conforme a contabilidade. Esta versão atende regras compatíveis com Simples Nacional e identifica os itens pelos pedidos com valores oficiais.</p>
-            <label className="grid gap-1 text-sm">Produto ou configuração do pedido
+          <Caixa titulo="3. Códigos dos produtos na nota">
+            <p className="text-sm">Escolha um produto por vez. Cadastre os códigos do que você vende ao cliente, não dos ingredientes usados na cozinha. Para o primeiro teste, comece pelo produto do pedido escolhido.</p>
+            <label className="grid gap-1 text-sm">Produto e tamanho
               <select className={input} value={produto} onChange={e => setProduto(e.target.value)}>
                 <option value="">Selecione um produto</option>
-                {produtos.map(p => <option key={p.codigo} value={p.codigo}>{p.nome + (p.precisaRegra ? " · fiscal pendente" : "")}</option>)}
+                {produtos.map(p => <option key={p.codigo} value={p.codigo}>{p.nome + (p.precisaRegra ? " · faltam códigos" : "")}</option>)}
               </select>
             </label>
-            {produto ? <div className={grid}>{camposRegra.map(([k, label]) => <label key={k} className="grid gap-1 text-sm">
-              {label}<input className={input} value={regra[k]} onChange={e => editarRegra(k, e.target.value)} />
-            </label>)}</div> : null}
+            {produtoSalvo ? <SituacaoCampo estado={produtoSalvo.precisaRegra ? "pendente" : "salvo"} texto={produtoSalvo.precisaRegra ? "Pendente · confira os códigos do produto" : "Códigos do produto salvos"} /> : null}
+            {produto ? <div className={grid}>{camposRegra.map(([k]) => <div key={k} className="grid content-start gap-1 text-sm">
+              <label className="grid gap-1">
+              <span>{ajudaRegra[k].titulo}<Obrigatorio quando={k !== "cest"} /></span>
+              <input className={input} value={regra[k]} onChange={e => editarRegra(k, e.target.value)} />
+              <span>{ajudaRegra[k].dica}</span>
+              <EstadoValor atual={regra[k]} salvo={painel.configuracao.regras[produto]?.[k]} obrigatorio={k !== "cest"} />
+              </label>
+              {k === "ncm" ? <a className="w-fit font-semibold underline" href="https://www.gov.br/receitafederal/pt-br/assuntos/aduana-e-comercio-exterior/classificacao-fiscal-de-mercadorias/classif" target="_blank" rel="noopener noreferrer">Abrir tabela da Receita Federal</a> : null}
+            </div>)}</div> : null}
           </Caixa>
-          <div><button className={botao} type="submit">Salvar configuração fiscal</button></div>
+          <div><button className={botao} type="submit">Salvar dados da nota fiscal</button></div>
         </fieldset>
       </form>
-      <Caixa titulo="Emitir ou consultar uma nota">
+      <Caixa titulo="4. Testar, emitir ou consultar uma nota">
         <fieldset disabled={ocupado} className="grid gap-3">
           {homologacaoLocal ? <p>Ambiente de homologação</p> : <label className="grid gap-1 text-sm">Ambiente
             <select className={input} value={ambiente} onChange={e => { setAmbiente(e.target.value as AmbienteNfce); setNota(undefined); }}>
-              <option value="simulacao">Simulação · pedido fictício</option>
-              <option value="homologacao">Homologação · SEFAZ</option>
-              <option value="producao">Produção · nota real</option>
+              <option value="simulacao">Simular sem enviar à SEFAZ</option>
+              <option value="homologacao">Testar na SEFAZ (homologação)</option>
+              <option value="producao">Emitir nota oficial (produção)</option>
             </select>
           </label>}
           {ambiente === "simulacao" ? <label className="grid gap-1 text-sm">Cenário de teste
@@ -249,7 +313,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
               {cenariosNfce.map(c => <option value={c} key={c}>{rotuloCenario[c]}</option>)}
             </select>
           </label> : <>
-            <label className="grid gap-1 text-sm">Pedido
+            <label className="grid gap-1 text-sm"><span>Pedido<Obrigatorio /></span>
               <select className={input} value={pedido} onChange={e => {
                 setPedido(e.target.value); setNota(undefined); setEntrega(enderecoVazio); setCpf(""); setRetiradaPresencial(false);
               }}>
@@ -258,15 +322,15 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
               </select>
             </label>
             {selecionado?.produtos.some(p => p.precisaRegra) ? <p className="text-sm">
-              Regra fiscal pendente para {selecionado.produtos.filter(p => p.precisaRegra).map(p => p.nome).join(", ")}.
+              Faltam códigos de nota para {selecionado.produtos.filter(p => p.precisaRegra).map(p => p.nome).join(", ")}.
             </p> : null}
             {selecionado?.modalidade === "retirada" ? <label className="flex gap-2 text-sm">
               <input type="checkbox" checked={retiradaPresencial} onChange={e => setRetiradaPresencial(e.target.checked)} />
-              Confirmo que a venda com retirada aconteceu presencialmente.
+              <span>Confirmo que a venda com retirada aconteceu presencialmente.<Obrigatorio /></span>
             </label> : null}
             {selecionado?.modalidade === "delivery" ? <div className="grid gap-2">
               <p className="text-sm">Endereço no pedido: {selecionado.endereco || "indisponível"}</p>
-              <label className="grid gap-1 text-sm">CPF do destinatário
+              <label className="grid gap-1 text-sm"><span>CPF de quem recebe a entrega<Obrigatorio /></span>
                 <input className={input} value={cpf} onChange={e => setCpf(e.target.value)} inputMode="numeric" autoComplete="off" />
               </label>
               <CamposEndereco valor={entrega} onChange={setEntrega} prefixo="Entrega ·" />
@@ -274,7 +338,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
           </>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={botao} disabled={!podeEnviar} onClick={() => acaoNota("emitir")}>
-              {ambiente === "simulacao" ? "Simular emissão" : ambiente === "homologacao" ? "Enviar nota de homologação" : "Emitir NFC-e real"}
+              {ambiente === "simulacao" ? "Simular emissão" : ambiente === "homologacao" ? "Enviar nota de teste à SEFAZ" : "Emitir NFC-e real"}
             </button>
             <button type="button" className={botao} disabled={!id} onClick={() => acaoNota("consultar")}>Consultar situação</button>
             {nota?.estado === "indeterminada" ? <button type="button" className={botao} disabled={!podeTransmitir}
@@ -315,7 +379,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
             </label>
             <button type="button" className={botao} disabled={ocupado || confirmacao !== "ATIVAR EMISSÃO REAL"}
               onClick={() => ativar(false)}>Confirmar ativação</button>
-          </> : <p className="text-sm">A ativação fica disponível após completar os dados de produção e obter autorização em homologação.</p>}
+          </> : <p className="text-sm">Para liberar notas oficiais, complete os dados de emissão oficial e receba a aprovação de uma nota no teste da SEFAZ.</p>}
       </Caixa> : null}
     </> : null}
   </div>;
