@@ -67,6 +67,14 @@ function EstadoValor({ atual, salvo, obrigatorio = true }: { atual: string; salv
 }
 
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const modalidadesPedido: Partial<Record<string, string>> = {
+  delivery: "Entrega", retirada: "Retirada", dine_in: "Salão",
+};
+
+function normalizarBusca(valor: string) {
+  return valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR").replace(/#/g, "").trim();
+}
 
 async function requisitar(url = api, dados?: object): Promise<Resposta> {
   const r = await fetch(url, dados ? {
@@ -108,6 +116,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
   const [ambiente, setAmbiente] = useState<AmbienteNfce>(homologacaoLocal ? "homologacao" : "simulacao");
   const [cenario, setCenario] = useState<CenarioNfce>("autorizar");
   const [pedido, setPedido] = useState("");
+  const [buscaPedido, setBuscaPedido] = useState("");
   const [entrega, setEntrega] = useState(enderecoVazio);
   const [cpf, setCpf] = useState("");
   const [retiradaPresencial, setRetiradaPresencial] = useState(false);
@@ -130,6 +139,20 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
   }, [carregar]);
 
   const selecionado = painel?.pedidos.find(p => p.id === pedido);
+  const termosPedido = normalizarBusca(buscaPedido).split(/\s+/).filter(Boolean);
+  const pedidosEncontrados = (painel?.pedidos ?? []).filter(p => {
+    const texto = normalizarBusca([
+      String(p.numero ?? p.id), modalidadesPedido[p.modalidade] ?? "",
+      ...p.produtos.map(item => item.nome),
+    ].join(" "));
+    return termosPedido.every(termo => texto.includes(termo));
+  });
+  const selecionadoForaDaBusca = selecionado && !pedidosEncontrados.some(p => p.id === selecionado.id)
+    ? selecionado : undefined;
+  const rotuloPedido = (p: PedidoNfceResumo) =>
+    (p.produtos.map(item => item.nome).join(" + ") || "Produto não listado") +
+    " · #" + (p.numero ?? p.id) + " · " + moeda.format(p.totalCents / 100) +
+    (modalidadesPedido[p.modalidade] ? " · " + modalidadesPedido[p.modalidade] : "");
   const produtos = [...new Map((painel?.pedidos ?? []).flatMap(p => p.produtos).map(p => [p.codigo, p])).values()];
   const id = ambiente === "simulacao" ? painel?.pedidoFicticio : pedido;
   const urlNota = api + "?" + new URLSearchParams({ ambiente, pedido: id ?? "", cenario }).toString();
@@ -313,14 +336,31 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
               {cenariosNfce.map(c => <option value={c} key={c}>{rotuloCenario[c]}</option>)}
             </select>
           </label> : <>
+            <label className="grid gap-1 text-sm">
+              <span>Buscar pedido pelo produto ou número</span>
+              <input className={input} type="search" autoComplete="off" value={buscaPedido}
+                placeholder="Ex.: Macarronada ou 30" onChange={e => setBuscaPedido(e.target.value)} />
+            </label>
             <label className="grid gap-1 text-sm"><span>Pedido<Obrigatorio /></span>
               <select className={input} value={pedido} onChange={e => {
                 setPedido(e.target.value); setNota(undefined); setEntrega(enderecoVazio); setCpf(""); setRetiradaPresencial(false);
               }}>
                 <option value="">Selecione um pedido</option>
-                {painel.pedidos.map(p => <option key={p.id} value={p.id}>#{p.numero ?? p.id} · {moeda.format(p.totalCents / 100)}</option>)}
+                {selecionadoForaDaBusca ? <optgroup label="Pedido já selecionado">
+                  <option value={selecionadoForaDaBusca.id}>{rotuloPedido(selecionadoForaDaBusca)}</option>
+                </optgroup> : null}
+                {pedidosEncontrados.map(p => <option key={p.id} value={p.id}>{rotuloPedido(p)}</option>)}
               </select>
             </label>
+            {!pedidosEncontrados.length ? <p className="text-sm" role="status">
+              {termosPedido.length ? "Nenhum pedido encontrado. Tente outro produto ou número." : "Nenhum pedido disponível por aqui."}
+            </p> : null}
+            {selecionado ? <div className="grid gap-1 rounded-lg border border-[var(--border)] p-3 text-sm">
+              <strong>Pedido #{selecionado.numero ?? selecionado.id} · {moeda.format(selecionado.totalCents / 100)}{modalidadesPedido[selecionado.modalidade] ? " · " + modalidadesPedido[selecionado.modalidade] : ""}</strong>
+              {selecionado.produtos.length ? <ul className="list-disc pl-5">
+                {selecionado.produtos.map(item => <li key={item.codigo}>{item.nome}</li>)}
+              </ul> : null}
+            </div> : null}
             {selecionado?.produtos.some(p => p.precisaRegra) ? <p className="text-sm">
               Faltam códigos de nota para {selecionado.produtos.filter(p => p.precisaRegra).map(p => p.nome).join(", ")}.
             </p> : null}
