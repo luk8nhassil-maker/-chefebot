@@ -21,6 +21,11 @@ type Resposta = Partial<Painel> & { ok?: boolean; error?: string; nota?: NotaNfc
 const api = "/api/fiscal/nfce";
 const botao = "rounded-lg border border-[var(--border)] px-4 py-2 font-semibold hover:bg-[var(--background)] disabled:opacity-50";
 const input = "w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2";
+function campoFiscal(atual: string, salvo: string | undefined, necessario = true) {
+  const cor = salvo && atual === salvo ? "border-emerald-700" :
+    necessario && !atual.trim() ? "border-red-700" : "border-[var(--border)]";
+  return input.replace("border-[var(--border)]", cor);
+}
 const grid = "grid gap-3 sm:grid-cols-2";
 const tituloAmbiente = { simulacao: "Simulação", homologacao: "Homologação", producao: "Produção" };
 const rotuloCenario: Record<CenarioNfce, string> = {
@@ -54,19 +59,29 @@ function Obrigatorio({ quando = true }: { quando?: boolean }) {
 
 function SituacaoCampo({ estado, texto }: { estado: "salvo" | "pendente" | "novo"; texto?: string }) {
   return <span className={estado === "salvo"
-    ? "w-fit rounded-md border border-red-500/40 px-2 py-0.5 text-xs font-semibold text-red-700 dark:text-red-300"
-    : "w-fit rounded-md border border-amber-500/50 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300"}>
+    ? "w-fit text-sm font-semibold text-emerald-800 dark:text-emerald-300"
+    : estado === "pendente"
+      ? "w-fit rounded-md bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-900"
+      : "w-fit text-xs font-semibold text-[var(--foreground)]"}>
     {estado === "salvo" ? <span aria-hidden="true">✓ </span> : null}
     {texto ?? (estado === "salvo" ? "Salvo" : estado === "novo" ? "Alteração não salva" : "Pendente")}
   </span>;
 }
 function EstadoValor({ atual, salvo, obrigatorio = true }: { atual: string; salvo?: string; obrigatorio?: boolean }) {
   if (atual !== (salvo ?? "")) return <SituacaoCampo estado="novo" />;
-  if (salvo) return <SituacaoCampo estado="salvo" />;
+  if (salvo) return <span className="sr-only">Salvo</span>;
   return obrigatorio ? <SituacaoCampo estado="pendente" /> : null;
 }
 
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const modalidadesPedido: Partial<Record<string, string>> = {
+  delivery: "Entrega", retirada: "Retirada", dine_in: "Salão",
+};
+
+function normalizarBusca(valor: string) {
+  return valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR").replace(/#/g, "").trim();
+}
 
 async function requisitar(url = api, dados?: object): Promise<Resposta> {
   const r = await fetch(url, dados ? {
@@ -108,6 +123,9 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
   const [ambiente, setAmbiente] = useState<AmbienteNfce>(homologacaoLocal ? "homologacao" : "simulacao");
   const [cenario, setCenario] = useState<CenarioNfce>("autorizar");
   const [pedido, setPedido] = useState("");
+  const [buscaPedido, setBuscaPedido] = useState("");
+  const [trocandoPedido, setTrocandoPedido] = useState(false);
+  const [limitePedidos, setLimitePedidos] = useState(6);
   const [entrega, setEntrega] = useState(enderecoVazio);
   const [cpf, setCpf] = useState("");
   const [retiradaPresencial, setRetiradaPresencial] = useState(false);
@@ -130,12 +148,25 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
   }, [carregar]);
 
   const selecionado = painel?.pedidos.find(p => p.id === pedido);
+  const termosPedido = normalizarBusca(buscaPedido).split(/\s+/).filter(Boolean);
+  const pedidosEncontrados = (painel?.pedidos ?? []).filter(p => {
+    const texto = normalizarBusca([
+      String(p.numero ?? p.id), modalidadesPedido[p.modalidade] ?? "",
+      ...p.produtos.map(item => item.nome),
+    ].join(" "));
+    if (termosPedido.length === 1 && /^\d+$/.test(termosPedido[0])) return String(p.numero ?? p.id) === termosPedido[0];
+    return termosPedido.every(termo => texto.includes(termo));
+  });
+  const selecionarPedido = (id: string) => {
+    setPedido(id); setNota(undefined); setEntrega(enderecoVazio); setCpf("");
+    setRetiradaPresencial(false); setTrocandoPedido(false);
+  };
   const produtos = [...new Map((painel?.pedidos ?? []).flatMap(p => p.produtos).map(p => [p.codigo, p])).values()];
   const id = ambiente === "simulacao" ? painel?.pedidoFicticio : pedido;
   const urlNota = api + "?" + new URLSearchParams({ ambiente, pedido: id ?? "", cenario }).toString();
   const podeTransmitir = ambiente === "simulacao" || (painel?.transmissaoDisponivel &&
     (ambiente === "homologacao" ? !painel.faltas.homologacao.length : painel.ativa));
-  const podeEnviar = podeTransmitir && (ambiente === "simulacao" || !!selecionado) &&
+  const podeEnviar = podeTransmitir && (ambiente === "simulacao" || (!!selecionado && !trocandoPedido)) &&
     (selecionado?.modalidade !== "retirada" || retiradaPresencial || ambiente === "simulacao");
   const temArtefato = nota?.estado === "simulada" || nota?.estado === "autorizada";
   const regra = config.regras[produto] ?? regraVazia;
@@ -221,9 +252,9 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
       <form onSubmit={configurar} className="grid gap-4">
         <fieldset disabled={ocupado} className="grid gap-4">
           <Caixa titulo="1. Descrição da venda">
-            <p className="text-sm"><Obrigatorio /> Obrigatório para a etapa indicada. ✓ Salvo quer dizer que o dado foi guardado, não que a SEFAZ já aprovou. Você pode completar depois.</p>
+            <p className="text-sm"><Obrigatorio /> Obrigatório para a etapa indicada. Borda verde: dado salvo. Pendência em vermelho: falta preencher. Salvo não quer dizer aprovado pela SEFAZ. Você pode completar depois.</p>
             <label className="grid gap-1 text-sm"><span>O que aparece na nota (natureza da operação)<Obrigatorio /></span>
-              <input className={input} value={config.natureza} maxLength={60}
+              <input className={campoFiscal(config.natureza, painel.configuracao.natureza)} value={config.natureza} maxLength={60}
                 onChange={e => setConfig({ ...config, natureza: e.target.value })} />
               <span>Exemplo: Venda ao consumidor.</span>
               <EstadoValor atual={config.natureza} salvo={painel.configuracao.natureza} />
@@ -233,13 +264,13 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
             <div className={grid}>
               <label className="grid gap-1 text-sm"><span>Arquivo para assinar a nota (certificado A1)<Obrigatorio quando={!painel.segredosSalvos.a1} /></span>
                 <span>Escolha o arquivo .pfx ou .p12.</span>
-                <input className={input} type="file" name="a1" accept=".pfx,.p12" />
+                <input className={campoFiscal(painel.segredosSalvos.a1 ? "salvo" : "", painel.segredosSalvos.a1 ? "salvo" : undefined)} type="file" name="a1" accept=".pfx,.p12" />
                 {painel.segredosSalvos.a1
                   ? <><SituacaoCampo estado="salvo" texto="Certificado salvo" /><span>Envie outro arquivo só se quiser substituir o certificado.</span></>
                   : <SituacaoCampo estado="pendente" texto="Pendente · adicione o certificado" />}
               </label>
               <label className="grid gap-1 text-sm"><span>Senha do arquivo do certificado<Obrigatorio quando={!painel.segredosSalvos.a1} /></span>
-                <input className={input} name="senha" type="password" autoComplete="new-password" />
+                <input className={campoFiscal(painel.segredosSalvos.a1 ? "salvo" : "", painel.segredosSalvos.a1 ? "salvo" : undefined)} name="senha" type="password" autoComplete="new-password" />
                 <SituacaoCampo estado={painel.segredosSalvos.a1 ? "salvo" : "pendente"} texto={painel.segredosSalvos.a1 ? "Senha guardada" : "Pendente · informe a senha"} />
               </label>
             </div>
@@ -262,7 +293,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
                   ["cscId", "Identificador do código do QR (ID do CSC)", "Só é necessário com o QR versão 2."],
                 ] as const).map(([k, label, dica]) => <label key={k} className="grid gap-1 text-sm">
                   <span>{label}<Obrigatorio quando={k !== "cscId" || config.series[a].qrVersao === "2"} /></span>
-                  <input className={input} inputMode="numeric" value={config.series[a][k]} onChange={e => setConfig({
+                  <input className={campoFiscal(config.series[a][k], painel.configuracao.series[a][k], k !== "cscId" || config.series[a].qrVersao === "2")} inputMode="numeric" value={config.series[a][k]} onChange={e => setConfig({
                     ...config, series: { ...config.series, [a]: { ...config.series[a], [k]: e.target.value } },
                   })} />
                   <span>{dica}</span>
@@ -270,7 +301,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
                 </label>)}
                 <label className="grid gap-1 text-sm"><span>Código secreto do QR (CSC)<Obrigatorio quando={config.series[a].qrVersao === "2" && !painel.segredosSalvos[a]} /></span>
                   <span>Só é necessário com o QR versão 2.</span>
-                  <input className={input} type="password" name={"csc-" + a} autoComplete="new-password" />
+                  <input className={campoFiscal(painel.segredosSalvos[a] ? "salvo" : "", painel.segredosSalvos[a] ? "salvo" : undefined, config.series[a].qrVersao === "2")} type="password" name={"csc-" + a} autoComplete="new-password" />
                   {painel.segredosSalvos[a] ? <SituacaoCampo estado="salvo" texto="CSC salvo" />
                     : config.series[a].qrVersao === "2" ? <SituacaoCampo estado="pendente" texto="Pendente · adicione o código" /> : null}
                 </label>
@@ -289,7 +320,7 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
             {produto ? <div className={grid}>{camposRegra.map(([k]) => <div key={k} className="grid content-start gap-1 text-sm">
               <label className="grid gap-1">
               <span>{ajudaRegra[k].titulo}<Obrigatorio quando={k !== "cest"} /></span>
-              <input className={input} value={regra[k]} onChange={e => editarRegra(k, e.target.value)} />
+              <input className={campoFiscal(regra[k], painel.configuracao.regras[produto]?.[k], k !== "cest")} value={regra[k]} onChange={e => editarRegra(k, e.target.value)} />
               <span>{ajudaRegra[k].dica}</span>
               <EstadoValor atual={regra[k]} salvo={painel.configuracao.regras[produto]?.[k]} obrigatorio={k !== "cest"} />
               </label>
@@ -313,22 +344,47 @@ export default function PainelNfce({ homologacaoLocal }: { homologacaoLocal: boo
               {cenariosNfce.map(c => <option value={c} key={c}>{rotuloCenario[c]}</option>)}
             </select>
           </label> : <>
-            <label className="grid gap-1 text-sm"><span>Pedido<Obrigatorio /></span>
-              <select className={input} value={pedido} onChange={e => {
-                setPedido(e.target.value); setNota(undefined); setEntrega(enderecoVazio); setCpf(""); setRetiradaPresencial(false);
-              }}>
-                <option value="">Selecione um pedido</option>
-                {painel.pedidos.map(p => <option key={p.id} value={p.id}>#{p.numero ?? p.id} · {moeda.format(p.totalCents / 100)}</option>)}
-              </select>
-            </label>
-            {selecionado?.produtos.some(p => p.precisaRegra) ? <p className="text-sm">
+            {(!selecionado || trocandoPedido) ? <div className="grid gap-2" role="group" aria-label="Escolher pedido">
+              <p className="font-semibold">Escolha um pedido<Obrigatorio /></p>
+              <label className="grid gap-1 text-sm">
+                <span className="font-semibold">Buscar pedido pelo produto ou número</span>
+                <input className={input} type="search" autoComplete="off" value={buscaPedido}
+                  placeholder="Ex.: Macarronada ou 30" onChange={e => { setBuscaPedido(e.target.value); setLimitePedidos(6); }} />
+              </label>
+              {pedidosEncontrados.length ? <>
+                <p className="text-sm" role="status">{termosPedido.length ? "Pedidos encontrados" : "Pedidos disponíveis"}: {pedidosEncontrados.length}. Toque no pedido para escolher.</p>
+                <ul className="grid gap-2" aria-label="Resultados da busca de pedidos">
+                  {pedidosEncontrados.slice(0, limitePedidos).map(p => <li key={p.id}>
+                    <button type="button" onClick={() => selecionarPedido(p.id)}
+                      className="grid w-full min-w-0 gap-1 rounded-lg border border-[var(--border)] p-3 text-left hover:bg-[var(--background)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+                      <span className="break-words font-semibold">{p.produtos.map(item => item.nome).join(" · ") || "Produto não listado"}</span>
+                      <span className="text-sm">Pedido #{p.numero ?? p.id} · {moeda.format(p.totalCents / 100)}{modalidadesPedido[p.modalidade] ? " · " + modalidadesPedido[p.modalidade] : ""}</span>
+                    </button>
+                  </li>)}
+                </ul>
+                {pedidosEncontrados.length > limitePedidos ? <button type="button" className={botao}
+                  onClick={() => setLimitePedidos(n => n + 6)}>Mostrar mais pedidos</button> : null}
+              </> : <p className="text-sm" role="status">
+                {termosPedido.length ? "Nenhum pedido encontrado. Tente outro produto ou número." : "Nenhum pedido disponível por aqui."}
+              </p>}
+              {selecionado ? <button type="button" className={botao} onClick={() => setTrocandoPedido(false)}>Voltar ao pedido selecionado</button> : null}
+            </div> : <div className="grid min-w-0 gap-2 rounded-lg border border-[var(--border)] p-3 text-sm">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <strong>Pedido selecionado: #{selecionado.numero ?? selecionado.id} · {moeda.format(selecionado.totalCents / 100)}{modalidadesPedido[selecionado.modalidade] ? " · " + modalidadesPedido[selecionado.modalidade] : ""}</strong>
+                <button type="button" className={botao} onClick={() => { setTrocandoPedido(true); setBuscaPedido(""); setLimitePedidos(6); }}>Trocar pedido</button>
+              </div>
+              {selecionado.produtos.length ? <ul className="list-disc break-words pl-5">
+                {selecionado.produtos.map(item => <li key={item.codigo}>{item.nome}</li>)}
+              </ul> : null}
+            </div>}
+            {!trocandoPedido && selecionado?.produtos.some(p => p.precisaRegra) ? <p className="text-sm">
               Faltam códigos de nota para {selecionado.produtos.filter(p => p.precisaRegra).map(p => p.nome).join(", ")}.
             </p> : null}
-            {selecionado?.modalidade === "retirada" ? <label className="flex gap-2 text-sm">
+            {!trocandoPedido && selecionado?.modalidade === "retirada" ? <label className="flex gap-2 text-sm">
               <input type="checkbox" checked={retiradaPresencial} onChange={e => setRetiradaPresencial(e.target.checked)} />
               <span>Confirmo que a venda com retirada aconteceu presencialmente.<Obrigatorio /></span>
             </label> : null}
-            {selecionado?.modalidade === "delivery" ? <div className="grid gap-2">
+            {!trocandoPedido && selecionado?.modalidade === "delivery" ? <div className="grid gap-2">
               <p className="text-sm">Endereço no pedido: {selecionado.endereco || "indisponível"}</p>
               <label className="grid gap-1 text-sm"><span>CPF de quem recebe a entrega<Obrigatorio /></span>
                 <input className={input} value={cpf} onChange={e => setCpf(e.target.value)} inputMode="numeric" autoComplete="off" />
