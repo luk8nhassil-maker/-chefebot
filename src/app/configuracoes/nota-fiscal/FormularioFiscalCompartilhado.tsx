@@ -154,6 +154,13 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
     finally{setBusy(false);}
   };
 
+  const estiloCampo = (campo: CampoFiscal): CSSProperties => {
+    const atual = respostas[campo].trim();
+    const salvo = respostasSalvas[campo].trim();
+    if (salvo && atual === salvo) return { ...fieldStyle, borderColor: "#047857" };
+    if (!atual && exigidosNaNota.has(campo)) return { ...fieldStyle, borderColor: "#b91c1c" };
+    return fieldStyle;
+  };
   const preenchidos = CAMPOS_FORMULARIO_FISCAL.filter(k => respostas[k].length > 0).length;
 
   return (
@@ -164,7 +171,7 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
           <h1 style={{fontSize:"clamp(23px,5vw,30px)",fontWeight:900,margin:0}}>
             {modo === "dono" ? "Dados fiscais da pizzaria" : "Informações fiscais para a pizzaria"}
           </h1>
-          <p style={textMuted}>O asterisco vermelho marca o que é necessário para emitir. Você pode salvar e terminar depois. Salvar não emite nota.</p>
+          <p style={textMuted}>Asterisco: obrigatório para emitir. Borda verde: salvo. Vermelho: falta preencher. Você pode salvar e terminar depois.</p>
         </header>
         {modo === "dono" && <section aria-label="Compartilhar com contador" style={{border:"1px solid var(--border)",borderRadius:16,padding:18,background:"var(--surface)",display:"grid",gap:11}}>
           <strong style={{fontSize:16}}>Peça ajuda ao seu contador</strong>
@@ -201,20 +208,20 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
                 <span style={{fontSize:13,fontWeight:750}}>{campo.rotulo}{exigidosNaNota.has(campo.id) ? <>
                   <span className="ml-1 text-red-600 dark:text-red-400" aria-hidden="true">*</span><span className="sr-only"> (obrigatório para emitir)</span>
                 </> : null}</span>
-                {options[campo.id] ? <select value={respostas[campo.id]} onChange={e=>atualizar(campo.id,e.target.value)} style={fieldStyle}>
+                {options[campo.id] ? <select value={respostas[campo.id]} onChange={e=>atualizar(campo.id,e.target.value)} style={estiloCampo(campo.id)}>
                   {options[campo.id]?.map(([value,label])=><option key={value} value={value}>{label}</option>)}
                 </select> : campo.id === "orientacoesProdutos" || campo.id === "observacoes" ?
                   <textarea rows={campo.id === "orientacoesProdutos" ? 4 : 3} value={respostas[campo.id]} maxLength={campo.id === "orientacoesProdutos" ? 1200 : 800}
-                    onChange={e=>atualizar(campo.id,e.target.value)} placeholder={campo.dica || "Pode deixar em branco"} style={{...fieldStyle,resize:"vertical"}}/> :
+                    onChange={e=>atualizar(campo.id,e.target.value)} placeholder={campo.dica || "Pode deixar em branco"} style={{...estiloCampo(campo.id),resize:"vertical"}}/> :
                   <input value={respostas[campo.id]} onChange={e=>atualizar(campo.id,e.target.value)}
                     placeholder={campo.dica||"Pode deixar em branco"} maxLength={({cnpj:18,razaoSocial:150,nomeFantasia:150,inscricaoEstadual:20,cnaePrincipal:10,uf:2,municipio:100,codigoIBGE:7,cep:9,logradouro:150,numero:20,bairro:100} as Partial<Record<CampoFiscal,number>>)[campo.id] ?? 100}
-                    autoComplete="off" style={fieldStyle}/>}
+                    autoComplete="off" style={estiloCampo(campo.id)}/>}
                 {respostas[campo.id] !== respostasSalvas[campo.id] ?
-                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">Alteração não salva</span>
+                  <span className="text-xs font-semibold">Alteração não salva</span>
                   : respostasSalvas[campo.id] ?
-                  <span className="text-xs font-semibold text-red-700 dark:text-red-300"><span aria-hidden="true">✓ </span>Salvo</span>
+                  <span className="sr-only">Salvo</span>
                   : exigidosNaNota.has(campo.id) ?
-                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">Pendente</span> : null}
+                  <span className="w-fit rounded bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-900">Pendente</span> : null}
               </label>)}
             </section>)}
             <p style={{...textMuted,fontSize:12}}>Não cole senhas, certificado A1, CSC ou tokens. Os dados serão revisados antes de qualquer emissão.</p>
