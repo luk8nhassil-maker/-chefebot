@@ -8,29 +8,33 @@ type Modo = "dono" | "contador";
 type Dados = { respostas: RespostasFiscais; versao: number; atualizadoEm?: string; conviteAtivo?: boolean; importacaoDisponivel?: boolean };
 const grupos: { titulo: string; descricao: string; campos: { id: CampoFiscal; rotulo: string; dica?: string }[] }[] = [
   { titulo: "Dados da empresa", descricao: "Preencha apenas o que souber.", campos: [
-    { id: "cnpj", rotulo: "CNPJ que constará nas notas", dica: "Numérico ou alfanumérico" },
-    { id: "razaoSocial", rotulo: "Razão social" },
-    { id: "nomeFantasia", rotulo: "Nome fantasia (opcional)" },
-    { id: "inscricaoEstadual", rotulo: "Inscrição estadual", dica: "Número ou ISENTO, quando aplicável" },
+    { id: "cnpj", rotulo: "CNPJ que vai aparecer na nota", dica: "Para o emissor atual, informe os 14 números." },
+    { id: "razaoSocial", rotulo: "Nome oficial da empresa (razão social)" },
+    { id: "nomeFantasia", rotulo: "Nome da loja (nome fantasia)" },
+    { id: "inscricaoEstadual", rotulo: "Inscrição estadual", dica: "Número do cadastro da empresa na SEFAZ do Maranhão." },
     { id: "porteEmpresa", rotulo: "Porte da empresa" },
-    { id: "cnaePrincipal", rotulo: "CNAE principal", dica: "Ex.: 5611-2/01 (preenchimento pelo contador)" },
+    { id: "cnaePrincipal", rotulo: "Código da atividade principal (CNAE)", dica: "Consta no comprovante do CNPJ." },
   ] },
   { titulo: "Endereço fiscal do CNPJ", descricao: "Informe o endereço fiscal do CNPJ que aparecerá nas notas.", campos: [
-    { id: "uf", rotulo: "UF", dica: "Ex.: MA" },
+    { id: "uf", rotulo: "Estado (UF)", dica: "Ex.: MA" },
     { id: "municipio", rotulo: "Cidade" },
-    { id: "codigoIBGE", rotulo: "Código IBGE do município" },
+    { id: "codigoIBGE", rotulo: "Código da cidade (IBGE)" },
     { id: "cep", rotulo: "CEP" },
     { id: "logradouro", rotulo: "Rua / avenida" },
     { id: "numero", rotulo: "Número" },
     { id: "bairro", rotulo: "Bairro" },
   ] },
-  { titulo: "Informações para o contador", descricao: "Não informe valores ou impostos por suposição.", campos: [
-    { id: "regimeTributario", rotulo: "Regime tributário" },
-    { id: "credenciamentoNfce", rotulo: "Credenciamento para NFC-e" },
-    { id: "orientacoesProdutos", rotulo: "Regras fiscais dos produtos", dica: "NCM, CFOP, CST/CSOSN e orientações por produto. Não substitui a futura configuração item a item." },
+  { titulo: "Regime da empresa e informações extras", descricao: "Não informe valores ou impostos por suposição.", campos: [
+    { id: "regimeTributario", rotulo: "Como a empresa paga impostos (regime tributário)" },
+    { id: "credenciamentoNfce", rotulo: "A empresa já está habilitada na SEFAZ para emitir nota ao consumidor?" },
+    { id: "orientacoesProdutos", rotulo: "Anotações sobre os códigos dos produtos", dica: "Opcional. Para emitir, cadastre os códigos de cada produto na tela de Nota Fiscal." },
     { id: "observacoes", rotulo: "Observações" },
   ] },
 ];
+const exigidosNaNota = new Set<CampoFiscal>([
+  "cnpj", "razaoSocial", "inscricaoEstadual", "uf", "municipio", "codigoIBGE",
+  "cep", "logradouro", "numero", "bairro", "regimeTributario",
+]);
 const options: Partial<Record<CampoFiscal, [string,string][]>> = {
   porteEmpresa: [["", "Ainda não sei"], ["mei","MEI"], ["me","Microempresa (ME)"], ["epp","Empresa de pequeno porte (EPP)"], ["demais","Média, grande ou outro porte"], ["nao_informado","Não informado"]],
   regimeTributario: [["", "Ainda não sei"], ["simei","SIMEI (MEI)"], ["simples_nacional","Simples Nacional"], ["lucro_presumido","Lucro Presumido"], ["lucro_real","Lucro Real"], ["outro","Outro / regime especial"], ["nao_informado","Não informado"]],
@@ -48,6 +52,7 @@ const acaoStyle: CSSProperties = {padding:"12px 14px",borderRadius:10,border:"1p
 
 export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) {
   const [respostas, setRespostas] = useState<RespostasFiscais>({ ...VAZIO });
+  const [respostasSalvas, setRespostasSalvas] = useState<RespostasFiscais>({ ...VAZIO });
   const [versao, setVersao] = useState(0);
   const [loading, setLoading] = useState(true);
   const [pronto, setPronto] = useState(false);
@@ -102,6 +107,7 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
       }
       if (!live) return;
       setRespostas({ ...VAZIO, ...cadastro.respostas });
+      setRespostasSalvas({ ...VAZIO, ...cadastro.respostas });
       setVersao(cadastro.versao);
       setConviteAtivo(json.conviteAtivo === true);
       setPronto(true);
@@ -123,6 +129,7 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
       const json = await chamar("salvar", { versao, respostas }, token);
       setVersao(json.versao);
       setRespostas({ ...VAZIO, ...json.respostas });
+      setRespostasSalvas({ ...VAZIO, ...json.respostas });
       setInfo("Respostas salvas. Você pode continuar depois. Nenhuma nota foi emitida.");
     } catch(e) {setErro(e instanceof Error ? e.message : "Não foi possível salvar.");}
     finally {setBusy(false);}
@@ -157,7 +164,7 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
           <h1 style={{fontSize:"clamp(23px,5vw,30px)",fontWeight:900,margin:0}}>
             {modo === "dono" ? "Dados fiscais da pizzaria" : "Informações fiscais para a pizzaria"}
           </h1>
-          <p style={textMuted}>Preencha somente o que souber. Tudo pode ficar para depois. O salvamento não ativa notas fiscais.</p>
+          <p style={textMuted}>O asterisco vermelho marca o que é necessário para emitir. Você pode salvar e terminar depois. Salvar não emite nota.</p>
         </header>
         {modo === "dono" && <section aria-label="Compartilhar com contador" style={{border:"1px solid var(--border)",borderRadius:16,padding:18,background:"var(--surface)",display:"grid",gap:11}}>
           <strong style={{fontSize:16}}>Peça ajuda ao seu contador</strong>
@@ -191,7 +198,9 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
                 <p style={textMuted}>{grupo.descricao}</p>
               </div>
               {grupo.campos.map(campo => <label key={campo.id} style={{display:"grid",gap:6,minWidth:0}}>
-                <span style={{fontSize:13,fontWeight:750}}>{campo.rotulo}</span>
+                <span style={{fontSize:13,fontWeight:750}}>{campo.rotulo}{exigidosNaNota.has(campo.id) ? <>
+                  <span className="ml-1 text-red-600 dark:text-red-400" aria-hidden="true">*</span><span className="sr-only"> (obrigatório para emitir)</span>
+                </> : null}</span>
                 {options[campo.id] ? <select value={respostas[campo.id]} onChange={e=>atualizar(campo.id,e.target.value)} style={fieldStyle}>
                   {options[campo.id]?.map(([value,label])=><option key={value} value={value}>{label}</option>)}
                 </select> : campo.id === "orientacoesProdutos" || campo.id === "observacoes" ?
@@ -200,6 +209,12 @@ export default function FormularioFiscalCompartilhado({ modo }: { modo: Modo }) 
                   <input value={respostas[campo.id]} onChange={e=>atualizar(campo.id,e.target.value)}
                     placeholder={campo.dica||"Pode deixar em branco"} maxLength={({cnpj:18,razaoSocial:150,nomeFantasia:150,inscricaoEstadual:20,cnaePrincipal:10,uf:2,municipio:100,codigoIBGE:7,cep:9,logradouro:150,numero:20,bairro:100} as Partial<Record<CampoFiscal,number>>)[campo.id] ?? 100}
                     autoComplete="off" style={fieldStyle}/>}
+                {respostas[campo.id] !== respostasSalvas[campo.id] ?
+                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">Alteração não salva</span>
+                  : respostasSalvas[campo.id] ?
+                  <span className="text-xs font-semibold text-red-700 dark:text-red-300"><span aria-hidden="true">✓ </span>Salvo</span>
+                  : exigidosNaNota.has(campo.id) ?
+                  <span className="text-xs font-semibold text-amber-800 dark:text-amber-300">Pendente</span> : null}
               </label>)}
             </section>)}
             <p style={{...textMuted,fontSize:12}}>Não cole senhas, certificado A1, CSC ou tokens. Os dados serão revisados antes de qualquer emissão.</p>
