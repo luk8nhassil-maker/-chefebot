@@ -1553,20 +1553,30 @@ describe("/cardapio — aviso discreto de privacidade", () => {
 
 // Protege a entrada de Delivery: não renderiza formulário junto com o seletor.
 describe("endereço em card isolado", () => {
-  test("ao escolher Delivery, mantém somente Voltar e as duas ações de endereço", () => {
+  test("ao escolher Delivery, mantém somente Voltar e a ação de localização", () => {
     expect(fonte).toContain('const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";');
     expect(fonte).toContain('{screen !== "sc-start" && !enderecoIsolado && (');
     expect(fonte).toContain('onClick={selecionarDelivery}');
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
     const escolha = fonte.split('{!enderecoAberto ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
-    expect(escolha.match(/<button /g)).toHaveLength(2);
+    expect(escolha.match(/<button /g)).toHaveLength(1);
     expect(escolha).toContain('Usar minha localização');
-    expect(escolha).toContain('Digitar endereço');
+    expect(escolha).not.toContain('Digitar endereço');
+    expect(escolha).toContain('Mapa: © OpenStreetMap');
     expect(escolha).not.toContain('Buscar bairro');
     expect(escolha).not.toContain('Continuar para pagamento');
   });
+  test("GPS incerto abre o formulário com o bairro manual; GPS seguro fixa o bairro", () => {
+    const gps = fonte.split('function buscarLocalizacao()')[1]?.split('const bairroErro')[0] ?? '';
+    expect(gps).toContain('setBairroGpsConfirmado(false)');
+    expect(gps).toContain('abrirManual("gps_impreciso"');
+    expect(gps).toContain('abrirManual("sem_sugestao"');
+    expect(gps).toContain('setBairroGpsConfirmado(true)');
+    expect(fonte).toContain('{bairroGpsConfirmado && bairroSelecionado ? (');
+    expect(fonte).toContain('medirLocalizacao("avancou_pagamento")');
+  });
   test("Voltar preserva o endereço, e confirmar mantém o checkout existente", () => {
-    const voltar = fonte.split('function voltarEndereco()')[1]?.split('function editarEnderecoManual()')[0] ?? '';
+    const voltar = fonte.split('function voltarEndereco()')[1]?.split('function buscarLocalizacao()')[0] ?? '';
     expect(voltar).toContain('if (enderecoAberto) setEnderecoAberto(false);');
     expect(voltar).toContain('else setDelType(null);');
     expect(voltar).not.toMatch(/setRua\(|setBairroIdx\(/);
