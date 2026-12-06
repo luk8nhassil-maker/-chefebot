@@ -194,8 +194,8 @@ describe("/cardapio (PublicCardapio) — correção: CTA da sacola (.delivery-ct
     expect(fonte).toContain('onClick={() => go("sc-start")}>+ Adicionar mais</button>');
   });
 
-  test("[10] dock flutuante da Entrega só renderiza quando a busca de bairro não está ativa no mobile (some por completo, não só opacity)", () => {
-    expect(fonte).toMatch(/cartCount > 0 && screen === "sc-delivery" && !bairroSearchActive && \(\s*<div className="delivery-cta-bar">/);
+  test("[10] dock de recebimento não renderiza no endereço isolado nem com busca aberta", () => {
+    expect(fonte).toMatch(/cartCount > 0 && screen === "sc-delivery" && !enderecoIsolado && !bairroSearchActive && \(\s*<div className="delivery-cta-bar">/);
   });
 });
 
@@ -263,8 +263,8 @@ describe("/cardapio (PublicCardapio) — busca de bairro ativa esconde o dock da
     expect(fonte).not.toMatch(/screen === "sc-pay" && !bairroSearchActive/);
   });
 
-  test("dock flutuante da Entrega some por completo (deixa de renderizar) enquanto bairroSearchActive — nunca só opacity", () => {
-    expect(fonte).toMatch(/cartCount > 0 && screen === "sc-delivery" && !bairroSearchActive && \(\s*<div className="delivery-cta-bar">/);
+  test("dock não fica sobre o card de endereço nem sobre a busca de bairro", () => {
+    expect(fonte).toMatch(/cartCount > 0 && screen === "sc-delivery" && !enderecoIsolado && !bairroSearchActive && \(\s*<div className="delivery-cta-bar">/);
   });
 });
 
@@ -1323,7 +1323,7 @@ describe("/cardapio (PublicCardapio) — acessibilidade por teclado dos cartões
   });
 
   test("cartões de entrega (delivery/retirada/consumo local) ganham Enter/Espaço sem duplicar a lógica de seleção", () => {
-    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("delivery"); if (erroEntrega) setErroEntrega(""); } }}');
+    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); selecionarDelivery(); } }}');
     expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("retirada"); setBairroIdx(""); setErroEntrega(""); } }}');
     expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("dine_in"); setBairroIdx(""); setErroEntrega(""); } }}');
   });
@@ -1547,5 +1547,30 @@ describe("/cardapio — aviso discreto de privacidade", () => {
     expect(fonte).toContain(">Privacidade</a>");
     expect(fonte).toContain('fetch("/api/comportamento", { method: "DELETE" })');
     expect(fonte).toContain("/api/cardapio-whatsapp-session?t=");
+  });
+});
+
+
+// Protege a entrada de Delivery: não renderiza formulário junto com o seletor.
+describe("endereço em card isolado", () => {
+  test("ao escolher Delivery, mantém somente Voltar e as duas ações de endereço", () => {
+    expect(fonte).toContain('const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";');
+    expect(fonte).toContain('{screen !== "sc-start" && !enderecoIsolado && (');
+    expect(fonte).toContain('onClick={selecionarDelivery}');
+    expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
+    const escolha = fonte.split('{!enderecoAberto ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
+    expect(escolha.match(/<button /g)).toHaveLength(2);
+    expect(escolha).toContain('Usar minha localização');
+    expect(escolha).toContain('Digitar endereço');
+    expect(escolha).not.toContain('Buscar bairro');
+    expect(escolha).not.toContain('Continuar para pagamento');
+  });
+  test("Voltar preserva o endereço, e confirmar mantém o checkout existente", () => {
+    const voltar = fonte.split('function voltarEndereco()')[1]?.split('function editarEnderecoManual()')[0] ?? '';
+    expect(voltar).toContain('if (enderecoAberto) setEnderecoAberto(false);');
+    expect(voltar).toContain('else setDelType(null);');
+    expect(voltar).not.toMatch(/setRua\(|setBairroIdx\(/);
+    expect(fonte).toContain('onClick={continueToPayment}>Confirmar endereço</button>');
+    expect(fonte).toContain('if (d.delType === "delivery" && (d.enderecoAberto === true || d.screen === "sc-pay")) setEnderecoAberto(true);');
   });
 });

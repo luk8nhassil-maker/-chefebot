@@ -1344,15 +1344,14 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [gpsNota, setGpsNota] = useState("");
   const [gpsEmBusca, setGpsEmBusca] = useState(false);
   const [gpsManual, setGpsManual] = useState(false);
-  const enderecoCardRef = useRef<HTMLDivElement>(null);
-  const [gpsUsada, setGpsUsada] = useState<{bairro:string; rua:string} | null>(null);
+  const [enderecoAberto, setEnderecoAberto] = useState(false);
+  const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";
   const gpsPedido = useRef({ id: 0 });
   useEffect(() => {
     if (screen !== "sc-delivery" || delType !== "delivery") return;
     const c = new AbortController();
     const pedido = gpsPedido.current;
     const tempo = setTimeout(() => { c.abort(); setGpsDisponivel(false); }, 5000);
-    if (matchMedia("(max-width: 600px)").matches) enderecoCardRef.current?.scrollIntoView({ block: "nearest" });
     void fetch("/api/localizacao-endereco", { credentials: "omit", cache: "no-store", signal: c.signal })
       .then(r => { if (!c.signal.aborted) setGpsDisponivel(r.ok); })
       .catch(() => { if (!c.signal.aborted) setGpsDisponivel(false); })
@@ -1531,6 +1530,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           if (Array.isArray(d.cart) && d.cart.length > 0) {
             setCart(d.cart);
             if (d.delType) setDelType(d.delType);
+            if (d.delType === "delivery" && (d.enderecoAberto === true || d.screen === "sc-pay")) setEnderecoAberto(true);
             if (d.bairroIdx) setBairroIdx(d.bairroIdx);
             if (d.rua) setRua(d.rua);
             if (d.numero) setNumero(d.numero);
@@ -1606,7 +1606,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     ro.observe(el);
     medir();
     return () => ro.disconnect();
-  }, [screen]);
+  }, [screen, enderecoIsolado]);
 
   // Ao focar "Buscar bairro": abre a lista (comportamento já existente) e
   // sobe o campo pro topo útil da tela — o pequeno atraso deixa a animação
@@ -1623,10 +1623,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     if (screen === "sc-done") return;
     if (cart.length === 0) { try { sessionStorage.removeItem("cf_draft"); } catch {}; return; }
     try {
-      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan }));
+      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan }));
     } catch {}
 
-  }, [hydrated, cart, screen, delType, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan]);
+  }, [hydrated, cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan]);
 
   useEffect(() => {
     if (!restoredDraft) return;
@@ -2414,24 +2414,35 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const numeroOk = numero.trim().length > 0;
   const delOk = delType === "retirada" || delType === "dine_in" || (delType === "delivery" && bairroIdx !== "" && ruaOk && numeroOk);
   const enderecoErroAtivo = delType === "delivery" && !!erroEntrega;
-  const gpsComSugestao = gpsUsada && gpsUsada.bairro === bairroSelecionado?.name &&
-    (!gpsUsada.rua || gpsUsada.rua === rua.trim()) ? gpsUsada : null;
-  const gpsAtivo = Boolean(gpsComSugestao);
-  function editarEnderecoManual(focar = true) {
+  function selecionarDelivery() {
+    setEnderecoAberto(false);
+    setDelType("delivery");
+    setErroEntrega("");
+    window.scrollTo(0, 0);
+  }
+  function voltarEndereco() {
     gpsPedido.current.id++;
     setGpsEmBusca(false);
-    setGpsManual(true);
-    if (focar) bairroInputRef.current?.focus();
+    setGpsNota("");
+    setGpsManual(false);
+    setBairroDropdownOpen(false);
+    setRuaDropdownOpen(false);
+    setErroEntrega("");
+    if (enderecoAberto) setEnderecoAberto(false);
+    else setDelType(null);
+    window.scrollTo(0, 0);
   }
-  function cancelarBuscaAoDigitar() {
-    if (!gpsEmBusca) return;
-    editarEnderecoManual(false);
-    setGpsNota("O endereço digitado foi mantido.");
+  function editarEnderecoManual() {
+    gpsPedido.current.id++;
+    setGpsEmBusca(false);
+    setGpsNota("");
+    setEnderecoAberto(true);
+    window.scrollTo(0, 0);
   }
   function buscarLocalizacao() {
     if (!gpsDisponivel || gpsEmBusca || delType !== "delivery") return;
     const tentativa = ++gpsPedido.current.id;
-    setGpsUsada(null); setGpsManual(false); setGpsEmBusca(true);
+    setGpsManual(false); setGpsEmBusca(true);
     const semGPS = (erro?: GeolocationPositionError) => {
       if (gpsPedido.current.id !== tentativa) return;
       setGpsEmBusca(false); setGpsManual(true);
@@ -2454,7 +2465,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         if (ajuste) {
           setBairroIdx(ajuste.indice);
           if (ajuste.preencherRua) setRua(ajuste.preencherRua);
-          setGpsUsada(ajuste.sugestao);
+          setEnderecoAberto(true);
+          window.scrollTo(0, 0);
           setGpsNota(ajuste.sugestao.rua ? "Confira a rua e o bairro. Depois, informe o número." : "Bairro encontrado. Digite a rua e o número.");
           setErroEntrega("");
         } else {
@@ -2647,7 +2659,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       }
     } catch { /* Storage indisponível não interfere no checkout sem prêmio. */ }
     if (cartEsgotado) { showToast("Um item do seu pedido ficou esgotado. Remova para continuar."); return; }
-    if (delType === "delivery" && !delOk) { setErroEntrega(getEnderecoErro()); go("sc-delivery"); return; }
+    if (delType === "delivery" && !delOk) { setEnderecoAberto(true); setErroEntrega(getEnderecoErro()); go("sc-delivery"); return; }
     let hasError = false;
     if (!nome.trim()) { setErroNome("Me diz seu nome pra gente identificar o pedido."); setEditandoIdentidade(true); nomeRef.current?.focus(); hasError = true; }
     else { setErroNome(""); }
@@ -2710,7 +2722,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       if (data.ok) { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" }); showToast("Sem conexão. Tente de novo."); } finally { setSending(false); }
   }
-  function resetAll() { conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); setLastAddedKind(null); setUpsellBebidaIgnorado(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
+  function resetAll() { conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); setLastAddedKind(null); setUpsellBebidaIgnorado(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
 
   const stepMap: Record<string, number> = { "sc-start": 0, "sc-build": 0, "sc-border": 0, "sc-addons": 0, "sc-list": 0, "sc-novidades": 0, "sc-suco-leite": 0, "sc-macarronada-size": 0, "sc-macarronada-addon": 0, "sc-promo": 0, "sc-another": 1, "sc-cart": 1, "sc-delivery": 2, "sc-pay": 3, "sc-done": 3 };
   const stepIdx = stepMap[screen] ?? 0;
@@ -2749,8 +2761,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     <>
       <style>{CSS}</style>
       <LayoutDebugPanel />
-      <div className={`wrap ${screen === "sc-start" ? "wrap-start" : ""}`} style={{ "--steps-h": `${stepsHeight}px` } as CSSProperties}>
-        {screen !== "sc-start" && (
+      <div className={`wrap ${screen === "sc-start" ? "wrap-start" : ""} ${enderecoIsolado ? "wrap-endereco-isolado" : ""}`} style={{ "--steps-h": enderecoIsolado ? "0px" : `${stepsHeight}px` } as CSSProperties}>
+        {screen !== "sc-start" && !enderecoIsolado && (
           <div className="steps" ref={stepsRef}>
             {STEPS.map((s, i) => (
               <span key={s} style={{ display: "contents" }}>
@@ -3227,35 +3239,27 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             </section>
           )}
           {screen === "sc-delivery" && (
-            <section className="screen active delivery-screen">
+            <section className={`screen active delivery-screen ${enderecoIsolado ? "delivery-screen--isolado" : ""}`}>
+              {!enderecoIsolado ? <>
               <TopBack onClick={() => go("sc-cart")} title="Entrega" />
               <div className="screen-head"><h2>Como prefere receber?</h2></div>
-              <div className={`opt ${delType === "delivery" ? "sel" : ""}`} onClick={() => { setDelType("delivery"); if (erroEntrega) setErroEntrega(""); }} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("delivery"); if (erroEntrega) setErroEntrega(""); } }}><div className="opt-emoji"><Bike size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Entrega (delivery)</div><div className="opt-desc">Levamos até você</div></div><div className="opt-check" /></div>
+              <div className={`opt ${delType === "delivery" ? "sel" : ""}`} onClick={selecionarDelivery} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); selecionarDelivery(); } }}><div className="opt-emoji"><Bike size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Entrega (delivery)</div><div className="opt-desc">Levamos até você</div></div><div className="opt-check" /></div>
               <div className={`opt ${delType === "retirada" ? "sel" : ""}`} onClick={() => { setDelType("retirada"); setBairroIdx(""); setErroEntrega(""); }} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("retirada"); setBairroIdx(""); setErroEntrega(""); } }}><div className="opt-emoji"><Store size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Buscar na loja</div><div className="opt-desc">Sem taxa de entrega</div></div><div className="opt-check" /></div>
               <div className={`opt ${delType === "dine_in" ? "sel" : ""}`} onClick={() => { setDelType("dine_in"); setBairroIdx(""); setErroEntrega(""); }} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("dine_in"); setBairroIdx(""); setErroEntrega(""); } }}><div className="opt-emoji"><UtensilsCrossed size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Consumo no local</div><div className="opt-desc">Comer aqui na pizzaria</div></div><div className="opt-check" /></div>
-              {delType === "delivery" && (
-                <div>
-                  <div className="section-label">Endereço</div>
-                  <div ref={enderecoCardRef} className="checkout-localizacao">
-                    {gpsDisponivel === false || gpsManual || gpsAtivo ? (
-                      <>
-                        {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
-                        <button type="button" className={gpsAtivo ? "checkout-localizacao__manual" : "btn checkout-localizacao__acao"} onClick={() => editarEnderecoManual()}>
-                          {gpsAtivo ? "Editar endereço" : "Digitar endereço"}
-                        </button>
-                        {gpsDisponivel && !gpsAtivo && <button type="button" className="checkout-localizacao__manual" onClick={buscarLocalizacao}>Tentar minha localização de novo</button>}
-                      </>
-                    ) : (
-                      <>
-                        <p className="checkout-localizacao__nota">Use o GPS pra preencher sua rua e bairro.</p>
-                        <button type="button" className="btn checkout-localizacao__acao" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
-                          <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : "Usar minha localização"}
-                        </button>
-                        <button type="button" className="checkout-localizacao__manual" onClick={() => editarEnderecoManual()}>Digitar endereço</button>
-                      </>
-                    )}
-                    {gpsDisponivel && <small className="checkout-localizacao__credito">Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>}
+              </> : <>
+                <button type="button" className="checkout-endereco-voltar" onClick={voltarEndereco} aria-label="Voltar"><ChevronRight size={21} aria-hidden="true" /></button>
+                {!enderecoAberto ? (
+                  <div className="checkout-localizacao" aria-label="Escolher endereço de entrega">
+                    {gpsNota && <p className="checkout-localizacao__nota" role="status">{gpsNota}</p>}
+                    <button type="button" className={gpsManual || gpsDisponivel === false ? "checkout-localizacao__manual" : "btn checkout-localizacao__acao"} disabled={gpsEmBusca || gpsDisponivel !== true} onClick={buscarLocalizacao}>
+                      <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : "Usar minha localização"}
+                    </button>
+                    <button type="button" className={gpsManual || gpsDisponivel === false ? "btn checkout-localizacao__acao" : "checkout-localizacao__manual"} onClick={editarEnderecoManual}>Digitar endereço</button>
                   </div>
+                ) : (
+                  <div className="checkout-localizacao checkout-localizacao--formulario" aria-label="Endereço de entrega">
+                    <h2>Endereço de entrega</h2>
+                    {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
                   <div className="field">
                     <label>Bairro</label>
@@ -3283,7 +3287,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         style={bairroErro ? enderecoErroStyle : undefined}
                         value={bairroDropdownOpen ? bairroQuery : (bairroSelecionado ? `${bairroSelecionado.name} · ${money(bairroSelecionado.fee)}` : "")}
                         onFocus={handleBairroFocus}
-                        onChange={(e) => { cancelarBuscaAoDigitar(); setBairroQuery(e.target.value); if (erroEntrega) setErroEntrega(""); }}
+                        onChange={(e) => { setBairroQuery(e.target.value); if (erroEntrega) setErroEntrega(""); }}
                       />
                       {bairroDropdownOpen && (
                         // Área de resultados nunca escondida pelo teclado:
@@ -3300,7 +3304,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                           {bairrosFiltrados.length === 0 ? (
                             <div className="combo-empty">Nenhum bairro encontrado.<br />Confira o nome e tente novamente.</div>
                           ) : bairrosFiltrados.map((b) => (
-                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); cancelarBuscaAoDigitar(); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{b.name}</span>
                               <span className="combo-opt-fee">{money(b.fee)}</span>
                             </div>
@@ -3321,7 +3325,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         aria-haspopup="listbox"
                         aria-controls="rua-combo-list"
                         value={rua}
-                        onChange={(e) => { cancelarBuscaAoDigitar(); setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
+                        onChange={(e) => { setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
                         onFocus={() => setRuaDropdownOpen(true)}
                         placeholder="Rua das Flores"
                         style={ruaErro ? enderecoErroStyle : undefined}
@@ -3329,7 +3333,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       {ruaDropdownOpen && ruaSugestoes.length > 0 && (
                         <div className="combo-dropdown" id="rua-combo-list" role="listbox">
                           {ruaSugestoes.map((r) => (
-                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setRua(r); setRuaDropdownOpen(false); cancelarBuscaAoDigitar(); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setRua(r); setRuaDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{r}</span>
                             </div>
                           ))}
@@ -3347,9 +3351,13 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     {numeroErro && <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>Preencha o n?mero</div>}
                   </div>
                   <div className="field"><label>Referencia (opcional)</label><input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Perto do mercado" /></div>
-                </div>
-              )}
-              <div className="checkout-summary">{cartCount} {cartCount === 1 ? "item" : "itens"} · {money(finalTotal)}</div>
+                    {bairroSelecionado && <div className="checkout-summary">Entrega: {money(bairroSelecionado.fee)} · Total: {money(finalTotal)}</div>}
+                    <button type="button" className="btn checkout-localizacao__acao" onClick={continueToPayment}>Confirmar endereço</button>
+                    <small className="checkout-localizacao__credito">Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
+                  </div>
+                )}
+              </>}
+              {!enderecoIsolado && <div className="checkout-summary">{cartCount} {cartCount === 1 ? "item" : "itens"} · {money(finalTotal)}</div>}
             </section>
           )}
           {screen === "sc-pay" && (
@@ -3563,9 +3571,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             />
           )}
         </main>
-        <div style={{ padding: "4px 0 12px", textAlign: "center", fontSize: 11, color: "var(--text-secondary)" }}>
+        {!enderecoIsolado && <div style={{ padding: "4px 0 12px", textAlign: "center", fontSize: 11, color: "var(--text-secondary)" }}>
           <a href="/privacidade" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>Privacidade</a>
-        </div>
+        </div>}
       </div>
       {cartCount > 0 && screen === "sc-cart" && (
         <div className={`delivery-cta-bar ${showBottomNav ? "stacked" : ""}`}>
@@ -3590,7 +3598,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           (não renderiza, nunca só opacity) até a busca encerrar (seleção ou
           blur pra fora do combo). Só nessa tela: Sacola/Pagamento não têm
           esse problema e continuam com o dock sempre visível. */}
-      {cartCount > 0 && screen === "sc-delivery" && !bairroSearchActive && (
+      {cartCount > 0 && screen === "sc-delivery" && !enderecoIsolado && !bairroSearchActive && (
         <div className="delivery-cta-bar">
           <div className="delivery-cta-inner">
             <div className="delivery-cta-info">
@@ -4082,6 +4090,15 @@ main{width:100%;padding:6px 20px 20px}
 .field input,.field select{width:100%;background:var(--surface);border:1px solid var(--line-strong);border-radius:13px;padding:14px;color:var(--text);font-family:var(--font-ui);font-size:15.5px;transition:.16s;font-weight:400}
 .field input:focus,.field select:focus{outline:none;border-color:var(--brand)}
 .delivery-screen{padding-bottom:132px}
+.wrap.wrap-endereco-isolado{padding-top:0}
+.delivery-screen--isolado{padding:14px 0 28px}
+.checkout-endereco-voltar{display:grid;place-items:center;width:44px;height:44px;padding:0;margin:0 0 18px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);color:var(--text);cursor:pointer}
+.checkout-endereco-voltar svg{transform:rotate(180deg)}
+.checkout-endereco-voltar:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.delivery-screen--isolado .checkout-localizacao{max-width:460px;margin:0 auto;border-radius:22px;padding:16px;box-shadow:0 5px 18px #211b101d}
+.checkout-localizacao--formulario h2{margin:0 0 9px;font-size:22px}
+.checkout-localizacao__manual svg{vertical-align:middle;margin-right:6px}
+.checkout-localizacao__manual:disabled{opacity:.6}
 .checkout-localizacao{display:grid;gap:6px;margin:0 0 16px;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);scroll-margin-block-start:78px}
 .checkout-localizacao__nota{margin:0 0 2px;font-size:14px;color:var(--text);line-height:1.45}
 .checkout-localizacao .checkout-localizacao__acao{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:#f4ca4e;color:#2b220b;font-size:15px;font-weight:750}
