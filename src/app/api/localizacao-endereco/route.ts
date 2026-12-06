@@ -1,0 +1,51 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getMENUDinamico } from '@/lib/menu.server';
+import { inferAddress } from '@/lib/delivery-local-fixtures/geo.mjs';
+import mapa from '@/lib/delivery-local-fixtures/mapa-teste.json';
+
+const headers={'Cache-Control':'no-store'};
+const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers});
+const enabled=()=>process.env.CHEFEBOT_ENDERECO_GPS === '1';
+export function GET() {
+  return reply({status:enabled()?'disponivel':'indisponivel'},enabled()?200:404);
+}
+function lerPonto(raw: {lat?:unknown;lon?:unknown}|null) {
+  const lat=raw?.lat, lon=raw?.lon;
+  return typeof lat==='number' && typeof lon==='number' &&
+    Number.isFinite(lat) && Number.isFinite(lon) &&
+    lat>=-4.30 && lat<=-4.15 && lon>=-44.55 && lon<=-44.36 ? {lat,lon} : null;
+}
+export async function POST(req:NextRequest) {
+  if (!enabled()) return reply({status:'indisponivel'},404);
+  const origin=req.headers.get('origin') ?? '';
+  const host=req.headers.get('host') ?? '';
+  const oficial=host==='chefedapizza.com.br' || host==='www.chefedapizza.com.br';
+  const local=process.env.NODE_ENV!=='production' && /^(?:localhost|127\.0\.0\.1):\d+$/.test(host);
+  if (!((oficial && origin==='https://'+host) || (local && origin==='http://'+host)) ||
+      !req.headers.get('content-type')?.startsWith('application/json')) return reply({status:'indisponivel'},403);
+  try {
+    const reader=req.body?.getReader();
+    if (!reader) return reply({status:'invalido'},400);
+    const decoder=new TextDecoder();
+    let bytes=0, text='';
+    while(true) {
+      const {done,value}=await reader.read();
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>256){void reader.cancel().catch(()=>{});return reply({status:'invalido'},413);}
+      text+=decoder.decode(value,{stream:true});
+    }
+    const raw=JSON.parse(text+decoder.decode()) as {lat?:unknown;lon?:unknown;accuracy?:unknown}|null;
+    const p=lerPonto(raw);
+    if(!p||typeof raw?.accuracy!=='number'||!Number.isFinite(raw.accuracy)||raw.accuracy<=0||raw.accuracy>35)
+      return reply({status:'manual'});
+    const menu=await getMENUDinamico();
+    const distritos=new Set(menu.neighborhoods.filter(x=>Number.isFinite(x.fee)&&x.fee>=0).map(x=>x.name));
+    const found=inferAddress({...p,accuracy:raw.accuracy},mapa,mapa.areas,(name:string)=>distritos.has(name));
+    if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district))
+      return reply({status:'manual'});
+    return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:mapa.revision});
+  } catch (err) {
+    return reply({status:'manual'},err instanceof SyntaxError?400:503);
+  }
+}

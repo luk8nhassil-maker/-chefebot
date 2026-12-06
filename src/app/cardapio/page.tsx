@@ -1339,6 +1339,22 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [sucoPendente, setSucoPendente] = useState<{ name: string; price: number } | null>(null);
   const [delType, setDelType] = useState<"delivery" | "retirada" | "dine_in" | null>(null);
   const [bairroIdx, setBairroIdx] = useState<string>("");
+  const [gpsDisponivel, setGpsDisponivel] = useState(false);
+  const [gpsNota, setGpsNota] = useState("");
+  const [gpsEmBusca, setGpsEmBusca] = useState(false);
+  const [gpsSugestao, setGpsSugestao] = useState<{bairro:string; rua:string} | null>(null);
+  const [gpsUsada, setGpsUsada] = useState<{bairro:string; rua:string} | null>(null);
+  const gpsPedido = useRef(0);
+  useEffect(() => {
+    if (screen !== "sc-delivery" || delType !== "delivery") return;
+    const c = new AbortController();
+    setGpsDisponivel(false);
+    void fetch("/api/localizacao-endereco", { credentials: "omit", cache: "no-store", signal: c.signal })
+      .then(r => { if (!c.signal.aborted) setGpsDisponivel(r.ok); })
+      .catch(() => {});
+    return () => { c.abort(); gpsPedido.current++; setGpsEmBusca(false); setGpsNota(""); setGpsSugestao(null); };
+  }, [screen, delType]);
+
   // Combobox pesquisável de bairro (objetivo 7): `bairroQuery` é o texto
   // digitado/exibido no campo, `bairroDropdownOpen` controla a lista. A
   // regra de negócio não muda — `bairroIdx` continua sendo a única fonte de
@@ -2393,6 +2409,57 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const numeroOk = numero.trim().length > 0;
   const delOk = delType === "retirada" || delType === "dine_in" || (delType === "delivery" && bairroIdx !== "" && ruaOk && numeroOk);
   const enderecoErroAtivo = delType === "delivery" && !!erroEntrega;
+  const gpsComSugestao = gpsUsada && gpsUsada.bairro === bairroSelecionado?.name &&
+    (!gpsUsada.rua || gpsUsada.rua === rua.trim()) ? gpsUsada : null;
+  const gpsAtivo = Boolean(gpsComSugestao);
+  function aplicarSugestaoGPS() {
+    if (!gpsSugestao) return;
+    const i = menu.neighborhoods.findIndex(x => x.name === gpsSugestao.bairro);
+    if (i < 0) return;
+    // Só aplica ao tocar neste botão; se já tiver algo digitado, não sobrescreve.
+    if ((bairroSelecionado && bairroSelecionado.name !== gpsSugestao.bairro) ||
+      (rua.trim() && gpsSugestao.rua && rua.trim() !== gpsSugestao.rua)) return;
+    setBairroIdx(String(i));
+    if (!rua.trim() && gpsSugestao.rua) setRua(gpsSugestao.rua);
+    setGpsUsada(gpsSugestao);
+    setGpsSugestao(null);
+    setErroEntrega("");
+  }
+  function buscarLocalizacao() {
+    if (!gpsDisponivel || gpsEmBusca || delType !== "delivery") return;
+    const tentativa = ++gpsPedido.current;
+    setGpsUsada(null); setGpsSugestao(null); setGpsEmBusca(true);
+    const semGPS = (erro?: GeolocationPositionError) => {
+      if (gpsPedido.current !== tentativa) return;
+      setGpsEmBusca(false);
+      setGpsNota("Não encontramos sua localização. Você pode continuar com o endereço digitado.");
+    };
+    if (!navigator.geolocation) return semGPS();
+    setGpsNota("Buscando localização…");
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      if (gpsPedido.current !== tentativa) return;
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy <= 0 || coords.accuracy > 35) return semGPS();
+      try {
+        const r = await fetch("/api/localizacao-endereco", {
+          method: "POST", credentials: "omit", headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy }), signal: AbortSignal.timeout?.(5000),
+        });
+        const q = r.ok ? await r.json() : null;
+        if (gpsPedido.current !== tentativa) return;
+        if (q?.bairro && (q.status === "endereco" || q.status === "bairro")) {
+          setGpsSugestao({bairro:q.bairro,rua:q.rua ?? ""});
+          setGpsNota("");
+        } else {
+          setGpsNota("Não deu para confirmar seu endereço pelo mapa. Escolha o bairro e digite a rua.");
+        }
+      } catch {
+        if (gpsPedido.current === tentativa) setGpsNota("Pode continuar com o endereço digitado.");
+      } finally {
+        if (gpsPedido.current === tentativa) setGpsEmBusca(false);
+      }
+    }, semGPS, { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
+  }
+
   const bairroErro = enderecoErroAtivo && bairroIdx === "";
   const ruaErro = enderecoErroAtivo && !ruaOk;
   const numeroErro = enderecoErroAtivo && !numeroOk;
@@ -3160,6 +3227,22 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               {delType === "delivery" && (
                 <div>
                   <div className="section-label">Endereço</div>
+                  {gpsDisponivel && (
+                    <div className="field">
+                      {gpsAtivo ? <>
+                        <p role="status">Sugestão aplicada. Confira o endereço antes de continuar.</p>
+                        <button type="button" onClick={() => { gpsPedido.current++; setGpsEmBusca(false); setGpsUsada(null); setGpsSugestao(null); setGpsNota(""); }}>Editar endereço manualmente</button>
+                      </> : <button type="button" disabled={gpsEmBusca} onClick={buscarLocalizacao}>Usar minha localização</button>}
+                      {!gpsAtivo && gpsNota && <p role="status">{gpsNota}</p>}
+                      {gpsSugestao && <div role="status">
+                        <p>{gpsSugestao.rua ? gpsSugestao.rua + " · " : "Bairro encontrado: "}{gpsSugestao.bairro}</p>
+                        {(!bairroSelecionado || bairroSelecionado.name === gpsSugestao.bairro) &&
+                          (!rua.trim() || !gpsSugestao.rua || rua.trim() === gpsSugestao.rua)
+                          ? <button type="button" onClick={aplicarSugestaoGPS}>Usar sugestão no endereço</button>
+                          : <p>O endereço digitado foi mantido.</p>}
+                      </div>}
+                    </div>
+                  )}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
                   <div className="field">
                     <label>Bairro</label>
