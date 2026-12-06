@@ -3289,12 +3289,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
-                      <p>Use sua localização para encontrar seu endereço.</p>
+                      <p>Use sua localização para entregarmos no seu endereço.</p>
                       <button type="button" className="btn checkout-localizacao__acao" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
                         <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Usar minha localização"}
                       </button>
                     </div>
-                    <small className="checkout-localizacao__creditos">Mapa: © OpenStreetMap</small>
+                    <small className="checkout-localizacao__creditos"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                   </div>
                 ) : (
                   <div className="checkout-localizacao checkout-localizacao--formulario" aria-label="Endereço de entrega">
@@ -4139,10 +4139,14 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-endereco-voltar:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .delivery-screen--isolado .checkout-localizacao{max-width:460px;margin:0 auto;border-radius:22px;padding:16px;box-shadow:0 5px 18px #211b101d}
 .checkout-localizacao--formulario h2{margin:0 0 9px;font-size:22px}
-.checkout-localizacao--mapa{min-height:clamp(380px,66svh,640px);align-content:end;background:#2a3632 url("/mapa-alto-alegre-entrega.svg") center center/cover no-repeat;overflow:hidden}
-.checkout-localizacao__cartao{padding:16px;border-radius:18px;background:var(--surface,#1b201e);color:var(--text)}
-.checkout-localizacao__cartao p{margin:6px 0 12px}
-.checkout-localizacao__creditos{align-self:flex-end;color:#eef3ef;font-size:10px;background:#283732;padding:2px 6px;border-radius:5px}
+.delivery-screen--isolado .checkout-localizacao--mapa{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);min-height:max(360px,calc(100svh - 98px - env(safe-area-inset-bottom,0px)));align-content:end;gap:8px;padding:12px 12px 14px;overflow:hidden;background:#2a3632}
+.checkout-localizacao--mapa::before{content:"";position:absolute;inset:-2px;z-index:-1;background:linear-gradient(to bottom,transparent 42%,#161d1ba6),url("/mapa-alto-alegre-entrega.svg") center 44%/cover no-repeat;filter:blur(3px);pointer-events:none}
+.checkout-localizacao__cartao{justify-self:center;width:min(100%,330px);padding:17px 18px 15px;border:1px solid #ffffff38;border-radius:16px;background:#19201eeb;color:#fff;backdrop-filter:blur(10px)}
+.checkout-localizacao__cartao h2{margin:0;font-size:18px;line-height:1.2;letter-spacing:-.02em}
+.checkout-localizacao__cartao p{margin:8px 0 14px;color:#e0e6e2;font-size:13px;line-height:1.35}
+.checkout-localizacao__creditos{justify-self:end;color:#eef3ef;font-size:10px;background:#1c2622db;padding:2px 5px;border-radius:4px}
+.checkout-localizacao__creditos a{color:inherit;text-underline-offset:2px}
+.checkout-localizacao__creditos a:focus-visible,.checkout-localizacao__cartao .checkout-localizacao__acao:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .checkout-bairro-confirmado{padding:12px;margin:0;border-radius:10px;background:var(--brand-soft);font-weight:700}
 .checkout-localizacao__manual svg{vertical-align:middle;margin-right:6px}
 .checkout-localizacao__manual:disabled{opacity:.6}
