@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getMENUDinamico } from '@/lib/menu.server';
 import { inferAddress } from '@/lib/delivery-local-fixtures/geo.mjs';
 import mapa from '@/lib/delivery-local-fixtures/mapa-teste.json';
+import { quadraColaborativa } from '@/lib/mapaColaborativo';
+import { criarComprovanteMapa,mapaColaborativoAtivo } from '@/lib/mapaColaborativoToken';
 
 const headers={'Cache-Control':'no-store'};
 const reply=(body:object,status=200)=>NextResponse.json(body,{status,headers});
@@ -44,7 +46,8 @@ export async function POST(req:NextRequest) {
     const found=inferAddress({...p,accuracy:raw.accuracy},mapa,mapa.areas,(name:string)=>distritos.has(name));
     if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district))
       return reply({status:'manual'});
-    return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:mapa.revision});
+    const quadra=mapaColaborativoAtivo()?quadraColaborativa(found.district,p.lat,p.lon):null;
+    return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:mapa.revision,...(quadra?{mapaColaborativo:criarComprovanteMapa(quadra,process.env.AUTH_SECRET!)}:{})});
   } catch (err) {
     return reply({status:'manual'},err instanceof SyntaxError?400:503);
   }

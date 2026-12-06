@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties } from "re
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { preencherEnderecoGps } from "./enderecoGps";
+import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
 import PanelShell from "@/components/PanelShell";
 import { useLiveMenu, cartItemEsgotado } from "./liveMenu";
 import { CARDAPIO_ILLUSTRATIONS, CardapioIllustration } from "@/lib/cardapioVisuals";
@@ -1345,6 +1346,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [gpsNota, setGpsNota] = useState("");
   const [gpsEmBusca, setGpsEmBusca] = useState(false);
   const [bairroGpsConfirmado, setBairroGpsConfirmado] = useState(false);
+  const [mapaConfirmado, setMapaConfirmado] = useState<string | null>(null);
+  const [comprovanteMapa, setComprovanteMapa] = useState<string | null>(null);
+  const [cooperarComMapa, setCooperarComMapa] = useState(false);
   const [enderecoAberto, setEnderecoAberto] = useState(false);
   const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";
   const gpsPedido = useRef({ id: 0 });
@@ -1375,7 +1379,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       .then(r => { if (!c.signal.aborted) setGpsDisponivel(r.ok); })
       .catch(() => { if (!c.signal.aborted) setGpsDisponivel(false); })
       .finally(() => clearTimeout(tempo));
-    return () => { clearTimeout(tempo); c.abort(); pedido.id++; setGpsDisponivel(null); setGpsEmBusca(false); setGpsNota(""); };
+    return () => { clearTimeout(tempo); c.abort(); pedido.id++; setGpsDisponivel(null); setGpsEmBusca(false); setGpsNota(""); setMapaConfirmado(null); };
   }, [screen, delType]);
 
   // Combobox pesquisável de bairro (objetivo 7): `bairroQuery` é o texto
@@ -2444,6 +2448,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setGpsEmBusca(false);
     setGpsNota("");
     setBairroGpsConfirmado(false);
+    setMapaConfirmado(null);
+    setComprovanteMapa(null);
+    setCooperarComMapa(false);
     setBairroDropdownOpen(false);
     setRuaDropdownOpen(false);
     setErroEntrega("");
@@ -2458,6 +2465,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     medirLocalizacao("tentou");
     setGpsEmBusca(true);
     setBairroGpsConfirmado(false);
+    setMapaConfirmado(null);
+    setComprovanteMapa(null);
+    setCooperarComMapa(false);
     gpsSugestaoAplicada.current = null;
     const abrirManual = (evento: EventoLocalizacaoCheckout, nota: string) => {
       if (gpsPedido.current.id !== tentativa) return;
@@ -2496,6 +2506,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         setBairroIdx(ajuste.indice);
         setBairroDropdownOpen(false);
         setBairroGpsConfirmado(true);
+        setMapaConfirmado(viewBoxLocalizacaoEntrega(coords.latitude, coords.longitude));
+        setComprovanteMapa(typeof q?.mapaColaborativo === "string" ? q.mapaColaborativo : null);
         if (ajuste.preencherRua) setRua(ajuste.preencherRua);
         setEnderecoAberto(true);
         window.scrollTo(0, 0);
@@ -2566,6 +2578,18 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       }
       medirLocalizacao(bairroGpsConfirmado ? "sugestao_confirmada" : "manual_confirmado");
       medirLocalizacao("avancou_pagamento");
+      if (bairroGpsConfirmado && cooperarComMapa && comprovanteMapa) {
+        try {
+          const key="cf_mapa_colaborador";
+          const atual=JSON.parse(localStorage.getItem(key) ?? "null") as { id?:string; vence?:number } | null;
+          const valido=atual?.id && (atual.vence ?? 0)>Date.now();
+          const colaborador=valido ? atual.id! : crypto.randomUUID();
+          if(!valido) localStorage.setItem(key,JSON.stringify({id:colaborador,vence:Date.now()+30*86400000}));
+          void fetch("/api/mapa-colaborativo", { method:"POST",credentials:"omit",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({comprovante:comprovanteMapa,rua,colaborador}) }).catch(()=>{});
+        } catch { /* Sem identificador anônimo, a contribuição é ignorada. */ }
+        setCooperarComMapa(false);
+        setComprovanteMapa(null);
+      }
     }
     go("sc-pay");
   }
@@ -3276,7 +3300,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             </section>
           )}
           {screen === "sc-delivery" && (
-            <section className={`screen active delivery-screen ${enderecoIsolado ? "delivery-screen--isolado" : ""}`}>
+            <section className={`screen active delivery-screen ${enderecoIsolado ? "delivery-screen--isolado" : ""} ${enderecoIsolado && !enderecoAberto ? "delivery-screen--mapa-tela-inteira" : ""}`}>
               {!enderecoIsolado ? <>
               <TopBack onClick={() => go("sc-cart")} title="Entrega" />
               <div className="screen-head"><h2>Como prefere receber?</h2></div>
@@ -3289,15 +3313,25 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
-                      <p>Use sua localização para entregarmos no seu endereço.</p>
-                      <button type="button" className="btn checkout-localizacao__acao" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
-                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Usar minha localização"}
+                      <p>{gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Seu celular pode pedir permissão para encontrar seu endereço."}</p>
+                      <button type="button" className="btn checkout-localizacao__acao checkout-localizacao__acao--guiada" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
+                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Permitir localização"}
                       </button>
                     </div>
                     <small className="checkout-localizacao__creditos"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                   </div>
                 ) : (
                   <div className="checkout-localizacao checkout-localizacao--formulario" aria-label="Endereço de entrega">
+                    {bairroGpsConfirmado && mapaConfirmado && (
+                      <div className="checkout-mapa-confirmado" role="group" aria-label="Localização indicada pelo celular">
+                        <svg viewBox={mapaConfirmado} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                          <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} />
+                        </svg>
+                        <span className="checkout-mapa-confirmado__selo">Localização encontrada</span>
+                        <MapPin className="checkout-mapa-confirmado__ponto" aria-hidden="true" size={36} />
+                        <small className="checkout-localizacao__creditos"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
+                      </div>
+                    )}
                     <h2>Endereço de entrega</h2>
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
@@ -3394,6 +3428,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   </div>
                   <div className="field"><label>Referencia (opcional)</label><input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Perto do mercado" /></div>
                     {bairroSelecionado && <div className="checkout-summary">Entrega: {money(bairroSelecionado.fee)} · Total: {money(finalTotal)}</div>}
+                    {bairroGpsConfirmado && comprovanteMapa && <label style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13,margin:"0 0 10px"}}>
+                      <input type="checkbox" checked={cooperarComMapa} onChange={e=>setCooperarComMapa(e.target.checked)} />
+                      <span>Ajudar a melhorar o mapa (opcional). Envia só o nome da rua e a região aproximada.</span>
+                    </label>}
                     <button type="button" className="btn checkout-localizacao__acao" onClick={continueToPayment}>Confirmar endereço</button>
                     <small className="checkout-localizacao__credito">Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                   </div>
@@ -4139,8 +4177,10 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-endereco-voltar:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .delivery-screen--isolado .checkout-localizacao{max-width:460px;margin:0 auto;border-radius:22px;padding:16px;box-shadow:0 5px 18px #211b101d}
 .checkout-localizacao--formulario h2{margin:0 0 9px;font-size:22px}
-.delivery-screen--isolado .checkout-localizacao--mapa{position:relative;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);min-height:max(360px,calc(100svh - 98px - env(safe-area-inset-bottom,0px)));align-content:end;gap:8px;padding:12px 12px 14px;overflow:hidden;background:#2a3632}
-.checkout-localizacao--mapa::before{content:"";position:absolute;inset:-2px;z-index:-1;background:linear-gradient(to bottom,transparent 42%,#161d1ba6),url("/mapa-alto-alegre-entrega.svg") center 44%/cover no-repeat;filter:blur(3px);pointer-events:none}
+.delivery-screen--mapa-tela-inteira .checkout-endereco-voltar{position:fixed;z-index:72;top:max(14px,env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));margin:0}
+.delivery-screen--isolado .checkout-localizacao--mapa{position:fixed;inset:0;z-index:71;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);max-width:none;margin:0;border:0;border-radius:0;min-height:0;align-content:end;gap:8px;padding:12px max(16px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow:hidden;background:#2a3632;box-shadow:none}
+.delivery-screen--mapa-tela-inteira .checkout-localizacao__creditos{margin:0}
+.checkout-localizacao--mapa::before{content:"";position:absolute;inset:-10px;z-index:-1;background:linear-gradient(to bottom,transparent 42%,#161d1ba6),url("/mapa-alto-alegre-entrega.svg") center 44%/cover no-repeat;filter:blur(3px);pointer-events:none}
 .checkout-localizacao__cartao{justify-self:center;width:min(100%,330px);padding:17px 18px 15px;border:1px solid #ffffff38;border-radius:16px;background:#19201eeb;color:#fff;backdrop-filter:blur(10px)}
 .checkout-localizacao__cartao h2{margin:0;font-size:18px;line-height:1.2;letter-spacing:-.02em}
 .checkout-localizacao__cartao p{margin:8px 0 14px;color:#e0e6e2;font-size:13px;line-height:1.35}
@@ -4153,6 +4193,16 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-localizacao{display:grid;gap:6px;margin:0 0 16px;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);scroll-margin-block-start:78px}
 .checkout-localizacao__nota{margin:0 0 2px;font-size:14px;color:var(--text);line-height:1.45}
 .checkout-localizacao .checkout-localizacao__acao{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:#f4ca4e;color:#2b220b;font-size:15px;font-weight:750}
+.checkout-localizacao__acao--guiada{position:relative;overflow:hidden}
+.checkout-localizacao__acao--guiada:after{content:"";position:absolute;inset:-20% auto -20% -32%;width:25%;pointer-events:none;background:linear-gradient(100deg,transparent,#fff9,transparent);transform:skewX(-18deg);opacity:0}
+.checkout-localizacao__acao--guiada:not(:disabled):after{animation:checkout-brilho-localizacao 2.7s ease-out .5s 2}
+@keyframes checkout-brilho-localizacao{0%,15%{left:-32%;opacity:0}22%{opacity:.8}50%,100%{left:115%;opacity:0}}
+@media (prefers-reduced-motion:reduce){.checkout-localizacao__acao--guiada:after{animation:none!important}}
+.checkout-mapa-confirmado{height:clamp(132px,26svh,202px);position:relative;overflow:hidden;isolation:isolate;border-radius:15px;background:#2a3632;margin:0 0 10px}
+.checkout-mapa-confirmado>svg:first-child{position:absolute;inset:0;width:100%;height:100%}
+.checkout-mapa-confirmado__selo{position:absolute;top:9px;left:9px;background:#1b2422e8;color:#fff;border-radius:99px;padding:5px 8px;font-size:11px;font-weight:700}
+.checkout-mapa-confirmado__ponto{position:absolute;top:50%;left:50%;transform:translate(-50%,-94%);color:#231b0a;fill:#f4ca4e;filter:drop-shadow(0 3px 4px #0007)}
+.checkout-mapa-confirmado .checkout-localizacao__creditos{position:absolute;right:6px;bottom:6px}
 .checkout-localizacao .checkout-localizacao__acao:disabled{opacity:.7}
 .checkout-localizacao__manual{min-height:42px;text-align:center;background:none;border:0;color:var(--text);font:inherit;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .checkout-localizacao__manual:focus-visible,.checkout-localizacao__acao:focus-visible{outline:2px solid var(--text);outline-offset:3px}

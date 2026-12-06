@@ -39,6 +39,7 @@ export default async function AnalyticsLocalizacao({searchParams}:{searchParams:
     <a href="/dev">‹ Dev</a>
     <h1 style={{fontSize:32,margin:'12px 0 6px'}}>Localização</h1>
     <p>Visitas na etapa do endereço de entrega. O painel não identifica pessoas.</p>
+    <p><a href="/dev/analytics/mapa-colaborativo">Ver mapa colaborativo de Alto Alegre →</a></p>
     <p role="status"><strong>{ativo?'Coleta ativa':'Coleta desativada'}</strong> · Horário do Maranhão</p>
     <nav aria-label="Período" style={{display:'flex',gap:16,margin:'16px 0'}}>
       <a href="?periodo=1" aria-current={dias===1?'page':undefined}>Hoje</a>

@@ -1,0 +1,70 @@
+import { describe,expect,it } from 'vitest';
+import { agruparGotas,celulaNoMapa,chaveContribuicao,nomeDeRua,quadraColaborativa,resumirMapa } from './mapaColaborativo';
+import { criarComprovanteMapa,lerComprovanteMapa } from './mapaColaborativoToken';
+
+const ponto=quadraColaborativa('Tucum',-4.217,-44.456)!;
+const chave=chaveContribuicao(ponto,'Rua de Exemplo');
+const segredo='chave-de-teste-que-nunca-vai-para-loja-1234';
+const agora=1796568400000;
+describe('mapa colaborativo local',()=>{
+  it('agrupa pontos próximos e recusa coordenadas fora do recorte',()=>{
+    expect(Object.keys(ponto).sort()).toEqual(['bairro','x','y']);
+    expect(quadraColaborativa('Tucum',-4.21701,-44.45601)).toEqual(ponto);
+    expect(quadraColaborativa('Tucum',0,0)).toBeNull();
+    expect(celulaNoMapa(ponto.x,ponto.y).step).toBeCloseTo(4.626);
+  });
+  it('valida e uniformiza nome da rua sem aceitar número ou referência',()=>{
+    expect(nomeDeRua('  RUA  DE EXEMPLO ')).toBe('Rua de Exemplo');
+    expect(nomeDeRua('Rua do Caju 24')).toBeNull();
+    expect(nomeDeRua('Rua do Caju em frente ao Bar')).toBeNull();
+    expect(nomeDeRua('Rua do Caju, em frente ao Bar')).toBeNull();
+    expect(nomeDeRua('Rua da Casa Azul')).toBeNull();
+    expect(nomeDeRua('<script>alert()</script>')).toBeNull();
+  });
+  it('não revela marcações com menos de 3 contribuições',()=>{
+    expect(resumirMapa(new Map([[chave,2]]),new Set(),new Set())).toMatchObject({itens:[],areas:[],confirmados:0,recebidos:2});
+  });
+  it('conta uma célula só, mesmo com duas sugestões concorrentes',()=>{
+    const outra=chaveContribuicao(ponto,'Travessa de Exemplo');
+    const out=resumirMapa(new Map([[chave,3],[outra,4]]),new Set([chave]),new Set());
+    expect(out.itens).toHaveLength(2);
+    expect(out.areas).toHaveLength(1);
+    expect(out.confirmados).toBe(1);
+    expect(out.recebidos).toBe(7);
+  });
+  it('ignoradas somem e confirmadas permanecem depois da retenção dos contadores',()=>{
+    const outra=chaveContribuicao(ponto,'Travessa de Exemplo');
+    const out=resumirMapa(new Map([[outra,4]]),new Set([chave]),new Set([outra]));
+    expect(out.itens.map(x=>x.chave)).toEqual([chave]);
+    expect(out.confirmados).toBe(1);
+  });
+  it('junta gotas próximas do mesmo bairro sem perder a contagem',()=>{
+    const viz={...ponto,x:ponto.x+1,y:ponto.y+1};
+    const longe={...ponto,x:ponto.x+5};
+    expect(agruparGotas([ponto,viz,longe])).toHaveLength(2);
+    expect(agruparGotas([ponto,{...viz,bairro:'Centro'}])).toHaveLength(2);
+    const vizNome=chaveContribuicao(viz,'Rua de Exemplo');
+    const out=resumirMapa(new Map([[chave,1],[vizNome,2]]),new Set(),new Set());
+    expect(out.totalGrupos).toBe(1);
+    expect(out.areas.map(p=>p.total)).toEqual([3]);
+    expect(out.itens.map(p=>p.total)).toEqual([3]);
+    expect(out.recebidos).toBe(3);
+  });
+  it('permite juntar dois pontos, mas só exibe a região com evidência suficiente',()=>{
+    const viz={...ponto,x:ponto.x+1};
+    const k=chaveContribuicao(viz,'Rua de Exemplo');
+    expect(agruparGotas([ponto,viz])).toHaveLength(1);
+    const out=resumirMapa(new Map([[chave,1],[k,1]]),new Set(),new Set());
+    expect(out.areas).toHaveLength(0);
+    expect(out.recebidos).toBe(2);
+  });
+  it('assina só bairro e célula, com validade curta',()=>{
+    const token=criarComprovanteMapa(ponto,segredo,agora);
+    expect(JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString())).toMatchObject(ponto);
+    expect(Object.keys(JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString())).sort()).toEqual(['bairro','i','n','x','y']);
+    expect(lerComprovanteMapa(token,segredo,agora)).toMatchObject(ponto);
+    expect(lerComprovanteMapa(token,segredo,agora+7200000)).toBeNull();
+    expect(lerComprovanteMapa(token+'x',segredo,agora)).toBeNull();
+    expect(lerComprovanteMapa(token,'segredo errado',agora)).toBeNull();
+  });
+});
