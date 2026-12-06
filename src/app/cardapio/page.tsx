@@ -3234,6 +3234,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         <button type="button" onClick={() => { gpsPedido.current++; setGpsEmBusca(false); setGpsUsada(null); setGpsSugestao(null); setGpsNota(""); }}>Editar endereço manualmente</button>
                       </> : <button type="button" disabled={gpsEmBusca} onClick={buscarLocalizacao}>Usar minha localização</button>}
                       {!gpsAtivo && gpsNota && <p role="status">{gpsNota}</p>}
+                      <small>Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                       {gpsSugestao && <div role="status">
                         <p>{gpsSugestao.rua ? gpsSugestao.rua + " · " : "Bairro encontrado: "}{gpsSugestao.bairro}</p>
                         {(!bairroSelecionado || bairroSelecionado.name === gpsSugestao.bairro) &&
