@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
-import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, Sparkles, Beef, Croissant, Milk, Search, PartyPopper } from "lucide-react";
+import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
+import { preencherEnderecoGps } from "./enderecoGps";
 import PanelShell from "@/components/PanelShell";
 import { useLiveMenu, cartItemEsgotado } from "./liveMenu";
 import { CARDAPIO_ILLUSTRATIONS, CardapioIllustration } from "@/lib/cardapioVisuals";
@@ -1339,20 +1340,24 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [sucoPendente, setSucoPendente] = useState<{ name: string; price: number } | null>(null);
   const [delType, setDelType] = useState<"delivery" | "retirada" | "dine_in" | null>(null);
   const [bairroIdx, setBairroIdx] = useState<string>("");
-  const [gpsDisponivel, setGpsDisponivel] = useState(false);
+  const [gpsDisponivel, setGpsDisponivel] = useState<boolean | null>(null);
   const [gpsNota, setGpsNota] = useState("");
   const [gpsEmBusca, setGpsEmBusca] = useState(false);
-  const [gpsSugestao, setGpsSugestao] = useState<{bairro:string; rua:string} | null>(null);
+  const [gpsManual, setGpsManual] = useState(false);
+  const enderecoCardRef = useRef<HTMLDivElement>(null);
   const [gpsUsada, setGpsUsada] = useState<{bairro:string; rua:string} | null>(null);
   const gpsPedido = useRef({ id: 0 });
   useEffect(() => {
     if (screen !== "sc-delivery" || delType !== "delivery") return;
     const c = new AbortController();
     const pedido = gpsPedido.current;
+    const tempo = setTimeout(() => { c.abort(); setGpsDisponivel(false); }, 5000);
+    if (matchMedia("(max-width: 600px)").matches) enderecoCardRef.current?.scrollIntoView({ block: "nearest" });
     void fetch("/api/localizacao-endereco", { credentials: "omit", cache: "no-store", signal: c.signal })
       .then(r => { if (!c.signal.aborted) setGpsDisponivel(r.ok); })
-      .catch(() => { if (!c.signal.aborted) setGpsDisponivel(false); });
-    return () => { c.abort(); pedido.id++; setGpsDisponivel(false); setGpsEmBusca(false); setGpsNota(""); setGpsSugestao(null); };
+      .catch(() => { if (!c.signal.aborted) setGpsDisponivel(false); })
+      .finally(() => clearTimeout(tempo));
+    return () => { clearTimeout(tempo); c.abort(); pedido.id++; setGpsDisponivel(null); setGpsEmBusca(false); setGpsNota(""); setGpsManual(false); };
   }, [screen, delType]);
 
   // Combobox pesquisável de bairro (objetivo 7): `bairroQuery` é o texto
@@ -2412,26 +2417,24 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const gpsComSugestao = gpsUsada && gpsUsada.bairro === bairroSelecionado?.name &&
     (!gpsUsada.rua || gpsUsada.rua === rua.trim()) ? gpsUsada : null;
   const gpsAtivo = Boolean(gpsComSugestao);
-  function aplicarSugestaoGPS() {
-    if (!gpsSugestao) return;
-    const i = menu.neighborhoods.findIndex(x => x.name === gpsSugestao.bairro);
-    if (i < 0) return;
-    // Só aplica ao tocar neste botão; se já tiver algo digitado, não sobrescreve.
-    if ((bairroSelecionado && bairroSelecionado.name !== gpsSugestao.bairro) ||
-      (rua.trim() && gpsSugestao.rua && rua.trim() !== gpsSugestao.rua)) return;
-    setBairroIdx(String(i));
-    if (!rua.trim() && gpsSugestao.rua) setRua(gpsSugestao.rua);
-    setGpsUsada(gpsSugestao);
-    setGpsSugestao(null);
-    setErroEntrega("");
+  function editarEnderecoManual(focar = true) {
+    gpsPedido.current.id++;
+    setGpsEmBusca(false);
+    setGpsManual(true);
+    if (focar) bairroInputRef.current?.focus();
+  }
+  function cancelarBuscaAoDigitar() {
+    if (!gpsEmBusca) return;
+    editarEnderecoManual(false);
+    setGpsNota("O endereço digitado foi mantido.");
   }
   function buscarLocalizacao() {
     if (!gpsDisponivel || gpsEmBusca || delType !== "delivery") return;
     const tentativa = ++gpsPedido.current.id;
-    setGpsUsada(null); setGpsSugestao(null); setGpsEmBusca(true);
+    setGpsUsada(null); setGpsManual(false); setGpsEmBusca(true);
     const semGPS = (erro?: GeolocationPositionError) => {
       if (gpsPedido.current.id !== tentativa) return;
-      setGpsEmBusca(false);
+      setGpsEmBusca(false); setGpsManual(true);
       setGpsNota(erro?.code === 1 ? "A localização não foi permitida. Você pode digitar o endereço." : "Não encontramos sua localização. Você pode digitar o endereço.");
     };
     if (!navigator.geolocation) return semGPS();
@@ -2446,14 +2449,20 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         });
         const q = r.ok ? await r.json() : null;
         if (gpsPedido.current.id !== tentativa) return;
-        if (q?.bairro && (q.status === "endereco" || q.status === "bairro")) {
-          setGpsSugestao({bairro:q.bairro,rua:q.rua ?? ""});
-          setGpsNota("");
+        const atual = { bairro: bairroSelecionado?.name, rua };
+        const ajuste = preencherEnderecoGps(atual, q, menu.neighborhoods);
+        if (ajuste) {
+          setBairroIdx(ajuste.indice);
+          if (ajuste.preencherRua) setRua(ajuste.preencherRua);
+          setGpsUsada(ajuste.sugestao);
+          setGpsNota(ajuste.sugestao.rua ? "Confira a rua e o bairro. Depois, informe o número." : "Bairro encontrado. Digite a rua e o número.");
+          setErroEntrega("");
         } else {
-          setGpsNota("Não deu para confirmar seu endereço pelo mapa. Escolha o bairro e digite a rua.");
+          setGpsManual(true);
+          setGpsNota(atual.bairro || atual.rua.trim() ? "O endereço digitado foi mantido." : "Não achamos o endereço com segurança. Digite para continuar.");
         }
       } catch {
-        if (gpsPedido.current.id === tentativa) setGpsNota("Pode continuar com o endereço digitado.");
+        if (gpsPedido.current.id === tentativa) { setGpsNota("Digite o endereço para continuar."); setGpsManual(true); }
       } finally {
         if (gpsPedido.current.id === tentativa) setGpsEmBusca(false);
       }
@@ -3227,23 +3236,26 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               {delType === "delivery" && (
                 <div>
                   <div className="section-label">Endereço</div>
-                  {gpsDisponivel && (
-                    <div className="field">
-                      {gpsAtivo ? <>
-                        <p role="status">Sugestão aplicada. Confira o endereço antes de continuar.</p>
-                        <button type="button" onClick={() => { gpsPedido.current.id++; setGpsEmBusca(false); setGpsUsada(null); setGpsSugestao(null); setGpsNota(""); }}>Editar endereço manualmente</button>
-                      </> : <button type="button" disabled={gpsEmBusca} onClick={buscarLocalizacao}>Usar minha localização</button>}
-                      {!gpsAtivo && gpsNota && <p role="status">{gpsNota}</p>}
-                      <small>Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
-                      {gpsSugestao && <div role="status">
-                        <p>{gpsSugestao.rua ? gpsSugestao.rua + " · " : "Bairro encontrado: "}{gpsSugestao.bairro}</p>
-                        {(!bairroSelecionado || bairroSelecionado.name === gpsSugestao.bairro) &&
-                          (!rua.trim() || !gpsSugestao.rua || rua.trim() === gpsSugestao.rua)
-                          ? <button type="button" onClick={aplicarSugestaoGPS}>Usar sugestão no endereço</button>
-                          : <p>O endereço digitado foi mantido.</p>}
-                      </div>}
-                    </div>
-                  )}
+                  <div ref={enderecoCardRef} className="checkout-localizacao">
+                    {gpsDisponivel === false || gpsManual || gpsAtivo ? (
+                      <>
+                        {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
+                        <button type="button" className={gpsAtivo ? "checkout-localizacao__manual" : "btn checkout-localizacao__acao"} onClick={() => editarEnderecoManual()}>
+                          {gpsAtivo ? "Editar endereço" : "Digitar endereço"}
+                        </button>
+                        {gpsDisponivel && !gpsAtivo && <button type="button" className="checkout-localizacao__manual" onClick={buscarLocalizacao}>Tentar minha localização de novo</button>}
+                      </>
+                    ) : (
+                      <>
+                        <p className="checkout-localizacao__nota">Use o GPS pra preencher sua rua e bairro.</p>
+                        <button type="button" className="btn checkout-localizacao__acao" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
+                          <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : "Usar minha localização"}
+                        </button>
+                        <button type="button" className="checkout-localizacao__manual" onClick={() => editarEnderecoManual()}>Digitar endereço</button>
+                      </>
+                    )}
+                    {gpsDisponivel && <small className="checkout-localizacao__credito">Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>}
+                  </div>
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
                   <div className="field">
                     <label>Bairro</label>
@@ -3271,7 +3283,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         style={bairroErro ? enderecoErroStyle : undefined}
                         value={bairroDropdownOpen ? bairroQuery : (bairroSelecionado ? `${bairroSelecionado.name} · ${money(bairroSelecionado.fee)}` : "")}
                         onFocus={handleBairroFocus}
-                        onChange={(e) => { setBairroQuery(e.target.value); if (erroEntrega) setErroEntrega(""); }}
+                        onChange={(e) => { cancelarBuscaAoDigitar(); setBairroQuery(e.target.value); if (erroEntrega) setErroEntrega(""); }}
                       />
                       {bairroDropdownOpen && (
                         // Área de resultados nunca escondida pelo teclado:
@@ -3288,7 +3300,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                           {bairrosFiltrados.length === 0 ? (
                             <div className="combo-empty">Nenhum bairro encontrado.<br />Confira o nome e tente novamente.</div>
                           ) : bairrosFiltrados.map((b) => (
-                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); cancelarBuscaAoDigitar(); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{b.name}</span>
                               <span className="combo-opt-fee">{money(b.fee)}</span>
                             </div>
@@ -3309,7 +3321,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         aria-haspopup="listbox"
                         aria-controls="rua-combo-list"
                         value={rua}
-                        onChange={(e) => { setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
+                        onChange={(e) => { cancelarBuscaAoDigitar(); setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
                         onFocus={() => setRuaDropdownOpen(true)}
                         placeholder="Rua das Flores"
                         style={ruaErro ? enderecoErroStyle : undefined}
@@ -3317,7 +3329,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       {ruaDropdownOpen && ruaSugestoes.length > 0 && (
                         <div className="combo-dropdown" id="rua-combo-list" role="listbox">
                           {ruaSugestoes.map((r) => (
-                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setRua(r); setRuaDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setRua(r); setRuaDropdownOpen(false); cancelarBuscaAoDigitar(); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{r}</span>
                             </div>
                           ))}
@@ -4070,6 +4082,14 @@ main{width:100%;padding:6px 20px 20px}
 .field input,.field select{width:100%;background:var(--surface);border:1px solid var(--line-strong);border-radius:13px;padding:14px;color:var(--text);font-family:var(--font-ui);font-size:15.5px;transition:.16s;font-weight:400}
 .field input:focus,.field select:focus{outline:none;border-color:var(--brand)}
 .delivery-screen{padding-bottom:132px}
+.checkout-localizacao{display:grid;gap:6px;margin:0 0 16px;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);scroll-margin-block-start:78px}
+.checkout-localizacao__nota{margin:0 0 2px;font-size:14px;color:var(--text);line-height:1.45}
+.checkout-localizacao .checkout-localizacao__acao{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:#f4ca4e;color:#2b220b;font-size:15px;font-weight:750}
+.checkout-localizacao .checkout-localizacao__acao:disabled{opacity:.7}
+.checkout-localizacao__manual{min-height:42px;text-align:center;background:none;border:0;color:var(--text);font:inherit;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.checkout-localizacao__manual:focus-visible,.checkout-localizacao__acao:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.checkout-localizacao__credito{font-size:11px;color:var(--text-sub);text-align:center}
+.checkout-localizacao__credito a{color:inherit;text-underline-offset:2px}
 .delivery-cta-bar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:55;background:linear-gradient(to top,var(--bg) 78%,transparent);padding:18px 20px calc(env(safe-area-inset-bottom) + 14px);pointer-events:none}
 .delivery-cta-inner{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line-strong);border-radius:20px;padding:14px;box-shadow:0 -10px 34px rgba(0,0,0,.28);pointer-events:auto}
 .delivery-cta-info{min-width:74px;padding-left:6px}
