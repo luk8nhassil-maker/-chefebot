@@ -2443,7 +2443,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     gpsPedido.current.id++;
     setGpsEmBusca(false);
     setGpsNota("");
-    setGpsManual(false);
+    setBairroGpsConfirmado(false);
     setBairroDropdownOpen(false);
     setRuaDropdownOpen(false);
     setErroEntrega("");
