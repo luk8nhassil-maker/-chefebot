@@ -60,6 +60,14 @@ export default function PrivacidadePage() {
         duas vezes. Esse registro expira em até 48 horas e os totais permanecem por até 30 dias.
       </p>
 
+      <p>
+        Se a colaboração no mapa estiver disponível, você pode optar por enviar o nome da rua e uma
+        região aproximada. A sugestão não inclui número da casa, coordenadas exatas, nome ou telefone.
+        Um código aleatório no navegador, usado só nessa colaboração, evita contagem duplicada por até 30 dias.
+        Sugestões não confirmadas ficam disponíveis por até 30 dias; nomes de vias confirmados podem
+        ser mantidos para melhorar o mapa. A participação não é necessária para concluir o pedido.
+      </p>
+
       <h2>Armazenamento e dúvidas</h2>
       <p>{prazoRetencao()}</p>
       <p>

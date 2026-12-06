@@ -1,0 +1,99 @@
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import { verifyToken } from '@/lib/auth';
+import { celulaNoMapa,chaveContribuicao,MIN_VISITAS,quadraColaborativa,resumirMapa } from '@/lib/mapaColaborativo';
+import { mapaColaborativoAtivo } from '@/lib/mapaColaborativoToken';
+import { idRevisaoMapa,lerColaboracoes,revisarContribuicao } from '@/lib/mapaColaborativoStore';
+
+const url='/dev/analytics/mapa-colaborativo';
+async function exigeDev(){
+  const raw=(await cookies()).get('auth-token')?.value;
+  if(!raw||(await verifyToken(raw))?.role!=='dev')redirect('/login');
+}
+async function revisar(form:FormData){
+  'use server';
+  await exigeDev();
+  const acao=form.get('acao'),chave=form.get('chave');
+  if(!mapaColaborativoAtivo()||typeof chave!=='string'||chave.length!==64||(acao!=='confirmar'&&acao!=='ignorar'))return;
+  await revisarContribuicao(chave,acao);
+  revalidatePath(url);
+}
+const demo=()=>{
+  const itens=[
+    {bairro:'Centro',lat:-4.211,lon:-44.451,rua:'Rua Inventada do Centro',total:8,ok:true},
+    {bairro:'Centro',lat:-4.208,lon:-44.450,rua:'Travessa de Exemplo',total:5,ok:true},
+    {bairro:'Tucum',lat:-4.217,lon:-44.456,rua:'Rua Fictícia do Tucum',total:2,ok:false},
+    {bairro:'Tucum',lat:-4.2168,lon:-44.456,rua:'Rua Fictícia do Tucum',total:2,ok:false},
+    {bairro:'Santa Luzia',lat:-4.216,lon:-44.454,rua:'Rua das Palmeiras',total:3,ok:false},
+    {bairro:'Centro',lat:-4.207,lon:-44.448,rua:'Rua de Demonstração',total:2,ok:false},
+  ];
+  const totais=new Map<string,number>(),aprovados=new Set<string>();
+  for(const i of itens){const z=quadraColaborativa(i.bairro,i.lat,i.lon);if(z){const k=chaveContribuicao(z,i.rua);totais.set(k,i.total);if(i.ok)aprovados.add(k);}}
+  return resumirMapa(totais,aprovados,new Set());
+};
+const vazio=()=>resumirMapa(new Map(),new Set(),new Set());
+const format=new Intl.NumberFormat('pt-BR');
+const card={border:'1px solid #77847a50',borderRadius:16,padding:18,minWidth:0} as const;
+
+export default async function MapaColaborativoDev({searchParams}:{searchParams:Promise<{demo?:string}>}){
+  await exigeDev();
+  const simulado=(await searchParams).demo==='1';
+  const ativo=mapaColaborativoAtivo();
+  const dados=simulado?demo():ativo?await lerColaboracoes().catch(()=>null):vazio();
+  const areas=(dados?.areas??[]).map(c=>({...c,...celulaNoMapa(c.x,c.y)}));
+  const total=dados?.totalGrupos??0,ok=dados?.confirmados??0,porcento=total?Math.round(ok*100/total):0;
+  const pendentes=dados?.itens.filter(i=>!i.aprovado)??[];
+  const xMin=Math.min(-130,...areas.map(p=>p.x-85)),xMax=Math.max(490,...areas.map(p=>p.x+p.step+85));
+  const yMin=Math.min(120,...areas.map(p=>p.y-65)),yMax=Math.max(665,...areas.map(p=>p.y+p.step+65));
+  return <main style={{maxWidth:1000,margin:'auto',padding:'26px 16px 46px',color:'var(--foreground)',fontFamily:'system-ui'}}>
+    <a href="/dev/analytics/localizacao">‹ Analytics de localização</a>
+    <header style={{margin:'20px 0 17px'}}>
+      <small style={{fontWeight:700,letterSpacing:'.09em'}}>DEV · ALTO ALEGRE</small>
+      <h1 style={{fontSize:'clamp(24px,5vw,34px)',lineHeight:1.1,margin:'8px 0'}}>Mapa colaborativo</h1>
+      <p style={{margin:'8px 0'}}>Veja onde já chegaram sugestões e quais trechos a equipe confirmou.</p>
+      <p role="status"><strong>{simulado?'Demonstração · dados fictícios':ativo?'Coleta opcional ativa':'Coleta colaborativa desativada'}</strong> · <a href={simulado?url:url+'?demo=1'}>{simulado?'Ver dados reais':'Abrir demonstração'}</a></p>
+    </header>
+    <section aria-labelledby="andamento-mapa" style={card}>
+      <h2 id="andamento-mapa" style={{margin:'0 0 6px'}}>Avanço da revisão</h2>
+      <p style={{margin:'0 0 7px'}}><strong>{format.format(ok)} de {format.format(total)}</strong> trechos confirmados</p>
+      <progress aria-label="Trechos confirmados entre os trechos no painel" value={ok} max={total||1} style={{width:'100%',height:12,accentColor:'#2cad77'}} />
+      <p style={{margin:'6px 0 0',fontSize:13}}>{porcento}% dos trechos com informação suficiente. Não mede a cidade inteira.</p>
+    </section>
+    <section aria-labelledby="mapa-da-cidade" style={{...card,marginTop:14}}>
+      <h2 id="mapa-da-cidade" style={{margin:'0 0 6px'}}>Gotas no mapa</h2>
+      <p style={{display:'flex',gap:16,flexWrap:'wrap',margin:'0 0 12px',fontSize:14}}>
+        <span><b style={{color:'#c8781b'}}>■</b> A revisar</span><span><b style={{color:'#248d60'}}>■</b> Confirmado</span>
+      </p>
+      <div style={{position:'relative',background:'#273632',borderRadius:12,overflow:'hidden'}}>
+        <svg viewBox={`${xMin} ${yMin} ${xMax-xMin} ${yMax-yMin}`} role="img" aria-label="Grupos aproximados de contribuições, sem pontos de residência" style={{width:'100%',height:'clamp(230px,47svh,440px)',display:'block'}} preserveAspectRatio="xMidYMid meet">
+          <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} opacity={.85} />
+          {areas.map(a=>{
+            const r=Math.min(30,Math.max(12,8+Math.sqrt(a.total)*5));
+            return <g key={`${a.x}:${a.y}`} transform={`translate(${a.x+a.step/2} ${a.y+a.step/2})`}>
+              <title>{a.total} contribuições de navegadores distintos nesta região</title>
+              <circle r={r+5} fill="none" stroke={a.aprovado?'#42d994':'#f7b650'} strokeWidth={1.5} strokeOpacity={.55} />
+              <circle r={r} fill={a.aprovado?'#42d994':'#f7b650'} stroke={a.aprovado?'#abffd5':'#ffe7a8'} strokeWidth={1.5} />
+              <text textAnchor="middle" dominantBaseline="central" fontSize={Math.max(11,r*.75)} fontWeight={800} fill="#14221c">{a.total||'✓'}</text>
+            </g>;
+          })}
+        </svg>
+        <a href="https://www.openstreetmap.org/copyright" style={{position:'absolute',right:7,bottom:6,color:'#f0f4f1',fontSize:11,background:'#16211f',padding:'2px 5px',borderRadius:4}}>© OpenStreetMap</a>
+      </div>
+      <p style={{margin:'10px 0 0',fontSize:13}}>{format.format(dados?.recebidos??0)} contribuições nos últimos 30 dias. As gotas juntam pontos próximos e mostram só a área aproximada. Não mudam divisas ou taxas.</p>
+    </section>
+    <section aria-labelledby="revisar-nomes" style={{...card,marginTop:14}}>
+      <h2 id="revisar-nomes" style={{margin:'0 0 8px'}}>Sugestões para conferir</h2>
+      {!dados?<p>Os dados não carregaram. Tente novamente.</p>:pendentes.length===0?<p>Nenhum trecho tem sugestões suficientes pra revisar.</p>:<ul style={{padding:0,margin:0,listStyle:'none'}}>
+        {pendentes.slice(0,40).map(i=><li key={i.chave} style={{borderTop:'1px solid #77847a50',padding:'10px 0',display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+          <div><strong>{i.rua}</strong><div style={{fontSize:13}}>{i.bairro} · {i.total} contribuições</div></div>
+          {!simulado&&ativo&&<form action={revisar} style={{display:'flex',gap:8}}>
+            <input type="hidden" name="chave" value={idRevisaoMapa(i.chave)} />
+            <button name="acao" value="confirmar">Confirmar nome</button><button name="acao" value="ignorar">Ignorar</button>
+          </form>}
+        </li>)}
+      </ul>}
+      <p style={{fontSize:13,marginBottom:0}}>Nomes entram em revisão após {MIN_VISITAS} contribuições. Confirmar aqui não publica no mapa administrativo nem na tela do cliente.</p>
+    </section>
+  </main>;
+}
