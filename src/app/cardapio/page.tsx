@@ -2582,9 +2582,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         try {
           const key="cf_mapa_colaborador";
           const atual=JSON.parse(localStorage.getItem(key) ?? "null") as { id?:string; vence?:number } | null;
-          const valido=atual?.id && (atual.vence ?? 0)>Date.now();
+          const agora=agoraEmMs();
+          const valido=atual?.id && (atual.vence ?? 0)>agora;
           const colaborador=valido ? atual.id! : crypto.randomUUID();
-          if(!valido) localStorage.setItem(key,JSON.stringify({id:colaborador,vence:Date.now()+30*86400000}));
+          if(!valido) localStorage.setItem(key,JSON.stringify({id:colaborador,vence:agora+30*86400000}));
           void fetch("/api/mapa-colaborativo", { method:"POST",credentials:"omit",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({comprovante:comprovanteMapa,rua,colaborador}) }).catch(()=>{});
         } catch { /* Sem identificador anônimo, a contribuição é ignorada. */ }
         setCooperarComMapa(false);
