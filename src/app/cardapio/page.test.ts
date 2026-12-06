@@ -1562,7 +1562,14 @@ describe("endereço em card isolado", () => {
     expect(escolha.match(/<button /g)).toHaveLength(1);
     expect(escolha).toContain('Usar minha localização');
     expect(escolha).not.toContain('Digitar endereço');
-    expect(escolha).toContain('Mapa: © OpenStreetMap');
+    expect(escolha).toContain('>© OpenStreetMap</a>');
+    expect(escolha).not.toContain('Mapa: © OpenStreetMap');
+    expect(fonte).toContain('.delivery-screen--isolado .checkout-localizacao--mapa{');
+    expect(fonte).toContain('url("/mapa-alto-alegre-entrega.svg")');
+    expect(fonte).toContain('env(safe-area-inset-bottom,0px)));align-content:end');
+    expect(fonte).toContain('filter:blur(3px);pointer-events:none');
+    expect(escolha).toContain('Use sua localização para entregarmos no seu endereço.');
+    expect(fonte).toContain('padding:17px 18px 15px;border:1px solid #ffffff38');
     expect(escolha).not.toContain('Buscar bairro');
     expect(escolha).not.toContain('Continuar para pagamento');
   });
