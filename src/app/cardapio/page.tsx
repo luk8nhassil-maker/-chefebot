@@ -1344,15 +1344,15 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [gpsEmBusca, setGpsEmBusca] = useState(false);
   const [gpsSugestao, setGpsSugestao] = useState<{bairro:string; rua:string} | null>(null);
   const [gpsUsada, setGpsUsada] = useState<{bairro:string; rua:string} | null>(null);
-  const gpsPedido = useRef(0);
+  const gpsPedido = useRef({ id: 0 });
   useEffect(() => {
     if (screen !== "sc-delivery" || delType !== "delivery") return;
     const c = new AbortController();
-    setGpsDisponivel(false);
+    const pedido = gpsPedido.current;
     void fetch("/api/localizacao-endereco", { credentials: "omit", cache: "no-store", signal: c.signal })
       .then(r => { if (!c.signal.aborted) setGpsDisponivel(r.ok); })
-      .catch(() => {});
-    return () => { c.abort(); gpsPedido.current++; setGpsEmBusca(false); setGpsNota(""); setGpsSugestao(null); };
+      .catch(() => { if (!c.signal.aborted) setGpsDisponivel(false); });
+    return () => { c.abort(); pedido.id++; setGpsDisponivel(false); setGpsEmBusca(false); setGpsNota(""); setGpsSugestao(null); };
   }, [screen, delType]);
 
   // Combobox pesquisável de bairro (objetivo 7): `bairroQuery` é o texto
@@ -2427,17 +2427,17 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   }
   function buscarLocalizacao() {
     if (!gpsDisponivel || gpsEmBusca || delType !== "delivery") return;
-    const tentativa = ++gpsPedido.current;
+    const tentativa = ++gpsPedido.current.id;
     setGpsUsada(null); setGpsSugestao(null); setGpsEmBusca(true);
     const semGPS = (erro?: GeolocationPositionError) => {
-      if (gpsPedido.current !== tentativa) return;
+      if (gpsPedido.current.id !== tentativa) return;
       setGpsEmBusca(false);
-      setGpsNota("Não encontramos sua localização. Você pode continuar com o endereço digitado.");
+      setGpsNota(erro?.code === 1 ? "A localização não foi permitida. Você pode digitar o endereço." : "Não encontramos sua localização. Você pode digitar o endereço.");
     };
     if (!navigator.geolocation) return semGPS();
     setGpsNota("Buscando localização…");
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      if (gpsPedido.current !== tentativa) return;
+      if (gpsPedido.current.id !== tentativa) return;
       if (!Number.isFinite(coords.accuracy) || coords.accuracy <= 0 || coords.accuracy > 35) return semGPS();
       try {
         const r = await fetch("/api/localizacao-endereco", {
@@ -2445,7 +2445,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy }), signal: AbortSignal.timeout?.(5000),
         });
         const q = r.ok ? await r.json() : null;
-        if (gpsPedido.current !== tentativa) return;
+        if (gpsPedido.current.id !== tentativa) return;
         if (q?.bairro && (q.status === "endereco" || q.status === "bairro")) {
           setGpsSugestao({bairro:q.bairro,rua:q.rua ?? ""});
           setGpsNota("");
@@ -2453,9 +2453,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           setGpsNota("Não deu para confirmar seu endereço pelo mapa. Escolha o bairro e digite a rua.");
         }
       } catch {
-        if (gpsPedido.current === tentativa) setGpsNota("Pode continuar com o endereço digitado.");
+        if (gpsPedido.current.id === tentativa) setGpsNota("Pode continuar com o endereço digitado.");
       } finally {
-        if (gpsPedido.current === tentativa) setGpsEmBusca(false);
+        if (gpsPedido.current.id === tentativa) setGpsEmBusca(false);
       }
     }, semGPS, { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
   }
@@ -3231,7 +3231,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     <div className="field">
                       {gpsAtivo ? <>
                         <p role="status">Sugestão aplicada. Confira o endereço antes de continuar.</p>
-                        <button type="button" onClick={() => { gpsPedido.current++; setGpsEmBusca(false); setGpsUsada(null); setGpsSugestao(null); setGpsNota(""); }}>Editar endereço manualmente</button>
+                        <button type="button" onClick={() => { gpsPedido.current.id++; setGpsEmBusca(false); setGpsUsada(null); setGpsSugestao(null); setGpsNota(""); }}>Editar endereço manualmente</button>
                       </> : <button type="button" disabled={gpsEmBusca} onClick={buscarLocalizacao}>Usar minha localização</button>}
                       {!gpsAtivo && gpsNota && <p role="status">{gpsNota}</p>}
                       <small>Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
