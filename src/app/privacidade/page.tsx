@@ -47,6 +47,19 @@ export default function PrivacidadePage() {
         para concluir e atender o pedido.
       </p>
 
+      <h2>Localização na entrega</h2>
+      <p>
+        Usar a localização é opcional. Quando você permite, o ChefeBot usa a posição do aparelho para
+        sugerir o bairro e a rua. Você pode digitar o endereço em vez de usar a sugestão.
+        Essa consulta não guarda as coordenadas no pedido.
+      </p>
+      <p>
+        Quando a análise de localização estiver ativa, o ChefeBot conta etapas como tentativa de GPS,
+        confirmação do endereço e avanço ao pagamento. A contagem não inclui nome, telefone, rua, número,
+        bairro, coordenadas nem identificação do pedido. Um código temporário evita contar a mesma visita
+        duas vezes. Esse registro expira em até 48 horas e os totais permanecem por até 30 dias.
+      </p>
+
       <h2>Armazenamento e dúvidas</h2>
       <p>{prazoRetencao()}</p>
       <p>

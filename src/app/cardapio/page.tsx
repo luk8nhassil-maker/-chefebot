@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
+import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { preencherEnderecoGps } from "./enderecoGps";
 import PanelShell from "@/components/PanelShell";
 import { useLiveMenu, cartItemEsgotado } from "./liveMenu";
@@ -1343,10 +1344,28 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [gpsDisponivel, setGpsDisponivel] = useState<boolean | null>(null);
   const [gpsNota, setGpsNota] = useState("");
   const [gpsEmBusca, setGpsEmBusca] = useState(false);
-  const [gpsManual, setGpsManual] = useState(false);
+  const [bairroGpsConfirmado, setBairroGpsConfirmado] = useState(false);
   const [enderecoAberto, setEnderecoAberto] = useState(false);
   const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";
   const gpsPedido = useRef({ id: 0 });
+  const analyticsVisita = useRef<Promise<string | null> | null>(null);
+  const gpsSugestaoAplicada = useRef<{bairro:string; rua:string} | null>(null);
+  const medirLocalizacao = useCallback((evento: EventoLocalizacaoCheckout) => {
+    analyticsVisita.current ??= fetch("/api/localizacao-checkout", {
+      credentials: "omit", cache: "no-store", headers: { "X-Chefe-Etapa": "localizacao" },
+    }).then(async r => r.ok ? (await r.json() as { visita?: string }).visita ?? null : null).catch(() => null);
+    void analyticsVisita.current.then(visita => {
+      if (!visita) return;
+      void fetch("/api/localizacao-checkout", {
+        method: "POST", credentials: "omit", keepalive: true, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visita, evento }),
+      }).catch(() => {});
+    });
+  }, []);
+  useEffect(() => {
+    if (screen === "sc-delivery" && delType === "delivery") medirLocalizacao("abriu");
+  }, [screen, delType, medirLocalizacao]);
+
   useEffect(() => {
     if (screen !== "sc-delivery" || delType !== "delivery") return;
     const c = new AbortController();
@@ -1356,7 +1375,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       .then(r => { if (!c.signal.aborted) setGpsDisponivel(r.ok); })
       .catch(() => { if (!c.signal.aborted) setGpsDisponivel(false); })
       .finally(() => clearTimeout(tempo));
-    return () => { clearTimeout(tempo); c.abort(); pedido.id++; setGpsDisponivel(null); setGpsEmBusca(false); setGpsNota(""); setGpsManual(false); };
+    return () => { clearTimeout(tempo); c.abort(); pedido.id++; setGpsDisponivel(null); setGpsEmBusca(false); setGpsNota(""); };
   }, [screen, delType]);
 
   // Combobox pesquisável de bairro (objetivo 7): `bairroQuery` é o texto
@@ -2424,7 +2443,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     gpsPedido.current.id++;
     setGpsEmBusca(false);
     setGpsNota("");
-    setGpsManual(false);
+    setBairroGpsConfirmado(false);
     setBairroDropdownOpen(false);
     setRuaDropdownOpen(false);
     setErroEntrega("");
@@ -2432,53 +2451,63 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     else setDelType(null);
     window.scrollTo(0, 0);
   }
-  function editarEnderecoManual() {
-    gpsPedido.current.id++;
-    setGpsEmBusca(false);
-    setGpsNota("");
-    setEnderecoAberto(true);
-    window.scrollTo(0, 0);
-  }
   function buscarLocalizacao() {
-    if (!gpsDisponivel || gpsEmBusca || delType !== "delivery") return;
+    if (gpsEmBusca || delType !== "delivery") return;
     const tentativa = ++gpsPedido.current.id;
-    setGpsManual(false); setGpsEmBusca(true);
-    const semGPS = (erro?: GeolocationPositionError) => {
+    const iniciou = performance.now();
+    medirLocalizacao("tentou");
+    setGpsEmBusca(true);
+    setBairroGpsConfirmado(false);
+    gpsSugestaoAplicada.current = null;
+    const abrirManual = (evento: EventoLocalizacaoCheckout, nota: string) => {
       if (gpsPedido.current.id !== tentativa) return;
-      setGpsEmBusca(false); setGpsManual(true);
-      setGpsNota(erro?.code === 1 ? "A localização não foi permitida. Você pode digitar o endereço." : "Não encontramos sua localização. Você pode digitar o endereço.");
+      medirLocalizacao(evento);
+      setGpsNota(nota);
+      setGpsEmBusca(false);
+      setEnderecoAberto(true);
+      window.scrollTo(0, 0);
     };
-    if (!navigator.geolocation) return semGPS();
-    setGpsNota("Buscando localização…");
+    if (gpsDisponivel !== true || !navigator.geolocation) {
+      abrirManual("falhou", "Não conseguimos usar sua localização. Preencha o endereço.");
+      return;
+    }
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
       if (gpsPedido.current.id !== tentativa) return;
-      if (!Number.isFinite(coords.accuracy) || coords.accuracy <= 0 || coords.accuracy > 35) return semGPS();
+      if (!Number.isFinite(coords.accuracy) || coords.accuracy <= 0 || coords.accuracy > 35) {
+        abrirManual("gps_impreciso", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
+        return;
+      }
+      medirLocalizacao(performance.now() - iniciou <= 3000 ? "gps_ate_3s" : "gps_acima_3s");
       try {
         const r = await fetch("/api/localizacao-endereco", {
           method: "POST", credentials: "omit", headers: {"Content-Type":"application/json"},
-          body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy }), signal: AbortSignal.timeout?.(5000),
+          body: JSON.stringify({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy }),
+          signal: AbortSignal.timeout?.(5000),
         });
         const q = r.ok ? await r.json() : null;
         if (gpsPedido.current.id !== tentativa) return;
-        const atual = { bairro: bairroSelecionado?.name, rua };
-        const ajuste = preencherEnderecoGps(atual, q, menu.neighborhoods);
-        if (ajuste) {
-          setBairroIdx(ajuste.indice);
-          if (ajuste.preencherRua) setRua(ajuste.preencherRua);
-          setEnderecoAberto(true);
-          window.scrollTo(0, 0);
-          setGpsNota(ajuste.sugestao.rua ? "Confira a rua e o bairro. Depois, informe o número." : "Bairro encontrado. Digite a rua e o número.");
-          setErroEntrega("");
-        } else {
-          setGpsManual(true);
-          setGpsNota(atual.bairro || atual.rua.trim() ? "O endereço digitado foi mantido." : "Não achamos o endereço com segurança. Digite para continuar.");
+        const ajuste = preencherEnderecoGps({ bairro: bairroSelecionado?.name, rua }, q, menu.neighborhoods);
+        if (!ajuste) {
+          abrirManual("sem_sugestao", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
+          return;
         }
+        medirLocalizacao("endereco_sugerido");
+        gpsSugestaoAplicada.current = ajuste.sugestao;
+        setBairroIdx(ajuste.indice);
+        setBairroDropdownOpen(false);
+        setBairroGpsConfirmado(true);
+        if (ajuste.preencherRua) setRua(ajuste.preencherRua);
+        setEnderecoAberto(true);
+        window.scrollTo(0, 0);
+        setGpsNota(ajuste.sugestao.rua ? "Confira a rua e informe o número." : "Bairro encontrado. Digite a rua e o número.");
+        setErroEntrega("");
       } catch {
-        if (gpsPedido.current.id === tentativa) { setGpsNota("Digite o endereço para continuar."); setGpsManual(true); }
+        abrirManual("sem_sugestao", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
       } finally {
         if (gpsPedido.current.id === tentativa) setGpsEmBusca(false);
       }
-    }, semGPS, { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
+    }, (erro) => abrirManual(erro.code === 1 ? "negou" : "falhou", "Não conseguimos usar sua localização. Preencha o endereço."),
+    { enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
   }
 
   const bairroErro = enderecoErroAtivo && bairroIdx === "";
@@ -2530,6 +2559,14 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       return;
     }
     setErroEntrega("");
+    if (delType === "delivery") {
+      const sugestao = gpsSugestaoAplicada.current;
+      if (sugestao && (sugestao.bairro !== bairroSelecionado?.name || (sugestao.rua && sugestao.rua !== rua.trim()))) {
+        medirLocalizacao("alterou_sugestao");
+      }
+      medirLocalizacao(bairroGpsConfirmado ? "sugestao_confirmada" : "manual_confirmado");
+      medirLocalizacao("avancou_pagamento");
+    }
     go("sc-pay");
   }
 
@@ -2719,7 +2756,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       const r = await (itemPremioRanking ? fetchCliente : fetch)("/api/pedido-app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payloadFinal) });
       const data = await r.json();
       if (data.ok && itemPremioRanking) localStorage.removeItem(PREMIO_CARRINHO);
-      if (data.ok) { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
+      if (data.ok) { analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" }); showToast("Sem conexão. Tente de novo."); } finally { setSending(false); }
   }
   function resetAll() { conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); setLastAddedKind(null); setUpsellBebidaIgnorado(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
@@ -3249,12 +3286,15 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               </> : <>
                 <button type="button" className="checkout-endereco-voltar" onClick={voltarEndereco} aria-label="Voltar"><ChevronRight size={21} aria-hidden="true" /></button>
                 {!enderecoAberto ? (
-                  <div className="checkout-localizacao" aria-label="Escolher endereço de entrega">
-                    {gpsNota && <p className="checkout-localizacao__nota" role="status">{gpsNota}</p>}
-                    <button type="button" className={gpsManual || gpsDisponivel === false ? "checkout-localizacao__manual" : "btn checkout-localizacao__acao"} disabled={gpsEmBusca || gpsDisponivel !== true} onClick={buscarLocalizacao}>
-                      <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : "Usar minha localização"}
-                    </button>
-                    <button type="button" className={gpsManual || gpsDisponivel === false ? "btn checkout-localizacao__acao" : "checkout-localizacao__manual"} onClick={editarEnderecoManual}>Digitar endereço</button>
+                  <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
+                    <div className="checkout-localizacao__cartao">
+                      <h2>Localização da entrega</h2>
+                      <p>Use sua localização para encontrar seu endereço.</p>
+                      <button type="button" className="btn checkout-localizacao__acao" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
+                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Usar minha localização"}
+                      </button>
+                    </div>
+                    <small className="checkout-localizacao__creditos">Mapa: © OpenStreetMap</small>
                   </div>
                 ) : (
                   <div className="checkout-localizacao checkout-localizacao--formulario" aria-label="Endereço de entrega">
@@ -3272,7 +3312,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         cliente rola os resultados — sem `fixed`/`100vh`, só
                         `position:sticky` de verdade, com offset calculado
                         pela altura real do stepper (--steps-h). */}
-                    <div className={`combo has-icon ${bairroSearchActive ? "combo-sticky" : ""}`} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setBairroDropdownOpen(false); }}>
+                    {bairroGpsConfirmado && bairroSelecionado ? (
+                      <p className="checkout-bairro-confirmado">{bairroSelecionado.name} · {money(bairroSelecionado.fee)}</p>
+                    ) : <div className={`combo has-icon ${bairroSearchActive ? "combo-sticky" : ""}`} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setBairroDropdownOpen(false); }}>
                       <Search size={16} className="flavor-search-icon" aria-hidden="true" />
                       <input
                         ref={bairroInputRef}
@@ -3311,7 +3353,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                           ))}
                         </div>
                       )}
-                    </div>
+                    </div>}
                     {bairroErro && <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>Selecione o bairro</div>}
                   </div>
                   <div className="field">
@@ -4097,6 +4139,11 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-endereco-voltar:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .delivery-screen--isolado .checkout-localizacao{max-width:460px;margin:0 auto;border-radius:22px;padding:16px;box-shadow:0 5px 18px #211b101d}
 .checkout-localizacao--formulario h2{margin:0 0 9px;font-size:22px}
+.checkout-localizacao--mapa{min-height:clamp(380px,66svh,640px);align-content:end;background:#2a3632 url("/mapa-alto-alegre-entrega.svg") center center/cover no-repeat;overflow:hidden}
+.checkout-localizacao__cartao{padding:16px;border-radius:18px;background:var(--surface,#1b201e);color:var(--text)}
+.checkout-localizacao__cartao p{margin:6px 0 12px}
+.checkout-localizacao__creditos{align-self:flex-end;color:#eef3ef;font-size:10px;background:#283732;padding:2px 6px;border-radius:5px}
+.checkout-bairro-confirmado{padding:12px;margin:0;border-radius:10px;background:var(--brand-soft);font-weight:700}
 .checkout-localizacao__manual svg{vertical-align:middle;margin-right:6px}
 .checkout-localizacao__manual:disabled{opacity:.6}
 .checkout-localizacao{display:grid;gap:6px;margin:0 0 16px;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);scroll-margin-block-start:78px}
