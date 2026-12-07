@@ -2,17 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, UtensilsCrossed } from "lucide-react";
+import { UtensilsCrossed } from "lucide-react";
 
 export default function SalaoOperacaoNav() {
   const pathname = usePathname();
-  if (pathname === "/salao/login" || pathname.startsWith("/salao/comanda/")) return null;
-  if (pathname !== "/salao" && pathname !== "/salao/operacao") return null;
-
-  const operacao = pathname === "/salao/operacao";
+  if (pathname !== "/salao/operacao") return null;
   return (
     <Link
-      href={operacao ? "/salao" : "/salao/operacao"}
+      href="/salao"
       style={{
         position: "fixed",
         right: 16,
@@ -33,8 +30,8 @@ export default function SalaoOperacaoNav() {
         fontWeight: 900,
       }}
     >
-      {operacao ? <UtensilsCrossed size={16} /> : <ClipboardList size={16} />}
-      {operacao ? "Fazer pedido" : "Operação"}
+      <UtensilsCrossed size={16} aria-hidden="true" />
+      Voltar ao Salão
     </Link>
   );
 }
