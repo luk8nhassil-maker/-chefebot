@@ -336,11 +336,11 @@ function FidelidadeRankingLegado({
   )
 
   return (
-    <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen pilot-ranking-client" aria-labelledby="chefe-ranking-title" inert={modalAtivo ? true : undefined}>
+    <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen pilot-ranking-client" aria-label="Pódio Chefe" inert={modalAtivo ? true : undefined}>
       <header className="cf-ranking-header">
         <button type="button" onClick={onClose} aria-label="Voltar para Fidelidade">‹</button>
         <div>
-          <h1 id="chefe-ranking-title">Ranking do Chefe</h1>
+          <h1>Ranking do Chefe</h1>
           {/* A descrição do prêmio só aparece quando o servidor o configurou. */}
           <p>{temporada?.premio ? 'Suba de posição nesta temporada.' : 'Acompanhe sua posição nesta temporada.'}</p>
         </div>
