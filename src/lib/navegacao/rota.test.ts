@@ -22,7 +22,7 @@ it('mantém a seta ancorada e gira junto com a linha antes e depois da esquina',
  for(let i=0;i<40;i++)tick()
  const antes=angulo()
  map.followPosition(b)
- const curva=[]
+ const curva:number[]=[]
  for(let i=0;i<40;i++){tick();curva.push(angulo())}
  expect(curva.at(-1)!).toBeGreaterThan(antes+20)
  expect(curva.every((v,i)=>i===0||Math.abs(v-curva[i-1])<5)).toBe(true)
