@@ -1,5 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { redis } from "./redis";
+import { cadastroLinkSalao, SESSAO_CONVITE_SALAO_SEGUNDOS } from "./salaoConvite";
 
 // Cookie operacional emitido depois do login da equipe; não dá acesso ao painel.
 const AUDIENCIA_TERMINAL = "chefebot-salao-terminal";
@@ -26,12 +27,12 @@ export async function definirWhatsappAtendimentoSalao(numero: string): Promise<v
   await redis.set(CHAVE_CONFIG_SALAO, { whatsappAtendimento: numero.trim(), atualizadoEm: new Date().toISOString() });
 }
 
-export async function criarTokenSalao(): Promise<string> {
-  return new SignJWT({ tipo: "salao" })
+export async function criarTokenSalao(vinculo?: string): Promise<string> {
+  return new SignJWT({ tipo: "salao", ...(vinculo ? { vinculo } : {}) })
     .setProtectedHeader({ alg: "HS256" })
     .setAudience(AUDIENCIA_TERMINAL)
     .setJti(crypto.randomUUID())
-    .setExpirationTime(SESSAO_DURACAO)
+    .setExpirationTime(vinculo ? Math.floor(Date.now() / 1000) + SESSAO_CONVITE_SALAO_SEGUNDOS : SESSAO_DURACAO)
     .sign(getSecretSalao());
 }
 
@@ -40,7 +41,9 @@ async function verificarTokenSalao(token: string): Promise<boolean> {
     const { payload } = await jwtVerify(token, getSecretSalao(), {
       algorithms: ["HS256"], audience: AUDIENCIA_TERMINAL, requiredClaims: ["exp"],
     });
-    return payload.tipo === "salao";
+    if (payload.tipo !== "salao") return false;
+    if (payload.vinculo === undefined) return true;
+    return typeof payload.vinculo === "string" && (await cadastroLinkSalao())?.vinculo === payload.vinculo;
   } catch {
     return false;
   }
