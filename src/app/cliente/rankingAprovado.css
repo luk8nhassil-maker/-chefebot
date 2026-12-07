@@ -1,0 +1,287 @@
+/* Rank customer: concise hierarchy, shared Chefe theme, no scoring logic. */
+main.cf-ranking-screen.pilot-ranking-client,
+section.ranking3-card {
+  --rank-bg:var(--surface,#fff);
+  --rank-soft:var(--surface-secondary,#f4f4f6);
+  --rank-text:var(--foreground,#20252e);
+  --rank-muted:var(--foreground-secondary,#596273);
+  --rank-line:var(--border,#d9dde3);
+  --rank-yellow:#ffc72e;
+  color:var(--rank-text);
+  max-width:620px;
+  width:100%;
+  margin:0 auto;
+  padding-bottom:18px;
+  font-variant-numeric:tabular-nums;
+}
+.pilot-ranking-client .cf-ranking-header {
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr);
+  align-items:center;
+  gap:0 11px;
+  margin:0 0 14px;
+}
+.pilot-ranking-client .cf-ranking-header>button {
+  display:grid;place-items:center;
+  width:44px;height:44px;border-radius:13px;
+  padding:0;background:var(--rank-bg);border:1px solid var(--rank-line);
+  box-shadow:none;color:var(--rank-text);
+}
+.pilot-ranking-client .cf-ranking-header>button svg{width:25px;height:25px}
+.pilot-ranking-client .cf-ranking-header h1{
+  margin:0;
+  font-size:clamp(21px,6.5vw,29px);line-height:1.08;letter-spacing:-.045em;
+  text-align:left;color:var(--rank-text);font-weight:825;
+}
+.pilot-ranking-client .cf-ranking-season {
+  grid-column:2;margin:3px 0 0;padding:0;display:flex;flex-wrap:wrap;
+  align-items:center;justify-content:flex-start;gap:3px 8px;
+  background:none;border:0;box-shadow:none;
+  text-align:left;color:var(--rank-muted);line-height:1.4;
+}
+.pilot-ranking-client .cf-ranking-season strong,
+.pilot-ranking-client .cf-ranking-season small {font-size:11px;color:var(--rank-muted);line-height:1.4}
+.pilot-ranking-client .cf-ranking-season strong {font-weight:740;}
+.pilot-ranking-client .cf-ranking-season small {font-weight:540;overflow-wrap:anywhere;}
+.pilot-ranking-client .cf-ranking-season small::before {content:"·";margin-inline-end:6px;}
+
+.pilot-ranking-client .cf-ranking-tabs {
+  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.13fr) minmax(0,.75fr);
+  gap:3px;margin:0 0 12px;padding:3px;
+  border-radius:15px;background:var(--rank-soft);border:1px solid transparent;
+}
+.pilot-ranking-client .cf-ranking-tabs button {
+  min-height:44px;min-width:0;padding:4px;border-radius:12px;
+  font:inherit;font-size:clamp(11px,3.1vw,13px);font-weight:700;
+  white-space:normal;line-height:1.1;color:var(--rank-muted);border:1px solid transparent;
+}
+.pilot-ranking-client .cf-ranking-tabs button.ativo {
+  color:var(--rank-text);background:var(--rank-bg);border-color:var(--rank-line);
+  box-shadow:0 1px 4px rgba(15,23,42,.06);
+}
+
+.pilot-ranking-client .cf-ranking-personal{display:grid;gap:11px;}
+.pilot-ranking-client .cf-ranking-current {
+  display:grid;grid-template-columns:auto minmax(0,1fr);
+  align-items:center;gap:12px;margin:0;padding:15px 13px;min-width:0;
+  background:var(--rank-bg);border:1px solid var(--rank-line);
+  box-shadow:none;border-radius:17px;text-align:left;
+}
+.pilot-ranking-client .cf-ranking-current small{
+  font-size:10px;line-height:1.35;font-weight:740;letter-spacing:.05em;color:var(--rank-muted);
+}
+.pilot-ranking-client .cf-ranking-current>div:first-child strong{
+  margin:4px 0;color:var(--rank-text);font-size:clamp(22px,8vw,46px);
+  line-height:1;letter-spacing:-.055em;overflow-wrap:anywhere;
+}
+.pilot-ranking-client .cf-ranking-current>div:first-child span {
+  display:block;color:var(--rank-muted);font-size:11px;line-height:1.35;max-width:145px;
+}
+.pilot-ranking-client .cf-ranking-current>div:first-child span+span {margin-top:3px;}
+.pilot-ranking-client .cf-ranking-current-goal{
+  padding:5px 0 5px 11px;border:0;border-left:1px solid var(--rank-line);
+  background:none;box-shadow:none;text-align:left;min-width:0;
+}
+.pilot-ranking-client .cf-ranking-current>div.cf-ranking-current-goal strong{
+  font-size:13px;line-height:1.35;color:var(--rank-text);font-weight:740;overflow-wrap:anywhere;
+}
+.pilot-ranking-client .cf-ranking-movimento-recente{margin:0;}
+.pilot-ranking-client .cf-ranking-cta-primary{
+  width:100%;min-height:44px;margin:0;padding:8px 13px;border:0;border-radius:12px;
+  background:var(--rank-yellow);color:#29200a;box-shadow:none;font:inherit;font-size:14px;font-weight:790;
+}
+
+.pilot-ranking-client .cf-ranking-fases {
+  display:grid;gap:11px;margin:0;padding:13px 12px;
+  background:var(--rank-bg);border:1px solid var(--rank-line);
+  border-radius:17px;box-shadow:none;
+}
+.pilot-ranking-client .cf-ranking-fases-head {
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;text-align:left;
+}
+.pilot-ranking-client .cf-ranking-fases-head small{
+  color:var(--rank-text);font-size:13px;font-weight:760;letter-spacing:0;text-transform:none;
+}
+.pilot-ranking-client .cf-ranking-fases-head strong{
+  display:block;margin-top:2px;color:var(--rank-muted);font-size:11px;line-height:1.3;font-weight:560;
+}
+.pilot-ranking-client .cf-ranking-fases-head>span{
+  margin:0;padding:2px 7px;background:var(--rank-soft);color:var(--rank-text);
+  border:0;border-radius:8px;font-size:12px;font-weight:780;white-space:nowrap;
+}
+.pilot-ranking-client .pilot-rank-meter{
+  height:8px;overflow:hidden;border-radius:999px;background:var(--rank-soft);box-shadow:inset 0 0 0 1px var(--rank-line);
+}
+.pilot-ranking-client .pilot-rank-meter>span{
+  display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4f8ded 0%,#2d7de9 36%,#f4b82d 80%,#ffd861 100%);
+  background-size:190% 100%;animation:pilot-rank-sheen 9s ease-in-out infinite alternate;
+  transition:width .32s ease-out;
+}
+@keyframes pilot-rank-sheen{0%{background-position:7% 0}100%{background-position:75% 0}}
+.pilot-ranking-client .cf-ranking-fases-track{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;margin:0;gap:2px;padding:0;
+}
+.pilot-ranking-client .cf-ranking-fase-wrap{min-width:0;display:block;padding:0;margin:0;}
+.pilot-ranking-client .cf-ranking-fase{
+  display:flex;flex-direction:column;align-items:center;gap:3px;margin:0;padding:0;color:var(--rank-muted);
+  text-align:center;font-size:10px;line-height:1.2;font-weight:570;
+}
+.pilot-ranking-client .cf-ranking-fase-dot {
+  display:grid;place-items:center;min-width:19px;width:19px;height:19px;margin:0;padding:0;
+  border-radius:50%;border:1px solid var(--rank-line);background:var(--rank-soft);
+  color:var(--rank-muted);font-size:10px;font-weight:770;box-shadow:none;
+}
+.pilot-ranking-client .cf-ranking-fase.concluida .cf-ranking-fase-dot,
+.pilot-ranking-client .cf-ranking-fase.atual .cf-ranking-fase-dot{background:var(--rank-yellow);color:#29200a;border-color:#9c6c0044;}
+.pilot-ranking-client .cf-ranking-fase.atual{color:var(--rank-text);font-weight:750;}
+.pilot-ranking-client .cf-ranking-fase.atual .cf-ranking-fase-dot{background:#fff8dd;border-color:#d38b1b;}
+.pilot-ranking-client .cf-ranking-fase-line{display:none;}
+
+.pilot-ranking-client .cf-ranking-list{margin:0;max-width:none;gap:0;}
+.pilot-ranking-client .pilot-rank-section-title{margin:2px 0 8px;font-size:15px;font-weight:790;color:var(--rank-text);}
+.pilot-ranking-client .cf-ranking-podium{
+  align-items:end;gap:5px;grid-template-columns:repeat(3,minmax(0,1fr));
+  margin:0 0 12px;padding:0;min-height:0;
+  background:none;border-radius:0;
+}
+.pilot-ranking-client .cf-ranking-podium-item{
+  display:grid;justify-items:center;align-content:end;gap:4px;
+  min-height:106px;min-width:0;margin:0;padding:8px 4px;
+  background:var(--rank-soft);color:var(--rank-text);
+  border:1px solid var(--rank-line);border-radius:14px;box-shadow:none;
+}
+.pilot-ranking-client .cf-ranking-podium-1{
+  min-height:123px;background:color-mix(in srgb,var(--rank-yellow) 22%,var(--rank-bg));
+  border-color:color-mix(in srgb,var(--rank-yellow) 59%,var(--rank-line));
+}
+.pilot-ranking-client .cf-ranking-podium-3{min-height:96px;}
+.pilot-ranking-client .cf-ranking-podium-item .cf-ranking-medal{
+  width:auto;height:auto;margin:0;padding:1px 5px;
+  color:var(--rank-text);background:none;box-shadow:none;font-size:11px;
+}
+.pilot-ranking-client .cf-ranking-podium-item .cf-ranking-medal::after{content:"º";}
+.pilot-ranking-client .cf-ranking-podium-item .cf-ranking-avatar{
+  height:31px;width:31px;overflow:hidden;margin:0;border:0;
+  background:var(--rank-bg);color:var(--rank-text);font-size:13px;
+}
+.pilot-ranking-client .cf-ranking-podium-item .cf-ranking-avatar img{display:block;width:100%;height:100%;object-fit:contain;}
+.pilot-ranking-client .cf-ranking-podium-1 .cf-ranking-avatar{height:36px;width:36px;}
+.pilot-ranking-client .cf-ranking-podium-item>strong{
+  display:block;white-space:nowrap;max-width:100%;font-size:clamp(10px,3vw,13px);color:var(--rank-text);
+}
+.pilot-ranking-client .cf-ranking-podium-item>b{
+  color:var(--rank-muted);margin:0;font-size:11px;white-space:nowrap;
+}
+.pilot-ranking-client .cf-ranking-podium-item b svg{width:12px;height:12px;}
+.pilot-ranking-client .pilot-rank-unfilled{background:var(--rank-bg);border-style:dashed;}
+.pilot-ranking-client .cf-ranking-empty,
+.pilot-ranking-client .cf-ranking-footnote{color:var(--rank-muted);text-align:left;line-height:1.4;margin:7px 0 5px;}
+.pilot-ranking-client .cf-ranking-row{
+  padding:8px 5px;min-height:48px;
+  background:none;color:var(--rank-text);box-shadow:none;border:0;border-bottom:1px solid var(--rank-line);
+  border-radius:0;
+}
+.pilot-ranking-client .cf-ranking-row.voce{background:color-mix(in srgb,var(--rank-yellow) 15%,var(--rank-bg));border-radius:8px;}
+.pilot-ranking-client .cf-ranking-row-avatar{
+  background:var(--rank-soft);color:var(--rank-text);border:1px solid var(--rank-line);box-shadow:none;
+}
+.pilot-ranking-client .cf-ranking-row-name,
+.pilot-ranking-client .cf-ranking-row-name small{color:var(--rank-text);}
+
+.pilot-ranking-client .cf-ranking-privacy{
+  margin-top:12px;padding:9px 12px;border:1px solid var(--rank-line);
+  background:var(--rank-bg);border-radius:14px;color:var(--rank-text);box-shadow:none;
+}
+.pilot-ranking-client .cf-ranking-privacy summary{
+  min-height:34px;align-content:center;color:var(--rank-text);
+}
+.pilot-ranking-client .cf-ranking-privacy p,
+.pilot-ranking-client .cf-ranking-privacy label{font-size:12px;color:var(--rank-muted);line-height:1.45;}
+.pilot-ranking-client .cf-ranking-privacy button{min-height:44px;margin:5px 0;}
+.pilot-ranking-client button:focus-visible,
+.pilot-ranking-client [role=tabpanel]:focus-visible,
+.pilot-ranking-client summary:focus-visible,
+section.ranking3-card button:focus-visible,
+section.ranking3-card summary:focus-visible {outline:2px solid var(--rank-text);outline-offset:2px;}
+
+section.ranking3-card {padding:14px;background:var(--rank-bg);border-color:var(--rank-line);border-radius:17px;}
+section.ranking3-card h1{font-size:clamp(22px,6.5vw,29px);letter-spacing:-.035em;margin:12px 0;}
+section.ranking3-card h2{font-size:18px;line-height:1.3;margin:12px 0 4px;}
+section.ranking3-card p{font-size:13px;line-height:1.45;color:var(--rank-muted);}
+section.ranking3-card :is(button,a){min-height:44px;border-color:var(--rank-line);}
+section.ranking3-card progress{height:9px;accent-color:#f3ba2a;border-radius:999px;overflow:hidden;}
+section.ranking3-card progress::-webkit-progress-bar{background:var(--rank-soft);}
+section.ranking3-card progress::-webkit-progress-value{background:linear-gradient(90deg,#4f8ded,#ffc72e);}
+section.ranking3-card progress::-moz-progress-bar{background:linear-gradient(90deg,#4f8ded,#ffc72e);}
+section.ranking3-card details{margin-top:12px;border-top:1px solid var(--rank-line);}
+@media(max-width:350px){.pilot-ranking-client .cf-ranking-current{grid-template-columns:minmax(85px,.88fr) minmax(0,1.12fr);gap:7px;padding:11px 8px;}
+  .pilot-ranking-client .cf-ranking-current-goal{padding-left:7px;}}
+@media(prefers-reduced-motion:reduce){.pilot-ranking-client .pilot-rank-meter>span{animation:none;transition:none;}}
+
+/* Exceptions, privacy and follow-on actions use the same neutral surfaces. */
+.pilot-ranking-client :is(.cf-ranking-reveal,.cf-ranking-premio-resgate,.cf-ranking-momento-teaser,.cf-ranking-momentos-outros){
+  color:var(--rank-text);background:var(--rank-bg);border:1px solid var(--rank-line);
+  box-shadow:none;border-radius:14px;
+}
+.pilot-ranking-client :is(.cf-ranking-reveal-head,.cf-ranking-momento-words,.cf-ranking-premio-resgate) :is(small,p){
+  color:var(--rank-muted);line-height:1.4;
+}
+.pilot-ranking-client .cf-ranking-momento-words strong,
+.pilot-ranking-client .cf-ranking-reveal-row b{color:var(--rank-text);}
+.pilot-ranking-client .cf-ranking-momento-teaser{margin:0 0 6px;min-height:60px;}
+.pilot-ranking-client .cf-ranking-momentos-outros summary{padding-block:6px;min-height:38px;}
+.pilot-ranking-client :is(.cf-ranking-premio-button,.cf-ranking-sheet-action) {
+  min-height:44px;background:var(--rank-yellow);color:#29200a;box-shadow:none;
+}
+.pilot-ranking-client .cf-ranking-nivel-bar{height:8px;border-radius:999px;background:var(--rank-soft);overflow:hidden;}
+.pilot-ranking-client .cf-ranking-nivel-fill{height:100%;border-radius:inherit;background:linear-gradient(90deg,#4f8ded,#ffc72e);}
+.pilot-ranking-client .cf-ranking-sheet{
+  background:var(--rank-bg);color:var(--rank-text);padding:18px;padding-right:18px;
+}
+.pilot-ranking-client .cf-ranking-sheet h2{padding-inline-end:44px;}
+.pilot-ranking-client .cf-ranking-sheet>p{color:var(--rank-muted)!important;}
+.pilot-ranking-client .cf-ranking-sheet-close{
+  min-width:44px;min-height:44px;background:transparent;color:#b42334;border-radius:50%;
+}
+html[data-theme=dark] .pilot-ranking-client .cf-ranking-sheet-close{color:#ff9ca6;}
+
+/* Reading order: your place, your score, then the one thing to do next. */
+.pilot-ranking-client .cf-ranking-current {grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;padding:13px}
+.pilot-ranking-client .cf-ranking-current small {text-transform:none;letter-spacing:0;font-size:12px}
+.pilot-ranking-client .cf-ranking-current-goal {padding-block:0;padding-inline-start:13px}
+.pilot-ranking-client .cf-ranking-current>div.cf-ranking-current-goal strong {
+  display:block;font-size:clamp(24px,7vw,32px);margin-block:4px;line-height:1.05;
+}
+.pilot-ranking-client .cf-ranking-current-goal>span {display:block;color:var(--rank-muted);font-size:11px;line-height:1.35}
+.pilot-ranking-client .pilot-rank-steps {gap:5px;padding:13px}
+.pilot-ranking-client .pilot-rank-steps h2 {
+  font-size:12px;line-height:1.35;font-weight:700;margin:0;color:var(--rank-muted);text-align:left;
+}
+.pilot-ranking-client .pilot-rank-steps .pilot-rank-next {
+  margin:0;font-size:18px;line-height:1.2;font-weight:810;color:var(--rank-text);text-align:left;
+}
+.pilot-ranking-client .pilot-rank-steps .pilot-rank-next-note {
+  font-size:12px;color:var(--rank-muted);margin:2px 0 0;line-height:1.4;text-align:left;
+}
+.pilot-ranking-client .pilot-rank-checklist {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:7px;
+}
+.pilot-ranking-client .pilot-rank-step {
+  display:flex;align-items:center;gap:7px;min-width:0;min-height:50px;padding:6px 7px;
+  border:1px solid var(--rank-line);border-radius:10px;background:var(--rank-soft);color:var(--rank-text);
+}
+.pilot-ranking-client .pilot-rank-step.now {background:color-mix(in srgb,var(--rank-yellow) 21%,var(--rank-bg));border-color:#c38921}
+.pilot-ranking-client .pilot-rank-step.done {background:var(--rank-bg)}
+.pilot-ranking-client .pilot-rank-step-mark {
+  border-radius:50%;width:22px;height:22px;flex:0 0 22px;display:grid;place-items:center;
+  border:1px solid var(--rank-line);font-size:11px;font-weight:800;color:var(--rank-muted);
+}
+.pilot-ranking-client .pilot-rank-step:is(.now,.done) .pilot-rank-step-mark {
+  color:#382710;background:var(--rank-yellow);border-color:transparent;
+}
+.pilot-ranking-client .pilot-rank-step strong,.pilot-ranking-client .pilot-rank-step small {display:block;line-height:1.2}
+.pilot-ranking-client .pilot-rank-step strong {font-size:11px;font-weight:740}
+.pilot-ranking-client .pilot-rank-step small {margin-top:3px;font-size:10px;color:var(--rank-muted)}
+.pilot-ranking-client .pilot-rank-step.now small {font-weight:740;color:var(--rank-text)}
+section.ranking3-card>button:first-of-type{width:44px;font-size:26px;line-height:1;padding:5px;border-radius:12px;color:var(--rank-text)}
+section.ranking3-card label[for=progresso-liga]{font-size:14px;font-weight:740;color:var(--rank-text)}

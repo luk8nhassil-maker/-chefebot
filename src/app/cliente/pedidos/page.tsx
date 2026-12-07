@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Receipt, ChevronRight, Clock, ChefHat, CheckCircle2, Check, X as XIcon } from 'lucide-react'
+import Image from 'next/image'
+import './bilhetesAprovados.css'
+import { ChevronLeft, ChevronRight, Clock, ChefHat, CheckCircle2, Check, X as XIcon } from 'lucide-react'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
@@ -208,20 +210,17 @@ export default function ClientePedidosPage() {
   }, [busca, filtrados.length])
 
   return (
-    <div style={{ background: cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ background: cores.cardBg, borderBottom: `1px solid ${cores.cardBorda}`, padding: '16px 20px 14px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
-          <Receipt size={20} color={cores.navy} aria-hidden="true" />
-          <div style={{ fontSize: 17, fontWeight: 800, color: cores.navy }}>Meus pedidos</div>
-        </div>
-        <p style={{ margin: 0, fontSize: 13, color: cores.textoSecundario }}>Acompanhe o status de todos os seus pedidos.</p>
-      </div>
+    <div className="pilot-bilhetes wrap-cliente-visual" style={{ background: cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
+      <header className="bilhetes-head">
+        <Link href="/pedido" className="bilhetes-back" aria-label="Voltar"><ChevronLeft size={32} aria-hidden="true" /></Link>
+        <h1>Bilhetes</h1>
+      </header>
 
       <div
         style={{
           flex: 1,
           padding: '20px 20px calc(env(safe-area-inset-bottom) + 96px)',
-          maxWidth: 1180,
+          maxWidth: 540,
           width: '100%',
           margin: '0 auto',
           boxSizing: 'border-box',
@@ -230,7 +229,7 @@ export default function ClientePedidosPage() {
           gap: 14,
         }}
       >
-        {tela !== 'sessao_expirada' && (
+        {tela !== 'sessao_expirada' && !(tela === 'ok' && pedidos.length === 0) && (
           <div style={{ position: 'relative' }}>
             <svg
               style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
@@ -298,16 +297,12 @@ export default function ClientePedidosPage() {
         )}
 
         {tela === 'ok' && pedidos.length === 0 && (
-          <div style={{ background: cores.cardBg, border: `1px solid ${cores.cardBorda}`, borderRadius: 14, padding: 28, textAlign: 'center' }}>
-            <p style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 700 }}>Você ainda não fez nenhum pedido.</p>
-            <p style={{ margin: '0 0 16px', fontSize: 13, color: cores.textoSecundario }}>Quando você fizer seu primeiro pedido, ele aparece aqui.</p>
-            <Link
-              href="/pedido"
-              style={{ display: 'inline-block', padding: '12px 20px', borderRadius: 12, background: cores.amarelo, color: cores.amareloTexto, fontSize: 14, fontWeight: 700, textDecoration: 'none' }}
-            >
-              Fazer meu primeiro pedido
-            </Link>
-          </div>
+          <section className="bilhetes-empty" aria-labelledby="bilhetes-empty-title">
+            <Image className="bilhetes-art" src="/cardapio/ilustracoes/bilhetes/bilhetes-vazio-3d.webp" width={320} height={264} alt="" decoding="async" unoptimized />
+            <h2 id="bilhetes-empty-title">Nenhum bilhete ainda</h2>
+            <p>Seus pedidos aparecem aqui pra você acompanhar.</p>
+            <Link className="bilhetes-primary" href="/pedido">Ver cardápio</Link>
+          </section>
         )}
 
         {tela === 'ok' && pedidos.length > 0 && filtrados.length === 0 && (

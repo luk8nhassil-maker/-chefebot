@@ -1,0 +1,75 @@
+/* Drinks: brand/family first; volume or packaging only for multi-item groups. */
+body .wrap .pilot-drink-screen .pilot-drink-search {
+  margin-block: 0 16px;
+}
+body .wrap .pilot-drink-screen .pilot-drink-brand {
+  width: 100%;
+  text-align: start;
+  color: var(--text-primary);
+}
+body .wrap .pilot-drink-screen .pilot-drink-row {
+  min-height: 64px;
+}
+body .wrap .pilot-drink-screen .pilot-drink-next {
+  color: var(--text-secondary);
+  flex: none;
+}
+body .wrap .pilot-drink-screen .pilot-section-art.pilot-brand-heading-logo {
+  inline-size: 52px;
+  block-size: 48px;
+  inset-block-start: 0;
+  border-radius: 9px;
+  object-fit: contain;
+  filter: none;
+}
+body .wrap .pilot-drink-detail .pilot-category-intro {
+  padding-inline-end: 0;
+  min-height: 0;
+  margin-block: 18px 17px;
+}
+body .wrap .pilot-drink-detail .pilot-drink-intro-with-logo {
+  padding-inline-end: 61px;
+  min-height: 48px;
+}
+body .wrap .pilot-drink-detail .pilot-category-intro h2 {
+  text-wrap: balance;
+  margin-block-end: 0;
+}
+/* A marca aparece no cabeçalho e na lista de marcas, não nas embalagens. */
+body .pilot-drink-screen .pilot-drink-logo {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+body .pilot-drink-screen .pilot-drink-logo img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+body .pilot-drink-screen .pilot-drink-version + .pilot-drink-version { margin-block-start: 19px; }
+body .pilot-drink-screen .pilot-drink-version > h3 {
+  margin: 0 0 7px 2px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 730;
+}
+
+/* Tamanhos sem estoque ou sem cadastro: aparecem sem ação nem preço. */
+body .wrap .pilot-drink-screen .pilot-drink-unavailable {
+  color: var(--text-muted);
+  cursor: default;
+  min-height: 54px;
+}
+body .wrap .pilot-drink-screen .pilot-drink-unavailable .opt-title {
+  color: var(--text-muted);
+}
+body .wrap .pilot-drink-screen .pilot-drink-unavailable .pilot-choice-art {
+  filter: grayscale(1);
+  opacity: .55;
+}

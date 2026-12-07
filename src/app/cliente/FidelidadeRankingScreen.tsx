@@ -4,6 +4,7 @@
 // cliente/page.tsx (que crescia demais) para um módulo dedicado — mesmo
 // comportamento e tipos, reaproveitado tanto pela página real quanto pelo
 // Preview isolado (/dev/ranking-retencao), que importa este mesmo arquivo.
+import './rankingAprovado.css'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Star } from 'lucide-react'
@@ -335,11 +336,11 @@ function FidelidadeRankingLegado({
   )
 
   return (
-    <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen" aria-label="Pódio Chefe" inert={modalAtivo ? true : undefined}>
+    <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen pilot-ranking-client" aria-labelledby="chefe-ranking-title" inert={modalAtivo ? true : undefined}>
       <header className="cf-ranking-header">
         <button type="button" onClick={onClose} aria-label="Voltar para Fidelidade">‹</button>
         <div>
-          <h1>Ranking do Chefe</h1>
+          <h1 id="chefe-ranking-title">Ranking do Chefe</h1>
           {/* A descrição do prêmio só aparece quando o servidor o configurou. */}
           <p>{temporada?.premio ? 'Suba de posição nesta temporada.' : 'Acompanhe sua posição nesta temporada.'}</p>
         </div>
@@ -355,7 +356,7 @@ function FidelidadeRankingLegado({
         {[2, 1, 3].map((posicao) => {
           const entrada = podium.find((item) => item.posicao === posicao)
           return (
-            <div key={posicao} className={`cf-ranking-podium-item cf-ranking-podium-${posicao}`}>
+            <div key={posicao} className={`cf-ranking-podium-item cf-ranking-podium-${posicao} ${entrada ? "" : "pilot-rank-unfilled"}`}>
               <div className="cf-ranking-medal">{posicao}</div>
               <div className="cf-ranking-avatar">{avatarSeguro(entrada) ?? <Star size={16} fill="currentColor" strokeWidth={1.8} aria-hidden="true" />}</div>
               <strong>{entrada ? nomeSeguro(entrada) : `Posição ${posicao}`} {entrada && seloSocialCompacto(entrada.statusSocial)}</strong>

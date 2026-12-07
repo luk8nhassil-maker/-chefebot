@@ -1,10 +1,19 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
-import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
+import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentativaPedido";
 import { preencherEnderecoGps } from "./enderecoGps";
 import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
+import Image from "next/image";
+import { DrinkSelection } from "./DrinkSelection";
+import { HomeMenuSearch, type SearchItem } from "./HomeMenuSearch";
+import { menuIllustration } from "./menuIllustrations";
+import "./sacolaAprovada.css";
+import "./inicioAprovado.css";
+import "./montagemAprovada.css";
+import "./pagamentoAprovado.css";
+import "./navegacaoAprovada.css";
 import PanelShell from "@/components/PanelShell";
 import { useLiveMenu, cartItemEsgotado } from "./liveMenu";
 import { CARDAPIO_ILLUSTRATIONS, CardapioIllustration } from "@/lib/cardapioVisuals";
@@ -1124,7 +1133,6 @@ const ICONS = {
   misto: "🔀",
   remover: "✕",
   adicionar: "➕",
-  voltar: "←",
   check: "✓",
   alerta: "⚠️",
   vazio: "🛒",
@@ -1155,10 +1163,39 @@ function PizzaCtx({ badge, txt, dots }: { badge: string; txt: string; dots: { cl
     <div className="pizza-ctx"><span className="pc-badge">{badge}</span><span className="pc-txt" dangerouslySetInnerHTML={{ __html: txt }} />{dots.length > 0 && <span className="pizza-dots">{dots.map((d, i) => <span key={i} className={`pd ${d.cls}`} />)}</span>}</div>
   ) : null;
 }
+function CategoryFigure({ food, children }: { food: string; children: React.ReactNode }) {
+  return (
+    <span className={food === "bebida" ? "pilot-category-figure pilot-drink-stack" : "pilot-category-figure"}
+      data-food={food} aria-hidden="true">
+      {food === "bebida" ? [
+        { name: "fanta-uva", position: "left" }, { name: "guarana-antarctica", position: "right" }, { name: "coca-cola", position: "front" },
+      ].map(({ name, position }) => (
+        <Image key={name} className="pilot-drink-mini" data-position={position} src={`/cardapio/ilustracoes/home/${name}.webp`}
+          width={44} height={44} alt="" loading="lazy" decoding="async" unoptimized draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />
+      )) : (
+        <Image className="pilot-category-art" src={`/cardapio/ilustracoes/home/${food}.webp`} width={128} height={128}
+          alt="" loading="lazy" decoding="async" unoptimized draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />
+      )}
+      <span className="pilot-category-fallback">{children}</span>
+    </span>
+  );
+}
+
+function MenuIllustration({ id, extra, fallback }: { id?: string; extra?: boolean; fallback?: string }) {
+  const src = menuIllustration(id);
+  if (!src) return fallback ? <div className="menu-illustration-fallback" aria-hidden="true">{fallback}</div> : null;
+  const size = extra ? 48 : 50;
+  return (
+    <Image className={extra ? "menu-illustration menu-illustration-extra" : "menu-illustration"}
+      src={src} alt="Imagem ilustrativa" width={size} height={size} loading="lazy" decoding="async" unoptimized
+      onError={(e) => { e.currentTarget.hidden = true; }} />
+  );
+}
+
 function TopBack({ onClick, title }: { onClick: () => void; title?: string }) {
   return (
     <div className="top-back">
-      <button type="button" onClick={onClick} aria-label="Voltar">{ICONS.voltar}</button>
+      <button type="button" onClick={onClick} aria-label="Voltar"><ChevronLeft size={27} strokeWidth={2.4} aria-hidden="true" /></button>
       {title && <span className="top-back-title">{title}</span>}
     </div>
   );
@@ -1298,6 +1335,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   // ingredientesDoSabor). Some sozinha quando o modal fecha, pra não filtrar
   // silenciosamente a próxima abertura.
   const [flavorSearchQuery, setFlavorSearchQuery] = useState("");
+  const [homeFlavor, setHomeFlavor] = useState("");
   useEffect(() => {
     const query = flavorSearchQuery.trim();
     if (!flavorModalOpen || query.length < 2) return;
@@ -1324,15 +1362,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const timer = setTimeout(() => trackBehavior("search_used", { source: "cardapio", screen: "sc-list", categoryId: listCat, queryLength: query.length }), 600);
     return () => clearTimeout(timer);
   }, [listSearchQuery, listCat]);
-  const [prevListCat, setPrevListCat] = useState(listCat);
-  if (listCat !== prevListCat) {
-    setPrevListCat(listCat);
-    setListSearchQuery("");
-  }
+  const [homeListName, setHomeListName] = useState("");
   // Upsell contextual de bebida: rastreia o tipo do último item adicionado e
   // se o cliente já ignorou a sugestão nesta compra (reseta só em resetAll()).
-  const [lastAddedKind, setLastAddedKind] = useState<"pizza" | "lanche" | "macarronada" | "bebida" | "suco" | null>(null);
-  const [upsellBebidaIgnorado, setUpsellBebidaIgnorado] = useState(false);
   const [macarronadaPendente, setMacarronadaPendente] = useState<{
     name: string;
     price: number;
@@ -1566,7 +1598,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             if (d.troco) setTroco(d.troco);
             if (d.observacao) setObservacao(d.observacao);
             if (d.plan) setPlan(d.plan);
-            const safeScreens = ["sc-cart", "sc-delivery", "sc-pay", "sc-another"];
+            const safeScreens = ["sc-cart", "sc-delivery", "sc-pay"];
             setScreen(safeScreens.includes(d.screen) ? d.screen : "sc-cart");
             setRestoredDraft(true);
           }
@@ -1758,13 +1790,17 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setPromoSel(null); setPromoSabor(null);
     go("sc-cart");
   }
-  const safeCartReturnScreens = ["sc-start", "sc-build", "sc-border", "sc-addons", "sc-list", "sc-novidades", "sc-suco-leite", "sc-macarronada-size", "sc-macarronada-addon", "sc-another", "sc-delivery", "sc-pay", "sc-promo"];
+  const safeCartReturnScreens = ["sc-start", "sc-build", "sc-border", "sc-addons", "sc-list", "sc-novidades", "sc-suco-leite", "sc-macarronada-size", "sc-macarronada-addon", "sc-delivery", "sc-pay", "sc-promo"];
   function go(s: string) {
     if (s === "sc-cart" && screen !== "sc-cart" && safeCartReturnScreens.includes(screen)) {
       setPreviousStepBeforeCart(screen);
     }
     setScreen(s);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  function irParaSacolaAposItem() {
+    go("sc-cart");
+    setPreviousStepBeforeCart("sc-start");
   }
   function backFromCart() {
     go(previousStepBeforeCart && safeCartReturnScreens.includes(previousStepBeforeCart) ? previousStepBeforeCart : "sc-start");
@@ -1823,7 +1859,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   // antes só dava para sair clicando no × ou no fundo, e o Tab passeava pela
   // página atrás do backdrop.
   const flavorModalRef = useDialogA11y(flavorModalOpen, () => setFlavorModalOpen(false));
-  const paymentModalRef = useDialogA11y(!!paymentModal, () => setPaymentModal(null));
+  const paymentModalRef = useDialogA11y(!!paymentModal && paymentModal !== "Misto", () => setPaymentModal(null));
 
   const [pizzaCategoryFilter, setPizzaCategoryFilter] = useState<"tradicional" | "especial" | "doce">("tradicional");
   const [noveltyActive, setNoveltyActive] = useState(false);
@@ -1870,7 +1906,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   ].filter((s) => s.data.length > 0);
   function goNovidades() { go("sc-novidades"); }
   function resetBuild() { setSize(null); setSizePrice(0); setF1(null); setF2(null); setBorder(null); setBorderPrice(0); setAddOnIds([]); setMiniPizzaMode(false); setCalzoneMode(false); setPastelMode(false); setPastelPendente(null); setFlavorModalOpen(false); }
-  function goPizza(category: "tradicional" | "especial" | "doce" = "tradicional") { setPizzaCategoryFilter(category); setPlan({ total: 0, current: 1, openEnded: true }); resetBuild(); go("sc-build"); }
+  function goPizza(category: "tradicional" | "especial" | "doce" = "tradicional", flavor = "") { setHomeFlavor(flavor); setPizzaCategoryFilter(category); setPlan({ total: 0, current: 1, openEnded: true }); resetBuild(); go("sc-build"); }
   function pizzasNoCarrinho() { return cart.filter((c) => c.kind === "pizza" || (c.kind === "simple" && isMiniPizzaName(c.name))).length; }
   // Tamanho: com o catálogo oficial presente, a fonte é sempre
   // `menu.pizzaCatalog.sizes` (inclui MINI como tamanho real — ver
@@ -1895,6 +1931,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       setSizePrice(s.price);
     }
     setF1(null); setF2(null); setBorder(null); setBorderPrice(0); setAddOnIds([]);
+    if (homeFlavor) setFlavorSearchQuery(homeFlavor);
     setFlavorModalOpen(true);
   }
   function pickMiniPizza() { if (!miniPizzaItem || miniPizzaEsgotada || miniPizzaIndisponivel) return; setMiniPizzaMode(true); setCalzoneMode(false); setPastelMode(false); setSize("MINI"); setSizePrice(miniPizzaItem.price); setF2(null); setFlavorModalOpen(true); }
@@ -2017,6 +2054,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         .map((section) => ({
           ...section,
           flavors: section.flavors.filter((f) => {
+            if (homeFlavor && flavorSearchQuery === homeFlavor && !calzoneMode && !pastelMode) return f === homeFlavor;
             if (norm(f).includes(flavorSearchNorm)) return true;
             const ingredientes = ingredientesDoSabor(f);
             return !!ingredientes && norm(ingredientes).includes(flavorSearchNorm);
@@ -2027,21 +2065,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const showFlavorSearch = flavorSectionsSemBusca.reduce((n, s) => n + s.flavors.length, 0) > 5;
   const catalogSizeLabel = menu.pizzaCatalog?.sizes.find((s) => s.code === size)?.label;
   const selectedSizeLabel = miniPizzaMode && miniPizzaItem ? miniPizzaItem.name : pastelMode && pastelPendente ? pastelPendente.name : size ? (catalogSizeLabel || (menu.sizes || []).find((s) => s.code === size)?.label || size) : "";
-  const buildFootHint = !size
-    ? "Escolha um tamanho para continuar"
-    : miniPizzaMode
-      ? (flavorOk ? "Mini-pizza pronta para a sacola" : "Escolha 1 sabor para a mini-pizza")
-      : calzoneMode
-        ? (flavorOk ? "Calzone pronto para a sacola" : "Escolha 1 sabor para o calzone")
-        : pastelMode
-          ? (flavorOk ? "Pronto para a sacola" : "Escolha 1 sabor")
-          : isMiniSize
-            ? (flavorOk ? `Mini pronta para a sacola${precoPizzaBaseReais !== undefined ? ` · ${money(precoPizzaBaseReais)}` : ""}` : "Escolha 1 sabor para a pizza Mini")
-            : !f1
-              ? "Escolha até 2 sabores"
-              : !f2
-                ? `Você pode escolher até 2 sabores${precoPizzaBaseReais !== undefined ? ` · a partir de ${money(precoPizzaBaseReais)}` : ""}`
-                : `Sabores prontos — agora escolha a borda${precoPizzaBaseReais !== undefined ? ` · ${money(precoPizzaBaseReais)}` : ""}`;
   const buildActionLabel = miniPizzaMode ? "Adicionar mini-pizza" : calzoneMode ? "Adicionar calzone" : pastelMode ? "Adicionar" : isMiniSize ? "Adicionar mini" : "Confirmar pizza";
   const flavorModalTitle = miniPizzaMode ? (miniPizzaItem?.name || "Mini-pizza") : calzoneMode ? (calzoneItem?.name || "Calzone") : pastelMode ? (pastelPendente?.name || "Sabor") : `Pizza ${selectedSizeLabel}`;
   // UMA linha de instrução, a que responde "o que eu faço aqui?". Antes eram
@@ -2109,6 +2132,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const precoReais = precoSaborReais(f);
     const novidade = noveltyActive && isNewCatalogItemId(menu.pizzaCatalog?.flavors.find((flavor) => flavor.name === f)?.id);
     const ingredientes = ingredientesDoSabor(f);
+    const illustrationId = calzoneMode || pastelMode ? undefined : menu.pizzaCatalog?.flavors.find((flavor) => flavor.name === f)?.id;
     return (
       <div
         key={`${keyPrefix}-${section.title}-${f}`}
@@ -2118,6 +2142,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         {...optA11yAttrs(esg)}
         onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); pickFlavor(f); } }}
       >
+        <MenuIllustration id={illustrationId} />
         <div className="opt-body">
           <div className="opt-title opt-title-with-badge">{f}{novidade && <NoveltyBadge />}</div>
           {esg ? (
@@ -2134,21 +2159,21 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const saboresEscolhidos = [f1, f2].filter((s): s is string => !!s);
   const limiteSabores = miniPizzaMode || calzoneMode || pastelMode || isMiniSize ? 1 : 2;
   const renderFlavorChips = () => saboresEscolhidos.length > 0 && (
-    <div className="sabor-chips" aria-label="Sabores escolhidos">
-      {saboresEscolhidos.map((sabor) => (
+    <div className="sabor-chips pilot-sabor-chips" data-flavor-slots={limiteSabores} aria-label="Sabores escolhidos">
+      {saboresEscolhidos.map((sabor, i) => (
         <button
           key={`chip-${sabor}`}
           type="button"
-          className="sabor-chip"
+          className="sabor-chip" data-long={sabor.length > 22 ? "true" : undefined}
           onClick={() => pickFlavor(sabor)}
           aria-label={`Remover ${sabor}`}
         >
-          <span className="sabor-chip-nome">{sabor}</span>
+          <span className="pilot-sabor-chip-copy"><span className="pilot-sabor-chip-label">{limiteSabores === 2 ? `Sabor ${i + 1}` : "Sabor"}</span><span className="sabor-chip-nome">{sabor}</span></span>
           <span className="sabor-chip-x" aria-hidden="true">×</span>
         </button>
       ))}
       {limiteSabores === 2 && saboresEscolhidos.length === 1 && (
-        <span className="sabor-chip-vazio">+ 2º sabor (opcional)</span>
+        <span className="sabor-chip-vazio pilot-sabor-chip-copy"><span className="pilot-sabor-chip-label">Sabor 2</span><span>Opcional</span></span>
       )}
     </div>
   );
@@ -2183,10 +2208,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setCart(newCart);
     const flavorId = menu.pizzaCatalog?.flavors.find((flavor) => flavor.name === f1)?.id;
     trackBehavior("cart_add", { source: "cardapio", screen, target: "cart", ...(flavorId ? { productId: flavorId } : {}), cartItems: cartCount + 1, cartDistinctItems: cart.length + 1 });
-    setLastAddedKind("pizza");
     if (!plan.openEnded && plan.current < plan.total) { setPlan({ ...plan, current: plan.current + 1 }); showToast(`Pizza pronta! 🍕`); resetBuild(); go("sc-build"); }
-    else if (plan.openEnded) { showToast("Pizza adicionada! 🍕"); go("sc-another"); }
-    else { showToast("Tudo pronto! 🍕"); go("sc-cart"); }
+    else if (plan.openEnded) { showToast("Pizza adicionada! 🍕"); irParaSacolaAposItem(); }
+    else { showToast("Tudo pronto! 🍕"); irParaSacolaAposItem(); }
   }
   // Borda escolhida: se há algum adicional disponível no catálogo, segue
   // para a etapa de adicionais (sc-addons); senão finaliza direto — nunca
@@ -2219,10 +2243,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const ex = cart.find((c) => c.kind === "simple" && isMiniPizzaName(c.name) && c.detail === detail);
     if (ex) setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c)));
     else setCart([...cart, { emoji: "🍕", kind: "simple", name: miniPizzaItem.name, detail, price: miniPizzaItem.price, qty: 1, keys: [miniPizzaItem.name, f1], ...(simpleSelection ? { simpleSelection } : {}) }]);
-    setLastAddedKind("pizza");
     if (!plan.openEnded && plan.current < plan.total) { setPlan({ ...plan, current: plan.current + 1 }); showToast("Mini-pizza adicionada!"); resetBuild(); go("sc-build"); }
-    else if (plan.openEnded) { showToast("Mini-pizza adicionada!"); go("sc-another"); }
-    else { showToast("Tudo pronto!"); go("sc-cart"); }
+    else if (plan.openEnded) { showToast("Mini-pizza adicionada!"); irParaSacolaAposItem(); }
+    else { showToast("Tudo pronto!"); irParaSacolaAposItem(); }
   }
   function addCalzone() {
     if (!calzoneItem || !f1) return;
@@ -2239,9 +2262,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const ex = cart.find((c) => c.kind === "simple" && isCalzoneName(c.name) && c.detail === detail);
     if (ex) setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c)));
     else setCart([...cart, { emoji: "🍽️", kind: "simple", name: calzoneItem.name, detail, price: calzoneItem.price, qty: 1, keys: [calzoneItem.name, f1], ...(simpleSelection ? { simpleSelection } : {}) }]);
-    setLastAddedKind("lanche");
     showToast(`${calzoneItem.name} adicionado!`);
     resetBuild();
+    irParaSacolaAposItem();
   }
   // Pastel de Forno / Pastel de Feira — mesmo padrão de addCalzone acima.
   function addPastel() {
@@ -2259,16 +2282,17 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const ex = cart.find((c) => c.kind === "simple" && c.name === pastelPendente.name && c.detail === detail);
     if (ex) setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c)));
     else setCart([...cart, { emoji: "🥟", kind: "simple", name: pastelPendente.name, detail, price: pastelPendente.price, qty: 1, keys: [pastelPendente.name, f1], ...(simpleSelection ? { simpleSelection } : {}) }]);
-    setLastAddedKind("lanche");
     showToast(`${pastelPendente.name} adicionado!`);
     resetBuild();
+    irParaSacolaAposItem();
   }
   function continueBuild() { if (!buildOk) return; if (miniPizzaMode) addMiniPizza(); else if (calzoneMode) addCalzone(); else if (pastelMode) addPastel(); else if (isMiniSize) finalizarPizza(null, 0, []); else go("sc-border"); }
   function confirmFromModal() { if (!buildOk) return; setFlavorModalOpen(false); continueBuild(); }
-  function addAnother() { setPlan({ total: 0, current: pizzasNoCarrinho() + 1, openEnded: true }); resetBuild(); go("sc-build"); }
-  function goCat(cat: "lanche" | "macarronada" | "bebida" | "suco" | "hamburguer" | "pastelForno" | "vitamina") {
+  function goCat(cat: "lanche" | "macarronada" | "bebida" | "suco" | "hamburguer" | "pastelForno" | "vitamina", initialQuery = "") {
     trackBehavior("category_view", { source: "cardapio", screen: "sc-list", categoryId: cat });
     setListCat(cat);
+    setHomeListName(initialQuery);
+    setListSearchQuery(initialQuery);
     go("sc-list");
   }
   function isMacarronada(it: { name: string; sizes?: { code: string; price: number }[] }) {
@@ -2298,7 +2322,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     if (ex) { setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c))); }
     else { setCart([...cart, { emoji, kind: "simple", name: it.name, detail: "", price: it.price, qty: 1, keys: [it.name], ...(simpleSelection ? { simpleSelection } : {}) }]); }
     trackBehavior("cart_add", { source: "cardapio", screen: "sc-list", target: "cart", ...(behaviorProductId ? { productId: behaviorProductId } : {}), cartItems: cartCount + 1, cartDistinctItems: ex ? cart.length : cart.length + 1 });
-    setLastAddedKind(listCat === "bebida" ? "bebida" : "lanche");
     showToast(`${it.name} adicionado!`);
   }
   // Toque num item da tela "Novidades" (objetivo 3). Sucos sempre exigem a
@@ -2309,7 +2332,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   // (lanche, hambúrguer, bebida) não dependem de `listCat` dentro de
   // addSimple e podem ser adicionados direto da própria linha.
   function addNovidadeItem(it: { name: string; price: number; available?: boolean; flavors?: string[] }, emoji: string, cat: "lanche" | "hamburguer" | "pastelForno" | "suco" | "bebida") {
-    if (cat === "suco" || cat === "pastelForno") { setListCat(cat); go("sc-list"); return; }
+    if (cat === "suco" || cat === "pastelForno") { goCat(cat); return; }
     addSimple(it, emoji);
   }
   function addSucoLeite(comLeite: boolean) {
@@ -2325,7 +2348,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const ex = cart.find((c) => c.kind === "simple" && c.name === sucoPendente.name && c.detail === detail);
     if (ex) setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c)));
     else setCart([...cart, { emoji: "S", kind: "simple", name: sucoPendente.name, detail, price, qty: 1, keys: [sucoPendente.name], ...(simpleSelection ? { simpleSelection } : {}) }]);
-    setLastAddedKind("suco");
     showToast(`${sucoPendente.name} ${detail.toLowerCase()} adicionado!`);
     setSucoPendente(null);
     go("sc-cart");
@@ -2361,11 +2383,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const ex = cart.find((c) => c.kind === "simple" && c.name === macarronadaPendente.name && c.detail === detail);
     if (ex) setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c)));
     else setCart([...cart, { emoji: "🍽️", kind: "simple", name: macarronadaPendente.name, detail, price, qty: 1, keys: [macarronadaPendente.name], ...(simpleSelection ? { simpleSelection } : {}) }]);
-    setLastAddedKind("macarronada");
     showToast(`${macarronadaPendente.name} ${sizeOption.code} adicionada!`);
     setMacarronadaPendente(null);
     setMacarronadaSizeEscolhido(null);
-    go("sc-another");
+    irParaSacolaAposItem();
   }
   const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0);
   const cartCount = cart.reduce((s, i) => s + i.qty, 0);
@@ -2390,9 +2411,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const [items, distinct] = cartBehaviorSignature.split(":", 3);
     trackBehavior("cart_state", { source: "cardapio", target: "cart", cartItems: Number(items) || 0, cartDistinctItems: Number(distinct) || 0 });
   }, [cartBehaviorSignature, hydrated]);
-  const cartTemBebidaOuSuco = cart.some((c) => [...bebidasEfetivas, ...sucosEfetivos].some((m) => m.name === c.name));
-  const showUpsellBebida = !upsellBebidaIgnorado && !cartTemBebidaOuSuco && ["pizza", "lanche", "macarronada"].includes(lastAddedKind || "");
-  function sairDoPosItemSemBebida(destino: "sc-start" | "sc-cart") { if (showUpsellBebida) setUpsellBebidaIgnorado(true); go(destino); }
   function chQty(idx: number, d: number) {
     trackBehavior("cart_quantity_change", { source: "cardapio", screen, target: "cart", cartItems: cartCount, cartDistinctItems: cart.length });
     setCart(cart.map((c, i) => (i === idx ? { ...c, qty: Math.max(1, c.qty + d) } : c)));
@@ -2610,7 +2628,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   function paymentLabel(value: string) { return value === "Cartao" ? "Cartão" : value === "Misto" ? "Pagamento misto" : value; }
   function paymentIcon(value: string) { const Icon = ({ Pix: Zap, Dinheiro: Banknote, Cartao: CreditCard, Misto: Shuffle } as Record<string, typeof Wallet>)[value] || Wallet; return <Icon size={20} aria-hidden="true" />; }
   function paymentHint(value: string) {
-    return ({ Pix: "Confirmacao manual pela pizzaria.", Dinheiro: "Configure o troco.", Cartao: "Pagamento na maquina.", Misto: "Divida entre Pix e Dinheiro." } as Record<string, string>)[value] || "Forma de pagamento";
+    return ({ Pix: "A loja confirma o Pix.", Dinheiro: "Escolha se precisa de troco.", Cartao: "Pague na maquininha.", Misto: "Parte no Pix, parte em dinheiro." } as Record<string, string>)[value] || "Forma de pagamento";
   }
   function paymentSummary(value: string) {
     if (value === "Misto") {
@@ -2631,8 +2649,25 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     }
     return "Selecionado";
   }
+  function focarDadosAposPagamento() {
+    requestAnimationFrame(() => {
+      const blocoDados = document.getElementById("pilot-pay-personal");
+      if (!blocoDados) return;
+      blocoDados.focus({ preventScroll: true });
+      blocoDados.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" });
+    });
+  }
   function openPaymentConfig(value: string) {
     setErroPagamento("");
+    // Selecionar não envia pedido nem gera cobrança. finish() segue sendo a única confirmação.
+    if (value === "Pix" || value === "Cartao") {
+      setPayment(value);
+      setTroco(""); setTrocoOpcao(null); setErroTroco("");
+      setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto("");
+      setPaymentModal(null);
+      focarDadosAposPagamento();
+      return;
+    }
     if (value !== "Dinheiro" && value !== "Misto") setErroTroco("");
     if (value === "Misto") {
       setErroMisto("");
@@ -2657,6 +2692,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setErroTroco("");
     setErroPagamento("");
     setPaymentModal(null);
+    focarDadosAposPagamento();
   }
   function onChangeMistoPix(v: string) {
     setMistoPixInput(v);
@@ -2692,6 +2728,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setErroPagamento("");
     setErroMisto("");
     setPaymentModal(null);
+    focarDadosAposPagamento();
   }
   function confirmPaymentConfig() {
     if (!paymentModal) return;
@@ -2713,6 +2750,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setMistoDinheiroInput("");
     setErroMisto("");
     setPaymentModal(null);
+    focarDadosAposPagamento();
   }
 
   async function finish() {
@@ -2790,9 +2828,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" }); showToast("Sem conexão. Tente de novo."); } finally { envioEmCurso.current = false; setSending(false); }
   }
-  function resetAll() { conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); setLastAddedKind(null); setUpsellBebidaIgnorado(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
+  function resetAll() { conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
 
-  const stepMap: Record<string, number> = { "sc-start": 0, "sc-build": 0, "sc-border": 0, "sc-addons": 0, "sc-list": 0, "sc-novidades": 0, "sc-suco-leite": 0, "sc-macarronada-size": 0, "sc-macarronada-addon": 0, "sc-promo": 0, "sc-another": 1, "sc-cart": 1, "sc-delivery": 2, "sc-pay": 3, "sc-done": 3 };
+  const stepMap: Record<string, number> = { "sc-start": 0, "sc-build": 0, "sc-border": 0, "sc-addons": 0, "sc-list": 0, "sc-novidades": 0, "sc-suco-leite": 0, "sc-macarronada-size": 0, "sc-macarronada-addon": 0, "sc-promo": 0, "sc-cart": 1, "sc-delivery": 2, "sc-pay": 3, "sc-done": 3 };
   const stepIdx = stepMap[screen] ?? 0;
   const STEPS = ["Itens", "Sacola", "Entrega", "Pagar"];
   const showStrongCartCta = cartCount > 0 && ["sc-list", "sc-novidades", "sc-suco-leite", "sc-macarronada-size", "sc-promo"].includes(screen);
@@ -2829,8 +2867,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     <>
       <style>{CSS}</style>
       <LayoutDebugPanel />
-      <div className={`wrap ${screen === "sc-start" ? "wrap-start" : ""} ${enderecoIsolado ? "wrap-endereco-isolado" : ""}`} style={{ "--steps-h": enderecoIsolado ? "0px" : `${stepsHeight}px` } as CSSProperties}>
-        {screen !== "sc-start" && !enderecoIsolado && (
+      <div className={`wrap wrap-cliente-visual ${screen === "sc-start" ? "wrap-start" : ""} ${enderecoIsolado ? "wrap-endereco-isolado" : ""}`} style={{ "--steps-h": enderecoIsolado ? "0px" : `${stepsHeight}px` } as CSSProperties}>
+        {screen !== "sc-start" && !enderecoIsolado && !(screen === "sc-cart" && cart.length === 0) && (
           <div className="steps" ref={stepsRef}>
             {STEPS.map((s, i) => (
               <span key={s} style={{ display: "contents" }}>
@@ -2845,11 +2883,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         {screen === "sc-start" && (
           <header className="header-min">
             <div className="head-row">
-              <div className="logo"><div className="logo-mark">🍕</div><div><h1>CHEFE DA PIZZA</h1><p>Alto Alegre do MA · {menu.horario ? (
-                menu.horario.aberto
-                  ? <span style={{ color: "var(--green)", fontWeight: 600 }}>● Aberto agora</span>
-                  : <span style={{ color: "var(--danger)", fontWeight: 600 }}>● Fechado agora</span>
-              ) : <span style={{ color: "var(--green)", fontWeight: 600 }}>● Aberto agora</span>} · 40 a 60 min</p></div></div>
+              <div className="logo"><div className="logo-mark">🍕</div><div><h1>CHEFE DA PIZZA</h1><p>Alto Alegre do Maranhão</p></div></div>
               <button className="theme-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Trocar tema">{theme === "dark" ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}</button>
             </div>
           </header>
@@ -2857,6 +2891,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         <main>
           {screen === "sc-start" && (
             <section className="screen active home-screen">
+              <div className="pilot-shop-status-row" role="status">
+                <span className="pilot-shop-status" data-state={menu.horario?.aberto === true ? "open" : menu.horario?.aberto === false ? "closed" : "unknown"}>
+                  {menu.horario?.aberto === true ? "Aceitando pedidos" : menu.horario?.aberto === false ? "Fechado no momento" : "Horário não confirmado"}
+                </span>
+                {menu.horario?.aberto === true && <span className="pilot-shop-eta">Entrega: <strong>40 a 60 min</strong></span>}
+              </div>
               {/* Home limpa (Etapa 2): nenhum card de estado operacional aqui —
                   acompanhamento de pedido e Pix pendente vivem na barra
                   global (PixPendenteBar) e no indicador da aba Pedido, nunca
@@ -2898,42 +2938,52 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <ChevronRight size={18} aria-hidden="true" />
                 </button>
               )}
+              <HomeMenuSearch groups={[
+                ["lanche", "Lanches e porções", lanchesEfetivos], ["macarronada", "Macarronada", macarronadasEfetivas],
+                ["bebida", "Bebidas", bebidasEfetivas], ["suco", "Sucos", sucosEfetivos],
+                ["hamburguer", "Hambúrguer", hamburguesEfetivos], ["pastelForno", "Pastel de Forno", pastelFornoEfetivo],
+                ["vitamina", "Vitaminas", vitaminasEfetivas],
+              ]} pizzas={menu.pizzaCatalog?.flavors ?? []} promos={promos} soldOut={esgotados} onPick={(item: SearchItem<PromocaoPublica>) => {
+                if (item.kind === "promo") { if (item.promo) abrirPromocao(item.promo); }
+                else if (item.kind === "tradicional" || item.kind === "especial" || item.kind === "doce") goPizza(item.kind, item.name);
+                else goCat(item.kind, item.name);
+              }} />
               <div className="home-copy">
-                <h2>Ou monte seu pedido</h2>
+                <h2>O que você vai pedir hoje?</h2>
                 <p>Escolha uma categoria pra começar do seu jeito.</p>
               </div>
               <div className="home-grid">
                 <button className="home-cat" onClick={() => goPizza("tradicional")}>
                   <div className="home-cat-top">
-                    <CATEGORIA_ICON.pizza size={26} color="var(--gold)" aria-hidden="true" />
+                    <CategoryFigure food="pizza"><CATEGORIA_ICON.pizza size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                     {pizzaTradNovelty && <NoveltyBadge className="home-novelty" />}
                   </div>
                   <strong>Pizzas</strong>
                 </button>
                 <button className="home-cat home-cat-special" onClick={() => goPizza("especial")}>
                   <div className="home-cat-top">
-                    <Sparkles size={26} color="#a78bfa" aria-hidden="true" />
+                    <CategoryFigure food="especial"><Sparkles size={26} color="#a78bfa" aria-hidden="true" /></CategoryFigure>
                     {pizzaEspecialNovelty && <NoveltyBadge className="home-novelty" />}
                   </div>
                   <strong>Pizzas Especiais</strong>
                 </button>
                 <button className="home-cat" onClick={() => goCat("lanche")}>
                   <div className="home-cat-top">
-                    <CATEGORIA_ICON.lanche size={26} color="var(--gold)" aria-hidden="true" />
+                    <CategoryFigure food="lanche"><CATEGORIA_ICON.lanche size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                     {lancheNovelty && <NoveltyBadge className="home-novelty" />}
                   </div>
                   <strong>Lanches</strong>
                 </button>
                 <button className="home-cat" onClick={() => goCat("macarronada")}>
                   <div className="home-cat-top">
-                    <CATEGORIA_ICON.macarronada size={26} color="var(--gold)" aria-hidden="true" />
+                    <CategoryFigure food="macarronada"><CATEGORIA_ICON.macarronada size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                     {macarronadaNovelty && <NoveltyBadge className="home-novelty" />}
                   </div>
                   <strong>Macarronada</strong>
                 </button>
                 <button className="home-cat" onClick={() => goCat("bebida")}>
                   <div className="home-cat-top">
-                    <CATEGORIA_ICON.bebidas size={26} color="var(--gold)" aria-hidden="true" />
+                    <CategoryFigure food="bebida"><CATEGORIA_ICON.bebidas size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                     {bebidaNovelty && <NoveltyBadge className="home-novelty" />}
                   </div>
                   <strong>Bebidas</strong>
@@ -2941,7 +2991,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 {sucosEfetivos.length > 0 && (
                   <button className="home-cat" onClick={() => goCat("suco")}>
                     <div className="home-cat-top">
-                      <CATEGORIA_ICON.sucos size={26} color="var(--gold)" aria-hidden="true" />
+                      <CategoryFigure food="suco"><CATEGORIA_ICON.sucos size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                       {sucoNovelty && <NoveltyBadge className="home-novelty" />}
                     </div>
                     <strong>Sucos</strong>
@@ -2950,7 +3000,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 {hamburguesEfetivos.length > 0 && (
                   <button className="home-cat" onClick={() => goCat("hamburguer")}>
                     <div className="home-cat-top">
-                      <CATEGORIA_ICON.hamburguer size={26} color="var(--gold)" aria-hidden="true" />
+                      <CategoryFigure food="hamburguer"><CATEGORIA_ICON.hamburguer size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                       {hamburguerNovelty && <NoveltyBadge className="home-novelty" />}
                     </div>
                     <strong>Hambúrguer</strong>
@@ -2959,7 +3009,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 {pastelFornoEfetivo.length > 0 && (
                   <button className="home-cat" onClick={() => goCat("pastelForno")}>
                     <div className="home-cat-top">
-                      <CATEGORIA_ICON.pastelForno size={26} color="var(--gold)" aria-hidden="true" />
+                      <CategoryFigure food="pastel-forno"><CATEGORIA_ICON.pastelForno size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                       {pastelFornoNovelty && <NoveltyBadge className="home-novelty" />}
                     </div>
                     <strong>Pastel de Forno</strong>
@@ -2968,7 +3018,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 {vitaminasEfetivas.length > 0 && (
                   <button className="home-cat" onClick={() => goCat("vitamina")}>
                     <div className="home-cat-top">
-                      <CATEGORIA_ICON.vitamina size={26} color="var(--gold)" aria-hidden="true" />
+                      <CategoryFigure food="vitamina"><CATEGORIA_ICON.vitamina size={26} color="var(--gold)" aria-hidden="true" /></CategoryFigure>
                       {vitaminaNovelty && <NoveltyBadge className="home-novelty" />}
                     </div>
                     <strong>Vitaminas</strong>
@@ -2978,10 +3028,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             </section>
           )}
           {screen === "sc-build" && (
-            <section className="screen active sc-build-screen">
-              <TopBack onClick={() => go("sc-start")} title="Monte sua pizza" />
-              <PizzaCtx badge={ctxBadge} txt={ctxTxt} dots={ctxDots} />
-              <div className="screen-head"><h2>Escolha o tamanho</h2><p>Toque em uma opcao para liberar os sabores.</p></div>
+            <section className="screen active sc-build-screen pilot-category-screen" inert={flavorModalOpen || undefined}>
+              <TopBack onClick={() => go("sc-start")} title={ctxBadge || "Pizza"} />
+              <div className="screen-head"><h2>Escolha o tamanho</h2><p>O tamanho define quais sabores você pode escolher.</p></div>
               <div className="choice-block size-choice">
                 <div className="section-label">Tamanho</div>
                 <div className={`choice-nudge ${size ? "ok" : ""}`}>{size ? `Selecionado: ${selectedSizeLabel}` : "Escolha uma opcao antes de avancar."}</div>
@@ -2992,7 +3041,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         return (
                           <div key={s.code} className={`opt ${!miniPizzaMode && size === s.code ? "sel" : ""}`} onClick={() => pickSize(s.code)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); pickSize(s.code); } }}>
                             <div className="opt-check" />
-                            <div className="opt-emoji">🍕</div>
+                            <Image className="pilot-size-art" src={pizzaCategoryFilter === "doce" ? "/cardapio/ilustracoes/home/pizza-doce-inteira.svg" : "/cardapio/ilustracoes/home/especial.webp"} width={42} height={42} alt="" loading="lazy" decoding="async" unoptimized />
                             <div className="opt-body"><div className="opt-title">{s.label}</div><div className="opt-desc">{precoMinCents !== undefined ? `A partir de ${money(precoMinCents / 100)}` : ""}</div></div>
                           </div>
                         );
@@ -3000,62 +3049,28 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     : (menu.sizes || []).map((s) => (
                         <div key={s.code} className={`opt ${!miniPizzaMode && size === s.code ? "sel" : ""}`} onClick={() => pickSize(s.code)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); pickSize(s.code); } }}>
                           <div className="opt-check" />
-                          <div className="opt-emoji">🍕</div>
+                          <Image className="pilot-size-art" src={pizzaCategoryFilter === "doce" ? "/cardapio/ilustracoes/home/pizza-doce-inteira.svg" : "/cardapio/ilustracoes/home/especial.webp"} width={42} height={42} alt="" loading="lazy" decoding="async" unoptimized />
                           <div className="opt-body"><div className="opt-title">{s.label}</div><div className="opt-desc">{money(s.price)}</div></div>
                         </div>
                       ))}
                   {miniPizzaItem && !miniPizzaIndisponivel && (
                     <div className={`opt mini-size-opt ${miniPizzaMode ? "sel" : ""}`} onClick={pickMiniPizza} style={{ opacity: miniPizzaEsgotada ? 0.5 : 1, cursor: miniPizzaEsgotada ? "not-allowed" : "pointer" }} {...optA11yAttrs(miniPizzaEsgotada)} onKeyDown={(e) => { if (!miniPizzaEsgotada && isActivateKey(e)) { e.preventDefault(); pickMiniPizza(); } }}>
                       <div className="opt-check" />
-                      <div className="opt-emoji">🍕</div>
+                      <Image className="pilot-size-art" src={pizzaCategoryFilter === "doce" ? "/cardapio/ilustracoes/home/pizza-doce-inteira.svg" : "/cardapio/ilustracoes/home/especial.webp"} width={42} height={42} alt="" loading="lazy" decoding="async" unoptimized />
                       <div className="opt-body"><div className="opt-title">Mini-pizza</div><div className="opt-desc" style={miniPizzaEsgotada ? { color: "var(--danger)" } : undefined}>{miniPizzaEsgotada ? "Esgotado" : "Produto do cardapio"}</div></div>
                       <div className="opt-price">{miniPizzaEsgotada ? "" : money(miniPizzaItem.price)}</div>
                     </div>
                   )}
                 </div>
               </div>
-              <div className={`screen-head flavor-head ${!size ? "muted-head" : ""}`}><div className="eyebrow">Agora escolha o sabor</div><h2>Escolha até 2 sabores</h2><p>{miniPizzaMode ? "Mini-pizza vai com um sabor." : "Toque em 1 sabor, ou em 2 para meio a meio."}</p></div>
-              {size ? (
-                <>
-                  {miniPizzaMode && <div className="mini-flow-note">Mini-pizza usa preco e produto existentes do cardapio.</div>}
-                  {!miniPizzaMode && !calzoneMode && !pastelMode && menu.pizzaCatalog && (
-                    <div className="pizza-category-tabs" role="tablist" aria-label="Categoria dos sabores">
-                      {(["tradicional", "especial", "doce"] as const).map((category) => (
-                        <button key={category} type="button" role="tab" aria-selected={pizzaCategoryFilter === category} className={pizzaCategoryFilter === category ? "active" : ""} onClick={() => setPizzaCategoryFilter(category)}>
-                          {CATEGORIA_PIZZA_LABEL[category]}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {renderFlavorChips()}
-                  <div className="flavor-list">
-                    {flavorSections.map((section) => {
-                      // Especiais (cardápio oficial 2026): identidade visual discreta
-                      // lilás/roxa — só um contorno sutil, nunca uma cor de marca nova.
-                      const especial = section.title === "Especiais";
-                      return (
-                        <div key={section.title}>
-                          {flavorSections.length > 1 && (
-                            <div className={`section-label ${especial ? "section-label-especial" : ""}`}>{section.title}</div>
-                          )}
-                          {section.flavors.map((f) => renderFlavorRow(f, section, "build"))}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <div className="locked-note">Escolha o tamanho acima para continuar.</div>
-              )}
-              <div className="build-foot"><div className="build-foot-hint">{buildFootHint}</div><button className="btn" disabled={!buildOk} onClick={continueBuild}>{buildActionLabel}</button></div>
             </section>
           )}
           {screen === "sc-border" && (
-            <section className="screen active">
-              <TopBack onClick={() => go("sc-build")} title="Borda" />
+            <section className="screen active pilot-category-screen pilot-border-screen">
+              <TopBack onClick={() => { go("sc-build"); setFlavorModalOpen(true); }} title="Borda" />
               <PizzaCtx badge={ctxBadge} txt={ctxTxt} dots={ctxDots} />
-              <div className="screen-head"><h2>Escolha a borda</h2><p>Toque em uma opcao para continuar.</p></div>
-              <div className="opt" onClick={() => chooseBorder(null, 0)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); chooseBorder(null, 0); } }}><div className="opt-emoji">⭕</div><div className="opt-body"><div className="opt-title">Sem borda</div></div><div className="opt-check" /></div>
+              <div className="screen-head"><h2>Quer borda recheada?</h2><p>Escolha um recheio ou siga sem borda.</p></div>
+              <h3 className="pilot-border-label">Bordas recheadas</h3>
               {menu.pizzaCatalog
                 ? menu.pizzaCatalog.borders.map((b) => {
                     const p = b.pricesBySizeCode[size as "P" | "M" | "G" | "F"];
@@ -3063,37 +3078,50 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     const esg = !b.available;
                     const precoReais = p / 100;
                     return (
-                      <div key={b.id} className={`opt ${border === b.label ? "sel" : ""}`} onClick={() => !esg && chooseBorder(b.label, precoReais)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); chooseBorder(b.label, precoReais); } }}>
-                        <div className="opt-emoji">🧀</div><div className="opt-body"><div className="opt-title">{b.label}</div>{esg && <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div>}</div><div className="opt-price">{esg ? "" : `+${money(precoReais)}`}</div><div className="opt-check" />
+                      <div key={b.id} className={`opt pilot-border-option ${border === b.label ? "sel" : ""}`} onClick={() => !esg && chooseBorder(b.label, precoReais)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); chooseBorder(b.label, precoReais); } }}>
+                        <MenuIllustration id={b.id} extra fallback="🧀" /><div className="opt-body"><div className="opt-title">{b.label}</div>{esg && <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div>}</div><div className="opt-price">{esg ? "" : `+${money(precoReais)}`}</div><ChevronRight size={17} className="pilot-border-next" aria-hidden="true" />
                       </div>
                     );
                   })
-                : (menu.borders || []).map((b, i) => { const p = bigBorder(size!) ? b.priceLarge : b.priceSmall; const esg = esgotados.includes(b.label); return (<div key={i} className={`opt ${border === b.label ? "sel" : ""}`} onClick={() => !esg && chooseBorder(b.label, p)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); chooseBorder(b.label, p); } }}><div className="opt-emoji">🧀</div><div className="opt-body"><div className="opt-title">{b.label}</div>{esg && <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div>}</div><div className="opt-price">{esg ? "" : `+${money(p)}`}</div><div className="opt-check" /></div>); })}
+                : (menu.borders || []).map((b, i) => { const p = bigBorder(size!) ? b.priceLarge : b.priceSmall; const esg = esgotados.includes(b.label); return (<div key={i} className={`opt pilot-border-option ${border === b.label ? "sel" : ""}`} onClick={() => !esg && chooseBorder(b.label, p)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); chooseBorder(b.label, p); } }}><div className="opt-emoji">🧀</div><div className="opt-body"><div className="opt-title">{b.label}</div>{esg && <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div>}</div><div className="opt-price">{esg ? "" : `+${money(p)}`}</div><ChevronRight size={17} className="pilot-border-next" aria-hidden="true" /></div>); })}
+              <div className="pilot-pizza-dock">
+                <button type="button" className="btn pilot-dock-action" onClick={() => chooseBorder(null, 0)}>
+                  <span>Sem borda</span><ChevronRight size={20} aria-hidden="true" />
+                </button>
+              </div>
             </section>
           )}
           {screen === "sc-addons" && (
-            <section className="screen active">
+            <section className="screen active pilot-category-screen pilot-border-screen pilot-addons-screen">
               <TopBack onClick={() => go("sc-border")} title="Adicionais" />
               <PizzaCtx badge={ctxBadge} txt={ctxTxt} dots={ctxDots} />
-              <div className="screen-head"><h2>Adicionais (opcional)</h2><p>Toque para adicionar — pode escolher mais de um.</p></div>
+              <div className="screen-head pilot-addons-intro">
+                <span className="pilot-addon-mark" aria-hidden="true"><Plus size={20} strokeWidth={2.2} /></span>
+                <h2>Quer algum adicional?</h2><p>Escolha quantos quiser. É opcional.</p>
+              </div>
+              <h3 className="pilot-border-label">Adicionais disponíveis</h3>
               {(menu.pizzaCatalog?.addOns || []).map((a) => {
                 const p = a.pricesBySizeCode[size as "P" | "M" | "G" | "F"];
                 if (p === undefined) return null;
                 const esg = !a.available;
                 const sel = addOnIds.includes(a.id);
                 return (
-                  <div key={a.id} className={`opt ${sel ? "sel" : ""}`} onClick={() => !esg && toggleAddOn(a.id)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); toggleAddOn(a.id); } }}>
-                    <div className="opt-emoji">➕</div><div className="opt-body"><div className="opt-title">{a.label}</div>{esg && <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div>}</div><div className="opt-price">{esg ? "" : `+${money(p / 100)}`}</div><div className="opt-check" />
+                  <div key={a.id} className={`opt pilot-border-option pilot-addon-option ${sel ? "sel" : ""}`} aria-pressed={sel} onClick={() => !esg && toggleAddOn(a.id)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); toggleAddOn(a.id); } }}>
+                    <MenuIllustration id={a.id} extra fallback="➕" /><div className="opt-body"><div className="opt-title">{a.label}</div>{esg && <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div>}</div><div className="opt-price">{esg ? "" : `+${money(p / 100)}`}</div><div className="opt-check" />
                   </div>
                 );
               })}
-              <div className="build-foot">
-                <div className="build-foot-hint">{(() => {
-                  const labels = addOnIds.map((id) => menu.pizzaCatalog?.addOns.find((a) => a.id === id)?.label).filter((l): l is string => !!l);
-                  const total = pizzaPrecoPreview(border, labels);
-                  return total !== undefined ? `Total: ${money(total)}` : "Escolha os adicionais (opcional)";
-                })()}</div>
-                <button className="btn" onClick={() => finalizarPizza(border, borderPrice, addOnIds)}>Finalizar pizza</button>
+              <div className="pilot-pizza-dock">
+                {addOnIds.length > 0 && <button type="button" className="btn pilot-dock-action" onClick={() => finalizarPizza(border, borderPrice, addOnIds)}>
+                  <span>Adicionar à sacola{(() => {
+                    const labels = addOnIds.map((id) => menu.pizzaCatalog?.addOns.find((a) => a.id === id)?.label).filter((l): l is string => !!l);
+                    const total = pizzaPrecoPreview(border, labels);
+                    return total !== undefined ? ` · ${money(total)}` : "";
+                  })()}</span><ChevronRight size={20} aria-hidden="true" />
+                </button>}
+                <button type="button" className={`btn pilot-dock-action ${addOnIds.length ? "pilot-dock-secondary" : ""}`} onClick={() => { setAddOnIds([]); finalizarPizza(border, borderPrice, []); }}>
+                  <span>Sem adicionais</span><ChevronRight size={20} aria-hidden="true" />
+                </button>
               </div>
             </section>
           )}
@@ -3130,26 +3158,21 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               <button className="btn" style={{ marginTop: 16 }} disabled={promoPrecisaSabor(promoSel) && !promoSabor} onClick={adicionarPromocao}>Adicionar promoção ao carrinho</button>
             </section>
           )}
-          {screen === "sc-another" && (
-            <section className="screen active another-screen">
-              <TopBack onClick={() => sairDoPosItemSemBebida("sc-cart")} title="Pedido adicionado" />
-              <div className="screen-head">
-                <div className="eyebrow">Pedido adicionado ✓</div>
-                <h2>{showUpsellBebida ? "Que tal uma bebida pra acompanhar?" : "O que você quer fazer agora?"}</h2>
-              </div>
-              {showUpsellBebida && (
-                <div className="grid2">
-                  <div className="opt" onClick={() => goCat("bebida")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); goCat("bebida"); } }}><div className="opt-emoji">🥤</div><div className="opt-body"><div className="opt-title">Refrigerantes</div></div></div>
-                  {sucosEfetivos.length > 0 && (
-                    <div className="opt" onClick={() => goCat("suco")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); goCat("suco"); } }}><div className="opt-emoji">🧃</div><div className="opt-body"><div className="opt-title">Sucos</div></div></div>
-                  )}
-                </div>
-              )}
-              <button className="btn btn-ghost btn-sm" onClick={() => sairDoPosItemSemBebida("sc-start")}>+ Adicionar outro produto</button>
-            </section>
+          {screen === "sc-list" && listCat === "bebida" && (
+            <DrinkSelection
+              items={bebidasEfetivas}
+              soldOut={esgotados}
+              exactName={listSearchQuery === homeListName ? homeListName : ""}
+              onReset={() => { setHomeListName(""); setListSearchQuery(""); }}
+              onBack={() => go("sc-start")}
+              price={simplePriceLabel}
+              quantity={(item) => cart.find((c) => c.kind === "simple" && c.name === item.name && !c.recompensaJornadaId)?.qty ?? 0}
+              onAdd={(item) => addSimple(item, ICONS.bebidas)}
+              onRemove={(item) => { const idx = cart.findIndex((c) => c.kind === "simple" && c.name === item.name && !c.recompensaJornadaId); if (idx >= 0) chQty(idx, -1); }}
+            />
           )}
-          {screen === "sc-list" && (
-            <section className="screen active list-screen">
+          {screen === "sc-list" && listCat !== "bebida" && (
+            <section className="screen active list-screen pilot-category-screen">
               <TopBack onClick={() => go("sc-start")} title={({ lanche: "Lanches", macarronada: "Macarronada", bebida: "Bebidas", suco: "Sucos", hamburguer: "Hambúrguer", pastelForno: "Pastel de Forno", vitamina: "Vitaminas" } as Record<string, string>)[listCat] || "Escolha o produto"} />
               {(() => {
                 const cfg = {
@@ -3161,9 +3184,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   pastelForno: { eb: "", t: "Escolha o sabor", data: pastelFornoEfetivo, emoji: "🥟" },
                   vitamina: { eb: "", t: "Vitaminas da casa", data: vitaminasEfetivas, emoji: "🥛" },
                 }[listCat];
-                const mostrarBuscaLista = cfg.data.length > 6;
+                const mostrarBuscaLista = cfg.data.length > 6 || Boolean(listSearchQuery.trim());
                 const termoListaNorm = norm(listSearchQuery.trim());
-                const algumResultado = cfg.data.some((it) => itemBateBusca(it, termoListaNorm));
+                const matches = (it: { name: string }) => homeListName && listSearchQuery === homeListName ? it.name === homeListName : itemBateBusca(it, termoListaNorm);
+                const algumResultado = cfg.data.some(matches);
                 return (<>
                   <div className="screen-head">{cfg.eb && <div className="eyebrow">{cfg.eb}</div>}<h2>{cfg.t}</h2><p>Toque para adicionar.</p></div>
                   {mostrarBuscaLista && (
@@ -3185,7 +3209,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   ) : mostrarBuscaLista && !algumResultado ? (
                     <div className="flavor-search-empty">Nenhum produto encontrado para &quot;{listSearchQuery.trim()}&quot;.</div>
                   ) : cfg.data.map((it, i) => {
-                      if (!itemBateBusca(it, termoListaNorm)) return null;
+                      if (!matches(it)) return null;
                       const esg = ("available" in it && it.available === false) || esgotados.includes(it.name); const ing = ingredientesDoItem(it);
                       // Stepper de quantidade (objetivo 6): só para SKU único
                       // de verdade — sem sabores/tamanhos pra escolher e sem
@@ -3196,7 +3220,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       const semConfig = !("flavors" in it && it.flavors && it.flavors.length > 0) && !("sizes" in it && it.sizes && it.sizes.length > 0) && listCat !== "suco";
                       const cartIdx = semConfig ? cart.findIndex((c) => c.kind === "simple" && c.name === it.name && !c.recompensaJornadaId) : -1;
                       const cartQty = cartIdx >= 0 ? cart[cartIdx].qty : 0;
-                      return (<div key={"id" in it ? it.id : i} className="opt" onClick={() => !esg && addSimple(it, cfg.emoji)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); addSimple(it, cfg.emoji); } }}><div className="opt-emoji">{cfg.emoji}</div><div className="opt-body"><div className="opt-title opt-title-with-badge">{it.name}{noveltyActive && isNewCatalogItemId("id" in it ? it.id : undefined) && <NoveltyBadge />}</div>{esg ? <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div> : ing ? <div className="opt-desc opt-desc-ingredients">{ing}</div> : null}</div>{!esg && semConfig && cartQty > 0 ? (
+                      return (<div key={"id" in it ? it.id : i} className="opt" onClick={() => !esg && addSimple(it, cfg.emoji)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); addSimple(it, cfg.emoji); } }}><MenuIllustration id={"id" in it && typeof it.id === "string" ? it.id : undefined} extra fallback={cfg.emoji} /><div className="opt-body"><div className="opt-title opt-title-with-badge">{it.name}{noveltyActive && isNewCatalogItemId("id" in it ? it.id : undefined) && <NoveltyBadge />}</div>{esg ? <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div> : ing ? <div className="opt-desc opt-desc-ingredients">{ing}</div> : null}</div>{!esg && semConfig && cartQty > 0 ? (
                         <div className="qty-pill qty-pill-sm" onClick={(e) => e.stopPropagation()}>
                           <button type="button" aria-label={`Diminuir quantidade de ${it.name}`} onClick={() => chQty(cartIdx, -1)}><Minus size={13} aria-hidden="true" /></button>
                           <span>{cartQty}</span>
@@ -3208,7 +3232,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             </section>
           )}
           {screen === "sc-novidades" && (
-            <section className="screen active list-screen">
+            <section className="screen active list-screen pilot-category-screen">
               <TopBack onClick={() => go("sc-start")} title="Novidades" />
               <div className="screen-head"><div className="eyebrow">Acabou de chegar</div><h2>Novidades</h2><p>Só os itens mais novos do cardápio, por categoria.</p></div>
               {pizzaFlavorsNovos.length > 0 && (
@@ -3238,7 +3262,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     const ing = ingredientesDoItem(it);
                     return (
                       <div key={it.id || it.name} className="opt" onClick={() => !esg && addNovidadeItem(it, secao.emoji, secao.cat)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); addNovidadeItem(it, secao.emoji, secao.cat); } }}>
-                        <div className="opt-emoji">{secao.emoji}</div>
+                        <MenuIllustration id={it.id} extra fallback={secao.emoji} />
                         <div className="opt-body">
                           <div className="opt-title opt-title-with-badge">{it.name}<NoveltyBadge /></div>
                           {esg ? <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div> : ing ? <div className="opt-desc opt-desc-ingredients">{ing}</div> : null}
@@ -3286,7 +3310,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             </section>
           )}
           {screen === "sc-cart" && (
-            <section className="screen active cart-screen">
+            <section className="screen active cart-screen pilot-cart-screen">
               <TopBack onClick={backFromCart} title="Sacola" />
               {restoredDraft && (
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, background: "var(--brand-soft)", border: "1px solid var(--brand)", borderRadius: 14, padding: "12px 14px", marginBottom: 14 }}>
@@ -3298,11 +3322,15 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <button onClick={() => setRestoredDraft(false)} style={{ background: "none", border: "none", color: "var(--text-faint)", fontSize: 18, cursor: "pointer", padding: "0 2px", lineHeight: 1 }}>×</button>
                 </div>
               )}
-              <div className="screen-head"><h2>Confira os itens</h2><p>Tudo certo? Então bora finalizar.</p></div>
-              {cart.length === 0 ? (<CardapioIllustration {...CARDAPIO_ILLUSTRATIONS.sacolaVazia} />) : (
-                <>{(() => { let pn = 0; return cart.map((it, i) => { let tag = null; if (it.recompensaJornadaId) { tag = <span className="ci-tag" style={{ background: "var(--secondary)", color: "var(--secondary-foreground)" }}>Presente da Jornada do Chef</span>; } else if (it.kind === "pizza") { pn++; tag = <span className="ci-tag">Pizza {pn}</span>; } const nm = it.kind === "pizza" ? it.name.replace(/^Pizza /, "") : it.name; const itemEsg = cartItemEsgotado(it.keys, esgotados); return (<div key={i} className="cart-item"><div className="ci-emoji">{it.emoji}</div><div className="ci-body"><div className="ci-name">{tag}{nm}{it.qty > 1 ? ` ×${it.qty}` : ""}{itemEsg && <span style={{ color: "var(--danger-text)", fontWeight: 800, marginLeft: 6 }}>· Esgotado</span>}</div>{it.detail && <div className="ci-detail">{it.detail}</div>}<div className="ci-price">{it.recompensaJornadaId ? <span style={{ color: "var(--success-text)", fontWeight: 800 }}>Grátis</span> : money(it.price * it.qty)}</div>{it.kind === "simple" && !it.recompensaJornadaId && (<div className="qty-pill"><button onClick={() => chQty(i, -1)}>−</button><span>{it.qty}</span><button onClick={() => chQty(i, 1)}>+</button></div>)}</div><button className="ci-remove" onClick={() => rmItem(i)}>{ICONS.remover}</button></div>); }); })()}<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "16px 4px 4px", fontWeight: 700, fontSize: 19 }}><span>Subtotal</span><span>{money(cartTotal)}</span></div>{descontoResgate > 0 && (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 4px 0", fontWeight: 700, fontSize: 14, color: "var(--success-text)" }}><span>Desconto fidelidade</span><span>−{money(descontoResgate)}</span></div>)}</>
+              {cart.length === 0 ? (
+                <div className="pilot-cart-empty">
+                  <Image className="pilot-cart-empty-art" src="/cardapio/ilustracoes/sacola/carrinho-vazio-3d.webp" alt="" width={160} height={132} decoding="async" unoptimized />
+                  <h2>Sua sacola está vazia</h2><p>Adicione um item do cardápio para começar.</p>
+                </div>
+              ) : (
+                <><div className="pilot-cart-list" role="list">{cart.map((it, i) => { let tag = null; if (it.recompensaJornadaId) { tag = <span className="ci-tag" style={{ background: "var(--secondary)", color: "var(--secondary-foreground)" }}>Presente da Jornada do Chef</span>; } const nm = it.kind === "pizza" ? it.name.replace(/^Pizza\s+([FMGP])(?=\s|$)/, (_, code: string) => "Pizza " + ({ F: "Família", G: "Grande", M: "Média", P: "Pequena" }[code] ?? code)) : it.name; const itemEsg = cartItemEsgotado(it.keys, esgotados); return (<div key={i} className="cart-item" role="listitem"><div className="ci-emoji" aria-hidden="true">{it.kind === "pizza" ? <Image src="/cardapio/ilustracoes/sacola/pizza.webp" alt="" width={40} height={40} loading="lazy" decoding="async" unoptimized /> : it.emoji}</div><div className="ci-body"><div className="ci-name">{tag}{nm}{it.qty > 1 && (it.kind !== "simple" || it.recompensaJornadaId || it.premioRanking) ? ` ×${it.qty}` : ""}{itemEsg && <span style={{ color: "var(--danger-text)", fontWeight: 800, marginLeft: 6 }}>· Esgotado</span>}</div>{it.detail && <div className="ci-detail">{it.detail}</div>}<div className="ci-price">{it.recompensaJornadaId ? <span style={{ color: "var(--success-text)", fontWeight: 800 }}>Grátis</span> : money(it.price * it.qty)}</div>{it.kind === "simple" && !it.recompensaJornadaId && (<div className="qty-pill"><button type="button" aria-label={`Diminuir quantidade de ${nm}`} onClick={() => chQty(i, -1)}>−</button><span>{it.qty}</span><button type="button" aria-label={`Aumentar quantidade de ${nm}`} onClick={() => chQty(i, 1)}>+</button></div>)}</div><button className="ci-remove" type="button" aria-label={`Remover ${nm}`} onClick={() => rmItem(i)}>{ICONS.remover}</button></div>); })}</div>{descontoResgate > 0 && (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 4px 0", fontWeight: 700, fontSize: 14, color: "var(--success-text)" }}><span>Desconto fidelidade</span><span>−{money(descontoResgate)}</span></div>)}</>
               )}
-              <button className="btn btn-ghost btn-sm" style={{ marginTop: 4 }} onClick={() => go("sc-start")}>+ Adicionar mais</button>
+              <button type="button" className={cart.length ? "btn pilot-cart-add" : "btn pilot-cart-empty-action"} onClick={() => go("sc-start")}>{cart.length ? "+ Adicionar mais itens" : "Ver cardápio"}</button>
               {cartEsgotado && <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "color-mix(in srgb, var(--danger) 10%, transparent)", color: "var(--danger)", fontSize: 13, fontWeight: 700 }}>{ICONS.alerta} Um item do seu pedido ficou esgotado. Remova para continuar.</div>}
             </section>
           )}
@@ -3448,35 +3476,68 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             </section>
           )}
           {screen === "sc-pay" && (
-            <section className="screen active pay-screen">
+            <section className="screen active pay-screen pilot-category-screen pilot-pay-screen">
               <TopBack onClick={() => go("sc-delivery")} title="Pagamento" />
-              <div className="screen-head pay-head"><div className="eyebrow">Último passo</div><h2>{premioSemCobranca ? "Confirme seu prêmio" : "Escolha o pagamento"}</h2><p>Depois confira seus dados e finalize.</p></div>
+              <div className="screen-head pay-head"><h2>{premioSemCobranca ? "Confirme seu prêmio" : "Como você quer pagar?"}</h2></div>
 
-              <details className="order-summary-compact">
-                <summary><span>{cartCount} {cartCount === 1 ? "item" : "itens"}</span><strong>{money(finalTotal)}</strong></summary>
-                <div className="summary-lines">
-                  {cart.map((c, i) => (
-                    <div key={i} className="summary-line">
-                      <span>{c.qty > 1 ? `${c.qty}x ` : ""}{c.name}{c.detail ? ` - ${c.detail}` : ""}</span>
-                      <strong>{money(c.price * c.qty)}</strong>
-                    </div>
-                  ))}
-                  {fee > 0 && <div className="summary-line"><span>Taxa de entrega</span><strong>{money(fee)}</strong></div>}
-                  <button type="button" className="summary-edit" onClick={() => go("sc-cart")}>Editar carrinho</button>
-                </div>
-              </details>
 
               <div ref={pagamentoRef} className="pay-section-card payment-choice">
                 <div className="pay-section-title">{premioSemCobranca ? "Seu prêmio cobre esta pizza — sem cobrança" : "Escolha o pagamento"}</div>
                 {!premioSemCobranca && <div className="payment-grid">
                   {[...(menu.payments || []), "Misto"].map((p) => (
-                    <button key={p} type="button" className={`payment-card ${(p === "Misto" ? isHibrido : payment === p) ? "sel" : ""}`} onClick={() => openPaymentConfig(p)}>
+                    <button key={p} type="button" className={`payment-card ${(p === "Misto" ? isHibrido || paymentModal === "Misto" : payment === p && paymentModal !== "Misto") ? "sel" : ""}`} aria-pressed={p === "Misto" ? isHibrido || paymentModal === "Misto" : payment === p && paymentModal !== "Misto"} onClick={() => openPaymentConfig(p)}>
                       <span className="payment-icon">{paymentIcon(p)}</span>
                       <span className="payment-card-text"><strong>{paymentLabel(p)}</strong><small>{paymentSummary(p)}</small></span>
                     </button>
                   ))}
                 </div>}
-                {erroPagamento && <div className="pay-error">{erroPagamento === "pagamento" ? "Falta escolher como voce vai pagar." : erroPagamento}</div>}
+            {paymentModal === "Misto" && (() => {
+              const pixNumAtual = parseValorInput(mistoPixInput);
+              const dinheiroNumAtual = parseValorInput(mistoDinheiroInput);
+              const somaAtual = (isNaN(pixNumAtual) ? 0 : pixNumAtual) + (isNaN(dinheiroNumAtual) ? 0 : dinheiroNumAtual);
+              const somaBate = !isNaN(pixNumAtual) && !isNaN(dinheiroNumAtual) && Math.abs(somaAtual - finalTotal) <= 0.01;
+              const dinheiroAtivo = !isNaN(dinheiroNumAtual) && dinheiroNumAtual > 0;
+              return (
+                <div className="pilot-mixed-fields">
+                  <h3>Divida entre Pix e dinheiro</h3>
+                  <div className="misto-fields">
+                    <div className="field money-field">
+                      <label htmlFor="pilot-misto-pix">Valor no Pix</label>
+                      <input id="pilot-misto-pix" value={mistoPixInput} onChange={(e) => onChangeMistoPix(e.target.value)} inputMode="decimal" placeholder="Ex: 50" />
+                    </div>
+                    <div className="field money-field">
+                      <label htmlFor="pilot-misto-cash">Valor em dinheiro</label>
+                      <input id="pilot-misto-cash" value={mistoDinheiroInput} onChange={(e) => onChangeMistoDinheiro(e.target.value)} inputMode="decimal" placeholder="Ex: 30" />
+                    </div>
+                  </div>
+                  <p className={`misto-resumo ${somaBate ? "ok" : ""}`}>
+                    {`Pix R$ ${isNaN(pixNumAtual) ? "0,00" : pixNumAtual.toFixed(2).replace(".", ",")} + Dinheiro R$ ${isNaN(dinheiroNumAtual) ? "0,00" : dinheiroNumAtual.toFixed(2).replace(".", ",")}`}
+                    {!somaBate && ` (total: ${money(somaAtual)})`}
+                  </p>
+                  {erroMisto && <div className="pay-error">{erroMisto}</div>}
+                  {dinheiroAtivo && (
+                    <>
+                      <div className="money-choice-row">
+                        <button type="button" className={`btn ${trocoOpcao === "nao" ? "" : "btn-ghost"}`} onClick={() => { setTrocoOpcao("nao"); setTroco(""); setErroTroco(""); }}>Sem troco</button>
+                        <button type="button" className={`btn ${trocoOpcao === "sim" ? "" : "btn-ghost"}`} onClick={() => { setTrocoOpcao("sim"); setErroTroco(""); }}>Troco para quanto?</button>
+                      </div>
+                      {trocoOpcao === "sim" && (
+                        <div className="field money-field">
+                          <label>Vai pagar a parte em dinheiro com quanto?</label>
+                          <input value={troco} onChange={(e) => { setTroco(e.target.value); if (erroTroco) setErroTroco(""); }} inputMode="decimal" placeholder={`Ex: ${Math.ceil(dinheiroNumAtual / 10) * 10 || 50}`} />
+                        </div>
+                      )}
+                      {erroTroco && <div className="pay-error">{erroTroco}</div>}
+                    </>
+                  )}
+                  <div className="pilot-mixed-actions">
+                    <button type="button" className="btn btn-ghost" onClick={() => setPaymentModal(null)}>Cancelar</button>
+                    <button type="button" className="btn" onClick={confirmPaymentConfig}>Salvar divisão</button>
+                  </div>
+                </div>
+              );
+            })()}
+                {erroPagamento && <div className="pay-error">{erroPagamento === "pagamento" ? "Escolha como você vai pagar." : erroPagamento}</div>}
                 {!erroPagamento && hibridoBloqueado && (
                   <div className="pay-error">
                     {!hibridoSomaValida
@@ -3486,10 +3547,11 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 )}
               </div>
 
+              <section id="pilot-pay-personal" tabIndex={-1} className="pay-section-card pilot-pay-personal" aria-label="Seus dados">
               {/* Bloco: Identificação */}
               {!editandoIdentidade && nome.trim() && (telefoneValido(telefone) || vinculoWhatsappAtivo) ? (
                 <div className="pay-section-card">
-                  <div className="pay-section-title">Pedido identificado</div>
+                  <div className="pay-section-title">Seus dados</div>
                   <div className="identidade-row">
                     <div className="identidade-avatar" aria-hidden="true">{ICONS.pessoa}</div>
                     <div className="identidade-info">
@@ -3514,11 +3576,11 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 </div>
               ) : (
                 <div className="pay-section-card">
-                  <div className="pay-section-title">Pra quem é o pedido?</div>
-                  <p className="pay-section-help">Rapidinho: é só pra gente identificar seu pedido e falar com você se precisar.</p>
+                  <div className="pay-section-title">Seus dados</div>
+                  <p className="pay-section-help">Usamos esses dados pra confirmar seu pedido.</p>
                   <div className="field">
-                    <label>Seu nome</label>
-                    <input ref={nomeRef} value={nome} onChange={(e) => { setNome(e.target.value); if (erroNome) setErroNome(""); }} placeholder="Como te chamamos?" />
+                    <label htmlFor="pilot-pay-name">Seu nome</label>
+                    <input id="pilot-pay-name" autoComplete="name" ref={nomeRef} value={nome} onChange={(e) => { setNome(e.target.value); if (erroNome) setErroNome(""); }} placeholder="Como te chamamos?" />
                     {erroNome && <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>{erroNome}</div>}
                   </div>
                   {vinculoWhatsappAtivo ? (
@@ -3534,8 +3596,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     </div>
                   ) : (
                     <div className="field">
-                      <label>WhatsApp</label>
-                      <input ref={telefoneRef} value={telefone} onChange={(e) => { const f = formatTel(e.target.value); setTelefone(f); if (erroTelefone) setErroTelefone(""); }} inputMode="tel" placeholder="(99) 9 9999-9999" />
+                      <label htmlFor="pilot-pay-phone">WhatsApp</label>
+                      <input id="pilot-pay-phone" autoComplete="tel-national" ref={telefoneRef} value={telefone} onChange={(e) => { const f = formatTel(e.target.value); setTelefone(f); if (erroTelefone) setErroTelefone(""); }} inputMode="tel" placeholder="(99) 9 9999-9999" />
                       {waFinal && usarOutroWhatsapp && (
                         <button
                           type="button"
@@ -3549,15 +3611,24 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   )}
                 </div>
               )}
-              {/* Bloco: Observação */}
-              <div className="pay-section-card">
-                <div className="pay-section-title">Observações do pedido</div>
-                <div className="obs-help-row">
-                  <span className="obs-icon" aria-hidden="true">{ICONS.nota}</span>
-                  <p className="pay-section-help" style={{ margin: 0 }}>Se quiser, deixa um recado pra cozinha.<br />Se não tiver nada, pode seguir direto.</p>
+                <div className="field pilot-pay-notes">
+                  <label htmlFor="pilot-pay-note">Recado pra cozinha <small className="pilot-pay-summary-count">(opcional)</small></label>
+                  <textarea id="pilot-pay-note" rows={2} value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex.: sem cebola" />
                 </div>
-                <div className="field" style={{ marginBottom: 0 }}><input value={observacao} onChange={(e) => setObservacao(e.target.value)} placeholder="Ex: sem cebola, sem azeitona, tirar milho, pouco orégano…" /></div>
-              </div>
+              </section>
+              <details className="order-summary-compact">
+                <summary><span>Resumo do pedido</span><small className="pilot-pay-summary-count">{cartCount} {cartCount === 1 ? "item" : "itens"}</small></summary>
+                <div className="summary-lines">
+                  {cart.map((c, i) => (
+                    <div key={i} className="summary-line">
+                      <span>{c.qty > 1 ? `${c.qty}x ` : ""}{c.name}{c.detail ? ` - ${c.detail}` : ""}</span>
+                      <strong>{money(c.price * c.qty)}</strong>
+                    </div>
+                  ))}
+                  {fee > 0 && <div className="summary-line"><span>Taxa de entrega</span><strong>{money(fee)}</strong></div>}
+                  <button type="button" className="summary-edit" onClick={() => go("sc-cart")}>Editar carrinho</button>
+                </div>
+              </details>
               {cartEsgotado && <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, background: "color-mix(in srgb, var(--danger) 10%, transparent)", color: "var(--danger)", fontSize: 13, fontWeight: 700 }}>{ICONS.alerta} Um item do seu pedido ficou esgotado. Remova para continuar.</div>}
             </section>
           )}
@@ -3663,7 +3734,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         </div>}
       </div>
       {cartCount > 0 && screen === "sc-cart" && (
-        <div className={`delivery-cta-bar ${showBottomNav ? "stacked" : ""}`}>
+        <div className={`delivery-cta-bar pilot-cart-dock ${showBottomNav ? "stacked" : ""}`}>
           <div className="delivery-cta-inner cart-cta-inner">
             <div className="delivery-cta-info">
               <div className="delivery-cta-label">Subtotal</div>
@@ -3698,13 +3769,13 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         </div>
       )}
       {cartCount > 0 && screen === "sc-pay" && (
-        <div className="delivery-cta-bar">
+        <div className="delivery-cta-bar pilot-payment-cta">
           <div className="delivery-cta-inner pay-cta-inner">
             <div className="delivery-cta-info">
               <div className="delivery-cta-label">Total</div>
               <div className="delivery-cta-total">{money(finalTotal)}</div>
             </div>
-            <button className="btn delivery-cta-btn" disabled={sending || cartEsgotado || hibridoBloqueado} onClick={finish}>{sending ? "Enviando…" : "Finalizar pedido"}</button>
+            <button className="btn delivery-cta-btn" disabled={sending || cartEsgotado || hibridoBloqueado || paymentModal === "Misto"} onClick={finish}>{sending ? "Enviando…" : "Finalizar pedido"}</button>
           </div>
         </div>
       )}
@@ -3716,17 +3787,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               <div className="delivery-cta-total">{cartCount} {cartCount === 1 ? "item" : "itens"} · {money(finalTotal)}</div>
             </div>
             <button className="btn delivery-cta-btn" onClick={() => go("sc-cart")}>Revisar pedido</button>
-          </div>
-        </div>
-      )}
-      {screen === "sc-another" && cartCount > 0 && (
-        <div className="delivery-cta-bar">
-          <div className="delivery-cta-inner pay-cta-inner">
-            <div className="delivery-cta-info">
-              <div className="delivery-cta-label">Sacola</div>
-              <div className="delivery-cta-total">{cartCount} {cartCount === 1 ? "item" : "itens"} · {money(finalTotal)}</div>
-            </div>
-            <button className="btn delivery-cta-btn" onClick={() => sairDoPosItemSemBebida("sc-cart")}>Ir para sacola</button>
           </div>
         </div>
       )}
@@ -3742,9 +3802,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           pixPendente={!!pixPendente}
         />
       )}
-      {paymentModal && (
+      {paymentModal && paymentModal !== "Misto" && (
         <div className="payment-modal-backdrop" role="presentation" onClick={() => setPaymentModal(null)}>
-          <div ref={paymentModalRef} className="payment-modal" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" onClick={(e) => e.stopPropagation()}>
+          <div ref={paymentModalRef} className={`payment-modal ${paymentModal === "Dinheiro" ? "pilot-cash-dialog" : ""}`} role="dialog" aria-modal="true" aria-labelledby="payment-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="payment-modal-head">
               <div>
                 {paymentModal === "Dinheiro" ? (
@@ -3753,11 +3813,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     {trocoOpcao && (
                       <span className="money-status-badge">{trocoOpcao === "nao" ? "Sem troco" : "Precisa de troco"}</span>
                     )}
-                  </>
-                ) : paymentModal === "Misto" ? (
-                  <>
-                    <div className="payment-modal-kicker">Pagamento misto</div>
-                    <h3 id="payment-modal-title">Pix + Dinheiro</h3>
                   </>
                 ) : (
                   <>
@@ -3780,49 +3835,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 <p>Vale para entrega, retirada ou consumo no local.</p>
               </div>
             )}
-            {paymentModal === "Misto" && (() => {
-              const pixNumAtual = parseValorInput(mistoPixInput);
-              const dinheiroNumAtual = parseValorInput(mistoDinheiroInput);
-              const somaAtual = (isNaN(pixNumAtual) ? 0 : pixNumAtual) + (isNaN(dinheiroNumAtual) ? 0 : dinheiroNumAtual);
-              const somaBate = !isNaN(pixNumAtual) && !isNaN(dinheiroNumAtual) && Math.abs(somaAtual - finalTotal) <= 0.01;
-              const dinheiroAtivo = !isNaN(dinheiroNumAtual) && dinheiroNumAtual > 0;
-              return (
-                <div className="payment-modal-body">
-                  <p>Total do pedido: <strong>{money(finalTotal)}</strong></p>
-                  <div className="misto-fields">
-                    <div className="field money-field">
-                      <label>Valor no Pix</label>
-                      <input value={mistoPixInput} onChange={(e) => onChangeMistoPix(e.target.value)} inputMode="numeric" placeholder="Ex: 50" />
-                    </div>
-                    <div className="field money-field">
-                      <label>Valor no Dinheiro</label>
-                      <input value={mistoDinheiroInput} onChange={(e) => onChangeMistoDinheiro(e.target.value)} inputMode="numeric" placeholder="Ex: 30" />
-                    </div>
-                  </div>
-                  <p className={`misto-resumo ${somaBate ? "ok" : ""}`}>
-                    {`Pix R$ ${isNaN(pixNumAtual) ? "0,00" : pixNumAtual.toFixed(2).replace(".", ",")} + Dinheiro R$ ${isNaN(dinheiroNumAtual) ? "0,00" : dinheiroNumAtual.toFixed(2).replace(".", ",")}`}
-                    {!somaBate && ` (total: ${money(somaAtual)})`}
-                  </p>
-                  {erroMisto && <div className="pay-error">{erroMisto}</div>}
-                  {dinheiroAtivo && (
-                    <>
-                      <div className="money-choice-row">
-                        <button type="button" className={`btn ${trocoOpcao === "nao" ? "" : "btn-ghost"}`} onClick={() => { setTrocoOpcao("nao"); setTroco(""); setErroTroco(""); }}>Sem troco</button>
-                        <button type="button" className={`btn ${trocoOpcao === "sim" ? "" : "btn-ghost"}`} onClick={() => { setTrocoOpcao("sim"); setErroTroco(""); }}>Troco para quanto?</button>
-                      </div>
-                      {trocoOpcao === "sim" && (
-                        <div className="field money-field">
-                          <label>Vai pagar a parte em dinheiro com quanto?</label>
-                          <input value={troco} onChange={(e) => { setTroco(e.target.value); if (erroTroco) setErroTroco(""); }} inputMode="numeric" placeholder={`Ex: ${Math.ceil(dinheiroNumAtual / 10) * 10 || 50}`} />
-                        </div>
-                      )}
-                      {erroTroco && <div className="pay-error">{erroTroco}</div>}
-                    </>
-                  )}
-                </div>
-              );
-            })()}
-            {paymentModal !== "Pix" && paymentModal !== "Cartao" && paymentModal !== "Dinheiro" && paymentModal !== "Misto" && (
+            {paymentModal !== "Pix" && paymentModal !== "Cartao" && paymentModal !== "Dinheiro" && (
               <div className="payment-modal-body"><p>{paymentHint(paymentModal)}</p></div>
             )}
             {paymentModal === "Dinheiro" && (
@@ -3862,25 +3875,25 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               <button type="button" className="payment-modal-close" aria-label="Fechar" onClick={() => setFlavorModalOpen(false)}>×</button>
             </div>
             {renderFlavorChips()}
-            {showFlavorSearch && (
-              <div className="flavor-search has-icon">
-                <Search size={16} className="flavor-search-icon" aria-hidden="true" />
+            {(showFlavorSearch || Boolean(homeFlavor) || Boolean(flavorSearchQuery)) && (
+              <div className="pilot-menu-search-field pilot-flavor-search">
+                <Search size={16} aria-hidden="true" />
                 <input
                   type="search"
                   inputMode="search"
-                  className="flavor-search-input"
-                  placeholder={calzoneMode ? "Buscar sabor do calzone..." : pastelMode ? "Buscar sabor..." : "Buscar sabor da pizza..."}
+                  placeholder="Buscar sabor"
                   aria-label="Buscar sabor"
                   value={flavorSearchQuery}
                   onChange={(e) => setFlavorSearchQuery(e.target.value)}
                 />
+                {flavorSearchQuery && <button type="button" aria-label="Limpar busca de sabores" onClick={(event) => { setFlavorSearchQuery(""); event.currentTarget.parentElement?.querySelector("input")?.focus(); }}>×</button>}
               </div>
             )}
             <div className="flavor-modal-body">
               {!miniPizzaMode && !calzoneMode && !pastelMode && menu.pizzaCatalog && (
                 <div className="pizza-category-tabs modal-tabs" role="tablist" aria-label="Categoria dos sabores">
                   {(["tradicional", "especial", "doce"] as const).map((category) => (
-                    <button key={category} type="button" role="tab" aria-selected={pizzaCategoryFilter === category} className={pizzaCategoryFilter === category ? "active" : ""} onClick={() => setPizzaCategoryFilter(category)}>
+                    <button key={category} type="button" role="tab" aria-selected={pizzaCategoryFilter === category} data-flavor-tab={category} className={pizzaCategoryFilter === category ? "active" : ""} onClick={() => setPizzaCategoryFilter(category)}>
                       {CATEGORIA_PIZZA_LABEL[category]}
                     </button>
                   ))}
@@ -3890,7 +3903,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 <div className="flavor-search-empty">Nenhum sabor encontrado para &quot;{flavorSearchQuery.trim()}&quot;.</div>
               )}
               {flavorSections.map((section) => (
-                <div key={section.title}>
+                <div key={section.title} className="pilot-flavor-family">
                   {/* Com as abas ativas existe UMA seção só e o rótulo repetia
                       o nome da aba logo acima — ruído puro. Ele volta quando
                       há mais de uma seção (cardápio legado: Salgadas/Doces). */}
@@ -4106,6 +4119,9 @@ main{width:100%;padding:6px 20px 20px}
 /* Linha de sabor mais baixa e sem emoji decorativo: cabem ~2 opções a mais
    por tela e o olho percorre nome → preço → estado sem desviar. O alvo de
    toque continua com 56px de altura mínima. */
+.menu-illustration{flex:0 0 50px;width:50px;height:50px;object-fit:cover;border-radius:10px}
+.menu-illustration-extra{flex-basis:48px;width:48px;height:48px;border-radius:9px}
+.menu-illustration[hidden]{display:none}
 .flavor-opt{padding:11px 14px;margin-bottom:6px;gap:12px;min-height:56px;border-radius:14px;box-shadow:none}
 .flavor-opt .opt-title{font-size:15px}
 .flavor-opt-price{font-size:13.5px;font-weight:700;color:var(--text-sub);white-space:nowrap}

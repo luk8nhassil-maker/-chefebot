@@ -1,8 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import Image from 'next/image'
+import './perfilAprovado.css'
+import '../cardapio/navegacaoAprovada.css'
 import { useRouter } from 'next/navigation'
-import { ChevronRight, Clock3, Gift, Info, List, Phone, MessageCircle, Receipt, ShieldCheck, Sparkles, Pizza, Trophy, Users, Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Pencil, Clock3, Gift, Info, List, Phone, MessageCircle, Receipt, ShieldCheck, Sparkles, Pizza, Trophy, Users, Star } from 'lucide-react'
 import { calcularMissaoAtual } from '@/lib/missoes'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
@@ -379,7 +383,7 @@ function PreviewFidelidadeMobile({ aviso, onAviso, onClose }: PreviewFidelidadeM
         aria-label={rankingAtivadoPreview ? "Abrir Ranking do Chefe" : "Participar do Ranking do Chefe"}
       >
         <div className="cf-preview-ranking-top">
-          <span className="cf-preview-trophy"><Trophy size={24} /></span>
+          <span className="cf-preview-trophy pilot-ranking-podium" aria-hidden="true"><Image src="/cardapio/ilustracoes/perfil/podio-toy.webp" width={36} height={36} alt="" loading="lazy" decoding="async" unoptimized /></span>
           <span className="cf-preview-ranking-title">
             <small>RANKING DO CHEFE</small>
             <strong>{rankingAtivadoPreview ? "Sua posição" : "Entre na disputa"}</strong>
@@ -558,6 +562,7 @@ type FidelidadeMobileScreenProps = {
   indicando: boolean
   compartilhamentoLiberado: boolean
   fotoPerfilUrl?: string | null
+  onEditarFoto?: () => void
 }
 
 /** Tela oficial de Fidelidade usada pelo cliente autenticado e pelo Preview.
@@ -565,7 +570,7 @@ type FidelidadeMobileScreenProps = {
  * pontuação, recompensa ou posição localmente. */
 function FidelidadeMobileScreen({
   nome, saldo, meta, faltam, progresso, diasRestantes, ranking, statusSocial, aviso,
-  onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null,
+  onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null, onEditarFoto,
 }: FidelidadeMobileScreenProps) {
   const primeiroNome = nome.split(' ')[0] || 'Cliente'
   const inicial = primeiroNome.slice(0, 1).toUpperCase()
@@ -576,7 +581,10 @@ function FidelidadeMobileScreen({
   return (
     <main className="cf-preview-phone" aria-label="Minha fidelidade">
       <header className="cf-preview-header">
-        <div className="cf-preview-avatar" aria-hidden="true">{fotoPerfilUrl ? <img src={fotoPerfilUrl} alt="" /> : inicial}</div>
+        <div className="pilot-profile-photo">
+          <div className="cf-preview-avatar" aria-hidden="true">{fotoPerfilUrl ? <img src={fotoPerfilUrl} alt="" /> : inicial}</div>
+          {onEditarFoto && <button type="button" className="pilot-profile-avatar-edit" onClick={onEditarFoto} aria-label="Editar foto do perfil"><Pencil size={15} aria-hidden="true" /></button>}
+        </div>
         <div className="cf-preview-greeting"><span>Olá,</span><strong>{primeiroNome}</strong></div>
         <button type="button" onClick={onSair} aria-label="Sair da conta">Sair</button>
       </header>
@@ -590,8 +598,8 @@ function FidelidadeMobileScreen({
       )}
 
       <section className="cf-preview-stars" aria-label="Resumo das Estrelas">
-        <p className="cf-preview-kicker">SUAS ESTRELAS</p>
-        <strong className="cf-preview-balance">{saldo}</strong>
+        <div className="pilot-stars-balance"><p className="cf-preview-kicker">Suas Estrelas</p>
+          <strong className="cf-preview-balance">{saldo}</strong></div>
         <div className="cf-preview-progress-title"><strong>Próximo presente</strong><strong>{progressoSeguro}%</strong></div>
         <div className="cf-preview-progress" aria-label={`${progressoSeguro}% do próximo presente`}>
           <span style={{ width: `${progressoSeguro}%` }}><i /></span><b aria-hidden="true">🔥</b>
@@ -917,7 +925,8 @@ export default function ClientePage() {
   const [previewAviso, setPreviewAviso] = useState('')
   const codigoRef = useRef<HTMLInputElement>(null)
   const fotoInputRef = useRef<HTMLInputElement>(null)
-  const fotoOrigemRef = useRef<'presente' | 'ranking'>('presente')
+  const fotoOrigemRef = useRef<'presente' | 'ranking' | 'perfil'>('presente')
+  const [editandoFotoPerfil, setEditandoFotoPerfil] = useState(false)
 
   useEffect(() => {
     trackBehavior('app_open', { source: 'cliente', screen: 'cliente' })
@@ -1674,8 +1683,9 @@ export default function ClientePage() {
   const presenteBloqueadoPorFoto = !!fidelidade?.missaoFotoPerfil?.bloqueiaPrimeiroPresente
   const podeResgatar = !!fidelidade && fidelidade.ativo && fidelidade.metaAtingida && fidelidade.recompensas.length > 0 && !presenteBloqueadoPorFoto
 
-  function abrirSeletorFoto(origem: 'presente' | 'ranking') {
+  function abrirSeletorFoto(origem: 'presente' | 'ranking' | 'perfil') {
     fotoOrigemRef.current = origem
+    setEditandoFotoPerfil(origem === 'perfil')
     setFotoErro('')
     fotoInputRef.current?.click()
   }
@@ -1716,6 +1726,8 @@ export default function ClientePage() {
           setPreviewAviso('Foto salva. O Ranking foi atualizado com o estado confirmado pelo servidor.')
         }
         setMobilePanel('ranking')
+      } else if (origemFoto === 'perfil') {
+        setPreviewAviso('Foto do perfil atualizada.')
       } else {
         setPreviewAviso('Missão concluída: seu presente foi desbloqueado.')
         setMobilePanel('presentes')
@@ -1852,7 +1864,13 @@ export default function ClientePage() {
   )
 
   return (
-    <div style={{ background: step === 'perfil' ? 'linear-gradient(180deg, #f8f9fb 0%, #f0f2f5 100%)' : cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
+    <div className={!modoPreview ? "wrap-cliente-visual" : undefined} style={{ background: step === 'perfil' ? 'linear-gradient(180deg, #f8f9fb 0%, #f0f2f5 100%)' : cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
+      {!modoPreview && step === 'perfil' && mobilePanel !== 'ranking' && (
+        <header className="pilot-profile-header">
+          <Link href="/pedido" aria-label="Voltar ao cardápio"><ChevronLeft size={24} aria-hidden="true" /></Link>
+          <h1>Perfil</h1>
+        </header>
+      )}
       {!modoPreview && step !== 'perfil' && <div style={{ background: cores.cardBg, borderBottom: `1px solid ${cores.cardBorda}`, padding: '12px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Pizza size={22} color={cores.navy} />
@@ -2024,6 +2042,7 @@ export default function ClientePage() {
 
         {step === 'perfil' && !modoPreview && (
           <>
+            {fotoErro && editandoFotoPerfil && <p className="cf-mobile-empty" role="alert">{fotoErro}</p>}
             {!fidelidade && !fidelidadeErro && <p style={{ color: cores.textoSecundario, fontSize: 14, textAlign: 'center' }}>Carregando suas Estrelas...</p>}
             {fidelidadeErro && <div className="cf-mobile-empty" role="alert">Não conseguimos carregar suas Estrelas agora. <button type="button" onClick={carregarFidelidade}>Tentar novamente</button></div>}
             {fidelidade && !fidelidade.ativo && <div className="cf-mobile-empty">O programa de pontos ainda não está ativo por aqui. Volte em breve!</div>}
@@ -2078,6 +2097,7 @@ export default function ClientePage() {
                   compartilhandoStatus={compartilhandoStatus}
                   indicando={compartilhandoIndicacao}
                   compartilhamentoLiberado={painel?.indicacao?.compartilhamentoLiberado === true}
+                  onEditarFoto={fotoEnviando ? undefined : () => abrirSeletorFoto('perfil')}
                   fotoPerfilUrl={perfil?.cliente.fotoPerfilDisponivel ? `/api/cliente/perfil/foto?v=${encodeURIComponent(perfil.cliente.fotoPerfilAtualizadaEm ?? '')}` : null}
                 />
               </>

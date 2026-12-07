@@ -37,11 +37,11 @@ describe("/rastrear/[pedidoId] — menu inferior fixo com Pedido ativo", () => {
   });
 
   test("navegação de 'continuar comprando' usa /pedido, nunca /cardapio", () => {
-    expect(fonte).not.toContain("/cardapio");
+    expect(fonte).not.toMatch(/href="\/cardapio(?:[/?"])/);
   });
 
-  test("retorno do cabeçalho é '← Meus pedidos', apontando para /cliente/pedidos", () => {
-    expect(fonte).toMatch(/href="\/cliente\/pedidos"[^>]*>[\s\S]{0,40}← Meus pedidos/);
+  test("retorno do cabeçalho é um chevron rotulado, apontando para /cliente/pedidos", () => {
+    expect(fonte).toMatch(/href="\/cliente\/pedidos"[^>]*aria-label="Voltar aos bilhetes"/);
     expect(fonte).not.toContain("← Cardápio");
   });
 

@@ -170,7 +170,7 @@ describe("/cardapio (PublicCardapio) — correção: CTA da sacola (.delivery-ct
   });
 
   test("[7] sc-cart continua usando delivery-cta-bar stacked (o painel com Subtotal/Adicionar/Ir para entrega)", () => {
-    expect(fonte).toMatch(/screen === "sc-cart" && \(\s*<div className=\{`delivery-cta-bar \$\{showBottomNav \? "stacked" : ""\}`\}>/);
+    expect(fonte).toMatch(/screen === "sc-cart" && \(\s*<div className=\{`delivery-cta-bar pilot-cart-dock \$\{showBottomNav \? "stacked" : ""\}`\}>/);
   });
 
   test("[8] sc-delivery e sc-pay continuam sem bottom nav (fora de showBottomNav) e sem a classe stacked — não recebem nenhum deslocamento novo", () => {
@@ -178,7 +178,7 @@ describe("/cardapio (PublicCardapio) — correção: CTA da sacola (.delivery-ct
     const showBottomNavDecl = fonte.match(/const showBottomNav = \[[^\]]*\]\.includes\(screen\);/)?.[0] ?? "";
     expect(showBottomNavDecl).not.toContain('"sc-delivery"');
     expect(showBottomNavDecl).not.toContain('"sc-pay"');
-    expect(fonte).toMatch(/screen === "sc-pay" && \(\s*<div className="delivery-cta-bar">/);
+    expect(fonte).toMatch(/screen === "sc-pay" && \(\s*<div className="delivery-cta-bar pilot-payment-cta">/);
   });
 
   test("[9] CTA da sacola: Subtotal e Ir para entrega intactos; botão Adicionar removido do dock (redundante com + Adicionar mais)", () => {
@@ -191,7 +191,7 @@ describe("/cardapio (PublicCardapio) — correção: CTA da sacola (.delivery-ct
     expect(blocoCtaSacola).not.toContain('<button className="delivery-cta-cart" onClick={() => go("sc-start")}>Adicionar</button>');
     expect(blocoCtaSacola).toContain('onClick={() => !cartEsgotado && go("sc-delivery")}>Ir para entrega</button>');
     // "+ Adicionar mais" continua existindo na área principal da Sacola (fora do dock):
-    expect(fonte).toContain('onClick={() => go("sc-start")}>+ Adicionar mais</button>');
+    expect(fonte).toContain('onClick={() => go("sc-start")}>{cart.length ? "+ Adicionar mais itens" : "Ver cardápio"}</button>');
   });
 
   test("[10] dock de recebimento não renderiza no endereço isolado nem com busca aberta", () => {
@@ -541,7 +541,7 @@ describe("chips de sabor escolhido — compactos e independentes da aba visível
 
   test("os chips saem de [f1, f2], nunca da aba de categoria em exibição", () => {
     expect(fonteChips).toContain("const saboresEscolhidos = [f1, f2].filter((s): s is string => !!s);");
-    expect(fonteChips).toContain("saboresEscolhidos.map((sabor) => (");
+    expect(fonteChips).toContain("saboresEscolhidos.map((sabor, i) => (");
   });
 
   test("o chip inteiro é o botão de remover (desmarca pelo mesmo pickFlavor da lista)", () => {
@@ -556,7 +556,7 @@ describe("chips de sabor escolhido — compactos e independentes da aba visível
 
   test("com 1 sabor e limite 2, o slot livre é anunciado como opcional (nunca obriga o 2º)", () => {
     expect(fonteChips).toContain("limiteSabores === 2 && saboresEscolhidos.length === 1");
-    expect(fonteChips).toContain("+ 2º sabor (opcional)");
+    expect(fonteChips).toContain("<span>Opcional</span>");
   });
 });
 
@@ -857,7 +857,7 @@ describe("/cardapio (PublicCardapio) — MINI como tamanho real de pizza (cardá
 describe("/cardapio (PublicCardapio) — Especial: identidade visual discreta lilás/roxa (cardápio oficial 2026)", () => {
   test("a seção 'Especiais' ganha uma classe própria discreta, nunca a cor de marca (amarelo/dourado) usada pelo resto do cardápio", () => {
     expect(fonte).toContain('const especial = section.title === "Especiais";');
-    expect(fonte).toContain('className={`section-label ${especial ? "section-label-especial" : ""}`}');
+    expect(fonte).toContain('className={`section-label ${section.title === "Especiais" ? "section-label-especial" : ""}`}');
     expect(fonte).toContain('flavor-opt-especial');
   });
 
@@ -904,7 +904,7 @@ describe("/cardapio (PublicCardapio) — nova etapa de adicionais de pizza (sc-a
   });
 
   test("sc-addons e sc-macarronada-addon estão nas listas de navegação (safeCartReturnScreens/stepMap) — nunca telas órfãs pro botão voltar/carrinho", () => {
-    expect(fonte).toContain('const safeCartReturnScreens = ["sc-start", "sc-build", "sc-border", "sc-addons", "sc-list", "sc-novidades", "sc-suco-leite", "sc-macarronada-size", "sc-macarronada-addon", "sc-another", "sc-delivery", "sc-pay", "sc-promo"];');
+    expect(fonte).toContain('const safeCartReturnScreens = ["sc-start", "sc-build", "sc-border", "sc-addons", "sc-list", "sc-novidades", "sc-suco-leite", "sc-macarronada-size", "sc-macarronada-addon", "sc-delivery", "sc-pay", "sc-promo"];');
     expect(fonte).toContain('"sc-addons": 0');
     expect(fonte).toContain('"sc-macarronada-addon": 0');
   });
@@ -1198,43 +1198,23 @@ describe("PixPagamentoCard — card premium do Pix dinâmico (QR, copia-e-cola, 
     expect(fontePixCard).toContain("setTimeout(() => setCopiado(false)");
   });
 
-  test("headline principal grita 'FALTA PAGAR O PIX', com bloco de aviso e ação em destaque máximo", () => {
-    expect(fontePixCard).toContain("FALTA PAGAR");
-    expect(fontePixCard).toContain('<span className="destaque">O PIX</span>');
-    expect(fontePixCard).toContain("Seu pedido ainda não foi confirmado.");
-    expect(fontePixCard).toContain("A confirmação acontece somente após o pagamento do Pix.");
-    expect(fontePixCard).toContain("Escaneie o QR Code ou copie o código Pix abaixo");
-    expect(fontePixCard).toContain("Assim que o pagamento for identificado, seu pedido será confirmado automaticamente.");
+  test("Pix aprovado mantém uma instrução, marca, recebedor real e estado de revisão", () => {
+    expect(fontePixCard).toContain('/cardapio/ilustracoes/pagamento/pix.svg');
+    expect(fontePixCard).toContain("Escaneie o QR Code ou copie o código no app do seu banco.");
+    expect(fontePixCard).toContain("Recebedor: {pixPedido.beneficiario}");
+    expect(fontePixCard).toContain('statusPix === "em_revisao" || statusPix === "conferencia_manual" ? statusLabel');
+    expect(fontePixCard).not.toContain("PASSOS_COMO_FUNCIONA");
   });
 
-  test("bloco de alerta domina a tela com tipografia grande e contraste forte (não é mais um card discreto)", () => {
-    expect(fonte).toContain(".pix-alerta-headline{margin:0;font-size:clamp(24px,7vw,32px);font-weight:800");
-    expect(fonte).toContain(".pix-alerta{position:relative;text-align:center;background:linear-gradient");
-    expect(fonte).toContain("border:2px solid var(--brand)");
-  });
-
-  test("card de status 'Aguardando pagamento' é exibido com texto (não depende só de cor) e nunca fica escondido em um chip pequeno", () => {
-    expect(fontePixCard).toContain('"Aguardando pagamento"');
-    expect(fontePixCard).toContain("role=\"status\"");
-    expect(fontePixCard).toContain('aria-live="polite"');
-    expect(fontePixCard).toContain("pix-alerta-eyebrow");
-  });
-
-  test("estado confirmado (pago) substitui todo o bloco de alerta, usa verde e para a mensagem de aguardando", () => {
+  test("status acessível e feedback de cópia permanecem explícitos", () => {
     expect(fontePixCard).toContain('const pago = statusPix === "pago"');
+    expect(fontePixCard).toContain('"Aguardando pagamento"');
     expect(fontePixCard).toContain('"Pagamento confirmado"');
-    expect(fontePixCard).toContain("Pagamento confirmado! ✅");
-    expect(fontePixCard).toMatch(/pix-alerta \$\{pago \? "pago" : ""\}/);
-    expect(fonte).toContain(".pix-alerta.pago{background:linear-gradient(180deg, var(--green-soft)");
-  });
-
-  test("animações ficam perceptíveis: glow pulsante no alerta, glow no QR, seta animada e feedback de cópia", () => {
-    expect(fonte).toContain("@keyframes pixGlow{");
-    expect(fonte).toContain("@keyframes pixQrGlow{");
-    expect(fonte).toContain("@keyframes pixBounce{");
-    expect(fonte).toContain("@keyframes pixPop{");
-    expect(fontePixCard).toContain('className="pix-alerta-seta"');
+    expect(fontePixCard).toContain('aria-live="polite"');
     expect(fontePixCard).toContain('className={`pix-copiar-btn ${copiado ? "copiado" : ""}`}');
+    const visual = readFileSync(fileURLToPath(new URL("./pixVisualAprovado.css", import.meta.url)), "utf-8");
+    expect(visual).toContain(".pix-copiar-btn.copiado");
+    expect(visual).toContain("prefers-reduced-motion");
   });
 
   test("preserva o valor, o pedido híbrido (Pix + Dinheiro) e o troco já validados", () => {
@@ -1492,7 +1472,7 @@ describe("Ingredientes + busca no cardápio do cliente (sabores/produtos)", () =
   });
 
   test("modal de sabores tem busca por texto (nome + ingredientes), some quando a lista é curta, filtra sem duplicar itens", () => {
-    expect(fonte).toContain('placeholder={calzoneMode ? "Buscar sabor do calzone..." : pastelMode ? "Buscar sabor..." : "Buscar sabor da pizza..."}');
+    expect(fonte).toContain('placeholder="Buscar sabor"');
     expect(fonte).toContain("const showFlavorSearch = flavorSectionsSemBusca.reduce((n, s) => n + s.flavors.length, 0) > 5;");
     // Limpar busca (flavorSearchNorm vazio) sempre volta pra lista original sem filtro.
     expect(fonte).toContain("const flavorSections = flavorSearchNorm");
@@ -1504,7 +1484,7 @@ describe("Ingredientes + busca no cardápio do cliente (sabores/produtos)", () =
   });
 
   test("tela de lista (Lanches/Hambúrguer/Bebidas/...) mostra busca só quando há volume (>6 itens) e ingredientes quando existem, sem inventar para bebidas/sucos/vitaminas", () => {
-    expect(fonte).toContain("const mostrarBuscaLista = cfg.data.length > 6;");
+    expect(fonte).toContain("const mostrarBuscaLista = cfg.data.length > 6 || Boolean(listSearchQuery.trim());");
     expect(fonte).toContain('placeholder="Buscar produto..."');
   });
 });
@@ -1555,7 +1535,7 @@ describe("/cardapio — aviso discreto de privacidade", () => {
 describe("endereço em card isolado", () => {
   test("ao escolher Delivery, mantém somente Voltar e a ação de localização", () => {
     expect(fonte).toContain('const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";');
-    expect(fonte).toContain('{screen !== "sc-start" && !enderecoIsolado && (');
+    expect(fonte).toContain('{screen !== "sc-start" && !enderecoIsolado && !(screen === "sc-cart" && cart.length === 0) && (');
     expect(fonte).toContain('onClick={selecionarDelivery}');
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
     const escolha = fonte.split('{!enderecoAberto ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
@@ -1595,5 +1575,31 @@ describe("endereço em card isolado", () => {
     expect(voltar).not.toMatch(/setRua\(|setBairroIdx\(/);
     expect(fonte).toContain('onClick={continueToPayment}>Confirmar endereço</button>');
     expect(fonte).toContain('if (d.delType === "delivery" && (d.enderecoAberto === true || d.screen === "sc-pay")) setEnderecoAberto(true);');
+  });
+});
+
+describe("Etapa de tamanho da pizza", () => {
+  test("não duplica sabores fora do modal e bloqueia o fundo quando ele abre", () => {
+    const page = fonte.slice(fonte.indexOf('{screen === "sc-build" && ('), fonte.indexOf('{screen === "sc-border" && ('));
+    expect(page).toContain("Escolha o tamanho");
+    expect(page).toContain("inert={flavorModalOpen || undefined}");
+    expect(page).not.toContain("renderFlavorRow");
+    expect(page).not.toContain("continueBuild");
+    expect(fonte).toContain('renderFlavorRow(f, section, "modal")');
+  });
+});
+
+describe("Jornada curta aprovada", () => {
+  test("ao concluir um item, entra na sacola sem uma etapa de ofertas", () => {
+    expect(fonte).not.toContain("sc-another");
+    expect(fonte).toContain('function irParaSacolaAposItem() {\n    go("sc-cart");');
+    expect(fonte).toContain('if (!plan.openEnded && plan.current < plan.total)');
+  });
+  test("Pix e cartão só selecionam; dinheiro e misto usam validação existente", () => {
+    const seletor = fonte.slice(fonte.indexOf("function openPaymentConfig"), fonte.indexOf("function confirmDinheiroSemTroco"));
+    expect(seletor).toContain('if (value === "Pix" || value === "Cartao")');
+    expect(seletor).toContain("setPayment(value)");
+    expect(seletor).not.toMatch(/^\s*finish\(/m);
+    expect(fonte).toContain("montarPagamentoComposto(mistoPixInput, mistoDinheiroInput, finalTotal)");
   });
 });

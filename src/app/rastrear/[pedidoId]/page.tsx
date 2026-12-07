@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react'
 import dynamic from 'next/dynamic'
+import { ChevronLeft } from 'lucide-react'
+import './acompanharAprovado.css'
+import '../../cardapio/navegacaoAprovada.css'
 import type { LocalizacaoEntregador } from '@/types/entregador'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
@@ -219,22 +222,11 @@ export default function RastrearPage({ params }: PageProps) {
   const mostrarTimeline = !carregando && !!pedidoStatus && pedidoStatus.status !== 'cancelado'
 
   return (
-    <div style={{ background: 'var(--background)', minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: 'var(--foreground)', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
-      <div style={{ background: 'var(--surface)', borderBottom: '1px solid var(--surface-secondary)', padding: '12px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '22px' }}>🍕</span>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--brand-text)' }}>
-              {pedidoStatus?.numero ? `Pedido #${pedidoStatus.numero}` : 'Acompanhar Pedido'}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--foreground-secondary)' }}>#{pedidoId}</div>
-          </div>
-        </div>
-        <a href="/cliente/pedidos" style={{ fontSize: '13px', color: 'var(--foreground-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px' }}>
-          ← Meus pedidos
-        </a>
-      </div>
+    <div className="chefe-track wrap-cliente-visual" style={{ background: 'var(--background)', minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: 'var(--foreground)', display: 'flex', flexDirection: 'column' }}>
+      <header className="chefe-track-head">
+        <a className="chefe-track-back" href="/cliente/pedidos" aria-label="Voltar aos bilhetes"><ChevronLeft size={27} aria-hidden="true" /></a>
+        <h1>{pedidoStatus?.numero ? `Pedido #${pedidoStatus.numero}` : 'Acompanhar pedido'}</h1>
+      </header>
 
       {/* Área do mapa — só para delivery em rota */}
       {mostrarMapa && (
@@ -247,8 +239,8 @@ export default function RastrearPage({ params }: PageProps) {
       <div style={{ background: 'var(--surface)', borderTop: mostrarMapa ? '1px solid var(--surface-secondary)' : 'none', padding: '28px 20px calc(env(safe-area-inset-bottom) + 96px)', borderRadius: mostrarMapa ? '20px 20px 0 0' : 0, marginTop: mostrarMapa ? '-20px' : 0, position: 'relative', zIndex: 10, flex: mostrarMapa ? 'none' : 1 }}>
 
         {/* Status principal */}
-        <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-          <div style={{ fontSize: '48px', marginBottom: '8px' }}>{info.emoji}</div>
+        <div className="chefe-track-status" role="status">
+          <div className="chefe-track-status-icon" aria-hidden="true">{info.emoji}</div>
           <div style={{ fontSize: '18px', fontWeight: 800, color: info.color, marginBottom: '6px' }}>{info.label}</div>
           {info.desc && <div style={{ fontSize: '13px', color: 'var(--foreground-secondary)' }}>{info.desc}</div>}
         </div>

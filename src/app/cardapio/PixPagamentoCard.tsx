@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Check, CheckCircle2, ChevronDown, Copy, KeyRound, QrCode, Sparkles, Smartphone } from "lucide-react";
+import { Check, ChevronDown, Copy, KeyRound } from "lucide-react";
+import Image from "next/image";
+import "./pixVisualAprovado.css";
 import { copiarTexto } from "@/lib/clipboard";
 
 // Card premium do pagamento Pix (tela "Pedido recebido!" do /cardapio).
@@ -25,12 +27,6 @@ export type PixPagamentoCardProps = {
   money: (v: number) => string;
   onToast: (mensagem: string) => void;
 };
-
-const PASSOS_COMO_FUNCIONA = [
-  { Icon: Smartphone, texto: "Abra o app do banco" },
-  { Icon: QrCode, texto: "Pague com o QR Code ou código Pix" },
-  { Icon: CheckCircle2, texto: "Aguarde a confirmação automática" },
-];
 
 export default function PixPagamentoCard({
   statusPix,
@@ -61,34 +57,12 @@ export default function PixPagamentoCard({
   }
 
   return (
-    <div className={`pix-premium ${pago ? "is-pago" : ""}`}>
-      {/* Bloco 1+2 — alerta principal. Nunca depende só de cor: título +
-          badge + texto explícito sempre presentes. */}
+    <div className={`pix-premium pilot-pix ${pago ? "is-pago" : ""}`}>
       <div className={`pix-alerta ${pago ? "pago" : ""}`} role="status" aria-live="polite">
-        <span className={`pix-alerta-eyebrow ${pago ? "pago" : ""}`}>
-          {!pago && <span className="pix-alerta-dot" aria-hidden="true" />}
-          {pago ? "Pagamento confirmado" : "Aguardando pagamento"}
-        </span>
-
-        {!pago ? (
-          <>
-            <p className="pix-alerta-headline">
-              FALTA PAGAR <span className="destaque">O PIX</span>
-            </p>
-            <p className="pix-alerta-regra">Seu pedido ainda não foi confirmado.</p>
-            <p className="pix-alerta-sub">A confirmação acontece somente após o pagamento do Pix.</p>
-            {temPixCopiaECola && (
-              <div className="pix-alerta-acao">
-                <span>Escaneie o QR Code ou copie o código Pix abaixo</span>
-                <ChevronDown size={18} className="pix-alerta-seta" aria-hidden="true" />
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="pix-alerta-headline">Pagamento confirmado! ✅</p>
-            <p className="pix-alerta-sub">Seu pedido já foi confirmado e a pizzaria já recebeu.</p>
-          </>
+        <Image className="pilot-pix-marca" src="/cardapio/ilustracoes/pagamento/pix.svg" width={82} height={29} alt="Pix" unoptimized />
+        <p className="pix-alerta-headline">{pago ? "Pagamento confirmado" : statusPix === "em_revisao" || statusPix === "conferencia_manual" ? statusLabel : "Aguardando pagamento"}</p>
+        {!pago && statusPix === "aguardando_pix" && temPixCopiaECola && (
+          <p className="pix-alerta-sub">Escaneie o QR Code ou copie o código no app do seu banco.</p>
         )}
       </div>
 
@@ -113,12 +87,11 @@ export default function PixPagamentoCard({
             <div className="pix-qr-glow">
               <QRCodeSVG className="pix-qr-svg" value={pixCodigoCopiaECola} size={220} level="M" aria-label="QR Code Pix" />
             </div>
-            <p className="pix-qr-legenda">Escaneie com o aplicativo do seu banco</p>
+            {pixPedido?.beneficiario && <p className="pix-qr-legenda">Recebedor: {pixPedido.beneficiario}</p>}
           </div>
 
           <div className="pix-copia-cola-card">
-            <span className="pix-copia-cola-label">Pix copia e cola</span>
-            <div className="pix-copia-cola-campo" title={pixCodigoCopiaECola}>{pixCodigoCopiaECola}</div>
+                        <div className="pix-copia-cola-campo" title={pixCodigoCopiaECola}>{pixCodigoCopiaECola}</div>
             {/* Bloco 5 — botão principal de copiar */}
             <button
               type="button"
@@ -129,26 +102,6 @@ export default function PixPagamentoCard({
               {copiado ? <Check size={20} aria-hidden="true" /> : <Copy size={20} aria-hidden="true" />}
               <span>{copiado ? "Código copiado" : "Copiar código Pix"}</span>
             </button>
-          </div>
-
-          {/* Bloco 4 (reforço final) — reafirma a confirmação automática */}
-          <div className="pix-reforco">
-            <Sparkles size={16} aria-hidden="true" />
-            <span>Assim que o pagamento for identificado, seu pedido será confirmado automaticamente.</span>
-          </div>
-
-          {/* Bloco 6 — instrução simples em três passos */}
-          <div className="pix-como-funciona">
-            <span className="pix-como-funciona-titulo">Como funciona</span>
-            <div className="pix-como-funciona-passos">
-              {PASSOS_COMO_FUNCIONA.map(({ Icon, texto }, i) => (
-                <div className="pix-passo" key={texto}>
-                  <div className="pix-passo-icone" aria-hidden="true"><Icon size={18} /></div>
-                  <span className="pix-passo-num">{i + 1}</span>
-                  <span className="pix-passo-texto">{texto}</span>
-                </div>
-              ))}
-            </div>
           </div>
 
           {/* Bloco 7 — informação secundária (fallback manual já existente) */}

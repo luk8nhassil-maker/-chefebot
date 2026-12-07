@@ -1,0 +1,159 @@
+/* Payment follows the same panels and fixed CTA as the rest of the checkout. */
+body .wrap .pilot-pay-screen .screen-head { margin: 18px 0 13px; }
+body .wrap .pilot-pay-screen .pilot-pay-demo {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+body .wrap .pilot-pay-screen .pay-section-card {
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-block: 0 10px;
+  box-shadow: none;
+}
+body .wrap .pilot-pay-screen .payment-choice {
+  padding: 0;
+  margin-block-end: 13px;
+  background: transparent;
+  border: 0;
+}
+body .wrap .pilot-pay-screen .payment-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+body .wrap .pilot-pay-screen .payment-card {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  min-block-size: 64px;
+  border-radius: 14px;
+  padding: 11px 14px;
+  column-gap: 12px;
+  text-align: start;
+  box-shadow: none;
+}
+body .wrap .pilot-pay-screen .payment-card::after {
+  content: "";
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+}
+body .wrap .pilot-pay-screen .payment-card.sel::after {
+  border-color: var(--brand);
+  background: radial-gradient(circle, var(--brand) 0 45%, transparent 49%);
+}
+body .wrap .pilot-pay-screen .payment-card:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 1px;
+}
+body .wrap .pilot-pay-screen .payment-icon {
+  color: var(--text-primary);
+  border-radius: 10px;
+}
+body .wrap .pilot-pay-screen .payment-card-text strong { font-size: 14px; }
+body .wrap .pilot-pay-screen .payment-card-text small { overflow-wrap: anywhere; }
+body .wrap .pilot-pay-screen .pay-section-title {
+  font-size: 14px;
+  font-weight: 740;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-primary);
+  margin-block-end: 7px;
+}
+body .wrap .pilot-pay-screen .order-summary-compact {
+  border-radius: 13px;
+  margin-block-end: 8px;
+  box-shadow: none;
+}
+body .wrap .pilot-pay-screen .order-summary-compact summary {
+  color: var(--text-primary);
+  min-block-size: 44px;
+}
+body .wrap .pilot-pay-screen .order-summary-compact .pilot-pay-summary-count {
+  margin-inline-start: auto;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 550;
+}
+body .wrap .pilot-pay-screen .pilot-pay-notes .field {
+  padding: 0 12px 10px;
+  margin: 0;
+}
+body .wrap .pilot-pay-screen .pilot-pay-notes input { background: var(--surface2); }
+
+body .wrap .pilot-payment-cta { background: transparent; }
+body .wrap .pilot-payment-cta .delivery-cta-inner {
+  box-shadow: 0 4px 16px rgb(14 22 25 / 11%);
+}
+
+body .wrap .pilot-pay-screen .payment-card-text { min-inline-size: 0; gap: 4px; }
+body .wrap .pilot-pay-screen .pilot-pay-personal > .pay-section-card {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin-block-end: 12px;
+}
+body .wrap .pilot-pay-screen .pilot-pay-personal .field input { min-block-size: 44px; }
+body .wrap .pilot-pay-screen .pilot-pay-personal .pilot-pay-notes {
+  padding: 12px 0 0;
+  border-block-start: 1px solid var(--line);
+}
+body .wrap .pilot-pay-screen .pilot-pay-notes label { text-transform: none; letter-spacing: 0; }
+body .wrap .pilot-pay-screen .pilot-pay-notes #pilot-pay-note {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 58px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--surface2);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+body .wrap .pilot-mixed-fields {
+  margin-block-start: 9px;
+  border: 1px solid var(--line-strong);
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+body .wrap .pilot-mixed-fields h3 { margin-block: 0 8px; font-size: 14px; }
+body .wrap .pilot-mixed-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 6px;
+  margin-block-start: 10px;
+}
+body .wrap .pilot-mixed-actions .btn { margin: 0; min-block-size: 42px; padding: 7px; font-size: 13px; }
+body .payment-modal.pilot-cash-dialog { inline-size: min(100%, 352px); padding: 16px; }
+
+/* Keep payment and contact in reading order; the collapsed receipt stays by the total. */
+body .wrap .pilot-pay-screen .pilot-pay-personal {
+  scroll-margin-block-start: 14px;
+}
+body .wrap .pilot-pay-screen .pilot-pay-personal:focus {
+  outline: none;
+}
+body .wrap .pilot-pay-screen .order-summary-compact summary::after {
+  content: "";
+  inline-size: 7px;
+  block-size: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  transform-origin: center;
+  margin-inline-start: 2px;
+}
+body .wrap .pilot-pay-screen .order-summary-compact[open] summary::after {
+  transform: rotate(225deg);
+}
+body .wrap .pilot-pay-screen .order-summary-compact .pilot-pay-summary-count {
+  margin-inline-start: auto;
+}
+
+
+body .pilot-payment-cta .delivery-cta-inner{min-block-size:58px}

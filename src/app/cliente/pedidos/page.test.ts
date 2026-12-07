@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
 const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf-8");
 
 describe("/cliente/pedidos — Meus pedidos", () => {
-  test("cabeçalho com título e subtítulo aprovados", () => {
-    expect(fonte).toContain("Meus pedidos");
-    expect(fonte).toContain("Acompanhe o status de todos os seus pedidos.");
+  test("cabeçalho usa o título Bilhetes e uma volta acessível", () => {
+    expect(fonte).toContain("<h1>Bilhetes</h1>");
+    expect(fonte).toContain('className="bilhetes-back" aria-label="Voltar"');
   });
 
   test("exibe o buscador com o placeholder aprovado", () => {
@@ -36,8 +36,8 @@ describe("/cliente/pedidos — Meus pedidos", () => {
   });
 
   test("estado sem pedidos tem CTA para /pedido", () => {
-    expect(fonte).toContain("Você ainda não fez nenhum pedido.");
-    expect(fonte).toContain("Fazer meu primeiro pedido");
+    expect(fonte).toContain("Nenhum bilhete ainda");
+    expect(fonte).toContain("Ver cardápio");
     expect(fonte).toMatch(/href="\/pedido"/);
   });
 
