@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
+import { lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
 import { CLIENTE_COOKIE, lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { pedidoPertenceAoCliente, type PedidoClienteFonte } from "@/lib/clientePedidos";
@@ -11,7 +12,7 @@ import type {
   PedidoEntregador,
 } from "@/types/entregador";
 
-type PedidoMain = PedidoClienteFonte & {
+type PedidoMain = PedidoClienteFonte & PedidoDestinoFonte & {
   entregador?: { id: string };
   endereco?: string;
   statusToken?: string;
@@ -118,10 +119,11 @@ export async function GET(req: NextRequest) {
     const entregadorId = pedido?.entregador?.id;
     if (!pedido || !entregadorId || !emEntrega(pedido) || !await podeVerRota(req, pedido, entregadorId)) return mapaIndisponivel();
 
-    const [fila, ativa, localizacao] = await Promise.all([
+    const [fila, ativa, localizacao, ponto] = await Promise.all([
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${entregadorId}`),
       redis.get<RotaGpsAtiva>(chaveRotaGpsAtiva(entregadorId)),
       redis.get<LocalizacaoEntregador>(`loc:${pedidoId}`),
+      lerDestinoConfirmado(pedido).catch(() => null),
     ]);
     const agora = Date.now();
     if (!fila?.some(p => p.pedidoId === pedidoId && p.status === "em_rota") ||
@@ -139,9 +141,14 @@ export async function GET(req: NextRequest) {
     ]);
     const confirmado = pedidosConfirmados?.find(p => p.id === pedidoId);
     if (!confirmado || !emEntrega(confirmado) || confirmado.entregador?.id !== entregadorId ||
+        confirmado.clienteId !== pedido.clienteId || confirmado.telefone !== pedido.telefone ||
+        confirmado.statusToken !== pedido.statusToken || confirmado.acompanhamentoToken !== pedido.acompanhamentoToken ||
         !rotaCorresponde(ativaConfirmada, pedidoId) || ativaConfirmada.sessaoId !== ativa.sessaoId) return mapaIndisponivel();
 
-    const publica: LocalizacaoPublica = { pedidoId, lat: localizacao.lat, lng: localizacao.lng, timestamp: localizacao.timestamp };
+    const destino = ponto && confirmado.endereco === pedido.endereco && confirmado.revision === pedido.revision &&
+      confirmado.bairro === pedido.bairro && confirmado.enderecoNumero === pedido.enderecoNumero &&
+      confirmado.referencia === pedido.referencia ? ponto : null;
+    const publica: LocalizacaoPublica = { pedidoId, lat: localizacao.lat, lng: localizacao.lng, timestamp: localizacao.timestamp, ...(destino ? { destino } : {}) };
     return NextResponse.json(publica, { headers: semCache });
   } catch {
     return NextResponse.json({ ok: false, error: "Não foi possível carregar a localização" }, { status: 503, headers: semCache });

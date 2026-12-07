@@ -29,6 +29,7 @@ vi.mock("@/lib/clienteAuth", () => ({ CLIENTE_COOKIE: "cliente-token", lerSessao
 vi.mock("@/lib/clientes", () => ({ buscarClientePorId: clienteMock }));
 
 import { GET, POST } from "./route";
+import { gravarDestinoConfirmado } from "@/lib/destinoEntrega.server";
 import { emitirAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
 
 const authA = {
@@ -120,6 +121,18 @@ describe("GET /api/localizacao", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(await res.json()).toEqual({ pedidoId: "ped-1", lat: -6, lng: -44, timestamp: agora });
+  });
+
+  it("entrega o pino apenas no próprio mapa autorizado e se o endereço não mudou", async () => {
+    seedAutorizado(); amostra();
+    const p = { ...((store.get("pedidos") as object[])[0]), id:"ped-1", tipoEntrega:"delivery", endereco:"Rua fictícia, 11", status:"saiu_entrega" };
+    store.set("pedidos", [p]);
+    await gravarDestinoConfirmado(p, { lat:-4.21, lng:-44.45 });
+    const h = { "x-chefe-pedido": "token-pedido-correto" };
+    expect(await (await leitura(h)).json()).toMatchObject({ destino: { lat:-4.21, lng:-44.45 } });
+    expect((await leitura({ "x-chefe-pedido": "outro" })).status).toBe(404);
+    store.set("pedidos", [{...p, endereco:"Outra rua fictícia, 22"}]);
+    expect(await (await leitura(h)).json()).not.toHaveProperty("destino");
   });
 
   it("token alheio ou passado como query nunca libera GPS", async () => {

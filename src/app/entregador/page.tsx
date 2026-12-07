@@ -2,7 +2,12 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import dynamic from 'next/dynamic'
+import { enviarAmostraGps, type AmostraGps } from '@/lib/trajetoEntrega'
+import type { LocalizacaoPublica } from '@/types/entregador'
 import type { PedidoEntregador } from '@/types/entregador'
+
+const MapaEntregador = dynamic(() => import('@/components/MapaEntregador'), { ssr: false })
 
 type EstadoAcesso = 'verificando' | 'trocando' | 'autenticado' | 'legado' | 'sem_sessao'
 type EntregadorMinimo = { id: string; nome: string }
@@ -19,6 +24,7 @@ export default function EntregadorPage() {
   const [mensagemReenvio, setMensagemReenvio] = useState('')
   const [rastreando, setRastreando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
+  const [posicaoRota, setPosicaoRota] = useState<LocalizacaoPublica | null>(null)
   const watchRef = useRef<number | null>(null)
   const sessaoGpsRef = useRef<string | null>(null)
   const wakeLockRef = useRef<WakeLockSentinel | null>(null)
@@ -130,6 +136,7 @@ export default function EntregadorPage() {
 
   function liberarRastreamento() {
     sessaoGpsRef.current = null
+    setPosicaoRota(null)
     if (watchRef.current !== null) {
       navigator.geolocation.clearWatch(watchRef.current)
       watchRef.current = null
@@ -168,16 +175,23 @@ export default function EntregadorPage() {
     try {
       const resultado = await executarAcao(pedidoId, 'iniciar')
       const sessaoGpsId = resultado?.sessaoGpsId
+      const destino = resultado?.destino
       if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new Error('Não consegui confirmar a rota. Atualize a página e tente de novo.')
       sessaoGpsRef.current = sessaoGpsId
+      setPosicaoRota(null)
       await ativarWakeLock()
       setRastreando(pedidoId)
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota' } : p))
 
       if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current)
+      let anterior: AmostraGps | null = null, enviando = false
       watchRef.current = navigator.geolocation.watchPosition(
         async (pos) => {
-          if (sessaoGpsRef.current !== sessaoGpsId) return
+          if (sessaoGpsRef.current !== sessaoGpsId || enviando || document.visibilityState !== 'visible') return
+          const amostra = { lat: pos.coords.latitude, lng: pos.coords.longitude, timestamp: pos.timestamp }
+          if (!enviarAmostraGps(anterior, amostra, Date.now())) return
+          enviando = true
+          anterior = amostra
           try {
             const res = await fetch('/api/localizacao', {
               method: 'POST',
@@ -189,7 +203,9 @@ export default function EntregadorPage() {
               }),
             })
             if (sessaoGpsRef.current !== sessaoGpsId) return
-            if (res.status === 401) {
+            if (res.ok) {
+              setPosicaoRota({ ...amostra, pedidoId, ...(destino ? { destino } : {}) })
+            } else if (res.status === 401) {
               liberarRastreamento()
               setEstado('sem_sessao')
               setEntregador(null)
@@ -198,7 +214,7 @@ export default function EntregadorPage() {
               liberarRastreamento()
               setErro('Esta não é a entrega ativa. Atualize sua lista antes de retomar o GPS.')
             }
-          } catch {}
+          } catch {} finally { enviando = false }
         },
         () => setErro('Não foi possível obter a localização do GPS.'),
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
@@ -309,7 +325,7 @@ export default function EntregadorPage() {
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
             {pedido.status === 'pendente' && <button onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>🛵 Iniciar Entrega</button>}
-            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>📡 GPS ativo — transmitindo localização</div><button onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button></div>}
+            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>📡 GPS ativo — transmitindo localização</div>{posicaoRota?.pedidoId === pedido.pedidoId && posicaoRota.destino && <MapaEntregador localizacao={posicaoRota} />}<button onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button></div>}
             {pedido.status === 'em_rota' && rastreando !== pedido.pedidoId && <button onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Retomar GPS</button>}
           </div>
         ))}
