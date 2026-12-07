@@ -1,8 +1,9 @@
 "use client"
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useLayoutEffect, useState, useRef } from "react"
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { useRouter } from "next/navigation"
 import PanelShell from "@/components/PanelShell"
+import { buscaConversa, combinaContato, dadosRascunho, idPedidoExato, telefoneBrasil, textoAudio } from "./operacao"
 
 type StatusConversa = 'aguardando' | 'humano' | 'robo' | 'finalizado'
 
@@ -25,7 +26,7 @@ const STATUS_COLOR: Record<StatusConversa, string> = {
 const STATUS_LABEL: Record<StatusConversa, string> = {
   aguardando: "Na fila",
   humano: "Em atendimento",
-  robo: "Com robô",
+  robo: "Com o bot",
   finalizado: "Finalizado",
 }
 
@@ -51,12 +52,6 @@ type Pedido = {
   pagamento?: string
   pixConfirmado?: boolean
   total?: number
-}
-
-function whatsappLink(telefone: string): string {
-  let n = (telefone || "").replace(/\D/g, "")
-  if (n && !n.startsWith("55")) n = "55" + n
-  return `https://wa.me/${n}`
 }
 
 function getTimestampEspera(p: Pedido): number {
@@ -163,21 +158,61 @@ export default function ConversasPage() {
   const [loading, setLoading] = useState(true)
   const [now, setNow] = useState(0)
   const [confirmando, setConfirmando] = useState<Pedido | null>(null)
+  const [confirmandoContato, setConfirmandoContato] = useState<{phone: string; nome: string} | null>(null)
   const [finalizando, setFinalizando] = useState<string | null>(null)
-  const [devolvendoBot, setDevolvendoBot] = useState<string | null>(null)
   const [toast, setToast] = useState("")
   const [busca, setBusca] = useState("")
+  const [filtroInbox, setFiltroInbox] = useState<StatusConversa | "todas">("todas")
+  const [acaoContato, setAcaoContato] = useState<string | null>(null)
+  const [falhaInbox, setFalhaInbox] = useState(false)
+  const [resumoPedido, setResumoPedido] = useState<{ phone: string; resultado?: NonNullable<ReturnType<typeof dadosRascunho>>; erro?: string } | null>(null)
+  const [pedidoVinculado, setPedidoVinculado] = useState<string | null>(null)
+  const linkConsumido = useRef(false)
+  const buscaRef = useRef<HTMLInputElement>(null)
+  const consultaResumo = useRef<AbortController | null>(null)
+  const emAcao = useRef(false)
+
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Chat state
   const [conversaSelecionada, setConversaSelecionada] = useState<string | null>(null)
-  const [historicoMsgs, setHistoricoMsgs] = useState<{ autor: string; texto: string; ts?: number }[]>([])
-  const [mensagem, setMensagem] = useState("")
-  const [enviando, setEnviando] = useState(false)
-  const [historicoErro, setHistoricoErro] = useState(false)
+  const [historico, setHistorico] = useState<{
+    phone: string; mensagens: ReturnType<typeof normalizarMensagem>[]; erro: boolean
+    cursor: string | null; anteriores: boolean; aviso?: string
+  } | null>(null)
+  const [rascunhos, setRascunhos] = useState(new Map<string, { texto: string }>())
+  const [enviosEmCurso, setEnviosEmCurso] = useState(new Set<string>())
+  const [avisosEnvio, setAvisosEnvio] = useState(new Map<string, string>())
+  const bloqueiosEnvioRef = useRef(new Set<string>())
+  const recarregarHistoricoRef = useRef<{ phone: string; recarregar: () => void; anteriores: () => void } | null>(null)
+  const listaMensagensRef = useRef<HTMLDivElement>(null)
+  const scrollHistoricoRef = useRef<{ phone: string; altura: number; topo: number } | null>(null)
   const historicoBottomRef = useRef<HTMLDivElement>(null)
-  const mensagemInputRef = useRef<HTMLTextAreaElement>(null)
   const pendingMessageIdsRef = useRef(new Map<string, string>())
+
+  const historicoAtual = historico?.phone === conversaSelecionada ? historico : null
+  const rascunho = conversaSelecionada ? rascunhos.get(conversaSelecionada) : undefined
+  const mensagem = rascunho?.texto ?? ""
+  const enviando = !!conversaSelecionada && enviosEmCurso.has(conversaSelecionada)
+  const avisoEnvio = conversaSelecionada ? avisosEnvio.get(conversaSelecionada) : undefined
+
+  function editarMensagem(phone: string, texto: string) {
+    setRascunhos(prev => {
+      const proximos = new Map(prev)
+      if (texto) proximos.set(phone, { texto })
+      else proximos.delete(phone)
+      return proximos
+    })
+  }
+
+  function ajustarAvisoEnvio(phone: string, texto: string) {
+    setAvisosEnvio(prev => {
+      const proximos = new Map(prev)
+      if (texto) proximos.set(phone, texto)
+      else proximos.delete(phone)
+      return proximos
+    })
+  }
 
   // Recentes: all conversations from last 30 min (conversa:* TTL)
   const [conversasRecentes, setConversasRecentes] = useState<ConversaRecente[]>([])
@@ -187,12 +222,12 @@ export default function ConversasPage() {
       const r = await fetch("/api/conversas/recentes")
       if (r.ok) {
         const json = await r.json()
-        const normalizadas = Array.isArray(json)
-          ? json.map(normalizarConversa).filter((c): c is ConversaRecente => c !== null)
-          : []
+        if (!Array.isArray(json)) { setFalhaInbox(true); return }
+        const normalizadas = json.map(normalizarConversa).filter((c): c is ConversaRecente => c !== null)
         setConversasRecentes(normalizadas)
-      }
-    } catch {}
+        setFalhaInbox(false)
+      } else setFalhaInbox(true)
+    } catch { setFalhaInbox(true) }
   }
 
   function carregar() {
@@ -200,22 +235,6 @@ export default function ConversasPage() {
       .then(r => { if (r.status === 401) { router.push("/login?callbackUrl=/conversas"); return null } return r.json() })
       .then(data => { if (data) { setPedidos(Array.isArray(data) ? data : []); setLoading(false) } })
       .catch(() => setLoading(false))
-  }
-
-  async function carregarHistorico(phone: string) {
-    try {
-      const r = await fetch(`/api/pedido-combinado?phone=${encodeURIComponent(phone)}`)
-      if (r.ok) {
-        const data = await r.json()
-        const msgs = Array.isArray(data?.conversa) ? data.conversa : []
-        setHistoricoMsgs(msgs.map(normalizarMensagem))
-        setHistoricoErro(false)
-      } else {
-        setHistoricoErro(true)
-      }
-    } catch {
-      setHistoricoErro(true)
-    }
   }
 
   useEffect(() => {
@@ -237,7 +256,7 @@ export default function ConversasPage() {
     function talvezCarregarRecentes() {
       if (document.visibilityState === 'visible') carregarRecentes()
     }
-    const iv = setInterval(talvezCarregarRecentes, 8000)
+    const iv = setInterval(talvezCarregarRecentes, 20000)
     document.addEventListener('visibilitychange', talvezCarregarRecentes)
     return () => { clearInterval(iv); document.removeEventListener('visibilitychange', talvezCarregarRecentes) }
   }, [])
@@ -247,24 +266,114 @@ export default function ConversasPage() {
   // garantindo leitura do histórico sem fechar sozinha. Só consulta com a aba
   // visível, e atualiza imediatamente ao voltar para ela.
   useEffect(() => {
-    if (!conversaSelecionada) {
-      queueMicrotask(() => { setHistoricoMsgs([]); setHistoricoErro(false) })
-      return
-    }
+    if (!conversaSelecionada) return
     const phone = conversaSelecionada
-    queueMicrotask(() => { setHistoricoErro(false); void carregarHistorico(phone) })
+    let ativo = true
+    let tentativa: AbortController | null = null
+    let tipoEmCurso: "recentes" | "anteriores" | null = null
+    let versao: string | undefined
+    let pagina: NonNullable<typeof historico> = { phone, mensagens: [], erro: false, cursor: null, anteriores: false }
+
+    const publicar = (novos: Partial<typeof pagina>) => {
+      pagina = { ...pagina, ...novos }
+      setHistorico(pagina)
+    }
+
+    async function carregarHistorico(destino: string, substituir = false, anteriores = false) {
+      if (!ativo || (tentativa && (!substituir || tipoEmCurso === "anteriores")) || (anteriores && !pagina.cursor)) return
+      tentativa?.abort()
+      const pedido = new AbortController()
+      tentativa = pedido
+      tipoEmCurso = anteriores ? "anteriores" : "recentes"
+      if (anteriores) publicar({ anteriores: true, aviso: undefined })
+      let recarregarSemCursor = false
+      try {
+        const r = await fetch("/api/conversas/historico", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: pedido.signal,
+          body: JSON.stringify({ phone: destino, ...(anteriores ? { antes: pagina.cursor } : versao ? { versao } : {}) }),
+        })
+        if (!ativo || pedido.signal.aborted) return
+        if (anteriores && r.status === 409) {
+          versao = undefined
+          recarregarSemCursor = true
+          return
+        }
+        if (!r.ok) throw new Error("Histórico indisponível")
+        const data = await r.json()
+        if (!ativo || pedido.signal.aborted) return
+        if (!anteriores) versao = typeof data.versao === "string" ? data.versao : undefined
+        if (data.inalterado) {
+          if (pagina.erro) publicar({ erro: false })
+          return
+        }
+        const msgs = (Array.isArray(data.mensagens) ? data.mensagens : []).map(normalizarMensagem) as typeof pagina.mensagens
+        const cursor = typeof data.proximo === "string" ? data.proximo : null
+        if (anteriores) {
+          const lista = listaMensagensRef.current
+          if (lista) scrollHistoricoRef.current = { phone: destino, altura: lista.scrollHeight, topo: lista.scrollTop }
+          publicar({ mensagens: [...msgs, ...pagina.mensagens], cursor, erro: false, anteriores: false, aviso: undefined })
+        } else {
+          // Preserve pages already loaded only if the new server window overlaps
+          // the end of the existing view; a disconnected window must not imply continuity.
+          const anterioresJaVistos = pagina.mensagens
+          let sobreposicao = Math.min(anterioresJaVistos.length, msgs.length)
+          const iguais = (a: typeof msgs[number], b: typeof msgs[number]) => a.autor === b.autor && a.ts === b.ts && a.texto === b.texto
+          while (sobreposicao && !msgs.slice(0, sobreposicao).every((m, i) => iguais(anterioresJaVistos[anterioresJaVistos.length - sobreposicao + i], m))) sobreposicao--
+          if (sobreposicao && anterioresJaVistos.length > sobreposicao) {
+            publicar({ mensagens: [...anterioresJaVistos, ...msgs.slice(sobreposicao)], erro: false })
+          } else {
+            publicar({ mensagens: msgs, cursor, erro: false, anteriores: false })
+          }
+        }
+      } catch {
+        if (ativo && !pedido.signal.aborted) publicar(anteriores
+          ? { anteriores: false, aviso: "Não foi possível abrir as mensagens anteriores. Tente de novo." }
+          : { erro: true })
+      } finally {
+        if (tentativa === pedido) {
+          tentativa = null
+          tipoEmCurso = null
+          if (recarregarSemCursor && ativo) {
+            publicar({ mensagens: [], cursor: null, anteriores: false, aviso: "O histórico mudou. Atualizando as mensagens mais recentes…" })
+            void carregarHistorico(destino)
+          }
+        }
+      }
+    }
+
     function talvezCarregarHistorico() {
       if (document.visibilityState === 'visible') carregarHistorico(phone)
     }
-    const iv = setInterval(talvezCarregarHistorico, 3000)
+    recarregarHistoricoRef.current = { phone, recarregar: () => {
+      if (document.visibilityState === 'visible') void carregarHistorico(phone, true)
+    }, anteriores: () => void carregarHistorico(phone, true, true) }
+    queueMicrotask(talvezCarregarHistorico)
+    const iv = setInterval(talvezCarregarHistorico, 12000)
     document.addEventListener('visibilitychange', talvezCarregarHistorico)
-    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', talvezCarregarHistorico) }
+    return () => {
+      ativo = false
+      tentativa?.abort()
+      recarregarHistoricoRef.current = null
+      clearInterval(iv)
+      document.removeEventListener('visibilitychange', talvezCarregarHistorico)
+    }
   }, [conversaSelecionada])
 
-  // Auto-scroll to newest message
+  useLayoutEffect(() => {
+    const anterior = scrollHistoricoRef.current
+    if (anterior?.phone === historicoAtual?.phone && anterior && listaMensagensRef.current) {
+      listaMensagensRef.current.scrollTop = anterior.topo + listaMensagensRef.current.scrollHeight - anterior.altura
+      scrollHistoricoRef.current = null
+    }
+  }, [historicoAtual])
+
+  const historicoVisivel = Boolean(historicoAtual)
   useEffect(() => {
-    historicoBottomRef.current?.scrollIntoView({ behavior: "smooth" })
-  }, [historicoMsgs])
+    // Só ao trocar de conversa; carregar páginas antigas não desloca o leitor.
+    historicoBottomRef.current?.scrollIntoView({ behavior: "auto" })
+  }, [conversaSelecionada, historicoVisivel])
 
   function showToast(msg: string) {
     setToast(msg); if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -272,55 +381,88 @@ export default function ConversasPage() {
   }
 
   async function enviarMensagem() {
-    if (!conversaSelecionada || !mensagem.trim() || enviando) return
-    const texto = mensagem.trim()
-    const chaveTentativa = `${conversaSelecionada}\u0000${texto}`
+    const phone = conversaSelecionada
+    const texto = rascunho?.texto.trim()
+    if (!phone || !texto || bloqueiosEnvioRef.current.has(phone)) return
+    const chaveTentativa = `${phone}\u0000${texto}`
     const clientMessageId = pendingMessageIdsRef.current.get(chaveTentativa)
       ?? (typeof crypto?.randomUUID === "function" ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
     pendingMessageIdsRef.current.set(chaveTentativa, clientMessageId)
-    setEnviando(true)
+    bloqueiosEnvioRef.current.add(phone)
+    setEnviosEmCurso(prev => new Set(prev).add(phone))
+    ajustarAvisoEnvio(phone, "")
     try {
       const r = await fetch("/api/conversas/enviar-mensagem-humana", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: conversaSelecionada, text: texto, senderName: "Kellyne", clientMessageId }),
+        body: JSON.stringify({ phone, text: texto, senderName: "Kellyne", clientMessageId }),
       })
       const data = await r.json()
-      if (data.ok) {
-        setMensagem("")
+      if (r.ok && data.ok && (data.status === "queued" || data.status === "delivered")) {
+        // Só limpa o rascunho enviado; se a pessoa já rascunhou outra
+        // resposta (mesmo para este contato), a nova versão fica intacta.
+        setRascunhos(prev => {
+          if (prev.get(phone) !== rascunho) return prev
+          const proximos = new Map(prev)
+          proximos.delete(phone)
+          return proximos
+        })
         if (data.status === "queued") {
-          // Não renderiza como enviada: o worker acrescentará ao histórico
-          // somente depois da confirmação da Evolution.
-          showToast("Mensagem enfileirada; aguardando confirmação.")
+          ajustarAvisoEnvio(phone, "Mensagem enfileirada; aguardando confirmação.")
         } else {
           pendingMessageIdsRef.current.delete(chaveTentativa)
-          setHistoricoMsgs(prev => [...prev, { autor: "atendente", texto: `[Kellyne] ${texto}`, ts: Date.now() }])
-          mensagemInputRef.current?.focus()
+          // Histórico confirmado pelo servidor, sem eco otimista duplicado.
+          const consultaAtiva = recarregarHistoricoRef.current
+          if (consultaAtiva?.phone === phone) consultaAtiva.recarregar()
         }
       } else {
         if (data.status === "failed") pendingMessageIdsRef.current.delete(chaveTentativa)
-        showToast(data.error || "Erro ao enviar mensagem.")
+        ajustarAvisoEnvio(phone, data.error || "Erro ao enviar mensagem.")
       }
     } catch {
-      showToast("Erro ao enviar mensagem.")
+      ajustarAvisoEnvio(phone, "Não consegui confirmar o envio. Confira o histórico antes de tentar novamente.")
+    } finally {
+      bloqueiosEnvioRef.current.delete(phone)
+      setEnviosEmCurso(prev => {
+        const proximos = new Set(prev)
+        proximos.delete(phone)
+        return proximos
+      })
     }
-    setEnviando(false)
   }
 
-  async function devolverParaBot(p: Pedido) {
-    setDevolvendoBot(p.id)
+  async function acionarContato(acao: "assumir" | "devolver-para-bot" | "arquivar-conversa", phone: string) {
+    if (emAcao.current) return
+    emAcao.current = true
+    setAcaoContato(phone)
     try {
-      const r = await fetch("/api/devolver-para-bot", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ telefone: p.telefone }),
+      const r = await fetch(`/api/${acao}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ telefone: phone }),
       })
-      if (r.ok) {
-        setPedidos(prev => prev.map(x => x.id === p.id ? { ...x, escalonado: false } : x))
-        showToast("Conversa devolvida para o robô! 🤖")
-      } else { showToast("Não foi possível devolver para o robô.") }
-    } catch { showToast("Não foi possível devolver para o robô.") }
-    setDevolvendoBot(null)
+      const data = await r.json()
+      if (!r.ok || data.ok !== true) {
+        showToast(data.aviso === "aguardando_pix" ? "Confira o Pix pendente antes de finalizar." : "Não foi possível atualizar esta conversa.")
+        return
+      }
+      await carregarRecentes()
+      showToast(acao === "assumir" ? "Você assumiu a conversa." : acao === "devolver-para-bot" ? "Conversa devolvida ao bot." : "Atendimento finalizado.")
+    } catch { showToast("Não foi possível atualizar esta conversa.") }
+    finally { emAcao.current = false; setAcaoContato(null) }
+  }
+
+  async function consultarRascunho(phone: string) {
+    consultaResumo.current?.abort()
+    const request = new AbortController()
+    consultaResumo.current = request
+    setResumoPedido({ phone })
+    try {
+      const response = await fetch(`/api/pedido-combinado?phone=${encodeURIComponent(phone)}`, { signal: request.signal, cache: "no-store" })
+      const resultado = response.ok ? dadosRascunho(await response.json(), phone) : null
+      if (!request.signal.aborted) setResumoPedido(resultado ? { phone, resultado } : { phone, erro: response.status === 401 ? "Sem permissão para ver este rascunho." : "Não foi possível consultar o rascunho." })
+    } catch {
+      if (!request.signal.aborted) setResumoPedido({ phone, erro: "Não foi possível consultar o rascunho." })
+    }
   }
 
   async function finalizarAtendimento(p: Pedido) {
@@ -338,6 +480,7 @@ export default function ConversasPage() {
           if (p.escalonado) return prev.map(x => x.id === p.id ? { ...x, escalonado: false } : x)
           return prev.map(x => x.id === p.id ? { ...x, resolvidoConversas: true } : x)
         })
+        await carregarRecentes()
         showToast("Atendimento finalizado.")
       } else { showToast("Não foi possível finalizar o atendimento.") }
     } catch { showToast("Não foi possível finalizar o atendimento.") }
@@ -348,35 +491,40 @@ export default function ConversasPage() {
     .filter(p => p.escalonado && p.status === "novo")
     .sort((a, b) => getTimestampEspera(a) - getTimestampEspera(b))
 
-  const emAtendimento = pedidos.filter(
-    p => !["entregue", "cancelado"].includes(p.status)
-      && !(p.escalonado && p.status === "novo")
-      && !p.resolvidoConversas
-  )
+  useEffect(() => {
+    if (linkConsumido.current || loading) return
+    const id = idPedidoExato(new URLSearchParams(window.location.search).get("pedido"))
+    const pedido = id ? pedidos.find(p => p.id === id) : undefined
+    if (!pedido) return
+    linkConsumido.current = true
+    const phone = telefoneBrasil(pedido.telefone)
+    if (phone) queueMicrotask(() => { setConversaSelecionada(phone); setPedidoVinculado(pedido.id) })
+  }, [loading, pedidos])
 
-  const filaBusca = busca.trim()
-    ? fila.filter(p => ss(p.cliente).toLowerCase().includes(busca.toLowerCase()) || ss(p.telefone).includes(busca))
-    : fila
-
-  const atendBusca = busca.trim()
-    ? emAtendimento.filter(p => ss(p.cliente).toLowerCase().includes(busca.toLowerCase()) || ss(p.telefone).includes(busca))
-    : emAtendimento
+  useEffect(() => () => consultaResumo.current?.abort(), [conversaSelecionada])
 
   const maxEsperaMin = fila.length > 0 ? minEsperando(getTimestampEspera(fila[0]), now) : 0
-
-  const pedidoSelecionado = conversaSelecionada
-    ? pedidos.find(p => p.telefone === conversaSelecionada) ?? null
-    : null
-  const isFilaItem = pedidoSelecionado ? fila.some(p => p.id === pedidoSelecionado.id) : false
+  const pedidosDoContato = conversaSelecionada
+    ? pedidos.filter(p => combinaContato(p.telefone, conversaSelecionada))
+    : []
+  const pedidoSelecionado = pedidosDoContato.find(p => p.id === pedidoVinculado)
+    ?? pedidosDoContato.find(p => p.escalonado && p.status === "novo")
+    ?? pedidosDoContato.find(p => !["entregue", "cancelado"].includes(p.status))
+    ?? null
+  const pedidosParaAbrir = pedidosDoContato
+    .filter(p => idPedidoExato(p.id) && !(p.itens?.length === 1 && p.itens[0] === "Cliente precisa de atendimento humano"))
+    .sort((a, b) => Number(b.id === pedidoVinculado) - Number(a.id === pedidoVinculado))
+    .slice(0, 3)
+  const resumoAtual = resumoPedido?.phone === conversaSelecionada ? resumoPedido : null
 
   // O painel abre com base no que foi clicado (conversaSelecionada), não na
   // permanência na lista de recentes. Se a conversa já saiu de recentes (ex.:
   // finalizada ou após 30 min), monta-se um registro de fallback somente-leitura
   // para que o histórico ainda abra.
   const conversaRecenteSelecionada: ConversaRecente | null = conversaSelecionada
-    ? conversasRecentes.find(c => c.phone === conversaSelecionada) ?? {
+    ? conversasRecentes.find(c => combinaContato(c.phone, conversaSelecionada)) ?? {
         phone: conversaSelecionada,
-        nome: pedidos.find(p => p.telefone === conversaSelecionada)?.cliente || conversaSelecionada,
+        nome: pedidosDoContato[0]?.cliente || conversaSelecionada,
         ultimaMensagem: "",
         ultimaTs: 0,
         status: "finalizado" as StatusConversa,
@@ -384,11 +532,13 @@ export default function ConversasPage() {
       }
     : null
 
-  const recentesBusca = busca.trim()
-    ? conversasRecentes.filter(c =>
-        ss(c.nome).toLowerCase().includes(busca.toLowerCase()) || ss(c.phone).includes(busca)
-      )
-    : conversasRecentes
+  const recentesBusca = conversasRecentes.filter(c => (filtroInbox === "todas" || c.status === filtroInbox) && buscaConversa(c.nome, c.phone, busca))
+  const resumoStatus: Record<StatusConversa, string> = {
+    aguardando: "Aguardando alguém da equipe assumir.",
+    humano: "A equipe está cuidando da conversa.",
+    robo: "O bot está cuidando da conversa.",
+    finalizado: "Atendimento encerrado. O histórico continua disponível.",
+  }
 
   const aguardandoCount = conversasRecentes.filter(c => c.status === 'aguardando').length
   const humanoCount = conversasRecentes.filter(c => c.status === 'humano').length
@@ -446,7 +596,7 @@ export default function ConversasPage() {
           }
         }
         @media (min-width: 1024px) {
-          .cv-root { margin: 20px; height: calc(100vh - 40px); }
+          .cv-root { margin: 12px 16px 12px 8px; height: calc(100dvh - 24px); }
         }
 
         /* ── Left column ── */
@@ -696,6 +846,12 @@ export default function ConversasPage() {
         /* Sender label + time */
         .cv-msg-sender { font-size: 10.5px; font-weight: 700; color: var(--border-strong); padding: 0 4px; }
         .cv-msg-time { font-size: 10.5px; font-weight: 700; color: var(--surface-elevated); padding: 0 4px; }
+        .cv-older-history {
+          align-self: center; flex: none; min-height: 40px; padding: 0 12px;
+          border: 0; border-radius: 9px; background: var(--surface);
+          color: var(--text-primary); font-size: 12px; font-weight: 700;
+        }
+        .cv-older-history:disabled { opacity: .55; }
         .cv-msgs-empty {
           flex: 1; display: flex; align-items: center; justify-content: center;
           color: var(--border-strong); font-size: 13px; font-weight: 700;
@@ -771,6 +927,38 @@ export default function ConversasPage() {
           width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
           animation: cbPulse 1.8s ease-in-out infinite;
         }
+
+        .cv-inbox-title { margin: 0 0 12px; color: var(--foreground); font-size: 23px; font-weight: 850; }
+        .cv-search-wrap { display:flex; align-items:center; gap:8px; min-height:44px; padding:0 11px; border-radius:12px; color:var(--foreground-secondary); background:var(--surface); box-shadow:0 3px 12px color-mix(in srgb,var(--foreground) 12%,transparent); }
+        .cv-search-wrap .cv-search { font-size:16px; padding:0; min-width:0; background:transparent; box-shadow:none; border-radius:0; color:var(--foreground); }
+        .cv-search-wrap .cv-search:focus { box-shadow:none; }
+        .cv-search-wrap:focus-within { outline:2px solid var(--focus-ring, var(--brand-text)); outline-offset:2px; }
+        .cv-search-wrap .cv-search::-webkit-search-cancel-button { -webkit-appearance:none; }
+        .cv-search-wrap svg { flex:none; }
+        .cv-search-wrap button { flex:none; min-width:40px; min-height:44px; margin-right:-7px; font-size:20px; background:transparent; color:inherit; }
+        .cv-filtros, .cv-context-tools { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; }
+        .cv-filtros button, .cv-context-tools :is(a,button), .cv-order-draft button { min-height:40px; display:inline-flex; align-items:center; padding:0 8px; border-radius:8px; background:var(--surface-secondary); color:var(--foreground-secondary); font-size:12px; font-weight:750; border:0; }
+        .cv-filtros button[aria-pressed=true] { background:var(--primary); color:#21190d; }
+        .cv-filtros button>span { margin-inline-start:4px; }
+        .cv-filtro-desc { margin:8px 0 0; font-size:12px; color:var(--foreground-secondary); }
+        .cv-item { text-align:start; }
+        .cv-status-label { font-size:10px; font-weight:800; border-radius:7px; padding:3px 6px; white-space:nowrap; }
+        .cv-context { border-bottom:1px solid var(--border); padding:9px 16px; flex:none; max-height:34dvh; overflow:auto; }
+        .cv-context-line { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 9px; color:var(--foreground-secondary); font-size:12px; }
+        .cv-order-draft { border-radius:10px; background:var(--surface); color:var(--foreground); padding:9px 11px; font-size:12px; margin-top:6px; }
+        .cv-order-draft :is(p,ul) { margin:5px 0; }
+        .cv-order-draft ul { padding-inline-start:17px; }
+        .cv-chat-actions { margin:0; padding:8px 14px; flex:none; }
+        .cv-chat-actions button:disabled { opacity:.55; }
+        .cv-chat-header-info { min-width:0; }
+        .cv-chat-header .cv-btn-wa { display:grid; place-items:center; height:44px; width:44px; padding:0; flex:none; background:color-mix(in srgb,var(--success) 14%,var(--surface)); color:var(--success); }
+        .cv-bubble-client { background:var(--surface-secondary); color:var(--foreground); }
+        .cv-bubble-bot { background:color-mix(in srgb,var(--info) 17%,var(--surface)); color:var(--foreground); }
+        .cv-bubble-atendente { background:color-mix(in srgb,var(--primary) 23%,var(--surface)); box-shadow:none; color:var(--foreground); }
+        .cv-msg-time { color:var(--foreground-secondary); }
+        .cv-bubble :is(details,p) { margin:4px 0 0; }
+        .cv-bubble summary { cursor:pointer; font-weight:750; }
+        @media (prefers-reduced-motion: reduce) { .cv-root * { animation:none !important; } }
       `}</style>
 
       <PanelShell
@@ -784,43 +972,23 @@ export default function ConversasPage() {
 
             {/* List header */}
             <div className="cv-list-header">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-                <div>
-                  <div style={{ fontSize: 17, fontWeight: 900, color: "var(--surface)", letterSpacing: "-0.3px" }}>Conversas</div>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: "var(--foreground-secondary)", marginTop: 1 }}>Últimas 30 minutos</div>
-                </div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  {aguardandoCount > 0 && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 5, background: "color-mix(in srgb, var(--danger) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--danger) 22%, transparent)", borderRadius: 20, padding: "4px 10px" }}>
-                      <span className="cv-dot" style={{ background: "var(--danger)" }} />
-                      <span style={{ fontSize: 11, fontWeight: 900, color: "var(--danger)" }}>{aguardandoCount}</span>
-                    </div>
-                  )}
-                  {humanoCount > 0 && (
-                    <div style={{ background: "color-mix(in srgb, var(--primary) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--primary) 22%, transparent)", borderRadius: 20, padding: "4px 10px" }}>
-                      <span style={{ fontSize: 11, fontWeight: 900, color: "var(--brand-text)" }}>{humanoCount}</span>
-                    </div>
-                  )}
-                </div>
+              <h1 className="cv-inbox-title">Conversas</h1>
+              <div className="cv-search-wrap">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+                <input ref={buscaRef} className="cv-search" type="search" aria-label="Buscar por nome ou telefone"
+                  placeholder="Nome ou telefone" value={busca} onChange={e => setBusca(e.target.value)} />
+                {busca && <button type="button" aria-label="Limpar busca" onClick={() => { setBusca(""); buscaRef.current?.focus() }}>×</button>}
               </div>
-
-              {/* Search */}
-              <div style={{ position: "relative" }}>
-                <svg style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} width="14" height="14" viewBox="0 0 24 24" fill="none">
-                  <circle cx="11" cy="11" r="7" stroke="var(--foreground-secondary)" strokeWidth="2.2" />
-                  <path d="M16.5 16.5l3.5 3.5" stroke="var(--foreground-secondary)" strokeWidth="2.2" strokeLinecap="round" />
-                </svg>
-                <input
-                  className="cv-search"
-                  type="text"
-                  placeholder="Buscar por nome ou telefone…"
-                  value={busca}
-                  onChange={e => setBusca(e.target.value)}
-                />
-                {busca && (
-                  <button onClick={() => setBusca("")} style={{ position: "absolute", right: 9, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 17, lineHeight: 1, padding: 4 }}>×</button>
-                )}
+              <div className="cv-filtros" role="group" aria-label="Filtrar conversas">
+                {(["todas", "aguardando", "humano", "robo", "finalizado"] as const).map(filtro => (
+                  <button key={filtro} type="button" aria-pressed={filtroInbox === filtro} onClick={() => setFiltroInbox(filtro)}>
+                    {filtro === "todas" ? "Todas" : filtro === "finalizado" ? "Finalizadas" : STATUS_LABEL[filtro]}
+                    {filtro === "aguardando" && aguardandoCount > 0 && <> <span>{aguardandoCount}</span></>}
+                  </button>
+                ))}
               </div>
+              <p className="cv-filtro-desc">{filtroInbox === "todas" ? "Todas as conversas, com a fila primeiro." : resumoStatus[filtroInbox]}</p>
+              {falhaInbox && <p role="status" className="cv-filtro-desc">Não foi possível atualizar a caixa. Tentando novamente…</p>}
 
               {/* Compact metrics */}
               {aguardandoCount > 0 && maxEsperaMin > 0 && (
@@ -832,38 +1000,35 @@ export default function ConversasPage() {
 
             {/* List scroll */}
             <div className="cv-list-scroll">
-              {recentesBusca.map((c, idx) => {
-                const isActive = conversaSelecionada === c.phone
+              {recentesBusca.map(c => {
+                const isActive = combinaContato(conversaSelecionada, c.phone)
                 const cor = STATUS_COLOR[c.status]
-                const pedidoC = pedidos.find(p => p.telefone === c.phone)
+                const pedidoC = pedidos.find(p => combinaContato(p.telefone, c.phone) && !["entregue", "cancelado"].includes(p.status))
                 const pixPendente = pedidoC ? temPixPendente(pedidoC) : false
                 return (
-                  <div
-                    key={c.phone}
+                  <button
+                    type="button" key={c.phone} aria-pressed={isActive}
                     className={`cv-item${isActive ? " cv-item-active" : ""}`}
-                    onClick={() => { if (c.phone) setConversaSelecionada(c.phone) }}
-                    style={{ animationDelay: `${idx * 0.03}s` }}
+                    onClick={() => { const phone = telefoneBrasil(c.phone); if (phone) { setConversaSelecionada(phone); setPedidoVinculado(null) } }}
                   >
-                    <div className="cv-item-avatar" style={{ background: `color-mix(in srgb, ${cor} 9%, transparent)`, border: `1.5px solid color-mix(in srgb, ${cor} 27%, transparent)`, color: cor }}>
+                    <span className="cv-item-avatar" aria-hidden="true" style={{ background: `color-mix(in srgb, ${cor} 12%, transparent)`, color: cor }}>
                       {getInitials(c.nome)}
-                    </div>
-                    <div className="cv-item-body">
-                      <div className="cv-item-name">{c.nome}</div>
-                      <div className="cv-item-preview">{c.ultimaMensagem}</div>
-                    </div>
-                    <div className="cv-item-meta">
+                    </span>
+                    <span className="cv-item-body">
+                      <span className="cv-item-name">{c.nome}</span>
+                      <span className="cv-item-preview">{c.ultimaMensagem}</span>
+                    </span>
+                    <span className="cv-item-meta">
                       <span className="cv-item-time">{formatRelTs(c.ultimaTs)}</span>
-                      {pixPendente
-                        ? <span className="cv-badge-pix">PIX⏳</span>
-                        : <span style={{ fontSize: 10, fontWeight: 900, padding: "3px 8px", borderRadius: 20, background: `color-mix(in srgb, ${cor} 7%, transparent)`, color: cor, border: `1px solid color-mix(in srgb, ${cor} 19%, transparent)`, whiteSpace: "nowrap" }}>{STATUS_LABEL[c.status]}</span>
-                      }
-                    </div>
-                  </div>
+                      <span className="cv-status-label" style={{ color: cor, background: `color-mix(in srgb, ${cor} 10%, transparent)` }}>{STATUS_LABEL[c.status]}</span>
+                      {pixPendente && <span className="cv-badge-pix">Pix pendente</span>}
+                    </span>
+                  </button>
                 )
               })}
 
               {/* Empty states */}
-              {recentesBusca.length === 0 && (
+              {recentesBusca.length === 0 && !falhaInbox && (
                 <div className="cv-list-empty">
                   {busca ? (
                     <>
@@ -915,33 +1080,14 @@ export default function ConversasPage() {
                         <div className="cv-chat-header-sub">{conversaRecenteSelecionada.phone}</div>
                       </div>
                       <div className="cv-chat-header-actions">
-                        <span style={{ fontSize: 10, fontWeight: 900, padding: "3px 8px", borderRadius: 20, background: `color-mix(in srgb, ${cor} 7%, transparent)`, color: cor, border: `1px solid color-mix(in srgb, ${cor} 19%, transparent)` }}>
-                          {STATUS_LABEL[conversaRecenteSelecionada.status]}
-                        </span>
-                        <a href={whatsappLink(conversaRecenteSelecionada.phone)} target="_blank" rel="noreferrer" className="cv-btn-wa">
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-                            <path d="M9.5 8.5c-.28 0-.5.04-.7.12C8.3 8.2 7 9.5 7 11c0 2.5 2.5 5 5 6.5 1.5.8 3.5.5 4.5-.5.2-.2.4-.5.5-.8.1-.3 0-.6-.2-.8l-1.8-1.3c-.2-.15-.5-.1-.7.05l-.8.8c-.15.15-.4.2-.6.1C12 14.8 11.2 14 10.6 13c-.1-.2-.05-.45.1-.6l.8-.8c.15-.2.2-.5.05-.7L10.3 9.1c-.2-.22-.5-.6-.8-.6z" fill="white" />
+                        {telefoneBrasil(conversaRecenteSelecionada.phone) && <a
+                          href={`https://wa.me/${telefoneBrasil(conversaRecenteSelecionada.phone)}`}
+                          target="_blank" rel="noopener noreferrer" className="cv-btn-wa" aria-label="Abrir esta conversa no WhatsApp" title="Abrir no WhatsApp">
+                          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
+                            <path d="M21 11.8a9 9 0 0 1-13.4 7.9L3 21l1.3-4.5A9 9 0 1 1 21 11.8Z" />
+                            <path d="m9 7 1.2 2.7-1 1a7 7 0 0 0 3.7 3.5l1.1-1.1 2.6 1.2c0 1-1.1 2.2-2.2 2.2-3.7-.1-7.4-4-7.4-7.4C7 8 8 7 9 7Z" fill="currentColor" stroke="none" />
                           </svg>
-                          WA
-                        </a>
-                        {pedidoSelecionado && isFilaItem && (
-                          <button
-                            className="cv-btn-bot"
-                            disabled={devolvendoBot === pedidoSelecionado.id}
-                            onClick={() => devolverParaBot(pedidoSelecionado)}
-                          >
-                            {devolvendoBot === pedidoSelecionado.id ? "…" : "🤖"}
-                          </button>
-                        )}
-                        {pedidoSelecionado && (
-                          <button
-                            className="cv-btn-fin"
-                            disabled={finalizando === pedidoSelecionado.id}
-                            onClick={() => setConfirmando(pedidoSelecionado)}
-                          >
-                            {finalizando === pedidoSelecionado.id ? "…" : "Finalizar"}
-                          </button>
-                        )}
+                        </a>}
                       </div>
                     </div>
                   )
@@ -954,32 +1100,56 @@ export default function ConversasPage() {
                   </div>
                 )}
 
-                {/* Status info strip for non-humano conversations */}
-                {conversaRecenteSelecionada.status !== 'humano' && (
-                  <div style={{ background: "rgba(0,0,0,.03)", borderBottom: "1px solid rgba(0,0,0,.06)", padding: "7px 18px", fontSize: 12, fontWeight: 700, color: STATUS_COLOR[conversaRecenteSelecionada.status], flexShrink: 0 }}>
-                    {conversaRecenteSelecionada.status === 'aguardando' && "⏳ Na fila — aguardando atendimento humano"}
-                    {conversaRecenteSelecionada.status === 'robo' && "🤖 Robô está respondendo esta conversa"}
-                    {conversaRecenteSelecionada.status === 'finalizado' && "✓ Atendimento finalizado — histórico somente leitura"}
+                <div className="cv-context">
+                  <div className="cv-context-line">
+                    <strong style={{ color: STATUS_COLOR[conversaRecenteSelecionada.status] }}>{STATUS_LABEL[conversaRecenteSelecionada.status]}</strong>
+                    <span>{resumoStatus[conversaRecenteSelecionada.status]}</span>
                   </div>
-                )}
+                  {(pedidosParaAbrir.length > 0 || conversaRecenteSelecionada.status !== "finalizado") && <div className="cv-context-tools">
+                    {pedidosParaAbrir.map(p => <a key={p.id} href={`/pedidos?pedido=${encodeURIComponent(p.id)}`}>Ver pedido #{p.numero ?? p.id}</a>)}
+                    {conversaRecenteSelecionada.status !== "finalizado" && <button type="button" onClick={() => consultarRascunho(conversaRecenteSelecionada.phone)} disabled={!!resumoAtual && !resumoAtual.resultado && !resumoAtual.erro}>
+                      Ver rascunho do pedido
+                    </button>}
+                  </div>}
+                  {resumoAtual && <div className="cv-order-draft" aria-live="polite">
+                    <strong>Rascunho da conversa</strong>
+                    {resumoAtual.erro ? <p>{resumoAtual.erro}</p> : resumoAtual.resultado ? <>
+                      {resumoAtual.resultado.itens.length > 0 ? <ul>{resumoAtual.resultado.itens.map((item, i) => <li key={i}>{item}</li>)}</ul> : <p>Nenhum item registrado nesta conversa.</p>}
+                      {resumoAtual.resultado.pendencias.length > 0 && <p><strong>Falta conferir:</strong> {resumoAtual.resultado.pendencias.join(" · ")}</p>}
+                      <p>Só para conferência. Nenhum pedido é criado aqui.</p>
+                    </> : <p>Consultando…</p>}
+                    <button type="button" onClick={() => { consultaResumo.current?.abort(); setResumoPedido(null) }}>Fechar rascunho</button>
+                  </div>}
+                </div>
 
                 {/* Messages area */}
-                <div className="cv-msgs">
-                  {historicoErro && historicoMsgs.length === 0 ? (
+                <div className="cv-msgs" ref={listaMensagensRef}>
+                  {historicoAtual?.cursor && <button type="button" className="cv-older-history" disabled={historicoAtual.anteriores}
+                    onClick={() => recarregarHistoricoRef.current?.anteriores()}>
+                    {historicoAtual.anteriores ? "Carregando…" : "Ver mensagens anteriores"}
+                  </button>}
+                  {historicoAtual?.aviso && <p role="status" className="cv-msgs-empty">{historicoAtual.aviso}</p>}
+                  {!historicoAtual ? (
+                    <div className="cv-msgs-empty" role="status">Carregando conversa…</div>
+                  ) : historicoAtual.erro && historicoAtual.mensagens.length === 0 ? (
                     <div className="cv-msgs-empty">Não foi possível carregar o histórico. Tentando novamente…</div>
-                  ) : historicoMsgs.length === 0 ? (
+                  ) : historicoAtual.mensagens.length === 0 ? (
                     <div className="cv-msgs-empty">Sem histórico de mensagens disponível</div>
                   ) : (
-                    historicoMsgs.map((msg, i) => {
+                    historicoAtual.mensagens.map((msg, i) => {
                       const isClient = msg.autor === "cliente"
                       const isBot = msg.autor === "bot"
                       const rowClass = isClient ? "cv-row-client" : isBot ? "cv-row-bot" : "cv-row-atendente"
                       const bubbleClass = isClient ? "cv-bubble-client" : isBot ? "cv-bubble-bot" : "cv-bubble-atendente"
-                      const sender = msgSenderLabel(msg)
+                      const sender = isClient ? conversaRecenteSelecionada.nome : msgSenderLabel(msg)
+                      const audio = textoAudio(msg.autor, msg.texto)
                       return (
                         <div key={i} className={`cv-msg-row ${rowClass}`}>
                           {sender && <span className="cv-msg-sender">{sender}</span>}
-                          <div className={`cv-bubble ${bubbleClass}`}>{msgTexto(msg)}</div>
+                          <div className={`cv-bubble ${bubbleClass}`}>{audio ? <>
+                            <strong>Mensagem de voz</strong>
+                            {audio.transcricao ? <details><summary>Ler transcrição</summary>{audio.transcricao}</details> : <p>Ouça no WhatsApp.</p>}
+                          </> : msgTexto(msg)}</div>
                           {msg.ts && <span className="cv-msg-time">{formatTs(msg.ts)}</span>}
                         </div>
                       )
@@ -988,16 +1158,27 @@ export default function ConversasPage() {
                   <div ref={historicoBottomRef} />
                 </div>
 
+                {conversaRecenteSelecionada.status !== "finalizado" && <div className="cv-context-tools cv-chat-actions">
+                  {conversaRecenteSelecionada.status !== "humano" ? (
+                    <button type="button" disabled={!!acaoContato} onClick={() => acionarContato("assumir", conversaRecenteSelecionada.phone)}>Assumir atendimento</button>
+                  ) : <>
+                    <button type="button" disabled={!!acaoContato} onClick={() => acionarContato("devolver-para-bot", conversaRecenteSelecionada.phone)}>Devolver ao bot</button>
+                    {pedidoSelecionado
+                      ? <button type="button" disabled={!!acaoContato || finalizando === pedidoSelecionado.id} onClick={() => setConfirmando(pedidoSelecionado)}>Finalizar atendimento</button>
+                      : <button type="button" disabled={!!acaoContato} onClick={() => setConfirmandoContato({ phone: conversaRecenteSelecionada.phone, nome: conversaRecenteSelecionada.nome })}>Finalizar atendimento</button>}
+                  </>}
+                </div>}
+                {avisoEnvio && <p className="cv-msgs-empty" role="status">{avisoEnvio}</p>}
+
                 {/* Message input — only when human is handling */}
                 {conversaRecenteSelecionada.status === 'humano' && (
                   <div className="cv-input-wrap">
                     <textarea
-                      ref={mensagemInputRef}
                       className="cv-textarea"
                       placeholder="Digite sua mensagem…"
                       value={mensagem}
                       rows={1}
-                      onChange={e => setMensagem(e.target.value)}
+                      onChange={e => { if (conversaSelecionada) editarMensagem(conversaSelecionada, e.target.value) }}
                       onKeyDown={e => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault()
@@ -1030,9 +1211,9 @@ export default function ConversasPage() {
           continua aparecendo, agora como aviso dentro do diálogo compacto —
           é a informação que muda a decisão, então nunca é escondida. */}
       <ConfirmDialog
-        aberto={!!confirmando}
-        titulo={`Finalizar o atendimento de ${confirmando ? (ss(confirmando.cliente).split(" ")[0] || "cliente") : ""}?`}
-        descricao="O atendimento sai da tela de conversas. Nenhuma mensagem é enviada ao cliente."
+        aberto={!!confirmando || !!confirmandoContato}
+        titulo={`Finalizar o atendimento de ${(confirmando?.cliente || confirmandoContato?.nome || "cliente").split(" ")[0]}?`}
+        descricao="O atendimento muda para Finalizadas. O histórico fica salvo e nenhuma mensagem é enviada."
         aviso={confirmando && temPixPendente(confirmando) ? (
           <div style={{ background: "color-mix(in srgb, var(--primary) 7%, transparent)", border: "1px solid color-mix(in srgb, var(--primary) 22%, transparent)", borderRadius: 10, padding: "10px 12px" }}>
             <div style={{ fontSize: 12, fontWeight: 900, color: "var(--brand-text)", marginBottom: 3 }}>⚠ Pix pendente</div>
@@ -1043,8 +1224,15 @@ export default function ConversasPage() {
         ) : undefined}
         confirmarLabel="Finalizar"
         tom="sucesso"
-        onConfirmar={() => { if (confirmando) finalizarAtendimento(confirmando) }}
-        onCancelar={() => setConfirmando(null)}
+        onConfirmar={() => {
+          if (confirmando) finalizarAtendimento(confirmando)
+          else if (confirmandoContato) {
+            const { phone } = confirmandoContato
+            setConfirmandoContato(null)
+            void acionarContato("arquivar-conversa", phone)
+          }
+        }}
+        onCancelar={() => { setConfirmando(null); setConfirmandoContato(null) }}
       />
 
       {/* Toast */}

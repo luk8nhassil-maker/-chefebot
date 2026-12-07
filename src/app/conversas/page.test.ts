@@ -119,15 +119,33 @@ describe("/conversas — polling pausado com aba oculta", () => {
 
   test("conversas recentes só consultam com aba visível e limpam o listener ao desmontar", () => {
     expect(fonte).toContain("if (document.visibilityState === 'visible') carregarRecentes()");
-    expect(fonte).toContain("setInterval(talvezCarregarRecentes, 8000)");
+    expect(fonte).toContain("setInterval(talvezCarregarRecentes, 20000)");
     expect(fonte).toContain("document.addEventListener('visibilitychange', talvezCarregarRecentes)");
     expect(fonte).toContain("document.removeEventListener('visibilitychange', talvezCarregarRecentes)");
   });
 
   test("histórico da conversa selecionada só consulta com aba visível e limpa o listener ao desmontar", () => {
     expect(fonte).toContain("if (document.visibilityState === 'visible') carregarHistorico(phone)");
-    expect(fonte).toContain("setInterval(talvezCarregarHistorico, 3000)");
+    expect(fonte).toContain("setInterval(talvezCarregarHistorico, 12000)");
     expect(fonte).toContain("document.addEventListener('visibilitychange', talvezCarregarHistorico)");
     expect(fonte).toContain("document.removeEventListener('visibilitychange', talvezCarregarHistorico)");
+  });
+});
+
+describe("/conversas — atalhos e revisão do pedido", () => {
+  test("o retorno usa ID exato da lista de pedidos autorizada, sem telefone na URL", () => {
+    expect(fonte).toContain('new URLSearchParams(window.location.search).get("pedido")');
+    expect(fonte).toContain('pedidos.find(p => p.id === id)');
+    expect(fonte).toContain('/pedidos?pedido=${encodeURIComponent(p.id)}');
+    expect(fonte).not.toMatch(/\/pedidos\?(?:telefone|phone)=/);
+  });
+
+  test("rascunho é consulta isolada e não envia nem cria pedido", () => {
+    const consultar = fonte.split("async function consultarRascunho(")[1].split("async function finalizarAtendimento(")[0];
+    expect(consultar).toContain("consultaResumo.current?.abort()");
+    expect(consultar).not.toContain("POST");
+    expect(consultar).not.toContain("enviarMensagem");
+    expect(consultar).toContain("dadosRascunho(await response.json(), phone)");
+    expect(fonte).toContain("Só para conferência. Nenhum pedido é criado aqui.");
   });
 });

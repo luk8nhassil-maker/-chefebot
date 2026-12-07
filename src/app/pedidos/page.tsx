@@ -1470,9 +1470,10 @@ export default function PedidosPage() {
   useEffect(() => {
     const id = pedidoVinculadoRef.current
     if (!id || !jaCarregouPedidos || erroCarga) return
-    pedidoVinculadoRef.current = null
     const vinculado = pedidos.find((p) => p.id === id)
     queueMicrotask(() => {
+      if (pedidoVinculadoRef.current !== id) return
+      pedidoVinculadoRef.current = null
       if (vinculado) {
         setFiltro(vinculado.status)
         setDetailId(vinculado.id)
@@ -1487,7 +1488,8 @@ export default function PedidosPage() {
 
   useEffect(() => {
     if (!jaCarregouPedidos || erroCarga || !window.matchMedia("(min-width: 1024px)").matches) return
-    if (filtroDetalheAutomaticoRef.current === filtro) return
+    // O bilhete aberto por Conversas tem prioridade sobre a seleção padrão.
+    if (pedidoVinculadoRef.current || filtroDetalheAutomaticoRef.current === filtro) return
     filtroDetalheAutomaticoRef.current = filtro
     if (filtro === "tempo_real" || filtro === "arquivados" || busca.trim()) return
     const primeiro = filtro === "novo"

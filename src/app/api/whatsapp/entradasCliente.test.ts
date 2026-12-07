@@ -513,3 +513,20 @@ describe("14. domínio oficial do cardápio no WhatsApp real", () => {
     expect(respostaOpcao2).toContain("4. Sucos e Vitaminas");
   });
 });
+
+describe("9. Áudio com atendimento humano", () => {
+  test.each(["audioMessage", "pttMessage"])("guarda %s na caixa e não chama o bot", async (audioType) => {
+    const session = { step: "done", cart: [], deliveryFee: 0 };
+    store.set(`manual:${PHONE}`, true);
+    store.set(`session:${PHONE}`, session);
+    await expect(POST(req(webhookBody({ message: { [audioType]: {} } })))).resolves.toHaveProperty("status", 200);
+
+    expect(chamadas()).toEqual([[PHONE, "cliente", "[Áudio recebido — ouvir no WhatsApp]"]]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(transcreverAudioMock).not.toHaveBeenCalled();
+    expect(store.get(`nova_msg_manual:${PHONE}`)).toBe(true);
+    expect(store.get(`manual:${PHONE}`)).toBe(true);
+    expect(store.get(`session:${PHONE}`)).toBe(session);
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+});

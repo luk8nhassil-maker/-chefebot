@@ -1378,6 +1378,13 @@ export async function POST(req: NextRequest) {
     // Detecta áudio
     const isAudio = !!data?.message?.audioMessage || !!data?.message?.pttMessage
     if (isAudio) {
+      // O atendimento humano também vale para áudio. Registra a chegada na
+      // caixa de entrada sem baixar a mídia, responder ou mudar o dono.
+      if (await redis.get<boolean>(`manual:${phone}`) === true) {
+        await registrarMensagem(phone, "cliente", "[Áudio recebido — ouvir no WhatsApp]");
+        await redis.set(`nova_msg_manual:${phone}`, true, { ex: 3600 });
+        return NextResponse.json({ ok: true });
+      }
       // Controla se a entrada do cliente já foi registrada nesta requisição,
       // para nunca duplicar caso a transcrição tenha sucesso mas o restante
       // do processamento caia no caminho de fallback (ex.: sessão ausente).
@@ -1946,7 +1953,7 @@ export async function POST(req: NextRequest) {
       await salvarEscalonamento(phone, currentSession!);
       // TTL de 7200s (2h) alinhado com a janela de abandono de atendimento humano.
       await redis.set(`manual:${phone}`, true, { ex: 7200 });
-      result.session = { ...result.session, clientePerdidoCount: 0 };
+      result.session = { ...result.session, atendimentoHumanoAssumido: undefined, clientePerdidoCount: 0 };
     } else {
       // Handoff automático por confusão consecutiva — 3 níveis:
       //   none  : resposta válida (zera) ou 1ª confusão. Bot conduz, sem alerta.
@@ -1966,7 +1973,7 @@ export async function POST(req: NextRequest) {
       );
       if (nivel === 'urgent') {
         result.messages = ['Vou chamar alguém da equipe para te ajudar melhor, tá bom? Um instante que já vamos continuar seu atendimento.'];
-        result.session = { ...result.session, step: 'escalado', clientePerdidoCount: 0 };
+        result.session = { ...result.session, step: 'escalado', atendimentoHumanoAssumido: undefined, clientePerdidoCount: 0 };
         await redis.set(`postOrderPriority:${phone}`, true, { ex: 3600 });
         await redis.del(`conversationAlert:${phone}`);
       } else if (nivel === 'alert') {

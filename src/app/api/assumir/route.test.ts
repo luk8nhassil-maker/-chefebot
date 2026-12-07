@@ -21,6 +21,7 @@ vi.mock("@/lib/redis", () => ({ redis: redisMock }));
 
 import { POST } from "./route";
 import { createToken } from "@/lib/auth";
+import { prepararRetomadaSilenciosa, type BotSession } from "@/lib/bot";
 
 const PHONE = "5586988887777";
 
@@ -72,6 +73,19 @@ describe("POST /api/assumir — TTL 7200", () => {
     expect(sessionCall).toBeDefined();
     expect(sessionCall?.[1]).toEqual(sessao);
     expect(sessionCall?.[2]).toEqual({ ex: 7200 });
+  });
+
+  it("marca atendimento assumido sem trocar estado de retomada ou limpar carrinho", async () => {
+    const session: BotSession = { step: 'escalado', stepAnteriorEscalado: 'category', cart: [], deliveryFee: 7, escalado: true };
+    store.set(`session:${PHONE}`, session);
+    const token = await createToken({ username: "atendente-teste", name: "Teste", role: "atendente" });
+    const res = await POST(postReq({ telefone: PHONE }, token));
+    expect(res.status).toBe(200);
+    const atual = store.get(`session:${PHONE}`) as BotSession;
+    expect(atual).toEqual({ ...session, atendimentoHumanoAssumido: true });
+    expect(store.get(`manual:${PHONE}`)).toBe(true);
+    expect(prepararRetomadaSilenciosa(atual)).toEqual(prepararRetomadaSilenciosa(session));
+    expect(prepararRetomadaSilenciosa(atual).step).toBe('category');
   });
 
   it("não toca session:{phone} quando sessão não existe", async () => {
