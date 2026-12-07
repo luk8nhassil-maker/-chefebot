@@ -552,7 +552,7 @@ export default function PedidosPage() {
   const [reconciliandoPix, setReconciliandoPix] = useState(false)
   const reconciliandoPixRef = useRef(false)
   const [ultimaVerificacaoPix, setUltimaVerificacaoPix] = useState("")
-  const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto} | null>(null)
+  const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto; limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] }} | null>(null)
   // ESC/armadilha de foco: selecionar entregador é uma lista de escolha
   // única, então o foco inicial no 1º nome (padrão do hook) já é o
   // comportamento certo — o atendente pode confirmar com Enter direto.
@@ -1024,7 +1024,7 @@ export default function PedidosPage() {
   // `reconciliandoPixRef` (não só o state) evita duas chamadas concorrentes
   // — manual e automática compartilham o mesmo guard.
   const executarReconciliacaoPix = async (manual: boolean) => {
-    if (reconciliandoPixRef.current) return
+    if (reconciliandoPixRef.current) return false
     reconciliandoPixRef.current = true
     setReconciliandoPix(true)
     try {
@@ -1035,14 +1035,17 @@ export default function PedidosPage() {
         setUltimaVerificacaoPix(resumo)
         if (manual) alert(`Pix Mercado Pago verificado:\n${resumo}`)
         if (typeof data.confirmados === "number" && data.confirmados > 0) carregarPedidos()
+        return true
       } else if (manual) {
         alert("Não foi possível verificar os pagamentos Pix Mercado Pago.")
       }
     } catch {
       if (manual) alert("Erro de conexão ao verificar pagamentos Pix Mercado Pago.")
+    } finally {
+      reconciliandoPixRef.current = false
+      setReconciliandoPix(false)
     }
-    reconciliandoPixRef.current = false
-    setReconciliandoPix(false)
+    return false
   }
 
   const reconciliarPixMercadoPago = () => executarReconciliacaoPix(true)
@@ -1314,7 +1317,7 @@ export default function PedidosPage() {
       // consulta concorrente que já mostrou outra versão não é sobrescrita.
       setPedidos(prev => prev.map(p => {
         if (p.id !== id || p.status !== estadoVisto.status || (p.statusAtualizadoEm ?? null) !== estadoVisto.atualizadoEm) return p
-        return { ...p, status: data.status, statusAtualizadoEm: data.statusAtualizadoEm }
+        return { ...p, status: data.status, statusAtualizadoEm: data.statusAtualizadoEm, ...(limpeza ? { limpezaOperacional: data.limpezaOperacional } : {}) }
       }))
       if (willLeave) { setLeavingId(id); if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current); leaveTimerRef.current = setTimeout(() => setLeavingId(null), 350) }
       else { setFlashId(id); if (flashTimerRef.current) clearTimeout(flashTimerRef.current); flashTimerRef.current = setTimeout(() => setFlashId(null), 750) }
@@ -1359,15 +1362,24 @@ export default function PedidosPage() {
   // que já foi pago.
   const resolverPendenciaOperacional = async (pendencia: Pendencia, opcao: OpcaoResolucao) => {
     if (opcao.acao === "verificou_pagamento") {
-      await executarReconciliacaoPix(false)
-      carregarPedidos()
+      if (!await executarReconciliacaoPix(false)) throw new Error("falha ao verificar Pix")
+      void carregarPedidos()
       return
     }
     if (!opcao.status) return
-    const ok = await avancarStatus(pendencia.pedidoId, opcao.status as Status, undefined, {
-      motivo: pendencia.motivo,
-      acao: opcao.acao,
-    })
+    const limpeza = { motivo: pendencia.motivo, acao: opcao.acao }
+    const pedido = pedidos.find(p => p.id === pendencia.pedidoId)
+    if (!pedido || pedido.status !== pendencia.status || pedidoEmEdicao(pedido)) {
+      void carregarPedidosCompleto(null)
+      throw new Error("pedido mudou")
+    }
+    const estadoVisto = estadoVistoDoPedido(pedido)
+    if (opcao.acao === "avancou" && opcao.status === "saiu_entrega" && pendencia.modalidade === "delivery" && entregadores.some(e => e.ativo)) {
+      setModalEntrega({ pedidoId: pedido.id, proxStatus: "saiu_entrega", estadoVisto, limpeza })
+      return false // abrir a escolha não resolve nem esconde a pendência
+    }
+    const ok = await avancarStatus(pedido.id, opcao.status as Status, undefined, limpeza,
+      { estadoVisto, ...(opcao.acao === "avancou" ? { modo: "avancar" as const } : {}) })
     if (!ok) throw new Error("falha ao resolver pendência")
   }
 
@@ -2114,7 +2126,7 @@ export default function PedidosPage() {
         <LimpezaOperacionalGate
           pedidos={pedidos}
           onResolver={resolverPendenciaOperacional}
-          ativo={filtro !== "arquivados" && filtro !== "tempo_real"}
+          ativo={filtro !== "arquivados" && filtro !== "tempo_real" && !modalEntrega}
         />
       )}
 
@@ -2849,8 +2861,8 @@ export default function PedidosPage() {
             <div ref={modalEntregaRef} role="dialog" aria-modal="true" aria-labelledby="entrega-modal-titulo" style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 375, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "20px 20px 36px", display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ width: 44, height: 5, borderRadius: 3, background: "var(--surface-elevated)", margin: "0 auto 6px" }} />
               <p id="entrega-modal-titulo" style={{ margin: 0, fontSize: 18, fontWeight: 900, letterSpacing: "-0.3px" }}>Selecionar entregador</p>
-              {entregadores.filter(e => e.ativo).map(e => (<button key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, e, undefined, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 56, border: "1px solid var(--surface-secondary)", borderRadius: 16, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 16px" }}>{e.nome}</button>))}
-              <button disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, undefined, undefined, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 48, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800 }}>Sem entregador</button>
+              {entregadores.filter(e => e.ativo).map(e => (<button key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, e, modalEntrega.limpeza, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 56, border: "1px solid var(--surface-secondary)", borderRadius: 16, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 16px" }}>{e.nome}</button>))}
+              <button disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, undefined, modalEntrega.limpeza, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 48, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800 }}>Sem entregador</button>
             </div>
           </>
         )}

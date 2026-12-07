@@ -44,6 +44,8 @@ export type PedidoLimpeza = {
   total?: number;
   status?: string;
   isArchived?: boolean;
+  editStatus?: string;
+  editExpiresAt?: string;
   horario?: string;
   horarioInicio?: string;
   statusAtualizadoEm?: string;
@@ -150,7 +152,11 @@ export function timestampPedido(pedido: PedidoLimpeza, agora: number): number | 
 }
 
 function registroEhAdiamentoDaEtapa(pedido: PedidoLimpeza, motivo: MotivoPendencia): boolean {
-  return pedido.limpezaOperacional?.acao === "adiou" && pedido.limpezaOperacional.motivo === motivo;
+  const registro = pedido.limpezaOperacional;
+  if (registro?.acao !== "adiou" || registro.motivo !== motivo) return false;
+  const adiadoEm = parseIso(registro.resolvidoEm);
+  const etapaEm = parseIso(pedido.statusAtualizadoEm);
+  return adiadoEm !== null && (etapaEm === null || adiadoEm >= etapaEm);
 }
 
 function motivoDaEtapa(status: string): MotivoPendencia | null {
@@ -210,7 +216,7 @@ export function modalidadePedidoOperacional(pedido: Pick<PedidoLimpeza, "tipoEnt
 
 export function tentativasAdiamentoRota(pedido: PedidoLimpeza): number {
   const registro = pedido.limpezaOperacional;
-  if (registro?.motivo !== "entrega_longa" || registro.acao !== "adiou") return 0;
+  if (!registro || !registroEhAdiamentoDaEtapa(pedido, "entrega_longa")) return 0;
   if (typeof registro.tentativas === "number" && Number.isFinite(registro.tentativas)) {
     return Math.max(1, Math.floor(registro.tentativas));
   }
@@ -235,12 +241,18 @@ function limiarDaPendencia(pedido: PedidoLimpeza, motivo: MotivoPendencia): numb
 
 export function classificarPendencia(pedido: PedidoLimpeza, agora: number): Pendencia | null {
   if (!pedido || typeof pedido.id !== "string" || !pedido.id || pedido.isArchived) return null;
+  // A edição já bloqueia as ações no servidor. Não ocupar a fila obrigatória
+  // com um pedido que a atendente ainda não pode resolver.
+  if (pedido.editStatus === "editing" && (parseIso(pedido.editExpiresAt) ?? 0) > agora) return null;
   const status = pedido.status || "";
   if ((STATUS_TERMINAIS as readonly string[]).includes(status)) return null;
   if (!["novo", "em_preparo", "saiu_entrega"].includes(status)) return null;
 
   const idadeMinutos = idadeDaEtapaMinutos(pedido, agora);
   const expedienteAnterior = pertenceAExpedienteAnterior(pedido, agora);
+  // A virada antecipa somente o primeiro alerta, nunca um reaviso já agendado.
+  const vencida = (motivo: MotivoPendencia) => idadeMinutos >= limiarDaPendencia(pedido, motivo) ||
+    (expedienteAnterior && !registroEhAdiamentoDaEtapa(pedido, motivo));
   const tentativasAdiamento = tentativasAdiamentoRota(pedido);
   const modalidade = modalidadePedidoOperacional(pedido);
   const base = {
@@ -273,7 +285,7 @@ export function classificarPendencia(pedido: PedidoLimpeza, agora: number): Pend
   // Pix não confirmado ou em análise nunca cai na ação genérica de cozinha.
   if (status === "novo" && temPix(pedido) && !pedidoPixConfirmado(pedido)) return null;
 
-  if (status === "novo" && (expedienteAnterior || idadeMinutos >= limiarDaPendencia(pedido, "novo_sem_aceite"))) {
+  if (status === "novo" && vencida("novo_sem_aceite")) {
     return {
       ...base,
       motivo: "novo_sem_aceite",
@@ -282,7 +294,7 @@ export function classificarPendencia(pedido: PedidoLimpeza, agora: number): Pend
     };
   }
 
-  if (status === "em_preparo" && (expedienteAnterior || idadeMinutos >= limiarDaPendencia(pedido, "preparo_longo"))) {
+  if (status === "em_preparo" && vencida("preparo_longo")) {
     return {
       ...base,
       motivo: "preparo_longo",
@@ -291,7 +303,7 @@ export function classificarPendencia(pedido: PedidoLimpeza, agora: number): Pend
     };
   }
 
-  if (status === "saiu_entrega" && (expedienteAnterior || idadeMinutos >= limiarDaPendencia(pedido, "entrega_longa"))) {
+  if (status === "saiu_entrega" && vencida("entrega_longa")) {
     const escalado = tentativasAdiamento >= 1;
     const copy = modalidade === "retirada"
       ? {

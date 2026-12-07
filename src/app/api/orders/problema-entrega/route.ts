@@ -5,6 +5,7 @@ import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import {
   classificarPendencia,
   modalidadePedidoOperacional,
+  tentativasAdiamentoRota,
   type PedidoLimpeza,
   type RegistroLimpeza,
 } from "@/lib/limpezaOperacionalPedidos";
@@ -53,13 +54,6 @@ function telefoneWhatsApp(telefone?: string): string | null {
   return digitos.startsWith("55") ? digitos : `55${digitos}`;
 }
 
-function tentativasRota(pedido: PedidoEntrega): number {
-  const registro = pedido.limpezaOperacional;
-  if (registro?.motivo !== "entrega_longa" || registro.acao !== "adiou") return 0;
-  if (typeof registro.tentativas === "number" && Number.isFinite(registro.tentativas)) return Math.max(1, Math.floor(registro.tentativas));
-  return 1;
-}
-
 function registroAdiamento(operador: string, agoraIso: string, tentativas: number): RegistroLimpeza {
   return { motivo: "entrega_longa", acao: "adiou", resolvidoEm: agoraIso, resolvidoPor: operador, tentativas };
 }
@@ -87,7 +81,7 @@ async function prepararAcao(
     const validacao = validarPendenciaRota(pedido, agora);
     if (!validacao.ok) return { persistir: false, resultado: { ok: false, status: 409, erro: validacao.erro } };
 
-    const tentativasAtuais = tentativasRota(pedido);
+    const tentativasAtuais = tentativasAdiamentoRota(pedido);
     const modo = modalidadePedidoOperacional(pedido);
 
     if (acao === "adiar") {
@@ -170,7 +164,7 @@ async function concluirContato(id: string, contatoId: string, operador: string, 
     const atualizado: PedidoEntrega = {
       ...pedido,
       entregaProblema: problema,
-      ...(sucesso && pedido.status === "saiu_entrega" ? { limpezaOperacional: registroAdiamento(operador, agoraIso, Math.max(2, tentativasRota(pedido))) } : {}),
+      ...(sucesso && pedido.status === "saiu_entrega" ? { limpezaOperacional: registroAdiamento(operador, agoraIso, Math.max(2, tentativasAdiamentoRota(pedido))) } : {}),
     };
     const copia = [...pedidos];
     copia[index] = atualizado;
