@@ -1,0 +1,37 @@
+.page {
+  width: min(100%, 65rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 4vw, 2rem);
+  display: grid;
+  gap: 1.5rem;
+}
+.page h1 {
+  margin: .75rem 0 .35rem;
+  font-size: clamp(1.65rem, 4vw, 2.25rem);
+  line-height: 1.15;
+}
+.page h2 { margin: 0 0 .625rem; font-size: 1.1rem; }
+.page h3 { margin: 0; font-size: 1.15rem; }
+.back { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: underline; text-underline-offset: .2em; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: .875rem;
+}
+.card {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.375rem);
+  border-radius: 1rem;
+  background: var(--card);
+  box-shadow: 0 .25rem 1.25rem rgba(0, 0, 0, .09);
+}
+.muted, .consulta, .nota { margin: .375rem 0 0; font-size: .875rem; line-height: 1.45; }
+.consulta, .nota { margin-top: .75rem; }
+.valor {
+  margin: .75rem 0 .25rem;
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.semDados { margin: .75rem 0 .25rem; font-weight: 650; }
