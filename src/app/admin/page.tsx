@@ -1,11 +1,12 @@
 'use client'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useState, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import TourGuiado from '@/components/TourGuiado'
 import PanelShell from '@/components/PanelShell'
 import { interpretarRespostaReset } from '@/lib/whatsappResetResposta'
 import { filtrarPedidosPorPeriodoDashboard } from '@/lib/adminDashboardPedidos'
+import { consultarAdmin, registro, temArrays } from './carregamento'
 import { LayoutDashboard, Pizza, Settings, Wallet, Wrench, ChefHat, DollarSign, TrendingUp, AlertTriangle, Camera, RefreshCw, Calendar, Star, Banknote } from 'lucide-react'
 
 type Pedido = {
@@ -34,6 +35,8 @@ type Cardapio = {
 }
 type Entregador = { id: string; nome: string; telefone: string; ativo: boolean }
 type Aba = 'dashboard' | 'cardapio' | 'config' | 'financeiro' | 'dev'
+type AbaDeDados = 'cardapio' | 'config' | 'financeiro'
+type EstadoConsulta = 'aguardando' | 'carregando' | 'pronto' | 'erro'
 type Periodo = 'ontem' | 'hoje' | 'semana' | 'personalizado'
 type MercadoPagoConfig = {
   provider: 'mercadopago'
@@ -120,6 +123,11 @@ export default function AdminPage() {
   const router = useRouter()
   const [aba, setAba] = useState<Aba>('dashboard')
   const [pedidos, setPedidos] = useState<Pedido[]>([])
+  const [pedidosEstado, setPedidosEstado] = useState<EstadoConsulta>('carregando')
+  const [abasEstado, setAbasEstado] = useState<Record<AbaDeDados, EstadoConsulta>>({
+    cardapio: 'aguardando', config: 'aguardando', financeiro: 'aguardando',
+  })
+  const abasEmConsulta = useRef(new Set<AbaDeDados>())
   const [config, setConfig] = useState<Config>({ nomePizzaria: '', horaAbertura: 18, horaFechamento: 23, chavePix: '' })
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([])
   const [cardapio, setCardapio] = useState<Cardapio>({ saltyFlavors: [], sweetFlavors: [], bebidas: [], sucos: [], neighborhoods: [], sizes: [], borders: [] })
@@ -156,7 +164,6 @@ export default function AdminPage() {
   const [novoEntregador, setNovoEntregador] = useState({ nome: '', telefone: '' })
   const [salvandoEntregador, setSalvandoEntregador] = useState(false)
   const [custos, setCustos] = useState<{id: string; descricao: string; valor: number; categoria: string; data: string; mes: string}[]>([])
-  const [faturamentoMes, setFaturamentoMes] = useState(0)
   const [novoDescricao, setNovoDescricao] = useState('')
   const [novoValor, setNovoValor] = useState('')
   const [novaCategoria, setNovaCategoria] = useState('ingredientes')
@@ -200,64 +207,111 @@ export default function AdminPage() {
   const mesLabel = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
   const is24h = config.horaAbertura === 0 && config.horaFechamento === 24
 
+  const carregarPedidos = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const dados = await consultarAdmin<Pedido[]>('/api/orders?historico=true', Array.isArray, signal)
+      if (signal?.aborted) return
+      setPedidos(dados)
+      setPedidosEstado('pronto')
+    } catch {
+      if (!signal?.aborted) setPedidosEstado('erro')
+    }
+  }, [])
+
   useEffect(() => {
     const user = getUserInfo()
     if (!user || (user.role !== 'admin' && user.role !== 'dev')) { router.push('/login?callbackUrl=/admin'); return }
-    queueMicrotask(() => setNomeUsuario(user.name))
-    Promise.all([
-      fetch('/api/orders?historico=true', { cache: 'no-store' }).then(r => r.json()).catch(err => { console.error('Falha ao carregar pedidos:', err); return [] }),
-      fetch('/api/configuracoes').then(r => r.json()).catch(err => { console.error('Falha ao carregar configuracoes:', err); return { nomePizzaria: '', horaAbertura: 18, horaFechamento: 23, chavePix: '' } }),
-      fetch('/api/funcionarios').then(r => r.json()),
-      fetch('/api/cardapio-imagens').then(r => r.json()).catch(() => ({ ativo: true })),
-      fetch('/api/avaliacoes').then(r => r.json()).catch(() => ({ total: 0, media: 0, ultimas: [] })),
-      fetch('/api/ranking').then(r => r.json()).catch(() => []),
-      fetch('/api/cardapio').then(r => r.json()).catch(() => null),
-      fetch('/api/entregadores').then(r => r.json()).catch(() => []),
-      fetch(`/api/financeiro?mes=${new Date().toISOString().slice(0, 7)}`).then(r => r.json()).catch(() => ({ custos: [], status: { fechado: false } })),
-    ]).then(([ped, cfg, funcs, imgs, avals, rank, card, entreg, fin]) => {
-      setPedidos(Array.isArray(ped) ? ped : [])
-      setConfig(cfg)
-      setLimitePico(cfg.limitePico || 0)
-      setImagens(imgs || { ativo: true })
-      setAvaliacoes(avals || { total: 0, media: 0, ultimas: [] })
-      setRanking(Array.isArray(rank) ? rank : [])
-      if (card) setCardapio({ saltyFlavors: card.saltyFlavors || [], sweetFlavors: card.sweetFlavors || [], bebidas: card.bebidas || [], sucos: card.sucos || [], neighborhoods: card.neighborhoods || [], sizes: card.sizes?.length ? card.sizes : [{ code: 'P', label: 'Pequena', price: 35 }, { code: 'M', label: 'Media', price: 40 }, { code: 'G', label: 'Grande', price: 50 }, { code: 'F', label: 'Familia', price: 55 }], borders: card.borders || [] })
-      setEntregadores(Array.isArray(entreg) ? entreg : [])
-      if (fin?.custos) { setCustos(fin.custos); setMesFechado(fin.status?.fechado || false) }
-      const pedidosMes = Array.isArray(ped) ? filtrarPedidosPorPeriodoDashboard(ped, 'personalizado', `${mesAtual}-01`, `${mesAtual}-31`) : []
-      const entreguesMes = pedidosMes.filter((p: Pedido) => p.status === 'entregue').reduce((s: number, p: Pedido) => s + (Number(p.total) || 0), 0)
-      setFaturamentoMes(entreguesMes)
-      if (Array.isArray(funcs)) {
-        setFuncionarios(funcs)
-        const s: Record<string, string> = {}, n: Record<string, string> = {}
-        funcs.forEach((f: Funcionario) => { s[f.username] = ''; n[f.username] = f.name })
-        setSenhas(s); setNomes(n)
-      }
+    const ctrl = new AbortController()
+    queueMicrotask(() => {
+      if (ctrl.signal.aborted) return
+      setNomeUsuario(user.name)
       setLoading(false)
-      // Verifica status do WhatsApp ao carregar e tenta exibir QR se desconectado.
-      // O polling (garantirPollingAtivo) começa junto — é ele quem detecta
-      // rotação/expiração do QR depois, nunca precisa de outro mount para isso.
-      fetch('/api/whatsapp/state').then(r => r.json()).then(d => {
-        const state = d?.instance?.state
-        const connected = state === 'open'
+      void carregarPedidos(ctrl.signal).then(() => {
+        if (ctrl.signal.aborted) return
+        // Os complementos do painel não bloqueiam a abertura nem os números de vendas.
+        void consultarAdmin<Array<{ nome: string; total: number }>>('/api/ranking', Array.isArray, ctrl.signal)
+          .then(dados => { if (!ctrl.signal.aborted) setRanking(dados) }).catch(() => {})
+        void consultarAdmin<AvaliacoesData>('/api/avaliacoes', dados =>
+          registro(dados) && typeof dados.total === 'number' && typeof dados.media === 'number' && Array.isArray(dados.ultimas), ctrl.signal)
+          .then(dados => { if (!ctrl.signal.aborted) setAvaliacoes(dados) }).catch(() => {})
+      })
+      // Preserva o fluxo de conexão atual; não espera as abas de gestão.
+      fetch('/api/whatsapp/state', { signal: ctrl.signal }).then(r => r.json()).then(d => {
+        if (ctrl.signal.aborted) return
+        const connected = d?.instance?.state === 'open'
         setWaStatus(connected ? 'connected' : 'disconnected')
         if (!connected) { garantirPollingAtivo(); fetchQrCode(true) }
-      }).catch(() => { setWaStatus('disconnected'); garantirPollingAtivo(); fetchQrCode(true) })
-      carregarMercadoPago()
-    }).catch(err => {
-      console.error('Falha ao carregar dados do dashboard:', err)
-      setLoading(false)
+      }).catch(() => {
+        if (!ctrl.signal.aborted) { setWaStatus('disconnected'); garantirPollingAtivo(); fetchQrCode(true) }
+      })
     })
-  }, [router])
+    return () => ctrl.abort()
+  }, [router, carregarPedidos])
+
+  const carregarAba = async (destino: AbaDeDados) => {
+    if (abasEmConsulta.current.has(destino)) return
+    abasEmConsulta.current.add(destino)
+    setAbasEstado(prev => ({ ...prev, [destino]: 'carregando' }))
+    try {
+      if (destino === 'cardapio') {
+        const dados = await consultarAdmin<Cardapio>('/api/cardapio', v => temArrays(v, [
+          'saltyFlavors', 'sweetFlavors', 'bebidas', 'sucos', 'neighborhoods', 'sizes', 'borders',
+        ]) && registro(v) && (v.sizes as unknown[]).length > 0)
+        setCardapio({
+          saltyFlavors: dados.saltyFlavors, sweetFlavors: dados.sweetFlavors, bebidas: dados.bebidas,
+          sucos: dados.sucos, neighborhoods: dados.neighborhoods, sizes: dados.sizes, borders: dados.borders,
+        })
+      } else if (destino === 'config') {
+        const [cfg, funcs, imgs, entreg] = await Promise.all([
+          consultarAdmin<Config>('/api/configuracoes', v => registro(v) &&
+            typeof v.nomePizzaria === 'string' && typeof v.horaAbertura === 'number' && typeof v.horaFechamento === 'number' && typeof v.chavePix === 'string'),
+          consultarAdmin<Funcionario[]>('/api/funcionarios', Array.isArray),
+          consultarAdmin<ImagensCardapio>('/api/cardapio-imagens', v => registro(v) && typeof v.ativo === 'boolean'),
+          consultarAdmin<Entregador[]>('/api/entregadores', Array.isArray),
+        ])
+        setConfig(cfg)
+        setLimitePico(cfg.limitePico || 0)
+        setImagens(imgs)
+        setEntregadores(entreg)
+        setFuncionarios(funcs)
+        setSenhas(Object.fromEntries(funcs.map(f => [f.username, ''])))
+        setNomes(Object.fromEntries(funcs.map(f => [f.username, f.name])))
+        void carregarMercadoPago()
+      } else {
+        const fin = await consultarAdmin<{ custos: typeof custos; status: { fechado: boolean } }>(
+          `/api/financeiro?mes=${mesAtual}`, v => temArrays(v, ['custos']) && registro(v) && registro(v.status) && typeof v.status.fechado === 'boolean',
+        )
+        setCustos(fin.custos)
+        setMesFechado(fin.status.fechado)
+      }
+      setAbasEstado(prev => ({ ...prev, [destino]: 'pronto' }))
+    } catch {
+      setAbasEstado(prev => ({ ...prev, [destino]: 'erro' }))
+    } finally {
+      abasEmConsulta.current.delete(destino)
+    }
+  }
+
+  const voltarAConsultarPedidos = () => {
+    setPedidosEstado('carregando')
+    void carregarPedidos()
+  }
+
+  const abrirAba = (destino: Aba) => {
+    setAba(destino)
+    if (destino !== 'dashboard' && destino !== 'dev' && abasEstado[destino] === 'aguardando') {
+      void carregarAba(destino)
+    }
+  }
 
   useEffect(() => {
-    if (aba === 'cardapio') {
+    if (aba === 'cardapio' && abasEstado.cardapio === 'pronto') {
       try {
         const visto = localStorage.getItem('tour_cardapio_visto')
         if (!visto) queueMicrotask(() => setShowTourCardapio(true))
       } catch {}
     }
-  }, [aba])
+  }, [aba, abasEstado.cardapio])
 
   useEffect(() => {
     return () => {
@@ -533,6 +587,8 @@ export default function AdminPage() {
   }
 
   const pedidosFiltrados = filtraPorPeriodo(pedidos, periodo, dataInicio, dataFim).filter(p => !p.escalonado && p.status !== 'cancelado')
+  const faturamentoMes = filtrarPedidosPorPeriodoDashboard(pedidos, 'personalizado', `${mesAtual}-01`, `${mesAtual}-31`)
+    .filter(p => p.status === 'entregue').reduce((total, p) => total + (Number(p.total) || 0), 0)
   const pedidosEntregues = pedidosFiltrados.filter(p => p.status === 'entregue')
   const faturamento = pedidosEntregues.reduce((s, p) => s + (Number(p.total) || 0), 0)
   const totalEntregues = pedidosEntregues.length
@@ -642,6 +698,17 @@ export default function AdminPage() {
     try { await fetch('/api/cardapio-imagens', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ativo: novo.ativo }) }) } catch {}
   }
 
+  const estadoAba = aba === 'dashboard' || aba === 'dev' ? null : abasEstado[aba]
+  const avisoConsulta = (estado: EstadoConsulta, mensagemErro: string, mensagemCarregando: string, repetir: () => void) => (
+    <section style={{ ...card, marginBottom: 16 }} role={estado === 'erro' ? 'alert' : 'status'}>
+      <p>{estado === 'erro' ? mensagemErro : mensagemCarregando}</p>
+      {estado === 'erro' && <button type="button" onClick={repetir} style={{ ...inp, width: 'auto', cursor: 'pointer' }}>Tentar novamente</button>}
+    </section>
+  )
+  const avisoPedidos = pedidosEstado === 'pronto' ? null : avisoConsulta(
+    pedidosEstado, 'Dados de vendas indisponíveis. Não foi possível consultar os pedidos.', 'Carregando dados de vendas…', voltarAConsultarPedidos,
+  )
+
   if (loading) return (
     <div style={{ minHeight: '100svh', background: 'var(--background)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Archivo', sans-serif" }}>
       <p style={{ color: 'var(--foreground-secondary)', fontSize: 14 }}>Carregando...</p>
@@ -690,7 +757,7 @@ export default function AdminPage() {
       {/* Navegação por abas — visível só em desktop/tablet (>=768px); no mobile a navegação é a bottom nav */}
       <div className="cb-admin-desktop-tabs">
         {ABA_TABS.map(({ key, Icon, label }) => (
-          <button key={key} className={`cb-admin-tab${aba === key ? ' cb-admin-tab-active' : ''}`} onClick={() => setAba(key)}>
+          <button key={key} className={`cb-admin-tab${aba === key ? ' cb-admin-tab-active' : ''}`} onClick={() => abrirAba(key)}>
             <Icon size={16} aria-hidden="true" />
             <span>{label}</span>
           </button>
@@ -699,6 +766,8 @@ export default function AdminPage() {
 
       <div style={{ padding: '16px 16px 0', maxWidth: 1400, margin: '0 auto', width: '100%' }}>
 
+        {aba !== 'dashboard' && aba !== 'dev' && estadoAba && estadoAba !== 'pronto' &&
+          avisoConsulta(estadoAba, 'Não foi possível carregar os dados desta aba.', 'Carregando dados desta aba…', () => { void carregarAba(aba) })}
         {/* ABA DASHBOARD */}
         {aba === 'dashboard' && (
           <div>
@@ -835,6 +904,8 @@ export default function AdminPage() {
               </div>
             )}
 
+            {avisoPedidos}
+            {pedidosEstado === 'pronto' && <>
             {/* 4 métricas principais */}
             <div className="cb-admin-metrics">
               <div style={{ ...card, background: 'linear-gradient(135deg, var(--surface), var(--surface))' }}>
@@ -900,6 +971,8 @@ export default function AdminPage() {
               </div>
             )}
 
+            </>}
+
             {/* Radar de Vendas 2.0 */}
             <button
               type="button"
@@ -918,6 +991,7 @@ export default function AdminPage() {
               </div>
             </button>
 
+            {pedidosEstado === 'pronto' && <>
             {/* Gráfico de vendas por hora */}
             {graficoPico.length > 0 && (
               <div style={{ ...card, marginBottom: 16 }}>
@@ -944,6 +1018,8 @@ export default function AdminPage() {
                 </div>
               </div>
             )}
+
+            </>}
 
             {/* Top 5 sabores com medalhas */}
             {ranking.length > 0 && (
@@ -1015,7 +1091,7 @@ export default function AdminPage() {
           </div>
         )}
         {/* ABA CARDAPIO */}
-        {aba === 'cardapio' && (
+        {aba === 'cardapio' && abasEstado.cardapio === 'pronto' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {showTourCardapio && (
               <TourGuiado
@@ -1171,7 +1247,7 @@ export default function AdminPage() {
           </div>
         )}
         {/* ABA CONFIG */}
-        {aba === 'config' && (
+        {aba === 'config' && abasEstado.config === 'pronto' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={card}>
               <p style={sectionTitle}>Pizzaria</p>
@@ -1425,12 +1501,13 @@ export default function AdminPage() {
           </div>
         )}
         {/* ABA FINANCEIRO */}
-        {aba === 'financeiro' && (
+        {aba === 'financeiro' && abasEstado.financeiro === 'pronto' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {avisoPedidos}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
               <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 14, padding: '12px 10px' }}>
                 <p style={{ color: 'var(--border-strong)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px', letterSpacing: 0.5 }}>Entradas</p>
-                <p style={{ color: 'var(--success)', fontSize: 15, fontWeight: 800, margin: 0 }}>R$ {faturamentoMes.toFixed(2).replace('.', ',')}</p>
+                <p style={{ color: 'var(--success)', fontSize: 15, fontWeight: 800, margin: 0 }}>{pedidosEstado === 'pronto' ? `R$ ${faturamentoMes.toFixed(2).replace('.', ',')}` : '—'}</p>
               </div>
               <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 14, padding: '12px 10px' }}>
                 <p style={{ color: 'var(--border-strong)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px', letterSpacing: 0.5 }}>Custos</p>
@@ -1438,7 +1515,7 @@ export default function AdminPage() {
               </div>
               <div style={{ background: 'var(--surface)', border: `1px solid ${faturamentoMes - custos.reduce((s, c) => s + c.valor, 0) >= 0 ? 'color-mix(in srgb, var(--success) 19%, transparent)' : 'color-mix(in srgb, var(--danger) 19%, transparent)'}`, borderRadius: 14, padding: '12px 10px' }}>
                 <p style={{ color: 'var(--border-strong)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px', letterSpacing: 0.5 }}>Lucro</p>
-                <p style={{ color: faturamentoMes - custos.reduce((s, c) => s + c.valor, 0) >= 0 ? 'var(--success)' : 'var(--danger)', fontSize: 15, fontWeight: 800, margin: 0 }}>R$ {(faturamentoMes - custos.reduce((s, c) => s + c.valor, 0)).toFixed(2).replace('.', ',')}</p>
+                <p style={{ color: faturamentoMes - custos.reduce((s, c) => s + c.valor, 0) >= 0 ? 'var(--success)' : 'var(--danger)', fontSize: 15, fontWeight: 800, margin: 0 }}>{pedidosEstado === 'pronto' ? `R$ ${(faturamentoMes - custos.reduce((s, c) => s + c.valor, 0)).toFixed(2).replace('.', ',')}` : '—'}</p>
               </div>
             </div>
 
@@ -1568,7 +1645,7 @@ export default function AdminPage() {
         )}
 
         {/* ABA DEV */}
-        {aba === 'financeiro' && pedidos.filter(p => p.status === 'entregue' && p.entregador).length > 0 && (() => {
+        {aba === 'financeiro' && abasEstado.financeiro === 'pronto' && pedidosEstado === 'pronto' && pedidos.filter(p => p.status === 'entregue' && p.entregador).length > 0 && (() => {
           const entregasFeitas = pedidos.filter(p => p.status === 'entregue' && p.entregador)
           const porEntregador: Record<string, { nome: string; entregas: Pedido[] }> = {}
           entregasFeitas.forEach(p => {
@@ -1662,7 +1739,7 @@ export default function AdminPage() {
       {/* Navegacao inferior */}
       <div className="cb-admin-bottomnav" style={{ position: 'fixed', bottom: 0, right: 0, background: 'var(--surface)', borderTop: '1px solid var(--border)', padding: '10px 0', paddingBottom: 'calc(env(safe-area-inset-bottom) + 10px)', zIndex: 100 }}>
         {ABA_TABS.map(({ key, Icon, label }) => (
-          <button key={key} onClick={() => setAba(key)} style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 0', minHeight: 48, fontFamily: "'Archivo', sans-serif" }}>
+          <button key={key} onClick={() => abrirAba(key)} style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 0', minHeight: 48, fontFamily: "'Archivo', sans-serif" }}>
             <Icon size={20} color={aba === key ? 'var(--primary)' : 'var(--border-strong)'} opacity={aba === key ? 1 : 0.3} aria-hidden="true" />
             <span style={{ fontSize: 10, color: aba === key ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: aba === key ? 700 : 400 }}>{label}</span>
             {aba === key && <div style={{ width: 4, height: 4, borderRadius: '50%', background: 'var(--primary)' }} />}
