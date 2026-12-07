@@ -11,8 +11,9 @@ import {
   validarItensComanda,
 } from "@/lib/comandas";
 import { sanitizeClientRequestId } from "@/survival/clientRequestId";
-import { POST as criarPedidoApp } from "@/app/api/pedido-app/route";
-import { executarMutacaoComContaAbertaSalao } from "@/lib/salaoConta.server";
+import { processarPedidoApp } from "@/app/api/pedido-app/route";
+import { chaveEnvioPedidoSalao } from "@/lib/salaoEnvioPedidoId";
+import { executarMutacaoComEdicaoSalao, lerTokenEdicaoSalao } from "@/lib/salaoEdicao.server";
 import { ERRO_ESCRITA_SALAO_PREVIEW, escritaSalaoBloqueadaNoPreview } from "@/lib/salaoAmbiente";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +37,7 @@ export async function POST(
   }
 
   const { id, rodadaId } = await params;
-  let body: { clientRequestId?: string };
+  let body: { tokenEdicao?: unknown; clientRequestId?: string };
   try {
     body = await req.json();
   } catch {
@@ -50,7 +51,7 @@ export async function POST(
 
   let mutacao;
   try {
-    mutacao = await executarMutacaoComContaAbertaSalao(id, () =>
+    mutacao = await executarMutacaoComEdicaoSalao(id, { token: lerTokenEdicaoSalao(body.tokenEdicao), rodadaId, envio: true }, () =>
       reivindicarEnvioRodada(id, rodadaId, clientRequestId)
     );
   } catch {
@@ -131,7 +132,7 @@ export async function POST(
     tipoEntrega: "dine_in" as const,
     pagamento: PAGAMENTO_COMANDA_EM_ABERTO,
     observacao: observacaoRodada,
-    clientRequestId,
+    clientRequestId: chaveEnvioPedidoSalao(id, rodadaId),
   };
 
   const requisicaoInterna = {
@@ -142,7 +143,7 @@ export async function POST(
   let respostaPedido;
   let dadosPedido;
   try {
-    respostaPedido = await criarPedidoApp(requisicaoInterna);
+    respostaPedido = await processarPedidoApp(requisicaoInterna, { sessaoAdministrativaPermitida: false, envioInternoSalao: true });
     dadosPedido = await respostaPedido.json().catch(() => null);
   } catch {
     await falharEnvioRodada(id, rodadaId, clientRequestId, "Falha ao criar o pedido");

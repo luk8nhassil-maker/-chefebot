@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Banknote, CircleAlert, LoaderCircle, ReceiptText, RefreshCw } from "lucide-react";
-import { gerarClientRequestId } from "@/survival/clientRequestId";
+import { identificarFechamentoSalao, limparIdentificadorFechamentoSalao, listarFechamentosSalaoDaSessao, lerIdentificadorFechamentoSalao } from "@/lib/salaoFechamentoClient";
 import { norm } from "@/lib/pedidoAppItens";
 
 type Conta = {
@@ -52,9 +52,11 @@ export default function CaixaSalaoPage() {
   const [carregando, setCarregando] = useState(true);
   const [processando, setProcessando] = useState<string | null>(null);
   const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
   const requestIds = useRef<Record<string, string>>({});
 
   const carregar = useCallback(async () => {
+    const confirmadas = new Set<string>();
     try {
       const [operacaoRes, cardapioRes] = await Promise.all([
         fetch("/api/salao/operacao", { cache: "no-store", credentials: "same-origin" }),
@@ -73,6 +75,20 @@ export default function CaixaSalaoPage() {
         return;
       }
       setComandas(operacao.comandas);
+      // Uma resposta pode se perder após a conta sair da lista de abertas.
+      const abertas = new Set(operacao.comandas.map((comanda: Comanda) => comanda.id));
+      const ausentes = listarFechamentosSalaoDaSessao().filter((id) => !abertas.has(id));
+      await Promise.all(ausentes.map(async (id) => {
+        try {
+          const resposta = await fetch(`/api/salao/caixa/${encodeURIComponent(id)}/fechar`, { cache: "no-store", credentials: "same-origin" });
+          const recibo = await resposta.json();
+          if (resposta.ok && recibo?.ok === true && recibo?.comanda?.id === id && recibo?.comanda?.conta?.status === "fechada") {
+            limparIdentificadorFechamentoSalao(id);
+            confirmadas.add(id);
+          }
+        } catch { /* Não confunda conta ausente com conta paga. */ }
+      }));
+      if (confirmadas.size > 0) setAviso("Pagamento confirmado. A conta foi fechada.");
       setPagamentos(cardapio.payments.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0));
       setErro("");
     } catch {
@@ -80,6 +96,7 @@ export default function CaixaSalaoPage() {
     } finally {
       setCarregando(false);
     }
+    return confirmadas;
   }, []);
 
   useEffect(() => {
@@ -105,16 +122,17 @@ export default function CaixaSalaoPage() {
 
   async function fechar(comanda: Comanda) {
     if (processando) return;
+    const retomar = comanda.conta.status === "fechando";
     const formulario = formularios[comanda.id] ?? VAZIO;
-    if (!formulario.forma) {
+    if (!retomar && !formulario.forma) {
       setErro("Escolha a forma de pagamento antes de fechar a conta.");
       return;
     }
 
     let requestId = requestIds.current[comanda.id];
-    if (!requestId) {
+    if (!retomar) {
       try {
-        requestId = gerarClientRequestId();
+        requestId = identificarFechamentoSalao(comanda.id, requestId);
       } catch {
         setErro("Não foi possível gerar uma identificação segura para o fechamento.");
         return;
@@ -125,11 +143,11 @@ export default function CaixaSalaoPage() {
     setProcessando(comanda.id);
     setErro("");
     try {
-      const response = await fetch(`/api/salao/caixa/${comanda.id}/fechar`, {
+      const response = await fetch(`/api/salao/caixa/${encodeURIComponent(comanda.id)}/fechar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({
+        body: JSON.stringify(retomar ? { retomar: true } : {
           requestId,
           totalEsperadoCentavos: comanda.totalAtivoCentavos,
           pagamento: formulario.forma,
@@ -138,13 +156,15 @@ export default function CaixaSalaoPage() {
         }),
       });
       const data = await response.json().catch(() => null);
-      if (!response.ok) {
-        setErro(data?.error || "Não foi possível fechar esta conta.");
-        if (response.status < 500) delete requestIds.current[comanda.id];
-        await carregar();
+      if (!response.ok || data?.ok !== true || data?.estado?.status !== "fechada") {
+        const confirmadas = await carregar();
+        if (confirmadas?.has(comanda.id)) return;
+        setErro(data?.error || "Não foi possível confirmar o fechamento. Não receba outro pagamento.");
         return;
       }
       delete requestIds.current[comanda.id];
+      limparIdentificadorFechamentoSalao(comanda.id);
+      setAviso("Pagamento confirmado. A conta foi fechada.");
       setFormularios((atuais) => {
         const novos = { ...atuais };
         delete novos[comanda.id];
@@ -152,7 +172,9 @@ export default function CaixaSalaoPage() {
       });
       await carregar();
     } catch {
-      setErro("Não foi possível confirmar se o fechamento terminou. Não repita com outro pagamento; tente novamente nesta mesma tela.");
+      const confirmadas = await carregar();
+      if (confirmadas?.has(comanda.id)) return;
+      setErro("Não foi possível confirmar se o fechamento terminou. Não receba outro pagamento; confira a conta.");
     } finally {
       setProcessando(null);
     }
@@ -177,6 +199,7 @@ export default function CaixaSalaoPage() {
           </div>
         </header>
 
+        {aviso && <div role="status">{aviso}</div>}
         {erro && <div role="alert" style={{ padding: 12, borderRadius: 12, background: "var(--danger-soft)", color: "var(--danger)", fontWeight: 700, display: "flex", gap: 8 }}><CircleAlert size={18} /> {erro}</div>}
 
         {aguardando.length === 0 ? (
@@ -190,6 +213,7 @@ export default function CaixaSalaoPage() {
           const misto = ehMisto(form.forma);
           const dinheiro = ehDinheiro(form.forma) && !misto;
           const emFechamento = comanda.conta.status === "fechando";
+          const podeConfirmar = emFechamento || Boolean(form.forma);
           return (
             <section key={comanda.id} style={{ border: "1px solid var(--border)", borderRadius: 20, background: "var(--surface)", overflow: "hidden" }}>
               <div style={{ padding: 16, display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -205,32 +229,33 @@ export default function CaixaSalaoPage() {
               </div>
 
               <div style={{ borderTop: "1px solid var(--border)", padding: 16, display: "grid", gap: 12 }}>
-                <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>
+                {!emFechamento && <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>
                   Forma de pagamento
                   <select value={form.forma} disabled={emFechamento || processando !== null} onChange={(event) => atualizarFormulario(comanda.id, { forma: event.target.value, troco: "", valorPix: "", valorDinheiro: "" })} style={{ height: 46, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 12px", fontWeight: 700 }}>
                     <option value="">Selecione</option>
                     {pagamentos.map((forma) => <option key={forma} value={forma}>{forma}</option>)}
                   </select>
-                </label>
+                </label>}
 
-                {dinheiro && (
+                {!emFechamento && dinheiro && (
                   <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>
                     Troco
                     <input value={form.troco} onChange={(event) => atualizarFormulario(comanda.id, { troco: event.target.value })} placeholder="Sem troco ou valor recebido" inputMode="decimal" style={{ height: 46, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 12px", fontWeight: 700 }} />
                   </label>
                 )}
 
-                {misto && (
+                {!emFechamento && misto && (
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10 }}>
                     <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>Valor no Pix<input value={form.valorPix} onChange={(event) => atualizarFormulario(comanda.id, { valorPix: event.target.value })} inputMode="decimal" style={{ height: 46, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 12px", fontWeight: 700 }} /></label>
                     <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>Valor em Dinheiro<input value={form.valorDinheiro} onChange={(event) => atualizarFormulario(comanda.id, { valorDinheiro: event.target.value })} inputMode="decimal" style={{ height: 46, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 12px", fontWeight: 700 }} /></label>
                   </div>
                 )}
 
+                {!emFechamento && lerIdentificadorFechamentoSalao(comanda.id) && <p style={{ margin: 0, color: "var(--attention-text)", fontSize: 13 }}>Já houve uma tentativa. Confirme só o pagamento já recebido.</p>}
                 {emFechamento && <p style={{ margin: 0, color: "var(--attention-text)", fontWeight: 800, fontSize: 13 }}>Um fechamento já foi iniciado. Use o mesmo botão para reconciliar a tentativa, não registre outro pagamento.</p>}
 
-                <button disabled={!form.forma || processando !== null} onClick={() => void fechar(comanda)} style={{ height: 48, border: 0, borderRadius: 12, background: form.forma ? "var(--primary)" : "var(--border)", color: "var(--foreground)", fontWeight: 900, cursor: form.forma ? "pointer" : "not-allowed", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-                  <Banknote size={18} /> {processando === comanda.id ? "Fechando conta…" : "Confirmar pagamento e fechar"}
+                <button disabled={!podeConfirmar || processando !== null} onClick={() => void fechar(comanda)} style={{ height: 48, border: 0, borderRadius: 12, background: podeConfirmar ? "var(--primary)" : "var(--border)", color: "var(--foreground)", fontWeight: 900, cursor: podeConfirmar ? "pointer" : "not-allowed", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+                  <Banknote size={18} /> {processando === comanda.id ? "Fechando conta…" : emFechamento ? "Retomar fechamento" : "Confirmar pagamento e fechar"}
                 </button>
               </div>
             </section>

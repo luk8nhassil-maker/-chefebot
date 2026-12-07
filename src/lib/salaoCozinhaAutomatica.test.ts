@@ -59,6 +59,8 @@ describe("Salão — entrada automática na cozinha", () => {
 
   it("é opt-in exclusivo de Production para proteger Preview e desenvolvimento", () => {
     expect(cozinhaAutomaticaSalaoAtiva("production")).toBe(true);
+    expect(cozinhaAutomaticaSalaoAtiva("production", false)).toBe(true);
+    expect(cozinhaAutomaticaSalaoAtiva("production", true)).toBe(false);
     expect(cozinhaAutomaticaSalaoAtiva("preview")).toBe(false);
     expect(cozinhaAutomaticaSalaoAtiva("development")).toBe(false);
     expect(cozinhaAutomaticaSalaoAtiva(undefined)).toBe(false);

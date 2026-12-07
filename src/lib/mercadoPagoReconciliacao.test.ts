@@ -17,6 +17,12 @@ const { store, redisMock } = vi.hoisted(() => {
     // Simula EVAL o suficiente para o compare-and-delete do lock: só o
     // script usado por liberarLockSeDono (get==arg -> del) é suportado.
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const [key] = keys;
       const [esperado] = args;
       if (store.get(key) === esperado) {

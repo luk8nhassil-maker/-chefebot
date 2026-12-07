@@ -39,7 +39,13 @@ const { store, redisMock, defaultSetImpl, defaultGetImpl } = vi.hoisted(() => {
     //   compare-and-delete atômico da chave-token (KEYS[0]) + registro
     //   principal (KEYS[1]), devolvendo
     //   "removido"/"ja_ausente"/"incerto"/"substituido_por_outro".
-    eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+    eval: vi.fn(async (_script: string, keys: string[], args: string[]): Promise<unknown> => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        await redisMock.set(keys[1], JSON.parse(args[1]));
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        return 1;
+      }
       if (keys.length === 2 && args.length === 3) {
         const [chaveResultado, chaveToken] = keys;
         const [registroJson, token] = args;

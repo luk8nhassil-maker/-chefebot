@@ -1,9 +1,6 @@
 "use client"
 
-// Entrada do Módulo Salão — sem código de acesso: a sessão é emitida
-// automaticamente ao abrir esta página (ver /api/salao/login e
-// src/lib/salaoAuth.ts para o contexto da decisão de remover o bloqueio).
-
+import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
@@ -17,6 +14,7 @@ const card: React.CSSProperties = {
 export default function SalaoLoginPage() {
   const router = useRouter()
   const [erro, setErro] = useState<string | null>(null)
+  const [precisaEntrar, setPrecisaEntrar] = useState(false)
 
   useEffect(() => {
     let cancelado = false
@@ -24,6 +22,7 @@ export default function SalaoLoginPage() {
       try {
         const r = await fetch("/api/salao/login", { method: "POST" })
         if (cancelado) return
+        if (r.status === 401) { setPrecisaEntrar(true); return }
         if (!r.ok) { setErro("Não foi possível entrar agora."); return }
         router.replace("/salao")
         router.refresh()
@@ -40,7 +39,12 @@ export default function SalaoLoginPage() {
       <div style={{ ...card, width: "100%", maxWidth: 340, display: "grid", gap: 12, textAlign: "center" }}>
         <span style={{ fontSize: 32 }}>🍽️</span>
         <p style={{ fontSize: 18, fontWeight: 900, color: "var(--foreground)", margin: 0 }}>Salão</p>
-        {erro ? (
+        {precisaEntrar ? (
+          <>
+            <p>Use sua conta da equipe para abrir o Salão.</p>
+            <Link href="/login?callbackUrl=%2Fsalao">Entrar como equipe</Link>
+          </>
+        ) : erro ? (
           <>
             <p role="alert" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0 }}>{erro}</p>
             <button

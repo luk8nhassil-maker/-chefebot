@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lerSessaoSalao } from "@/lib/salaoAuth";
 import { buscarComanda, marcarComandaEnviada, PAGAMENTO_COMANDA_EM_ABERTO } from "@/lib/comandas";
-import { gerarClientRequestId, sanitizeClientRequestId } from "@/survival/clientRequestId";
-import { POST as criarPedidoApp } from "@/app/api/pedido-app/route";
-import { executarMutacaoComContaAbertaSalao } from "@/lib/salaoConta.server";
+import { processarPedidoApp } from "@/app/api/pedido-app/route";
+import { chaveEnvioPedidoSalao } from "@/lib/salaoEnvioPedidoId";
+import { executarMutacaoComEdicaoSalao, lerTokenEdicaoSalao } from "@/lib/salaoEdicao.server";
 import { ERRO_ESCRITA_SALAO_PREVIEW, escritaSalaoBloqueadaNoPreview } from "@/lib/salaoAmbiente";
 import {
   confirmarEnvioInicialSalao,
@@ -28,14 +28,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const { id } = await params;
-  let body: { clientRequestId?: string };
+  let body: { tokenEdicao?: unknown };
   try {
     body = await req.json();
   } catch {
     body = {};
   }
 
-  const claim = await executarMutacaoComContaAbertaSalao(id, () => reivindicarEnvioInicialSalao(id));
+  const claim = await executarMutacaoComEdicaoSalao(id, { token: lerTokenEdicaoSalao(body.tokenEdicao), rodadaId: `rodada_${id}_1`, inicial: true, envio: true }, () => reivindicarEnvioInicialSalao(id));
   if (!claim.ok) {
     return NextResponse.json({ ok: false, error: claim.error }, { status: claim.status });
   }
@@ -96,13 +96,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     .filter(Boolean)
     .join(" — ");
 
-  const clientRequestId = sanitizeClientRequestId(body.clientRequestId) ?? (() => {
-    try {
-      return gerarClientRequestId();
-    } catch {
-      return null;
-    }
-  })();
+  const clientRequestId = chaveEnvioPedidoSalao(id, `rodada_${id}_1`);
 
   const payloadPedidoApp = {
     cliente: identificacaoCliente,
@@ -119,7 +113,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     tipoEntrega: "dine_in" as const,
     pagamento: PAGAMENTO_COMANDA_EM_ABERTO,
     observacao: observacaoComanda,
-    ...(clientRequestId ? { clientRequestId } : {}),
+    clientRequestId,
   };
 
   const requisicaoInterna = {
@@ -130,7 +124,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   let respostaPedido;
   let dadosPedido;
   try {
-    respostaPedido = await criarPedidoApp(requisicaoInterna);
+    respostaPedido = await processarPedidoApp(requisicaoInterna, { sessaoAdministrativaPermitida: false, envioInternoSalao: true });
     dadosPedido = await respostaPedido.json().catch(() => null);
   } catch {
     // Resultado incerto: NÃO libera o claim. O TTL impede um segundo pedido
@@ -152,11 +146,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const total = typeof dadosPedido.total === "number" ? dadosPedido.total : 0;
   const resultadoDuravel = { pedidoId, numero, total, criadoEm: new Date().toISOString() };
 
-  await confirmarEnvioInicialSalao(id, claimToken, resultadoDuravel);
-  const resultado = await marcarComandaEnviada(id, pedidoId, numero);
-  if (resultado === "nao_encontrada" || resultado === "nao_esta_aberta") {
-    return NextResponse.json({ ok: true, ...resultadoDuravel });
+  try {
+    await confirmarEnvioInicialSalao(id, claimToken, resultadoDuravel);
+    const resultado = await marcarComandaEnviada(id, pedidoId, numero);
+    if (resultado === "nao_encontrada" || resultado === "nao_esta_aberta") {
+      return NextResponse.json({ ok: true, ...resultadoDuravel });
+    }
+    return NextResponse.json({ ok: true, ...resultadoDuravel, comanda: resultado });
+  } catch {
+    // O pedido pode já existir. A chave do motor é estável mesmo se outro
+    // terminal retomar após a reserva expirar.
+    return NextResponse.json({ ok: false, unresolved: true, error: "Não foi possível confirmar o envio do Salão. Confira a fila e tente novamente após alguns segundos." }, { status: 503 });
   }
-
-  return NextResponse.json({ ok: true, ...resultadoDuravel, comanda: resultado });
 }

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
+import { listarComandas, PAGAMENTO_COMANDA_EM_ABERTO } from "@/lib/comandas";
+import { enriquecerPedidosComComanda } from "@/lib/pedidoComandaPainel.server";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { lerSessaoAdministrativa } from "@/lib/sessaoAdministrativa";
 import {
@@ -46,9 +48,19 @@ type EditarPagamentoAdminBody = {
 type ResultadoEditarPagamentoAdmin =
   | { tipo: "nao_encontrado" }
   | { tipo: "cancelado" }
+  | { tipo: "pagamento_comanda" }
   | { tipo: "pagamento_confirmado" }
   | { tipo: "edicao_cliente_ativa" }
   | { tipo: "ok"; atualizado: PedidoRedis };
+
+const ERRO_PAGAMENTO_COMANDA = "Registre o pagamento na conta da comanda do Salão, não em uma rodada.";
+
+async function pagamentoPertenceAComanda(pedido: PedidoRedis): Promise<boolean> {
+  if (pedido.pagamento === PAGAMENTO_COMANDA_EM_ABERTO) return true;
+  if (pedido.tipoEntrega !== "dine_in" && pedido.endereco !== "Consumo no local") return false;
+  const [vinculado] = enriquecerPedidosComComanda([pedido], await listarComandas());
+  return Boolean(vinculado.comandaId);
+}
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const sessaoAdmin = await lerSessaoAdministrativa(req);
@@ -87,6 +99,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     if (pedido.status === "cancelado") {
       return NextResponse.json({ ok: false, error: "Pedido cancelado não pode ter o pagamento editado" }, { status: 409 });
+    }
+    if (await pagamentoPertenceAComanda(pedido)) {
+      return NextResponse.json({ ok: false, error: ERRO_PAGAMENTO_COMANDA }, { status: 409 });
     }
     if (pagamentoJaConfirmado(pedido)) {
       return NextResponse.json(
@@ -205,11 +220,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // revalidação das mesmas invariantes contra esse estado fresco, e só
     // então a escrita. O mutex por pedido continua segurado durante toda a
     // rota.
-    const resultadoPersistencia = await mutarPedidos<PedidoRedis, ResultadoEditarPagamentoAdmin>((pedidosFrescos) => {
+    const resultadoPersistencia = await mutarPedidos<PedidoRedis, ResultadoEditarPagamentoAdmin>(async (pedidosFrescos) => {
       const indexFresco = pedidosFrescos.findIndex((p) => p.id === id);
       if (indexFresco < 0) return { persistir: false, resultado: { tipo: "nao_encontrado" } };
       const pedidoFresco = pedidosFrescos[indexFresco];
       if (pedidoFresco.status === "cancelado") return { persistir: false, resultado: { tipo: "cancelado" } };
+      if (await pagamentoPertenceAComanda(pedidoFresco)) return { persistir: false, resultado: { tipo: "pagamento_comanda" } };
       if (pagamentoJaConfirmado(pedidoFresco)) return { persistir: false, resultado: { tipo: "pagamento_confirmado" } };
       if (pedidoFresco.editStatus === "editing" && lockEdicaoAtivo(pedidoFresco)) {
         return { persistir: false, resultado: { tipo: "edicao_cliente_ativa" } };
@@ -233,6 +249,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     if (resultadoPersistencia.tipo === "cancelado") {
       return NextResponse.json({ ok: false, error: "Pedido cancelado não pode ter o pagamento editado" }, { status: 409 });
+    }
+    if (resultadoPersistencia.tipo === "pagamento_comanda") {
+      return NextResponse.json({ ok: false, error: ERRO_PAGAMENTO_COMANDA }, { status: 409 });
     }
     if (resultadoPersistencia.tipo === "pagamento_confirmado") {
       return NextResponse.json(
@@ -259,6 +278,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       pixSubstituido: pixSubstituido.length > pixSubstituidoAntes,
       ...(pixCliente ? { pix: pixCliente } : {}),
     });
+  } catch {
+    return NextResponse.json({ ok: false, error: "Não foi possível conferir o pagamento agora." }, { status: 503 });
   } finally {
     await liberarMutexEdicao(id, mutexToken);
   }

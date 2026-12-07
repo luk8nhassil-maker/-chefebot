@@ -32,6 +32,7 @@ import { prepararResgateParaPedido, confirmarReservaNoPedido, liberarVinculoReco
 import { survivalModeEnabled, survivalClientRequestIdEnforcementEnabled } from "@/survival/flags";
 import { lerSessaoAdministrativa, origemDoPedido } from "@/lib/sessaoAdministrativa";
 import { lerSessaoSalao } from "@/lib/salaoAuth";
+import { ehChaveEnvioPedidoSalao } from "@/lib/salaoEnvioPedidoId";
 import { registrarRuaConhecida } from "@/lib/ruasConhecidas";
 import { hashClientRequestId, sanitizeClientRequestId } from "@/survival/clientRequestId";
 import { calcularRequestFingerprint } from "@/survival/requestFingerprint";
@@ -761,7 +762,7 @@ async function liberarClaimSeAdquirido(
 // verdade e rejeita sem sessão válida) pode sequer TENTAR ler o cookie.
 async function processarPedidoApp(
   req: NextRequest,
-  opts: { sessaoAdministrativaPermitida: boolean; pixTestePrivado?: boolean }
+  opts: { sessaoAdministrativaPermitida: boolean; pixTestePrivado?: boolean; envioInternoSalao?: boolean }
 ): Promise<NextResponse> {
   let clientRequestId: string | null = null;
   let requestFingerprint: string | null = null;
@@ -915,6 +916,17 @@ async function processarPedidoApp(
       return NextResponse.json({ ok: false, error: "Item indisponível." }, { status: 400 });
     }
     const sessaoSalao = await lerSessaoSalao(req);
+    // Só as rotas autenticadas de roda/cozinha ativam este contexto no servidor.
+    // Quem usa o checkout público não pode ocupar o namespace de uma comanda.
+    const envioInternoSalao = opts.envioInternoSalao === true;
+    if (envioInternoSalao && !sessaoSalao) {
+      return NextResponse.json({ ok: false, error: "Não autorizado" }, { status: 401 });
+    }
+    if (envioInternoSalao !== ehChaveEnvioPedidoSalao(body.clientRequestId) ||
+        (envioInternoSalao && body.tipoEntrega !== "dine_in")) {
+      return NextResponse.json({ ok: false, error: "Identificador de envio inválido." }, { status: 400 });
+    }
+
 
     // A proteção de idempotência do pedido administrativo NÃO depende da flag
     // global do Modo Sobrevivência: ela vale sempre que a requisição vier de
@@ -926,7 +938,7 @@ async function processarPedidoApp(
     const survivalAtivo = survivalModeEnabled();
     const checkoutWebComId = typeof body.clientRequestId === "string" &&
       /^web-checkout-[a-f0-9]{32}$/.test(body.clientRequestId);
-    const idempotenciaAtiva = survivalAtivo || sessaoAdmin !== null || Boolean(premioRankingId) || checkoutWebComId;
+    const idempotenciaAtiva = survivalAtivo || sessaoAdmin !== null || envioInternoSalao || Boolean(premioRankingId) || checkoutWebComId;
     clientRequestId = idempotenciaAtiva ? sanitizeClientRequestId(body.clientRequestId) : null;
 
     // Numa sessão administrativa, o clientRequestId é OBRIGATÓRIO — nunca
@@ -937,7 +949,7 @@ async function processarPedidoApp(
     // campo), aqui não existe motivo legítimo para seguir sem proteção — e
     // seguir sem ela reabriria exatamente o pedido duplicado que este
     // caminho existe para evitar.
-    if ((sessaoAdmin || premioRankingId) && !clientRequestId) {
+    if ((sessaoAdmin || envioInternoSalao || premioRankingId) && !clientRequestId) {
       return NextResponse.json(
         {
           ok: false,
@@ -1232,7 +1244,7 @@ async function processarPedidoApp(
             return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: "Seleção dupla (pizzaSelection e simpleSelection juntas)" };
           }
           if (temSelecaoEstruturada(item)) {
-            const resolvido = resolverItemComSelecaoEstruturada(item, pizzaCatalog!);
+            const resolvido = resolverItemComSelecaoEstruturada(item, pizzaCatalog!, { permitirMultiplasBordas: envioInternoSalao });
             if (!resolvido.ok) return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: resolvido.error };
             return {
               itemCanonico: resolvido.item,
@@ -2072,9 +2084,8 @@ async function processarPedidoApp(
   }
 }
 
-// Entrada EXCLUSIVA do cardápio público (e, por extensão, do Salão — ver
-// src/app/api/salao/comandas/**/enviar/route.ts, que repassa os cookies reais
-// do navegador para esta MESMA função). Nunca lê sessão administrativa,
+// Entrada exclusiva do checkout público. O Salão usa o mesmo motor pelo
+// contexto interno das rotas de envio. Esta entrada nunca lê sessão administrativa,
 // mesmo que o cookie `auth-token` esteja presente e seja válido — só
 // POST /api/admin/pedido-app (src/app/api/admin/pedido-app/route.ts) chama
 // processarPedidoApp com sessaoAdministrativaPermitida: true. Isso é o que

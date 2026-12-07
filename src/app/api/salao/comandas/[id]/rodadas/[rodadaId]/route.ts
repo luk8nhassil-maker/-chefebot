@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lerSessaoSalao } from "@/lib/salaoAuth";
 import { atualizarItensRodada, totalParcialComanda, validarItensComanda } from "@/lib/comandas";
-import { executarMutacaoComContaAbertaSalao } from "@/lib/salaoConta.server";
+import { executarMutacaoComEdicaoSalao, lerTokenEdicaoSalao } from "@/lib/salaoEdicao.server";
 import { ERRO_ESCRITA_SALAO_PREVIEW, escritaSalaoBloqueadaNoPreview } from "@/lib/salaoAmbiente";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function PATCH(
   }
 
   const { id, rodadaId } = await params;
-  let body: { itens?: unknown; observacao?: string };
+  let body: { tokenEdicao?: unknown; itens?: unknown; observacao?: string };
   try {
     body = await req.json();
   } catch {
@@ -40,7 +40,7 @@ export async function PATCH(
 
   let mutacao;
   try {
-    mutacao = await executarMutacaoComContaAbertaSalao(id, () =>
+    mutacao = await executarMutacaoComEdicaoSalao(id, { token: lerTokenEdicaoSalao(body.tokenEdicao), rodadaId }, () =>
       atualizarItensRodada(id, rodadaId, validacao.itens, { observacao: body.observacao })
     );
   } catch {

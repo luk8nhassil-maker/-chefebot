@@ -25,7 +25,7 @@ import { chaveArquivoFinanceiroPedidos, type PedidoFinanceiroArquivado } from "@
 // (GET+DEL condicional), atômico no servidor Redis, sem essa janela.
 
 export const CHAVE_REVISAO_PEDIDOS = "pedidos:revision";
-const CHAVE_MUTEX_PEDIDOS = "pedidos:mutex:global";
+export const CHAVE_MUTEX_PEDIDOS = "pedidos:mutex:global";
 const MUTEX_TTL_SEGUNDOS = 5;
 // A escrita atual ainda é um array único; backoff+jitter reduz a rajada de
 // SET NX enquanto a migração estrutural do armazenamento não acontece.
@@ -96,33 +96,13 @@ export async function liberarMutexPedidos(token: string): Promise<void> {
   }
 }
 
-/**
- * Persiste o array completo de pedidos e avança a revisão na MESMA transação
- * Redis. O painel pode consultar só a chave minúscula de revisão a cada 3s e
- * baixar o array pesado apenas quando algo realmente mudou.
- *
- * Em produção, @upstash/redis oferece multi() atômico. A exceção de teste
- * abaixo existe apenas para mocks legados de rotas que ainda não modelam
- * multi(); nunca é usada no runtime de produção.
- */
-export async function persistirPedidosComRevisao<TPedido>(pedidos: TPedido[]): Promise<void> {
-  const redisComMulti = redis as typeof redis & { multi?: typeof redis.multi };
-  if (typeof redisComMulti.multi !== "function") {
-    if (process.env.NODE_ENV === "test") {
-      await redis.set("pedidos", pedidos);
-      return;
-    }
-    throw new Error("Cliente Redis sem suporte a transação atômica de pedidos");
-  }
-
-  const tx = redisComMulti.multi();
-  tx.set("pedidos", pedidos);
-  tx.incr(CHAVE_REVISAO_PEDIDOS);
-  await tx.exec();
+/** Persiste o array e a revisão, somente enquanto o chamador possui o mutex global. */
+export async function persistirPedidosComRevisao<TPedido>(pedidos: TPedido[], token: string): Promise<void> {
+  await persistirPedidosComMutex(pedidos, [], token);
 }
 
 // Renovações/retries podem regravar o hash pelo mesmo ID, sem duplicá-lo.
-const PERSISTIR_COM_ARQUIVO_FINANCEIRO_LUA = `
+const PERSISTIR_PEDIDOS_COM_MUTEX_LUA = `
 if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
 local grupos = cjson.decode(ARGV[3])
 for i, grupo in ipairs(grupos) do
@@ -135,7 +115,7 @@ redis.call("SET", KEYS[2], ARGV[2])
 return 1
 `;
 
-async function persistirPedidosComArquivoFinanceiro<TPedido>(
+async function persistirPedidosComMutex<TPedido>(
   pedidos: TPedido[],
   registros: PedidoFinanceiroArquivado[],
   token: string,
@@ -151,11 +131,14 @@ async function persistirPedidosComArquivoFinanceiro<TPedido>(
   // Se o Redis falhar durante a escrita do arquivo, o array original ainda
   // está intacto. O script também bloqueia commits de um cron cujo lock venceu.
   const salvo = await redis.eval(
-    PERSISTIR_COM_ARQUIVO_FINANCEIRO_LUA,
+    PERSISTIR_PEDIDOS_COM_MUTEX_LUA,
     [CHAVE_MUTEX_PEDIDOS, "pedidos", CHAVE_REVISAO_PEDIDOS, ...porMes.keys()],
     [token, JSON.stringify(pedidos), JSON.stringify([...porMes.values()])],
   );
-  if (salvo !== 1) throw new MutexPedidosIndisponivelError("o lock expirou antes de arquivar os pedidos");
+  if (salvo !== 1) {
+    const operacao = registros.length ? "arquivar" : "gravar";
+    throw new MutexPedidosIndisponivelError(`o lock expirou antes de ${operacao} os pedidos`);
+  }
 }
 
 export type ResultadoMutacaoPedidos<TPedido, TResultado> =
@@ -179,8 +162,10 @@ export type ResultadoMutacaoPedidos<TPedido, TResultado> =
  * migração (nenhuma pré-condição/efeito foi alterado, só o acesso a
  * "pedidos" passou a ser sob lock).
  *
- * Erros de persistência (a chamada a `redis.set` dentro daqui) NUNCA são
- * engolidos — propagam para quem chamou, que mantém seu próprio
+ * No commit, o Redis verifica a posse do lock e só então grava pedidos e
+ * revisão no mesmo script. Um snapshot cujo lease expirou nunca é gravado.
+ * Erros de persistência nunca são engolidos: propagam para quem chamou,
+ * que mantém seu próprio
  * tratamento/reconciliação já existente (ex.: pedido-app relê e reconcilia
  * após uma exceção de persistência; isso continua funcionando sem mudança,
  * porque `mutarPedidos` não intercepta a exceção).
@@ -205,11 +190,7 @@ export async function mutarPedidos<TPedido, TResultado>(
     const pedidosFrescos = (await redis.get<TPedido[]>("pedidos")) || [];
     const resultado = await fn(pedidosFrescos);
     if (resultado.persistir) {
-      if (resultado.arquivoFinanceiro?.length) {
-        await persistirPedidosComArquivoFinanceiro(resultado.pedidos, resultado.arquivoFinanceiro, token);
-      } else {
-        await persistirPedidosComRevisao(resultado.pedidos);
-      }
+      await persistirPedidosComMutex(resultado.pedidos, resultado.arquivoFinanceiro ?? [], token);
     }
     return resultado.resultado;
   } finally {

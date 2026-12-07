@@ -22,7 +22,13 @@ function defaultSetImpl(key: string, value: unknown, opts?: { nx?: boolean }) {
 //   — grava registro+token juntos, incondicional.
 // - 2 chaves + 1 arg: INVALIDAR_RESULTADO_SE_TOKEN_SCRIPT (Modo
 //   Sobrevivência) — compare-and-delete atômico do par registro/token.
-function defaultEvalImpl(_script: string, keys: string[], args: unknown[]) {
+async function defaultEvalImpl(_script: string, keys: string[], args: unknown[]): Promise<unknown> {
+  if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+    if (redisStore.get(keys[0]) !== args[0]) return Promise.resolve(0);
+    await (await import("@/lib/redis")).redis.set(keys[1], JSON.parse(String(args[1])));
+    redisStore.set(keys[2], Number(redisStore.get(keys[2]) ?? 0) + 1);
+    return Promise.resolve(1);
+  }
   if (keys.length === 1) {
     const [key] = keys;
     const [token] = args;

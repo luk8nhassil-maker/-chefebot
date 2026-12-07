@@ -61,6 +61,12 @@ vi.mock("./redis", () => ({
         falharProximosEvals -= 1;
         throw new Error("Redis indisponível (simulado) — eval");
       }
+      if (keys[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (redisStore.get(keys[0]) !== args[0]) return 0;
+        redisStore.set(keys[2], Number(redisStore.get(keys[2]) ?? 0) + 1);
+        redisStore.set(keys[1], JSON.parse(args[1]));
+        return 1;
+      }
       if (_script.includes("ticket = tonumber")) {
         const [lockKey, servingKey] = keys;
         const [ticketRaw, token] = args;
@@ -249,18 +255,32 @@ describe("mutarPedidos", () => {
     expect(redisStore.has("pedidos:mutex:global")).toBe(false);
   });
 
-  test("Redis falha durante a PERSISTÊNCIA (SET final lança): propaga o erro (nunca finge sucesso) e ainda assim libera o lock", async () => {
+  test("Redis falha durante a PERSISTÊNCIA (EVAL final lança): propaga o erro (nunca finge sucesso) e ainda assim libera o lock", async () => {
     redisStore.set("pedidos", [{ id: "1", status: "novo" }]);
     await expect(
       mutarPedidos<{ id: string; status: string }, string>((pedidos) => {
-        falharProximosSets = 1; // só a escrita final de "pedidos" falha
+        falharProximosEvals = 1; // só a escrita final de "pedidos" falha
         return { persistir: true, pedidos, resultado: "nunca_deveria_chegar_aqui" };
       })
     ).rejects.toThrow("Redis indisponível (simulado)");
     expect(redisStore.has("pedidos:mutex:global")).toBe(false);
-    // MULTI/EXEC falhou atomicamente: nem pedidos nem revisão foram alterados.
+    // EVAL falhou antes de aplicar: nem pedidos nem revisão foram alterados.
     expect(redisStore.get("pedidos")).toEqual([{ id: "1", status: "novo" }]);
     expect(redisStore.has("pedidos:revision")).toBe(false);
+  });
+
+  test("escritor vencido não altera pedidos, revisão ou o lock novo", async () => {
+    redisStore.set("pedidos", [{ id: "antigo" }]);
+    redisStore.set("pedidos:revision", 9);
+    await expect(mutarPedidos<{ id: string }, string>((pedidos) => {
+      redisStore.set("pedidos:mutex:global", "dono-novo");
+      redisStore.set("pedidos", [{ id: "mais-recente" }]);
+      redisStore.set("pedidos:revision", 10);
+      return { persistir: true, pedidos, resultado: "falso-sucesso" };
+    })).rejects.toThrow(MutexPedidosIndisponivelError);
+    expect(redisStore.get("pedidos:mutex:global")).toBe("dono-novo");
+    expect(redisStore.get("pedidos")).toEqual([{ id: "mais-recente" }]);
+    expect(redisStore.get("pedidos:revision")).toBe(10);
   });
 
   test("duas mutações concorrentes em mutarPedidos nunca se perdem (serializadas pelo lock global)", async () => {

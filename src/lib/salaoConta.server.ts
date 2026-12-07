@@ -23,8 +23,10 @@ import {
 import { validarPagamentoContaSalao } from "./salaoPagamento";
 
 const PREFIXO_ESTADO = "salao:conta:v1:";
+const CHAVE_FECHAMENTOS_PENDENTES = "salao:conta:fechamentos-pendentes:v1";
 const PREFIXO_LOCK = "salao:conta:lock:v1:";
 const LOCK_TTL_SEGUNDOS = 20;
+const ESTADO_CONTA_INDISPONIVEL = "estado_conta_salao_indisponivel";
 
 const LIBERAR_LOCK_LUA = `
 if redis.call("GET", KEYS[1]) == ARGV[1] then
@@ -67,13 +69,13 @@ function escritaBloqueadaNoPreview() {
   return process.env.VERCEL_ENV === "preview";
 }
 
-async function comLockComanda<T>(comandaId: string, fn: () => Promise<T>): Promise<T> {
+async function comLockComanda<T>(comandaId: string, fn: (token: string) => Promise<T>): Promise<T> {
   const token = randomUUID();
   const key = chaveLock(comandaId);
   const adquirido = await redis.set(key, token, { nx: true, ex: LOCK_TTL_SEGUNDOS });
   if (!adquirido) throw new Error("comanda_em_atualizacao");
   try {
-    return await fn();
+    return await fn(token);
   } finally {
     try {
       await redis.eval(LIBERAR_LOCK_LUA, [key], [token]);
@@ -84,9 +86,16 @@ async function comLockComanda<T>(comandaId: string, fn: () => Promise<T>): Promi
 }
 
 export async function lerEstadoContaSalao(comandaId: string): Promise<EstadoContaSalao> {
-  const salvo = await redis.get<EstadoContaSalao>(chaveEstado(comandaId)).catch(() => null);
+  let salvo: EstadoContaSalao | null;
+  try {
+    salvo = await redis.get<EstadoContaSalao>(chaveEstado(comandaId));
+  } catch {
+    throw new Error(ESTADO_CONTA_INDISPONIVEL);
+  }
+  // Só a ausência confirmada é o estado inicial de uma comanda nova.
+  if (salvo === null) return estadoInicialContaSalao(comandaId);
   if (!salvo || salvo.comandaId !== comandaId || !["aberta", "conta_solicitada", "fechando", "fechada"].includes(salvo.status)) {
-    return estadoInicialContaSalao(comandaId);
+    throw new Error(ESTADO_CONTA_INDISPONIVEL);
   }
   return salvo;
 }
@@ -147,9 +156,12 @@ export async function resumoOperacionalComanda(comandaId: string): Promise<Resum
 export async function listarResumosOperacionais(): Promise<ResumoOperacionalComanda[]> {
   const { listarComandas } = await import("./comandas");
   const comandas = await listarComandas();
-  const abertas = comandas.filter((comanda) => comanda.status !== "fechada");
-  const resumos = await Promise.all(abertas.map((comanda) => resumoOperacionalComanda(comanda.id)));
-  return resumos.filter((item): item is ResumoOperacionalComanda => Boolean(item));
+  const pendentes = new Set(await redis.smembers<string[]>(CHAVE_FECHAMENTOS_PENDENTES));
+  const candidatas = comandas.filter((comanda) => comanda.status !== "fechada" || pendentes.has(comanda.id));
+  const resumos = await Promise.all(candidatas.map((comanda) => resumoOperacionalComanda(comanda.id)));
+  return resumos.filter((item): item is ResumoOperacionalComanda =>
+    Boolean(item && (item.comanda.status !== "fechada" || item.conta.status === "fechando")),
+  );
 }
 
 export async function podeAdicionarItensNaComanda(comandaId: string): Promise<boolean> {
@@ -167,19 +179,22 @@ export async function podeAdicionarItensNaComanda(comandaId: string): Promise<bo
  */
 export async function executarMutacaoComContaAbertaSalao<T>(
   comandaId: string,
-  fn: () => Promise<T>,
+  fn: (token: string) => Promise<T>,
 ): Promise<{ ok: true; valor: T } | { ok: false; status: number; error: string }> {
   try {
-    return await comLockComanda(comandaId, async () => {
+    return await comLockComanda(comandaId, async (token) => {
       const estado = await lerEstadoContaSalao(comandaId);
       if (contaBloqueiaNovosItens(estado)) {
         return { ok: false as const, status: 409, error: "A conta já foi solicitada. Continue o atendimento antes de alterar a comanda." };
       }
-      return { ok: true as const, valor: await fn() };
+      return { ok: true as const, valor: await fn(token) };
     });
   } catch (error) {
     if (error instanceof Error && error.message === "comanda_em_atualizacao") {
       return { ok: false as const, status: 409, error: "Esta comanda está sendo atualizada em outro aparelho. Tente novamente." };
+    }
+    if (error instanceof Error && error.message === ESTADO_CONTA_INDISPONIVEL) {
+      return { ok: false as const, status: 503, error: "Não foi possível confirmar o estado da conta. Tente novamente." };
     }
     throw error;
   }
@@ -296,9 +311,10 @@ export async function marcarEnvioServidoSalao(comandaId: string, pedidoId: strin
 export async function fecharContaSalao(params: {
   comandaId: string;
   responsavel: string;
-  requestId: string;
-  totalEsperadoCentavos: unknown;
-  pagamento: unknown;
+  requestId?: string;
+  retomar?: true;
+  totalEsperadoCentavos?: unknown;
+  pagamento?: unknown;
   troco?: unknown;
   valorPix?: unknown;
   valorDinheiro?: unknown;
@@ -310,62 +326,89 @@ export async function fecharContaSalao(params: {
       if (!resumo) return { ok: false as const, status: 404, error: "Comanda não encontrada." };
 
       if (resumo.conta.status === "fechada") {
-        if (resumo.conta.fechamentoRequestId === params.requestId) {
+        if (params.retomar || (params.requestId && resumo.conta.fechamentoRequestId === params.requestId)) {
+          await redis.srem(CHAVE_FECHAMENTOS_PENDENTES, params.comandaId).catch(() => undefined);
           return { ok: true as const, estado: resumo.conta, deduplicado: true };
         }
         return { ok: false as const, status: 409, error: "Esta comanda já foi paga." };
       }
-      if (resumo.conta.status === "fechando" && resumo.conta.fechamentoRequestId !== params.requestId) {
+      if (resumo.conta.status === "fechando" && !params.retomar && resumo.conta.fechamentoRequestId !== params.requestId) {
         return { ok: false as const, status: 409, error: "Outro fechamento já está em andamento para esta comanda." };
       }
       if (resumo.conta.status === "aberta") {
         return { ok: false as const, status: 409, error: "Peça a conta antes de receber o pagamento." };
       }
 
-      const avaliacao = avaliarSolicitacaoConta({
-        envios: resumo.envios,
-        temRodadaEmAndamento: resumo.temRodadaEmAndamento,
-      });
-      if (!avaliacao.ok) return { ok: false as const, status: 409, error: avaliacao.error, code: avaliacao.code };
-      const totalOficialCentavos = avaliacao.totalCentavos;
-      if (!compararTotalEsperado(params.totalEsperadoCentavos, totalOficialCentavos)) {
-        return { ok: false as const, status: 409, error: "A comanda mudou enquanto o pagamento estava aberto. Atualize e confira o novo total." };
+      if (params.retomar && resumo.conta.status !== "fechando") {
+        return { ok: false as const, status: 409, error: "Nenhum fechamento em andamento. Atualize a conta antes de registrar o pagamento." };
       }
 
-      const menu = await getMENUDinamico();
-      const formasOficiais = Array.isArray(menu.payments) ? menu.payments.filter((item): item is string => typeof item === "string") : [];
-      const pagamento = validarPagamentoContaSalao({
-        pagamento: params.pagamento,
-        troco: params.troco,
-        valorPix: params.valorPix,
-        valorDinheiro: params.valorDinheiro,
-        totalCentavos: totalOficialCentavos,
-        formasOficiais,
-      });
-      if (!pagamento.ok) return { ok: false as const, status: 400, error: pagamento.error };
-
       const agora = new Date().toISOString();
-      const estadoFechando: EstadoContaSalao = {
-        ...resumo.conta,
-        status: "fechando",
-        fechamentoRequestId: params.requestId,
-        fechamentoIniciadoEm: resumo.conta.fechamentoIniciadoEm ?? agora,
-        totalFinalCentavos: totalOficialCentavos,
-        pagamento: pagamento.valor.pagamento,
-        ...(pagamento.valor.troco ? { troco: pagamento.valor.troco } : {}),
-        atualizadoEm: agora,
-      };
-      await salvarEstadoContaSalao(estadoFechando);
+      let estadoFechando: EstadoContaSalao;
+      if (resumo.conta.status === "fechando") {
+        // O pagamento já foi registrado para esta tentativa. Nunca substitua
+        // o valor, método, troco ou responsável pelo conteúdo de um retry.
+        estadoFechando = resumo.conta;
+        const total = estadoFechando.totalFinalCentavos;
+        if (!estadoFechando.fechamentoRequestId || !estadoFechando.pagamento ||
+            typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0 ||
+            total !== resumo.totalAtivoCentavos || !resumo.todosServidos || resumo.temRodadaEmAndamento) {
+          return { ok: false as const, status: 409, error: "Não foi possível conciliar o fechamento registrado. Não receba outro pagamento; confira a comanda." };
+        }
+      } else {
+        if (!params.requestId) {
+          return { ok: false as const, status: 400, error: "Identificador de fechamento é obrigatório." };
+        }
+        const avaliacao = avaliarSolicitacaoConta({
+          envios: resumo.envios,
+          temRodadaEmAndamento: resumo.temRodadaEmAndamento,
+        });
+        if (!avaliacao.ok) return { ok: false as const, status: 409, error: avaliacao.error, code: avaliacao.code };
+        const totalOficialCentavos = avaliacao.totalCentavos;
+        if (!compararTotalEsperado(params.totalEsperadoCentavos, totalOficialCentavos)) {
+          return { ok: false as const, status: 409, error: "A comanda mudou enquanto o pagamento estava aberto. Atualize e confira o novo total." };
+        }
 
-      const ids = new Set(resumo.envios.flatMap((envio) => envio.pedidoId ? [envio.pedidoId] : []));
+        const menu = await getMENUDinamico();
+        const formasOficiais = Array.isArray(menu.payments) ? menu.payments.filter((item): item is string => typeof item === "string") : [];
+        const pagamento = validarPagamentoContaSalao({
+          pagamento: params.pagamento,
+          troco: params.troco,
+          valorPix: params.valorPix,
+          valorDinheiro: params.valorDinheiro,
+          totalCentavos: totalOficialCentavos,
+          formasOficiais,
+        });
+        if (!pagamento.ok) return { ok: false as const, status: 400, error: pagamento.error };
+
+        estadoFechando = {
+          ...resumo.conta,
+          status: "fechando",
+          fechamentoRequestId: params.requestId,
+          fechamentoIniciadoEm: agora,
+          fechamentoIniciadoPor: params.responsavel || "Caixa",
+          totalFinalCentavos: totalOficialCentavos,
+          pagamento: pagamento.valor.pagamento,
+          ...(pagamento.valor.troco ? { troco: pagamento.valor.troco } : {}),
+          atualizadoEm: agora,
+        };
+      }
+      // Indexe antes de fechar a comanda no outro armazenamento, para o caixa
+      // reencontrar uma conta interrompida mesmo se a mesa já saiu das abertas.
+      await redis.sadd(CHAVE_FECHAMENTOS_PENDENTES, params.comandaId);
+      await salvarEstadoContaSalao(estadoFechando);
+      const responsavelPagamento = estadoFechando.fechamentoIniciadoPor ?? params.responsavel ?? "Caixa";
+      const confirmacaoEm = estadoFechando.fechamentoIniciadoEm ?? agora;
+
+      const ids = new Set(resumo.envios.flatMap((envio) => envio.pedidoId && envio.status !== "cancelado" ? [envio.pedidoId] : []));
       await mutarPedidos<PedidoSalaoOperacional, void>((pedidos) => {
         const novos = pedidos.map((pedido) => ids.has(pedido.id)
           ? {
               ...pedido,
-              pagamento: pagamento.valor.pagamento,
-              ...(pagamento.valor.troco ? { troco: pagamento.valor.troco } : {}),
-              salaoPagamentoConfirmadoEm: agora,
-              salaoPagamentoConfirmadoPor: params.responsavel || "Caixa",
+              pagamento: estadoFechando.pagamento,
+              troco: estadoFechando.troco,
+              salaoPagamentoConfirmadoEm: confirmacaoEm,
+              salaoPagamentoConfirmadoPor: responsavelPagamento,
             }
           : pedido);
         return { persistir: true, pedidos: novos, resultado: undefined };
@@ -378,9 +421,6 @@ export async function fecharContaSalao(params: {
       if (fechamento === "ainda_aberta") {
         return { ok: false as const, status: 409, error: "A comanda ainda possui pedido não enviado." };
       }
-      if (fechamento === "ja_fechada" && resumo.comanda.status !== "fechada") {
-        // Pode ter sido concluída após perda da resposta. Continuamos a reconciliação.
-      }
 
       const estadoFechado: EstadoContaSalao = {
         ...estadoFechando,
@@ -390,6 +430,7 @@ export async function fecharContaSalao(params: {
         atualizadoEm: agora,
       };
       await salvarEstadoContaSalao(estadoFechado);
+      await redis.srem(CHAVE_FECHAMENTOS_PENDENTES, params.comandaId).catch(() => undefined);
       return { ok: true as const, estado: estadoFechado, deduplicado: false };
     });
   } catch (error) {

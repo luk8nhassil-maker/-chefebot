@@ -43,6 +43,16 @@ function resultadoValido(valor: unknown): valor is ResultadoEnvioInicialSalao {
     && typeof item.criadoEm === "string";
 }
 
+// Consultado sob o lock da conta: não altera o snapshot que um envio já
+// reivindicou, inclusive se o pedido foi criado e a marcação local falhou.
+export async function envioInicialSalaoProtegido(comandaId: string, incluirConcluido = true): Promise<boolean> {
+  const [claim, resultado] = await Promise.all([
+    redis.get<unknown>(claimKey(comandaId)),
+    redis.get<unknown>(resultKey(comandaId)),
+  ]);
+  return Boolean(claim) || (incluirConcluido && resultadoValido(resultado));
+}
+
 export async function reivindicarEnvioInicialSalao(comandaId: string): Promise<ReivindicacaoEnvioInicial> {
   try {
     const existente = await redis.get<unknown>(resultKey(comandaId));

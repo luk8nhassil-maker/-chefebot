@@ -23,9 +23,9 @@ export function ehPedidoSalaoParaInicioAutomatico(
     && pedido.pagamento === PAGAMENTO_SALAO_EM_ABERTO;
 }
 
-/** Preview/dev nunca pode avançar pedido real nem disparar impressão. */
-export function cozinhaAutomaticaSalaoAtiva(vercelEnv: string | undefined): boolean {
-  return vercelEnv === "production";
+/** Com edição oficial, "Aguardando" precisa esperar um aceite humano. */
+export function cozinhaAutomaticaSalaoAtiva(vercelEnv: string | undefined, edicaoOficial = false): boolean {
+  return vercelEnv === "production" && !edicaoOficial;
 }
 
 /** Reutiliza exatamente a transição oficial que já concede o claim de impressão. */

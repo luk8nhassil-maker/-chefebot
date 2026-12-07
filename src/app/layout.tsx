@@ -1,16 +1,8 @@
 import type { Metadata } from "next";
-import { Archivo, Geist_Mono } from "next/font/google";
+import FontesLocaisPreload from "./FontesLocaisPreload";
 import AssinaturaChefeBotGate from "@/components/AssinaturaChefeBotGate";
+import "./fontes-locais.css";
 import "./globals.css";
-
-const archivo = Archivo({
-  variable: "--font-archivo",
-  subsets: ["latin"],
-});
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   title: "ChefeBot — Chefe da Pizza",
@@ -26,9 +18,10 @@ export default function RootLayout({
     <html
       lang="pt-BR"
       data-theme="light"
-      className={`${archivo.variable} ${geistMono.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <head>
+        <FontesLocaisPreload />
         <meta name="application-name" content="ChefeBot" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

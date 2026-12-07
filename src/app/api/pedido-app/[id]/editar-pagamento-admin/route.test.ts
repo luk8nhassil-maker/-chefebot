@@ -17,6 +17,12 @@ const { store, redisMock } = vi.hoisted(() => {
     // Compare-and-delete atômico do lock GLOBAL de "pedidos" (ver
     // src/lib/pedidosConcorrencia.ts) — 1 chave + 1 arg (o token).
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const [chave] = keys;
       const [tokenEsperado] = args;
       if (store.get(chave) === tokenEsperado) {
@@ -241,5 +247,32 @@ describe("POST /api/pedido-app/[id]/editar-pagamento-admin — troca de forma pr
     expect(data.changed).toBe(false);
     const pedidos = store.get("pedidos") as Array<Record<string, unknown>>;
     expect(pedidos[0].editedBy).toBeUndefined();
+  });
+});
+
+describe("pagamento de consumo no local no painel", () => {
+  const consumo = { tipoEntrega: "dine_in", endereco: "Consumo no local" };
+  it("rejeita rodada do Salão antes da gravação, mesmo se o vínculo ainda não apareceu na lista", async () => {
+    const original = seedPedido({ ...consumo, pagamento: "Comanda em aberto" });
+    const res = await POST(req({ pagamento: "Cartão" }), paramsFor(PEDIDO_ID));
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: expect.stringContaining("conta da comanda") });
+    expect(store.get("pedidos")).toEqual([original]);
+  });
+
+  it("rejeita rodada efetivamente vinculada mesmo se a forma na rodada está fora do padrão", async () => {
+    const original = seedPedido(consumo);
+    store.set("salao:comandas", [{ id: "comanda", numero: 1, rodadas: [{ pedidoId: PEDIDO_ID, numero: 2 }] }]);
+    const res = await POST(req({ pagamento: "Cartão" }), paramsFor(PEDIDO_ID));
+    expect(res.status).toBe(409);
+    expect(store.get("pedidos")).toEqual([original]);
+  });
+
+  it("continua permitindo editar consumo avulso sem comanda", async () => {
+    seedPedido(consumo);
+    store.set("salao:comandas", [{ id: "outra", numero: 1, pedidoId: "outro-pedido" }]);
+    const res = await POST(req({ pagamento: "Cartão" }), paramsFor(PEDIDO_ID));
+    expect(res.status).toBe(200);
+    expect(store.get("pedidos")).toMatchObject([{ pagamento: "Cartão" }]);
   });
 });

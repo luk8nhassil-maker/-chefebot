@@ -1,4 +1,4 @@
-import { vi, describe, test, expect, beforeEach } from "vitest";
+import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 // Prova de integração ENTRE ROTAS DIFERENTES de produção — complementa os
@@ -28,6 +28,12 @@ vi.mock("@/lib/redis", () => ({
     // Compare-and-delete atômico do lock GLOBAL de "pedidos" (ver
     // src/lib/pedidosConcorrencia.ts) — 1 chave + 1 arg (o token).
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (redisStore.get(keys[0]) !== args[0]) return 0;
+        redisStore.set(keys[2], Number(redisStore.get(keys[2]) ?? 0) + 1);
+        redisStore.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const [chave] = keys;
       const [tokenEsperado] = args;
       if (redisStore.get(chave) === tokenEsperado) {
@@ -83,6 +89,8 @@ beforeEach(() => {
   fetchMock.mockClear();
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("Lock global de 'pedidos' — serialização ENTRE rotas de produção diferentes", () => {
   test("PATCH /api/orders (mudança de status) x POST /api/arquivar (arquivamento) em pedidos DIFERENTES, simultâneos: as duas mutações persistem", async () => {
     seedPedidos([
@@ -104,6 +112,21 @@ describe("Lock global de 'pedidos' — serialização ENTRE rotas de produção 
 
     expect(pedidoA?.status).toBe("em_preparo");
     expect(pedidoB?.isArchived).toBe(true);
+  });
+
+  test("resolver WhatsApp não adianta comanda legada do Salão com edição oficial ligada", async () => {
+    vi.stubEnv("CHEFEBOT_SALAO_EDICAO_OFICIAL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    const telefone = "5553333333333";
+    const comanda = { id: "salao-aguardando", telefone, status: "novo", escalonado: true,
+      tipoEntrega: "dine_in", pagamento: "Comanda em aberto", editStatus: "editing" };
+    seedPedidos([comanda]);
+    const resposta = await resolverPost(authedRequest("http://localhost/api/resolver", "POST", { phone: telefone }));
+    expect(resposta.status).toBe(409);
+    expect(await resposta.json()).toMatchObject({ code: "salao_aguarda_aceite" });
+    expect(redisStore.get("pedidos")).toEqual([comanda]);
+    expect(redisStore.has("pedidos:revision")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test("POST /api/resolver x POST /api/finalizar-atendimento em pedidos escalonados DIFERENTES, simultâneos: as duas mutações persistem", async () => {

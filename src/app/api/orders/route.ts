@@ -31,10 +31,15 @@ import {
   type PedidoComEdicao,
 } from '@/lib/pedidoEdicao'
 import { limparEscalonamentoExpiradoSeNecessario } from '@/lib/escalonamento'
+import { edicaoOficialSalaoHabilitada } from '@/lib/salaoAmbiente'
+import { ehPedidoSalaoParaInicioAutomatico } from '@/lib/salaoCozinhaAutomatica'
+import { persistirStatusCozinhaSalao } from '@/lib/salaoCozinhaFence.server'
+import { PAGAMENTO_COMANDA_EM_ABERTO } from '@/lib/comandas'
 import { reivindicarImpressaoAutomatica } from '@/lib/impressaoAutomatica'
-import { CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos, mutarPedidos, persistirPedidosComRevisao } from '@/lib/pedidosConcorrencia'
-import { listarComandas, PAGAMENTO_COMANDA_EM_ABERTO } from '@/lib/comandas'
+import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, MutexPedidosIndisponivelError, adquirirMutexPedidos, liberarMutexPedidos, mutarPedidos, persistirPedidosComRevisao } from '@/lib/pedidosConcorrencia'
+import { listarComandas } from '@/lib/comandas'
 import { enriquecerPedidosComComanda } from '@/lib/pedidoComandaPainel.server'
+import { conflitoNaAcaoAtendente, ehStatusAtendimento, parseEstadoVisto, type PedidoEstadoVisto } from '@/lib/pedidoAcaoAtendente'
 import { classificarFalhaDatastore } from '@/lib/datastoreDiagnostico'
 import { lerComRetry } from '@/lib/datastoreRetry'
 import { chaveExpedienteOperacional, chaveExpedienteDoPedido } from '@/lib/expedienteOperacional'
@@ -101,6 +106,7 @@ type Pedido = PedidoComEdicao & {
 const FILA_ENTREGADOR_TTL_SEGUNDOS = 86400
 
 const SALVAR_ATRIBUICAO_LUA = `
+if redis.call("GET", KEYS[5]) ~= ARGV[6] then return 0 end
 local function lerFila(key)
   local raw = redis.call("GET", key)
   if not raw then return {} end
@@ -139,11 +145,14 @@ if mudouEntregador then
   filaAnterior = semPedido(lerFila(KEYS[3]), pedidoId)
 end
 
-redis.call("SET", KEYS[1], ARGV[1])
+local filaAtualJson = encodeArray(filaAtual)
+local filaAnteriorJson = nil
+if mudouEntregador then filaAnteriorJson = encodeArray(filaAnterior) end
 redis.call("INCR", KEYS[4])
-redis.call("SET", KEYS[2], encodeArray(filaAtual), "EX", ARGV[5])
+redis.call("SET", KEYS[1], ARGV[1])
+redis.call("SET", KEYS[2], filaAtualJson, "EX", ARGV[5])
 if mudouEntregador then
-  redis.call("SET", KEYS[3], encodeArray(filaAnterior))
+  redis.call("SET", KEYS[3], filaAnteriorJson)
   if ttlAnterior > 0 then
     redis.call("PEXPIRE", KEYS[3], ttlAnterior)
   else
@@ -156,6 +165,7 @@ return 1
 async function salvarAtribuicaoComFilas(
   pedidos: Pedido[],
   pedidoEntregador: PedidoEntregador,
+  tokenGlobal: string,
   entregadorAnteriorId?: string
 ): Promise<void> {
   const entregadorAtualId = pedidoEntregador.entregadorId
@@ -166,17 +176,19 @@ async function salvarAtribuicaoComFilas(
   const filaAnteriorKey = mudouEntregador
     ? `entregador:pedidos:${entregadorAnteriorId}`
     : filaAtualKey
-  await redis.eval(
+  const gravou = await redis.eval(
     SALVAR_ATRIBUICAO_LUA,
-    ['pedidos', filaAtualKey, filaAnteriorKey, CHAVE_REVISAO_PEDIDOS],
+    ['pedidos', filaAtualKey, filaAnteriorKey, CHAVE_REVISAO_PEDIDOS, CHAVE_MUTEX_PEDIDOS],
     [
       JSON.stringify(pedidos),
       pedidoEntregador.pedidoId,
       JSON.stringify(pedidoEntregador),
       mudouEntregador ? '1' : '0',
       String(FILA_ENTREGADOR_TTL_SEGUNDOS),
+      tokenGlobal,
     ]
   )
+  if (gravou !== 1) throw new MutexPedidosIndisponivelError('o lock expirou antes de atribuir o entregador')
 }
 
 
@@ -429,7 +441,7 @@ async function listarPedidosDoPainel(req: NextRequest) {
   // (pedidos individuais) em vez de derrubar a operação.
   let pedidosPainel = limpos
   const precisaVinculoSalao = limpos.some(
-    p => classificarEntrega(p.tipoEntrega, p.endereco) === 'dine_in' && p.pagamento === PAGAMENTO_COMANDA_EM_ABERTO
+    p => !p.isArchived && classificarEntrega(p.tipoEntrega, p.endereco) === 'dine_in'
   )
   if (precisaVinculoSalao) {
     try {
@@ -461,6 +473,7 @@ async function listarPedidosDoPainel(req: NextRequest) {
 
 type ResultadoAplicarStatus =
   | { tipo: 'erro'; resposta: NextResponse }
+  | { tipo: 'inalterado'; pedido: Pedido }
   | {
       tipo: 'ok'
       pedidos: Pedido[]
@@ -476,14 +489,17 @@ type ResultadoAplicarStatus =
 // aqui dentro). O caso do entregador precisa combinar a escrita de "pedidos"
 // com a fila do entregador na MESMA operação atômica (SALVAR_ATRIBUICAO_LUA,
 // já existente) — por isso usa adquirirMutexPedidos/liberarMutexPedidos
-// diretamente em vez do helper mutarPedidos, que só sabe fazer um
-// redis.set('pedidos', ...) simples.
+// diretamente; o Lua valida a posse antes de gravar a fila, os pedidos e a revisão.
 async function aplicarMudancaDeStatus(
   id: string,
   status: Status,
   entregador: unknown,
   limpezaResolvida: ReturnType<typeof sanitizarEntradaLimpeza>,
-  authName: string | undefined
+  authName: string | undefined,
+  estadoVisto: PedidoEstadoVisto | null,
+  avancar: boolean,
+  tokenEdicao: string,
+  inicioAutomaticoLegado: boolean,
 ): Promise<ResultadoAplicarStatus> {
   const globalToken = await adquirirMutexPedidos()
   try {
@@ -493,8 +509,36 @@ async function aplicarMudancaDeStatus(
       return { tipo: 'erro', resposta: NextResponse.json({ error: 'Pedido nao encontrado' }, { status: 404 }) }
     }
 
+    const original = pedidos[index]
+    // Uma aba aberta antes da atualização ainda pode rodar o polling antigo.
+    // O polling faz o aceite silencioso sem estado observado. O botão do
+    // atendente envia o estado observado, mesmo em uma ação silenciosa.
+    if (inicioAutomaticoLegado && edicaoOficialSalaoHabilitada() && ehPedidoSalaoParaInicioAutomatico(original)) {
+      return { tipo: 'erro', resposta: NextResponse.json(
+        { error: 'A comanda aguarda confirmação. Clique em Começar a preparar no painel.', code: 'salao_aguarda_aceite' },
+        { status: 409 },
+      ) }
+    }
+    const statusComandaSalao = original.tipoEntrega === 'dine_in' && original.pagamento === PAGAMENTO_COMANDA_EM_ABERTO
+    const respostaBloqueio = () => ({ tipo: 'erro' as const, resposta: NextResponse.json(
+      { error: 'O pedido mudou ou a atualização expirou. Confira o status antes de tentar de novo.' }, { status: 409 }
+    ) })
+    const gravarSalao = (solicitarImpressao: boolean) => persistirStatusCozinhaSalao({
+      pedidos, pedidoId: id, statusAnterior: original.status, revisaoAnterior: original.revision,
+      tokenGlobal: globalToken, tokenEdicao, solicitarImpressao,
+    })
+    async function gravarLimpeza() {
+      if (statusComandaSalao) return (await gravarSalao(false)).ok
+      await persistirPedidosComRevisao(pedidos, globalToken)
+      return true
+    }
+
     let entregadorCanonico: EntregadorCadastro | undefined
     if (entregador) {
+      if (statusComandaSalao) return { tipo: 'erro', resposta: NextResponse.json({ error: 'Comandas do Salão não têm entregador.' }, { status: 409 }) }
+      if (avancar && (status !== 'saiu_entrega' || classificarEntrega(pedidos[index].tipoEntrega, pedidos[index].endereco) !== 'delivery')) {
+        return { tipo: 'erro', resposta: NextResponse.json({ error: 'Esta etapa não permite atribuir entregador.' }, { status: 409 }) }
+      }
       const entregadorId = typeof (entregador as { id?: unknown })?.id === 'string' ? (entregador as { id: string }).id : ''
       const cadastrados = await redis.get<EntregadorCadastro[]>('entregadores') || []
       entregadorCanonico = cadastrados.find(e => e.id === entregadorId && e.ativo)
@@ -507,7 +551,7 @@ async function aplicarMudancaDeStatus(
     if (limpeza.mudou) pedidos[index] = limpeza.pedido as Pedido
 
     if (lockEdicaoAtivo(pedidos[index])) {
-      if (limpeza.mudou) await persistirPedidosComRevisao(pedidos)
+      if (limpeza.mudou && !await gravarLimpeza()) return respostaBloqueio()
       return {
         tipo: 'erro',
         resposta: NextResponse.json(
@@ -519,6 +563,22 @@ async function aplicarMudancaDeStatus(
 
     const statusAnterior = pedidos[index].status
     const entregadorAnteriorId = pedidos[index].entregador?.id
+    const conflito = conflitoNaAcaoAtendente(pedidos[index], status, estadoVisto, avancar)
+    if (conflito) {
+      if (limpeza.mudou && !await gravarLimpeza()) return respostaBloqueio()
+      return { tipo: 'erro', resposta: NextResponse.json({ error: conflito }, { status: 409 }) }
+    }
+
+    // Repetição de uma etapa não terminal não reinscreve a mesma atribuição,
+    // não reinicia seu relógio e não envia a mesma notificação novamente.
+    // Limpeza e troca explícita de entregador continuam válidas; entrega e
+    // cancelamento preservam seus reprocessamentos idempotentes de recuperação.
+    if (status === statusAnterior && status !== 'entregue' && status !== 'cancelado'
+        && !limpezaResolvida && (!entregadorCanonico || entregadorCanonico.id === entregadorAnteriorId)) {
+      if (limpeza.mudou && !await gravarLimpeza()) return respostaBloqueio()
+      return { tipo: 'inalterado', pedido: pedidos[index] }
+    }
+
     const agoraMs = Date.now()
 
     // O navegador só propõe a resolução. A fonte da verdade é sempre o pedido
@@ -578,10 +638,10 @@ async function aplicarMudancaDeStatus(
     // navegador. Isto não é a impressão em si (a rota /pedidos/[id]/imprimir
     // e o botão de reimpressão manual continuam exatamente iguais), só quem
     // tem permissão de disparar o gatilho automático deste evento específico.
-    const podeImprimirAutomaticamente =
-      statusAnterior === 'novo' && status === 'em_preparo'
-        ? await reivindicarImpressaoAutomatica(id)
-        : false
+    const solicitarImpressao = statusAnterior === 'novo' && status === 'em_preparo'
+    let podeImprimirAutomaticamente = !statusComandaSalao && solicitarImpressao
+      ? await reivindicarImpressaoAutomatica(id)
+      : false
 
     // A confirmação manual de Pix não passa mais por aqui: ela exige senha e
     // checklist de segurança e vive em /api/orders/confirmar-pix-manual, que
@@ -642,13 +702,31 @@ async function aplicarMudancaDeStatus(
       await salvarAtribuicaoComFilas(
         pedidos,
         pedidoEntregador,
+        globalToken,
         entregadorAnteriorId
       )
+    } else if (statusComandaSalao) {
+      try {
+        const resultado = await gravarSalao(solicitarImpressao)
+        if (!resultado.ok) return respostaBloqueio()
+        podeImprimirAutomaticamente = resultado.podeImprimir
+      } catch {
+        return { tipo: 'erro', resposta: NextResponse.json(
+          { error: 'Não consegui confirmar a atualização. Confira o status antes de tentar de novo.' }, { status: 503 }
+        ) }
+      }
     } else {
-      await persistirPedidosComRevisao(pedidos)
+      await persistirPedidosComRevisao(pedidos, globalToken)
     }
 
     return { tipo: 'ok', pedidos, index, statusAnterior, entregadorCanonico, podeImprimirAutomaticamente }
+  } catch (erro) {
+    if (erro instanceof MutexPedidosIndisponivelError) {
+      return { tipo: 'erro', resposta: NextResponse.json(
+        { error: 'O pedido mudou ou a atualização expirou. Confira o status antes de tentar de novo.' }, { status: 409 },
+      ) }
+    }
+    throw erro
   } finally {
     await liberarMutexPedidos(globalToken)
   }
@@ -658,7 +736,20 @@ export async function PATCH(req: NextRequest) {
   const auth = await checkAuth(req)
   if (!auth) return NextResponse.json({ error: 'Nao autorizado' }, { status: 401 })
 
-  const { id, status, entregador, silent, limpeza } = await req.json()
+  const corpo: unknown = await req.json().catch(() => null)
+  if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) {
+    return NextResponse.json({ error: 'Atualização de pedido inválida.' }, { status: 400 })
+  }
+  const { id, status, entregador, silent, limpeza, estadoVisto, modo } = corpo as Record<string, unknown>
+  if (typeof id !== 'string' || id.length > 160 || !id.trim() || !ehStatusAtendimento(status)
+      || (silent !== undefined && typeof silent !== 'boolean')
+      || (modo !== undefined && modo !== 'avancar')) {
+    return NextResponse.json({ error: 'Atualização de pedido inválida.' }, { status: 400 })
+  }
+  const estado = estadoVisto === undefined ? null : parseEstadoVisto(estadoVisto)
+  if ((!estado && estadoVisto !== undefined) || (modo === 'avancar' && !estado)) {
+    return NextResponse.json({ error: 'Estado atual do pedido inválido. Atualize o painel.' }, { status: 400 })
+  }
   const avisosOperacionais: string[] = []
   // Resolução de pendência operacional: chega junto com a própria transição de
   // status que a resolve, para não abrir uma segunda escrita concorrente no
@@ -687,9 +778,14 @@ export async function PATCH(req: NextRequest) {
       status,
       entregador,
       limpezaResolvida,
-      typeof auth.name === 'string' ? auth.name : undefined
+      typeof auth.name === 'string' ? auth.name : undefined,
+      estado,
+      modo === 'avancar',
+      mutexToken,
+      status === 'em_preparo' && silent === true && estado === null,
     )
     if (resultado.tipo === 'erro') return resultado.resposta
+    if (resultado.tipo === 'inalterado') return NextResponse.json(sanitizarPedidoPixResposta(resultado.pedido))
 
     const { pedidos, index, statusAnterior, entregadorCanonico, podeImprimirAutomaticamente } = resultado
 

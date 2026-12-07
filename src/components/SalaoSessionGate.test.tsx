@@ -45,6 +45,15 @@ describe("SalaoSessionGate", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("oferece entrar como equipe e não monta o terminal quando a sessão exige login", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 401 }) as Response));
+    pathname = "/salao/operacao";
+    render(<SalaoSessionGate><div>Terminal liberado</div></SalaoSessionGate>);
+    expect(await screen.findByRole("link", { name: "Entrar como equipe" }))
+      .toHaveAttribute("href", "/login?callbackUrl=%2Fsalao%2Foperacao");
+    expect(screen.queryByText("Terminal liberado")).not.toBeInTheDocument();
+  });
+
   it("mantém o terminal bloqueado quando a sessão não pode ser criada e permite tentar novamente", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: false } as Response)

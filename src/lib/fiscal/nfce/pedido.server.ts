@@ -15,7 +15,7 @@ export function codigoFiscal(item: PedidoSnapshotItem): string {
   const identidade = item.selecao && "productId" in item.selecao
     ? [item.kind, item.selecao.productId, item.selecao.sizeId, item.selecao.flavorId, item.selecao.milk, item.selecao.addOnId]
     : item.selecao
-      ? [item.kind, item.selecao.sizeId, [...item.selecao.flavorIds].sort(), item.selecao.borderId, [...(item.selecao.addOnIds ?? [])].sort()]
+      ? [item.kind, item.selecao.sizeId, [...item.selecao.flavorIds].sort(), item.selecao.borderIds ? [...item.selecao.borderIds].sort() : item.selecao.borderId, [...(item.selecao.addOnIds ?? [])].sort()]
       : [item.kind, item.nome.trim().toLowerCase(), item.detalhe?.trim().toLowerCase()];
   return createHash("sha256").update(JSON.stringify(identidade)).digest("hex").slice(0, 24);
 }

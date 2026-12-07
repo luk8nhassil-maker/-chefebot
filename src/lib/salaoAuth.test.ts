@@ -50,7 +50,7 @@ describe("configuração do WhatsApp do atendimento", () => {
   });
 });
 
-describe("lerSessaoSalao — sem código de acesso, a sessão é livre para quem tem o cookie", () => {
+describe("lerSessaoSalao — verifica a sessão operacional do cookie", () => {
   it("sem cookie, sessão é null", async () => {
     expect(await lerSessaoSalao(reqComToken(undefined))).toBeNull();
   });

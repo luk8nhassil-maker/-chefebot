@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const RENOVACAO_SESSAO_MS = 60 * 60 * 1000;
@@ -10,6 +11,7 @@ export default function SalaoSessionGate({ children }: { children: ReactNode }) 
   const ehTelaLogin = pathname === "/salao/login";
   const [pronto, setPronto] = useState(ehTelaLogin);
   const [erro, setErro] = useState(false);
+  const [precisaEntrar, setPrecisaEntrar] = useState(false);
 
   const garantirSessao = useCallback(async (silencioso = false) => {
     if (ehTelaLogin) {
@@ -23,8 +25,14 @@ export default function SalaoSessionGate({ children }: { children: ReactNode }) 
         cache: "no-store",
         credentials: "same-origin",
       });
+      if (resposta.status === 401) {
+        setPrecisaEntrar(true);
+        setPronto(false);
+        return false;
+      }
       if (!resposta.ok) throw new Error("sessao_salao_indisponivel");
       setErro(false);
+      setPrecisaEntrar(false);
       setPronto(true);
       return true;
     } catch {
@@ -70,9 +78,12 @@ export default function SalaoSessionGate({ children }: { children: ReactNode }) 
     >
       <div style={{ textAlign: "center", display: "grid", gap: 12, maxWidth: 340 }}>
         <p style={{ margin: 0, fontWeight: 900, color: "var(--foreground)" }}>
-          {erro ? "Não foi possível iniciar o terminal agora." : "Iniciando terminal do salão…"}
+          {precisaEntrar ? "Entre com sua conta da equipe para abrir o Salão." : erro ? "Não foi possível iniciar o terminal agora." : "Iniciando terminal do salão…"}
         </p>
-        {erro && (
+        {precisaEntrar && (
+          <Link href={`/login?callbackUrl=${encodeURIComponent(pathname)}`}>Entrar como equipe</Link>
+        )}
+        {erro && !precisaEntrar && (
           <button
             type="button"
             onClick={() => { setErro(false); void garantirSessao(); }}

@@ -22,7 +22,18 @@ const { store, defaultSetImpl, defaultGetImpl, redisMock } = vi.hoisted(() => {
       return next;
     }),
     expire: vi.fn(async () => 1),
-    eval: vi.fn(async () => 1),
+    eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        store.set(keys[1], JSON.parse(args[1]));
+        return 1;
+      }
+      if (keys[0] === "pedidos:mutex:global" && keys.length === 1) {
+        return store.get(keys[0]) === args[0] && store.delete(keys[0]) ? 1 : 0;
+      }
+      return 1;
+    }),
   };
   return { store, defaultSetImpl, defaultGetImpl, redisMock };
 });

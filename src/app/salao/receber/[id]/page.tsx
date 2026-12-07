@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { Banknote, CheckCircle2, CircleAlert, LoaderCircle } from "lucide-react"
-import { gerarClientRequestId } from "@/survival/clientRequestId"
+import { identificarFechamentoSalao, limparIdentificadorFechamentoSalao, lerIdentificadorFechamentoSalao } from "@/lib/salaoFechamentoClient"
 import { norm } from "@/lib/pedidoAppItens"
 
 type Conta = {
@@ -54,37 +54,41 @@ export default function ReceberContaSalaoPage() {
   const [processando, setProcessando] = useState(false)
   const [erro, setErro] = useState("")
   const [fechada, setFechada] = useState(false)
+  const [tentativaAnterior, setTentativaAnterior] = useState(false)
   const requestIdRef = useRef<string | null>(null)
 
   const carregar = useCallback(async () => {
     if (!comandaId) return
     try {
-      const [operacaoRes, cardapioRes] = await Promise.all([
-        fetch("/api/salao/operacao", { cache: "no-store", credentials: "same-origin" }),
-        fetch("/api/cardapio", { cache: "no-store", credentials: "same-origin" }),
-      ])
-      if (operacaoRes.status === 401) {
+      const contaRes = await fetch(`/api/salao/comandas/${encodeURIComponent(comandaId)}/pagamento`, { cache: "no-store", credentials: "same-origin" })
+      if (contaRes.status === 401) {
         router.replace("/salao/login")
         return
       }
-      const [operacao, cardapio] = await Promise.all([
-        operacaoRes.json().catch(() => null),
-        cardapioRes.json().catch(() => null),
-      ])
-      if (!operacaoRes.ok || !operacao?.ok || !Array.isArray(operacao.comandas)) {
-        setErro(operacao?.error || "Não foi possível carregar esta conta agora.")
+      const conta = await contaRes.json().catch(() => null)
+      if (!contaRes.ok || conta?.ok !== true || conta.comanda?.id !== comandaId) {
+        setErro(conta?.error || "Não foi possível carregar esta conta agora.")
         return
       }
-      const encontrada = operacao.comandas.find((item: ComandaOperacional) => item.id === comandaId)
-      if (!encontrada) {
-        setErro("Esta comanda não está mais aguardando atendimento.")
+      const encontrada: ComandaOperacional = conta.comanda
+      setComanda(encontrada)
+      setTentativaAnterior(Boolean(lerIdentificadorFechamentoSalao(comandaId)))
+      if (encontrada.conta.status === "fechada") {
+        limparIdentificadorFechamentoSalao(comandaId)
+        setFechada(true)
         return
       }
+      if (encontrada.conta.status === "fechando") {
+        // Retomar usa exclusivamente o pagamento já gravado no servidor.
+        setErro("")
+        return
+      }
+      const cardapioRes = await fetch("/api/cardapio", { cache: "no-store", credentials: "same-origin" })
+      const cardapio = await cardapioRes.json().catch(() => null)
       if (!cardapioRes.ok || !Array.isArray(cardapio?.payments)) {
         setErro("Não foi possível carregar as formas de pagamento.")
         return
       }
-      setComanda(encontrada)
       setPagamentos(cardapio.payments.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0))
       setErro("")
     } catch {
@@ -99,15 +103,17 @@ export default function ReceberContaSalaoPage() {
   }, [carregar])
 
   async function confirmarPagamento() {
-    if (!comanda || !form.forma || processando) return
+    if (!comanda || processando) return
+    const retomar = comanda.conta.status === "fechando"
+    if (!retomar && !form.forma) return
     if (comanda.conta.status !== "conta_solicitada" && comanda.conta.status !== "fechando") {
       setErro("Peça a conta antes de registrar o pagamento.")
       return
     }
 
-    if (!requestIdRef.current) {
+    if (!retomar) {
       try {
-        requestIdRef.current = gerarClientRequestId()
+        requestIdRef.current = identificarFechamentoSalao(comanda.id, requestIdRef.current ?? undefined)
       } catch {
         setErro("Não foi possível iniciar o fechamento com segurança.")
         return
@@ -117,11 +123,11 @@ export default function ReceberContaSalaoPage() {
     setProcessando(true)
     setErro("")
     try {
-      const response = await fetch(`/api/salao/comandas/${comanda.id}/pagamento`, {
+      const response = await fetch(`/api/salao/comandas/${encodeURIComponent(comanda.id)}/pagamento`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({
+        body: JSON.stringify(retomar ? { retomar: true } : {
           requestId: requestIdRef.current,
           totalEsperadoCentavos: comanda.totalAtivoCentavos,
           pagamento: form.forma,
@@ -130,15 +136,17 @@ export default function ReceberContaSalaoPage() {
         }),
       })
       const data = await response.json().catch(() => null)
-      if (!response.ok) {
-        setErro(data?.error || "Não foi possível fechar esta conta.")
-        if (response.status < 500) requestIdRef.current = null
+      if (!response.ok || data?.ok !== true || data?.estado?.status !== "fechada") {
+        await carregar()
+        setErro(data?.error || "Não foi possível confirmar o fechamento. Não receba outro pagamento.")
         return
       }
       requestIdRef.current = null
+      limparIdentificadorFechamentoSalao(comanda.id)
       setFechada(true)
     } catch {
-      setErro("Não foi possível confirmar se o fechamento terminou. Tente novamente nesta mesma tela, sem registrar outro pagamento.")
+      await carregar()
+      setErro("Não foi possível confirmar se o fechamento terminou. Tente novamente, sem receber outro pagamento.")
     } finally {
       setProcessando(false)
     }
@@ -175,7 +183,9 @@ export default function ReceberContaSalaoPage() {
 
   const misto = ehMisto(form.forma)
   const dinheiro = ehDinheiro(form.forma) && !misto
-  const contaPronta = comanda.conta.status === "conta_solicitada" || comanda.conta.status === "fechando"
+  const emFechamento = comanda.conta.status === "fechando"
+  const contaPronta = comanda.conta.status === "conta_solicitada" || emFechamento
+  const podeConfirmar = contaPronta && (emFechamento || Boolean(form.forma))
 
   return (
     <main style={{ minHeight: "100dvh", background: "var(--background)", color: "var(--foreground)", fontFamily: FONT, padding: "18px 16px 90px" }}>
@@ -193,7 +203,7 @@ export default function ReceberContaSalaoPage() {
           </div>
 
           <div style={{ borderTop: "1px solid var(--border)", padding: 18, display: "grid", gap: 14 }}>
-            <div>
+            {emFechamento ? <p style={{ margin: 0, color: "var(--attention-text)" }}>Já existe um pagamento registrado. Retome o fechamento sem receber novamente.</p> : <div>
               <p style={{ margin: "0 0 9px", fontSize: 13, fontWeight: 900 }}>Como recebeu?</p>
               <div role="radiogroup" aria-label="Forma de pagamento" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
                 {pagamentos.map((forma) => {
@@ -213,27 +223,28 @@ export default function ReceberContaSalaoPage() {
                   )
                 })}
               </div>
-            </div>
+            </div>}
 
-            {dinheiro && (
+            {!emFechamento && dinheiro && (
               <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>
                 Troco
                 <input value={form.troco} onChange={(event) => setForm((atual) => ({ ...atual, troco: event.target.value }))} placeholder="Sem troco ou valor recebido" inputMode="decimal" style={{ height: 48, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 12px", fontWeight: 700, fontFamily: FONT }} />
               </label>
             )}
 
-            {misto && (
+            {!emFechamento && misto && (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>Valor no Pix<input value={form.valorPix} onChange={(event) => setForm((atual) => ({ ...atual, valorPix: event.target.value }))} inputMode="decimal" style={{ height: 48, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 10px", fontWeight: 700, fontFamily: FONT, minWidth: 0 }} /></label>
                 <label style={{ display: "grid", gap: 6, fontSize: 12, fontWeight: 900 }}>Em dinheiro<input value={form.valorDinheiro} onChange={(event) => setForm((atual) => ({ ...atual, valorDinheiro: event.target.value }))} inputMode="decimal" style={{ height: 48, borderRadius: 11, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)", padding: "0 10px", fontWeight: 700, fontFamily: FONT, minWidth: 0 }} /></label>
               </div>
             )}
 
+            {tentativaAnterior && !emFechamento && <p style={{ margin: 0, color: "var(--attention-text)" }}>Já houve uma tentativa. Confirme só o pagamento que você recebeu; não receba novamente.</p>}
             {erro && <p role="alert" style={{ margin: 0, padding: 10, borderRadius: 10, background: "var(--danger-soft)", color: "var(--danger)", fontSize: 12.5, fontWeight: 700 }}>{erro}</p>}
             {!contaPronta && <p style={{ margin: 0, color: "var(--attention-text)", fontSize: 12.5, fontWeight: 800 }}>Peça a conta antes de receber o pagamento.</p>}
 
-            <button disabled={!form.forma || !contaPronta || processando} onClick={() => void confirmarPagamento()} style={{ height: 52, border: 0, borderRadius: 12, background: form.forma && contaPronta ? "var(--primary)" : "var(--border)", color: "var(--background)", fontWeight: 900, fontFamily: FONT, cursor: form.forma && contaPronta ? "pointer" : "not-allowed", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-              <Banknote size={18} /> {processando ? "Confirmando…" : `Receber ${moeda(comanda.totalAtivoCentavos)} e fechar mesa`}
+            <button disabled={!podeConfirmar || processando} onClick={() => void confirmarPagamento()} style={{ height: 52, border: 0, borderRadius: 12, background: podeConfirmar ? "var(--primary)" : "var(--border)", color: "var(--background)", fontWeight: 900, fontFamily: FONT, cursor: podeConfirmar ? "pointer" : "not-allowed", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+              <Banknote size={18} /> {processando ? "Confirmando…" : emFechamento ? "Retomar fechamento" : `Receber ${moeda(comanda.totalAtivoCentavos)} e fechar mesa`}
             </button>
           </div>
         </section>

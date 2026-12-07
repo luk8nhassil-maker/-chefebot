@@ -12,6 +12,12 @@ const { store, redisMock } = vi.hoisted(() => {
     // Compare-and-delete atômico do lock GLOBAL de "pedidos" (ver
     // src/lib/pedidosConcorrencia.ts) — 1 chave + 1 arg (o token).
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const [chave] = keys;
       const [tokenEsperado] = args;
       if (store.get(chave) === tokenEsperado) {
@@ -58,13 +64,10 @@ async function json(res: Response) {
   return res.json() as Promise<Record<string, unknown>>;
 }
 
-// `redis.set` agora também é chamado para adquirir o lock GLOBAL de
-// "pedidos" (SET NX na chave "pedidos:mutex:global", ver
-// src/lib/pedidosConcorrencia.ts) mesmo quando a rota decide NÃO persistir
-// nenhuma mutação — por isso as asserções de "nada foi escrito" checam
-// especificamente a chave "pedidos", nunca `redisMock.set` como um todo.
+// O mutex e sua liberação também são chamados quando o webhook não grava.
+// Só o script de commit recebe o mutex e o array de pedidos como chaves.
 function pedidosFoiEscrito(): boolean {
-  return redisMock.set.mock.calls.some(([key]) => key === "pedidos");
+  return redisMock.eval.mock.calls.some(([, keys]) => keys[0] === "pedidos:mutex:global" && keys[1] === "pedidos");
 }
 
 const pedidoPix = {
@@ -141,7 +144,7 @@ describe("POST /api/pix/webhook", () => {
     // grava o estado; incrementarContadorPix grava o contador
     // sentinela_encerrado_webhook) — nenhuma delas afeta a confirmação em
     // si, que já está persistida antes dessas chamadas.
-    expect(redisMock.set).toHaveBeenCalledTimes(4);
+    expect(pedidosFoiEscrito()).toBe(true);
   });
 
   it("segredo ausente ou incorreto nao confirma", async () => {
@@ -320,7 +323,7 @@ describe("POST /api/pix/webhook — adaptador Mercado Pago", () => {
     expect(pedidos[0].pix).toMatchObject({ status: "confirmado", confirmadoPor: "webhook", providerPaymentId: "MP-9001" });
     // 1 SET NX do lock GLOBAL + 1 gravação do pedido + 2 chamadas
     // best-effort do Sentinela Pix (ver comentário equivalente acima).
-    expect(redisMock.set).toHaveBeenCalledTimes(4);
+    expect(pedidosFoiEscrito()).toBe(true);
   });
 
   it("ativo + assinatura inválida/ausente retorna 401 e não grava (nem busca o pagamento)", async () => {

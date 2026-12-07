@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResultadoEnvioWhatsApp } from "@/lib/whatsappMensagem";
 
 const { store, redisMock } = vi.hoisted(() => {
@@ -45,6 +45,8 @@ beforeEach(() => {
   verifyTokenMock.mockResolvedValue({ username: "brito", name: "Brito", role: "admin" });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("GET /api/admin/salao/config", () => {
   it("bloqueia sem sessão", async () => {
     const res = await GET(req(false));
@@ -77,6 +79,14 @@ describe("POST /api/admin/salao/config", () => {
   it("bloqueia sem sessão administrativa", async () => {
     const res = await POST(postReq({ whatsappAtendimento: "11999998888" }, false));
     expect(res.status).toBe(401);
+  });
+
+  it("não altera cadastro nem dispara WhatsApp em preview", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const res = await POST(postReq({ whatsappAtendimento: "11999998888" }));
+    expect(res.status).toBe(403);
+    expect(redisMock.set).not.toHaveBeenCalled();
+    expect(enviarTextoWhatsAppMock).not.toHaveBeenCalled();
   });
 
   it("recusa número inválido", async () => {
@@ -123,5 +133,32 @@ describe("POST /api/admin/salao/config", () => {
     const data = await depois.json();
     expect(typeof data.atualizadoEm).toBe("string");
     expect(new Date(data.atualizadoEm).toString()).not.toBe("Invalid Date");
+  });
+});
+
+describe("Janela do Salão", () => {
+  it("salva sem enviar; o envio explícito não regrava o cadastro", async () => {
+    const whatsappAtendimento = "99900000000";
+    expect((await POST(postReq({ acao: "salvar", whatsappAtendimento }))).status).toBe(200);
+    expect(enviarTextoWhatsAppMock).not.toHaveBeenCalled();
+    expect(redisMock.set).toHaveBeenCalledTimes(1);
+    expect((await (await POST(postReq({ acao: "enviar", whatsappAtendimento }))).json()).linkEnviado).toBe(true);
+    expect(redisMock.set).toHaveBeenCalledTimes(1);
+    expect(enviarTextoWhatsAppMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa enviar para um número diferente do que está salvo", async () => {
+    await POST(postReq({ acao: "salvar", whatsappAtendimento: "99900000000" }));
+    expect((await POST(postReq({ acao: "enviar", whatsappAtendimento: "99900000001" }))).status).toBe(409);
+    expect(enviarTextoWhatsAppMock).not.toHaveBeenCalled();
+  });
+
+  it("mantém a restrição de permissão nas duas ações", async () => {
+    verifyTokenMock.mockResolvedValue({ username: "mock", name: "Teste", role: "atendente" });
+    for (const acao of ["salvar", "enviar"]) {
+      expect((await POST(postReq({ acao, whatsappAtendimento: "99900000000" }))).status).toBe(401);
+    }
+    expect(enviarTextoWhatsAppMock).not.toHaveBeenCalled();
+    expect(redisMock.set).not.toHaveBeenCalled();
   });
 });
