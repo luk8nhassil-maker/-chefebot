@@ -29,13 +29,17 @@ export async function projetarScoreRankingComBonus(
   clienteId: string,
   scoreBase: number,
   primeiroAtingidoEm: number,
+  opcoes?: { lock: { chave: string; token: string }; validarBonus?: (bonus: number) => void },
 ): Promise<void> {
   if (!tenantId || !temporadaId || !clienteId) return;
   try {
     const bonus = await obterBonusCompeticaoDaTemporada(tenantId, temporadaId, clienteId);
+    opcoes?.validarBonus?.(bonus);
     const base = Number.isFinite(scoreBase) && scoreBase >= 0 ? scoreBase : 0;
-    await atualizarScoreRanking(tenantId, temporadaId, clienteId, base + bonus, primeiroAtingidoEm);
+    if (opcoes) await atualizarScoreRanking(tenantId, temporadaId, clienteId, base + bonus, primeiroAtingidoEm, opcoes.lock);
+    else await atualizarScoreRanking(tenantId, temporadaId, clienteId, base + bonus, primeiroAtingidoEm);
   } catch (erro) {
+    if (opcoes) throw erro;
     console.warn("[ChefeBot] Não foi possível projetar o score de competição da temporada", erro);
   }
 }

@@ -1,6 +1,9 @@
 import { vi, describe, test, expect, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
+const premio = vi.hoisted(() => ({ sync: vi.fn() }));
+vi.mock("@/lib/ranking3/pedido", () => ({ sincronizarPremioDoPedido: premio.sync }));
+
 const redisStore = new Map<string, unknown>();
 
 function defaultGetImpl(key: string) {
@@ -247,5 +250,20 @@ describe("PATCH /api/orders — reversao de resgate de pontos ao cancelar (Etapa
 
     const recompensas = await obterRecompensasPontos(clienteId);
     expect(recompensas.find((r) => r.recompensaId === "rcp_seed_1")!.status).toBe("disponivel");
+  });
+});
+
+
+describe("PATCH /api/orders — confirmação de pedido com presente do Ranking", () => {
+  test("não devolve falsa falha de aprovação quando apenas a sincronização do presente falha", async () => {
+    premio.sync.mockRejectedValueOnce(new Error("falha simulada"));
+    seedPedidoComResgate({ status: "novo", premioRankingId: "premio-de-teste", resgateId: undefined,
+      tipoEntrega: "retirada", pagamento: "Prêmio (sem cobrança)" });
+    const res = await PATCH(patchRequest({ id: "ped_resgate_1", status: "em_preparo" }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "em_preparo",
+      avisoOperacional: expect.stringContaining("status do presente ainda está sendo sincronizado") });
+    expect(premio.sync).toHaveBeenCalled();
+    expect((redisStore.get("pedidos") as {status:string}[])[0].status).toBe("em_preparo");
   });
 });

@@ -901,10 +901,12 @@ async function processarPedidoApp(
     // uma sessão de painel. É a MESMA máquina já auditada (claim atômico,
     // attempt com snapshot financeiro, resultado durável, conflito de
     // fingerprint, distinção ausente/incerto) — só o gatilho é diferente.
-    // Para o cardápio público nada muda: sem sessão, o comportamento continua
-    // exatamente o de antes, governado só pela flag.
+    // O checkout web atualizado sinaliza o novo contrato com ID próprio.
+    // Clientes antigos mantêm o comportamento anterior, exceto se a flag estiver ativa.
     const survivalAtivo = survivalModeEnabled();
-    const idempotenciaAtiva = survivalAtivo || sessaoAdmin !== null || Boolean(premioRankingId);
+    const checkoutWebComId = typeof body.clientRequestId === "string" &&
+      /^web-checkout-[a-f0-9]{32}$/.test(body.clientRequestId);
+    const idempotenciaAtiva = survivalAtivo || sessaoAdmin !== null || Boolean(premioRankingId) || checkoutWebComId;
     clientRequestId = idempotenciaAtiva ? sanitizeClientRequestId(body.clientRequestId) : null;
 
     // Numa sessão administrativa, o clientRequestId é OBRIGATÓRIO — nunca

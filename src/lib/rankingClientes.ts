@@ -55,16 +55,45 @@ async function ordenarMembros(tenantId: string, temporadaId: string, membros: st
   });
 }
 
+export async function listarMembrosProjecaoRanking(tenantId: string, temporadaId: string): Promise<string[]> {
+  return zredis.zrange(chaveRanking(tenantId, temporadaId), 0, -1);
+}
+
+export async function obterScoreProjecaoRanking(tenantId: string, temporadaId: string, clienteId: string): Promise<number | null> {
+  return zredis.zscore(chaveRanking(tenantId, temporadaId), clienteId);
+}
+
+const ATUALIZAR_SCORE_COM_LOCK = `
+if redis.call("GET", KEYS[3]) ~= ARGV[4] then return 0 end
+local anterior = redis.call("ZSCORE", KEYS[1], ARGV[1])
+local ordem = redis.call("ZSCORE", KEYS[2], ARGV[1])
+if anterior and tonumber(anterior) > tonumber(ARGV[2]) then return -1 end
+redis.call("ZADD", KEYS[1], ARGV[2], ARGV[1])
+if not anterior or tonumber(anterior) ~= tonumber(ARGV[2]) or not ordem then
+  redis.call("ZADD", KEYS[2], ARGV[3], ARGV[1])
+end
+return 1
+`;
+
 export async function atualizarScoreRanking(
   tenantId: string,
   temporadaId: string,
   clienteId: string,
   score: number,
   primeiroAtingidoEm: number = Date.now(),
+  lock?: { chave: string; token: string },
 ): Promise<void> {
   if (!tenantId || !temporadaId || !clienteId) return;
   const s = Number.isFinite(score) && score >= 0 ? Math.round(score) : 0;
   const rankingKey = chaveRanking(tenantId, temporadaId);
+  if (lock) {
+    const escrito = await redis.eval(ATUALIZAR_SCORE_COM_LOCK, [rankingKey, chaveOrdem(tenantId, temporadaId), lock.chave], [
+      clienteId, String(s), String(Number.isFinite(primeiroAtingidoEm) ? primeiroAtingidoEm : Date.now()), lock.token,
+    ]);
+    if (escrito === -1) throw new Error("ranking_recalculo_reducao_bloqueada");
+    if (escrito !== 1) throw new Error("ranking_recalculo_lock_perdido");
+    return;
+  }
   const anterior = await zredis.zscore(rankingKey, clienteId);
   await zredis.zadd(rankingKey, { score: s, member: clienteId });
   // Reconstruções repetidas preservam a ordem original do desempate.

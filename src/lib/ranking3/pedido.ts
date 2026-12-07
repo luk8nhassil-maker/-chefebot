@@ -20,15 +20,21 @@ export async function sincronizarPremioDoPedido(pedido: { id: string; premioRank
 export async function recuperarVinculosRanking3() {
   const store = ranking3();
   const ids = await redis.smembers<string[]>(store.chave("vinculos"));
-  if (!ids.length) return { reconciliados: 0, semPedido: 0 };
+  if (!ids.length) return { reconciliados: 0, semPedido: 0, comFalha: 0 };
   const pedidos = await redis.get<Parameters<typeof sincronizarPremioDoPedido>[0][]>("pedidos") ?? [];
-  let reconciliados = 0, semPedido = 0;
+  let reconciliados = 0, semPedido = 0, comFalha = 0;
   for (const id of ids) {
-    const premio = await store.premio(id);
-    const pedido = pedidos.find((p) => p.id === premio?.pedidoId && p.premioRankingId === id);
-    if (!pedido) { semPedido++; continue; } // Não liberar reserva/Pix ambíguo por ausência.
-    await sincronizarPremioDoPedido(pedido);
-    reconciliados++;
+    try {
+      const premio = await store.premio(id);
+      const pedido = pedidos.find((p) => p.id === premio?.pedidoId && p.premioRankingId === id);
+      if (!pedido) { semPedido++; continue; } // Não liberar reserva/Pix ambíguo por ausência.
+      await sincronizarPremioDoPedido(pedido);
+      reconciliados++;
+    } catch {
+      // Uma inconsistência não deve bloquear os demais presentes. Preserve o vínculo
+      // problemático para revisão e informe falha parcial ao monitoramento.
+      comFalha++;
+    }
   }
-  return { reconciliados, semPedido };
+  return { reconciliados, semPedido, comFalha };
 }
