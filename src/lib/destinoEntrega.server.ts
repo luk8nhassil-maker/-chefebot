@@ -1,0 +1,61 @@
+import { createHash } from "node:crypto";
+import { redis } from "@/lib/redis";
+import { pontoNoRecorte, type PontoEntrega } from "@/lib/trajetoEntrega";
+
+export type PedidoDestinoFonte = {
+  id: string;
+  status?: string;
+  tipoEntrega?: string;
+  endereco?: string;
+  enderecoNumero?: string;
+  bairro?: string;
+  referencia?: string;
+  clienteId?: string;
+  telefone?: string;
+  revision?: number;
+  isArchived?: boolean;
+  editStatus?: string;
+  editExpiresAt?: string;
+};
+
+const KEY = (id: string) => `destino-gps:pedido:${id}`;
+type DestinoGuardado = PontoEntrega & { vinculo: string };
+
+export function elegivelParaDestino(pedido: PedidoDestinoFonte): boolean {
+  return pedido.tipoEntrega === "delivery" && !pedido.isArchived &&
+    !!pedido.endereco?.trim() && pedido.endereco !== "Retirada na loja" &&
+    pedido.endereco !== "Consumo no local";
+}
+
+export function aceitaConfirmarDestino(pedido: PedidoDestinoFonte, agora = Date.now()): boolean {
+  return elegivelParaDestino(pedido) && (pedido.status === "novo" || pedido.status === "em_preparo") &&
+    !(pedido.editStatus === "editing" && Date.parse(pedido.editExpiresAt ?? "") > agora);
+}
+
+function marcaEndereco(pedido: PedidoDestinoFonte): string {
+  return createHash("sha256").update(JSON.stringify([
+    pedido.id, pedido.clienteId ?? null, pedido.telefone ?? null,
+    pedido.endereco ?? null, pedido.enderecoNumero ?? null, pedido.bairro ?? null,
+    pedido.referencia ?? null, pedido.revision ?? 1,
+  ])).digest("hex");
+}
+
+export function lerPontoConfirmado(body: unknown): PontoEntrega | null {
+  if (!body || typeof body !== "object") return null;
+  const { lat, lng, precisao, confirmado } = body as Record<string, unknown>;
+  if (confirmado !== true || typeof lat !== "number" || typeof lng !== "number" ||
+      typeof precisao !== "number" || !Number.isFinite(precisao) || precisao <= 0 || precisao > 45) return null;
+  const ponto = { lat, lng };
+  return pontoNoRecorte(ponto) ? ponto : null;
+}
+
+export async function gravarDestinoConfirmado(pedido: PedidoDestinoFonte, ponto: PontoEntrega): Promise<void> {
+  await redis.set(KEY(pedido.id), { lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido) }, { ex: 21600 });
+}
+
+export async function lerDestinoConfirmado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
+  if (!elegivelParaDestino(pedido) || !["novo", "em_preparo", "saiu_entrega"].includes(pedido.status ?? "")) return null;
+  const salvo = await redis.get<DestinoGuardado>(KEY(pedido.id));
+  if (!salvo || salvo.vinculo !== marcaEndereco(pedido) || !pontoNoRecorte(salvo)) return null;
+  return { lat: salvo.lat, lng: salvo.lng };
+}

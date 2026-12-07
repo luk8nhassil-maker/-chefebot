@@ -8,6 +8,7 @@ import '../../cardapio/navegacaoAprovada.css'
 import type { LocalizacaoPublica } from '@/types/entregador'
 import { fetchCliente } from '@/lib/clienteSessaoFront'
 import ClientBottomNav from '@/components/ClientBottomNav'
+import ConfirmarDestinoEntrega from '@/components/ConfirmarDestinoEntrega'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
 import { installBehaviorPageExitTracking, trackBehavior } from '@/lib/behaviorClient'
@@ -284,6 +285,9 @@ export default function RastrearPage({ params }: PageProps) {
             })}
           </div>
         )}
+
+        {!carregando && pedidoId && isDelivery && (pedidoStatus?.status === 'novo' || pedidoStatus?.status === 'em_preparo') &&
+          <ConfirmarDestinoEntrega key={pedidoId} pedidoId={pedidoId} token={statusToken} />}
 
         {/* Itens do pedido */}
         {!carregando && pedidoStatus && (

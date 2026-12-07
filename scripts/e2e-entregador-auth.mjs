@@ -257,7 +257,7 @@ async function seedPedidosBase() {
 }
 
 // ---------------------------------------------------------------------------
-// Harness dos 22 cenários
+// Harness dos 23 cenários
 // ---------------------------------------------------------------------------
 
 const resultados = [];
@@ -550,6 +550,40 @@ async function executarCenarios() {
     const mapaAntigo = await req(`/api/localizacao?pedidoId=${PEDIDO_A}`, { headers: { "X-Chefe-Pedido": "token-local-e2e-" + PEDIDO_A } });
     assert(mapaAntigo.status === 404, "GPS do entregador anterior permaneceu após reatribuição");
   });
+
+  await cenario(23, "Pino confirmado acompanha só a entrega certa sem trocar endereço nem preço", async () => {
+    const id = PEDIDO_PRESERVADO;
+    const atuais = await redis.get("pedidos");
+    await redis.set("pedidos", atuais.map(p => p.id === id ? { ...p, status: "novo", bairro: "Centro" } : p));
+    const antes = (await redis.get("pedidos")).find(p => p.id === id);
+    const destinoApi = `/api/destino-entrega?pedidoId=${id}`;
+    const cabecalho = { "X-Chefe-Pedido": "token-local-e2e-" + id, Origin: BASE_URL };
+    const dado = { lat: -4.211, lng: -44.450, precisao: 10, confirmado: true };
+    const semConfirmar = await req(destinoApi, { method: "POST", headers: cabecalho, body: { ...dado, confirmado: false } });
+    assert(semConfirmar.status === 422, "aceitou ponto sem confirmação");
+    const bairroErrado = await req(destinoApi, { method: "POST", headers: cabecalho, body: { ...dado, lat: -4.22 } });
+    assert(bairroErrado.status === 422, "aceitou o ponto em outro bairro");
+    const gravado = await req(destinoApi, { method: "POST", headers: cabecalho, body: dado });
+    assert(gravado.status === 200 && gravado.json?.confirmado && !("lat" in gravado.json), `não gravou o ponto (${gravado.status})`);
+    const depois = (await redis.get("pedidos")).find(p => p.id === id);
+    assert(JSON.stringify(antes) === JSON.stringify(depois), "a confirmação mudou o próprio pedido");
+
+    const cookieAdmin = await loginAdmin();
+    const saida = await req("/api/orders", { method: "PATCH", cookie: cookieAdmin, body: { id, status: "saiu_entrega", silent: true } });
+    assert(saida.status === 200, "pedido de teste não foi para a fila");
+    const inicio = await req("/api/entregador-pedidos", { method: "POST", cookie: state.cookieSessaoB, body: { pedidoId: id, acao: "iniciar" } });
+    assert(inicio.status === 200 && inicio.json?.destino?.lat === dado.lat, "motoboy correto não recebeu o destino");
+    const posicao = await req("/api/localizacao", { method: "POST", cookie: state.cookieSessaoB, body: { pedidoId: id, sessaoGpsId: inicio.json.sessaoGpsId, lat: -4.212, lng: -44.450 } });
+    assert(posicao.status === 200 && !posicao.json?.destino, "posição deveria funcionar sem reenviar o destino");
+    const caminho = `/api/localizacao?pedidoId=${id}`;
+    const cliente = await req(caminho, { headers: cabecalho });
+    assert(cliente.status === 200 && cliente.json?.destino?.lat === dado.lat, "cliente autorizado não recebeu seu mapa");
+    const outro = await req(caminho, { headers: { "X-Chefe-Pedido": "token-local-e2e-" + PEDIDO_A } });
+    assert(outro.status === 404, "cliente de outro pedido viu GPS");
+    const fim = await req("/api/entregador-pedidos", { method: "POST", cookie: state.cookieSessaoB, body: { pedidoId: id, acao: "entregar" } });
+    assert(fim.status === 200, "entrega de teste não encerrou");
+    assert((await req(caminho, { headers: cabecalho })).status === 404, "destino ficou visível após concluir");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -574,8 +608,8 @@ try {
     console.log("Cenários com falha:");
     for (const f of falhas) console.log(`  ${f.numero}. ${f.descricao} — ${f.detalhe}`);
   }
-  if (total !== 22) {
-    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 22.`);
+  if (total !== 23) {
+    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 23.`);
     process.exitCode = 1;
   }
   if (falhas.length > 0 || !limpezaOk || falhaFatal) {

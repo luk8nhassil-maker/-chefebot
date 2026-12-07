@@ -1,81 +1,99 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import type { Map, Marker } from 'leaflet'
+import { useEffect, useRef, useState } from 'react'
+import 'leaflet/dist/leaflet.css'
+import type { CircleMarker, Map, Marker, Polyline } from 'leaflet'
 import type { LocalizacaoPublica } from '@/types/entregador'
+import { metrosEntrePontos, obterCalculadorDeRota, type PontoEntrega } from '@/lib/trajetoEntrega'
 
 interface Props {
   localizacao: LocalizacaoPublica
+  modo?: 'entrega' | 'pino'
+  onMapaVisivel?: () => void
 }
 
-export default function MapaEntregador({ localizacao }: Props) {
-  const mapRef = useRef<Map | null>(null)
-  const markerRef = useRef<Marker | null>(null)
+export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVisivel }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const renderizar = useRef<((p: LocalizacaoPublica) => void) | null>(null)
+  const ultimo = useRef(localizacao)
+  const [descricao, setDescricao] = useState('')
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return
+    ultimo.current = localizacao
+    renderizar.current?.(localizacao)
+  }, [localizacao])
 
-    // O carregamento pode terminar depois de a rota deixar de estar visível.
-    let ativo = true
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    let ativo = true, mapa: Map | undefined, marker: Marker | undefined, destinoMarker: CircleMarker | undefined, linha: Polyline | undefined
+    let consulta = 0, calculado: { origem: PontoEntrega; destino: PontoEntrega; em: number } | undefined
+
     import('leaflet').then(L => {
-      if (!ativo || !containerRef.current || mapRef.current) return
-      // Fix default icon paths
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      delete (L.Icon.Default.prototype as any)._getIconUrl
-      L.Icon.Default.mergeOptions({
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-      })
-
-      const map = L.map(containerRef.current!).setView(
-        [localizacao.lat, localizacao.lng],
-        16
-      )
-
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '© OpenStreetMap contributors',
-      }).addTo(map)
-
-      const motoIcon = L.divIcon({
-        html: '<div style="font-size:28px;line-height:1;">🛵</div>',
+      if (!ativo) return
+      const inicial = ultimo.current
+      mapa = L.map(container).setView([inicial.lat, inicial.lng], modo === 'pino' ? 17 : 16)
+      const opcoesMapa = {
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+        maxZoom: 19,
+        // O servidor comunitário identifica o site pela origem, sem caminho,
+        // query de pedido ou token. O cache padrão do navegador permanece.
+        referrerPolicy: 'strict-origin' as const,
+      }
+      const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', opcoesMapa)
+      if (modo === 'pino' && onMapaVisivel) ruas.once('tileload', () => { if (ativo) onMapaVisivel() })
+      ruas.addTo(mapa)
+      const icone = L.divIcon({
+        html: modo === 'pino' ? '<div style="font-size:27px;line-height:1;">📍</div>' : '<div style="font-size:27px;line-height:1;">🛵</div>',
         className: '',
         iconSize: [32, 32],
-        iconAnchor: [16, 16],
+        iconAnchor: modo === 'pino' ? [16, 28] : [16, 16],
       })
+      marker = L.marker([inicial.lat, inicial.lng], { icon: icone }).addTo(mapa)
 
-      const marker = L.marker([localizacao.lat, localizacao.lng], { icon: motoIcon }).addTo(map)
-
-      mapRef.current = map
-      markerRef.current = marker
-    })
+      renderizar.current = p => {
+        if (!ativo || !mapa) return
+        marker?.setLatLng([p.lat, p.lng])
+        const d = p.destino
+        if (modo === 'pino' || !d) {
+          consulta++
+          calculado = undefined
+          linha?.remove(); linha = undefined
+          destinoMarker?.remove(); destinoMarker = undefined
+          if (modo === 'entrega') { mapa.panTo([p.lat,p.lng]); setDescricao('') }
+          return
+        }
+        if (!destinoMarker) destinoMarker = L.circleMarker([d.lat,d.lng], { color: '#192330', fillColor: '#ffcf33', fillOpacity: 1, radius: 7 }).addTo(mapa)
+        else destinoMarker.setLatLng([d.lat,d.lng])
+        const mudouDestino = !calculado || d.lat !== calculado.destino.lat || d.lng !== calculado.destino.lng
+        if (!mudouDestino && calculado && (p.timestamp - calculado.em < 8000 || metrosEntrePontos(p, calculado.origem) < 20)) return
+        if (mudouDestino) { linha?.remove(); linha = undefined; }
+        if (mudouDestino || !mapa.getBounds().pad(-0.12).contains([p.lat,p.lng])) mapa.fitBounds([[p.lat,p.lng],[d.lat,d.lng]], { padding: [28,28], maxZoom: 17 });
+        calculado = { origem: p, destino: d, em: p.timestamp }
+        const seq = ++consulta
+        obterCalculadorDeRota().then(resolver => {
+          if (!ativo || seq !== consulta || !mapa) return
+          const trajeto = resolver(p, d)
+          linha?.remove(); linha = undefined
+          if (!trajeto) { setDescricao('Sem trajeto mapeado neste trecho.'); return }
+          linha = L.polyline(trajeto.shape.map(([lng,lat]) => [lat,lng]), { color: '#236be8', weight: 5, opacity: .9 }).addTo(mapa)
+          setDescricao(`Trajeto pelo mapa · ${trajeto.km.toLocaleString('pt-BR')} km`)
+        }).catch(() => { if (ativo && seq === consulta) { linha?.remove(); linha = undefined; setDescricao('Trajeto indisponível.'); calculado = undefined; } })
+      }
+      renderizar.current(ultimo.current)
+    }).catch(() => { if (ativo) setDescricao('Mapa indisponível. Use o endereço digitado.'); })
 
     return () => {
       ativo = false
-      if (mapRef.current) {
-        mapRef.current.remove()
-        mapRef.current = null
-        markerRef.current = null
-      }
+      renderizar.current = null
+      mapa?.remove()
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!mapRef.current || !markerRef.current) return
-    const latlng: [number, number] = [localizacao.lat, localizacao.lng]
-    markerRef.current.setLatLng(latlng)
-    mapRef.current.panTo(latlng)
-  }, [localizacao.lat, localizacao.lng])
+  }, [modo, onMapaVisivel])
 
   return (
     <>
-      <link
-        rel="stylesheet"
-        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        crossOrigin=""
-      />
-      <div ref={containerRef} style={{ height: '50vh', width: '100%' }} />
+      <div ref={containerRef} aria-label={modo === 'pino' ? 'Prévia do ponto de entrega' : 'Mapa da entrega'} style={{ height: modo === 'pino' ? '210px' : '45vh', width: '100%', borderRadius: modo === 'pino' ? 12 : 0 }} />
+      {descricao && <p role="status" style={{ margin: '6px 12px 12px', color: 'var(--foreground-secondary)', fontSize: 12 }}>{descricao}</p>}
     </>
   )
 }

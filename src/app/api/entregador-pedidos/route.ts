@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
+import { lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
 import { chaveRotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
 import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
@@ -10,7 +11,7 @@ import type { ItemApp } from "@/lib/pedidoAppItens";
 import type { ItemElegibilidadeJornada } from "@/lib/jornadaChef";
 import type { PedidoSnapshotOficial } from "@/lib/pedidoSnapshot";
 
-type PedidoMain = {
+type PedidoMain = PedidoDestinoFonte & {
   id: string;
   status: string;
   telefone?: string;
@@ -180,7 +181,9 @@ export async function POST(req: NextRequest) {
       // A amostra anterior fica inválida até chegar a primeira nova posição.
       const sessaoGpsId = randomUUID();
       await redis.set(chaveRotaGpsAtiva(auth.entregador.id), { pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId }, { ex: 21600 });
-      return NextResponse.json({ ok: true, pedido: iniciada, sessaoGpsId }, { headers: { "Cache-Control": "no-store" } });
+      // Pino opcional somente no início/retomada, não um GET para cada ping.
+      const destino = await lerDestinoConfirmado(pedidoMain).catch(() => null);
+      return NextResponse.json({ ok: true, pedido: iniciada, sessaoGpsId, ...(destino ? { destino } : {}) }, { headers: { "Cache-Control": "no-store" } });
     }
 
     // acao === "entregar": toda a validação de estado e a escrita
