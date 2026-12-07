@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState, useSyncExternalStore } from "react"
+import "./limpezaOperacionalPainel.css"
 import {
   listarPendencias,
   acaoPrincipal,
@@ -27,7 +28,7 @@ export function limpezaOperacionalAtiva(): boolean {
   return true
 }
 
-export type ResolverPendencia = (pendencia: Pendencia, opcao: OpcaoResolucao) => Promise<void>
+export type ResolverPendencia = (pendencia: Pendencia, opcao: OpcaoResolucao) => Promise<void | false>
 
 type Props = {
   pedidos: readonly PedidoLimpeza[]
@@ -78,14 +79,14 @@ function instrucaoCurta(p: Pendencia): string {
 }
 
 function resultadoPrincipal(p: Pendencia): string {
-  if (p.motivo === "pagamento_pix_pendente") return "→ Se pago, sai da pendência; se não, continua aguardando."
-  if (p.status === "novo") return "→ Vai para Fazendo e passa ao próximo."
+  if (p.motivo === "pagamento_pix_pendente") return "Se confirmado, o Pix sai da fila. Se não, continua pendente."
+  if (p.status === "novo") return "Move o pedido para Fazendo."
   if (p.status === "em_preparo") {
-    if (p.modalidade === "retirada") return "→ Vai para Pronto para retirada e passa ao próximo."
-    if (p.modalidade === "dine_in") return "→ Vai para Pronto para servir e passa ao próximo."
-    return "→ Vai para Na rua e passa ao próximo."
+    if (p.modalidade === "retirada") return "Move o pedido para Pronto para retirada."
+    if (p.modalidade === "dine_in") return "Move o pedido para Pronto para servir."
+    return "Move o pedido para Na rua."
   }
-  return "→ Finaliza o pedido e passa ao próximo."
+  return "Finaliza este pedido."
 }
 
 function resultadoSecundario(p: Pendencia): string {
@@ -94,7 +95,7 @@ function resultadoSecundario(p: Pendencia): string {
     : p.status === "em_preparo"
       ? LIMIAR_REAVISO_PREPARO_MIN
       : LIMIAR_REAVISO_ENTREGA_MIN
-  return `→ Este pedido sai da vez e volta em ${minutos} min.`
+  return `O alerta volta em ${minutos} min.`
 }
 
 export default function LimpezaOperacionalGate({ pedidos, onResolver, ativo = true }: Props) {
@@ -136,10 +137,9 @@ export default function LimpezaOperacionalGate({ pedidos, onResolver, ativo = tr
     setOcupado(qual)
     setErro(null)
     try {
-      await onResolver(atual, opcao)
-      suprimirAteAtualizar()
+      if (await onResolver(atual, opcao) !== false) suprimirAteAtualizar()
     } catch {
-      setErro("Não consegui registrar. Tente novamente.")
+      setErro(opcao.acao === "verificou_pagamento" ? "Não consegui verificar o Pix agora. Tente novamente." : "Não consegui registrar. Tente novamente.")
     } finally {
       setOcupado(null)
     }
@@ -199,96 +199,98 @@ export default function LimpezaOperacionalGate({ pedidos, onResolver, ativo = tr
   const numero = atual.numero != null ? `#${atual.numero}` : atual.pedidoId
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="limpeza-titulo" aria-describedby="limpeza-descricao" style={{ position:"fixed", inset:0, zIndex:3000, background:"rgba(var(--overlay-rgb), 0.78)", backdropFilter:"blur(8px)", display:"flex", alignItems:"center", justifyContent:"center", padding:16, fontFamily:"'Archivo', sans-serif" }}>
-      <div style={{ width:"100%", maxWidth:500, maxHeight:"94dvh", overflowY:"auto", background:"var(--surface)", border:"1px solid var(--surface-secondary)", borderRadius:22, padding:20, boxSizing:"border-box", boxShadow:"0 28px 90px rgba(0,0,0,.45)" }}>
-        <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12 }}>
-          <p style={{ fontSize:11, fontWeight:900, letterSpacing:".7px", textTransform:"uppercase", color:"var(--attention-text)", margin:0 }}>⚠ Organização obrigatória</p>
-          <p style={{ fontSize:11, fontWeight:800, color:"var(--foreground-muted)", margin:0 }}>{`1 de ${total}`}</p>
+    <div className="op-pendencia" role="dialog" aria-modal="true" aria-labelledby="limpeza-titulo" aria-describedby="limpeza-pedido limpeza-descricao">
+      <div className="op-pendencia__painel">
+        <header className="op-pendencia__cabecalho">
+          <div className="op-pendencia__fila">
+            <p className="op-pendencia__rotulo">Pendência operacional</p>
+            <p className="op-pendencia__contador">{`1 de ${total}`}</p>
+          </div>
+          <h2 id="limpeza-titulo">
+            {problemaAberto ? (ehRetirada ? "Avisar cliente" : "Resolver entrega") : atual.titulo}
+          </h2>
+        </header>
+        <div id="limpeza-pedido" className="op-pendencia__pedido">
+          <p className="op-pendencia__identificacao"><strong>Pedido {numero}</strong>{atual.cliente && <>{" "}<span>{atual.cliente}</span></>}</p>
+          <span className="op-pendencia__tempo">Há {atual.idadeMinutos} min</span>
         </div>
-
-        <h2 id="limpeza-titulo" style={{ fontSize:21, lineHeight:1.2, fontWeight:900, color:"var(--foreground)", margin:"10px 0 0" }}>
-          {problemaAberto ? (ehRetirada ? "Avisar cliente" : "Resolver entrega") : atual.titulo}
-        </h2>
-        <p style={{ fontSize:13, fontWeight:800, color:"var(--foreground-secondary)", margin:"7px 0 0" }}>Pedido {numero}{atual.cliente ? ` · ${atual.cliente}` : ""} · há {atual.idadeMinutos} min</p>
-        <p id="limpeza-descricao" style={{ fontSize:13.5, fontWeight:600, color:"var(--foreground-secondary)", lineHeight:1.45, margin:"10px 0 0" }}>
+        <p id="limpeza-descricao" className="op-pendencia__descricao">
           {problemaAberto ? (ehRetirada ? "Avise o cliente e acompanhe." : "Escolha o problema e registre.") : instrucaoCurta(atual)}
         </p>
 
-        {erro && <p role="status" aria-live="polite" style={{ fontSize:12.5, fontWeight:800, color:"var(--danger)", margin:"12px 0 0", lineHeight:1.45 }}>{erro}</p>}
+        {erro && <p role="status" aria-live="polite" className="op-pendencia__erro">{erro}</p>}
 
         {problemaAberto && atual.motivo === "entrega_longa" ? (
-          <div style={{ display:"flex", flexDirection:"column", gap:10, marginTop:16 }}>
-            <button type="button" disabled={!!ocupado} onClick={() => { setProblemaParaId(null); setMotivoProblema(null); setErro(null) }} style={{ alignSelf:"flex-start", border:0, background:"transparent", color:"var(--foreground-secondary)", fontWeight:800 }}>← Voltar</button>
+          <div className="op-pendencia__acoes">
+            <button type="button" disabled={!!ocupado} onClick={() => { setProblemaParaId(null); setMotivoProblema(null); setErro(null) }} className="op-pendencia__botao op-pendencia__botao--voltar">← Voltar</button>
             {ehRetirada ? (
               <>
                 <strong>Cliente ainda não retirou</strong>
-                <p style={{ margin:0, fontSize:12, color:"var(--foreground-muted)" }}>Depois: revisar em {LIMIAR_REAVISO_ENTREGA_MIN} min.</p>
-                {mensagemPrevista && <div style={{ border:"1px solid var(--surface-secondary)", borderRadius:12, padding:11, fontSize:12, lineHeight:1.45 }}>{mensagemPrevista}</div>}
-                {!contatoJaEnviado && telefoneValido && <button disabled={!!ocupado} onClick={enviarLembreteRetirada} style={estiloPrincipal}>AVISAR CLIENTE</button>}
-                {(contatoJaEnviado || !telefoneValido || !!erro) && <button disabled={!!ocupado} onClick={registrarSemContato} style={estiloSecundario}>{contatoJaEnviado ? "AINDA SEM RESPOSTA · REVER EM 5 MIN" : "REGISTRAR · REVER EM 5 MIN"}</button>}
+                <p className="op-pendencia__descricao">Depois: revisar em {LIMIAR_REAVISO_ENTREGA_MIN} min.</p>
+                {mensagemPrevista && <div className="op-pendencia__mensagem">{mensagemPrevista}</div>}
+                {!contatoJaEnviado && telefoneValido && <button disabled={!!ocupado} onClick={enviarLembreteRetirada} type="button" className="op-pendencia__botao op-pendencia__botao--principal">AVISAR CLIENTE</button>}
+                {(contatoJaEnviado || !telefoneValido || !!erro) && <button disabled={!!ocupado} onClick={registrarSemContato} type="button" className="op-pendencia__botao op-pendencia__botao--secundario">{contatoJaEnviado ? "AINDA SEM RESPOSTA · REVER EM 5 MIN" : "REGISTRAR · REVER EM 5 MIN"}</button>}
               </>
             ) : (
               <>
                 <strong>O que aconteceu?</strong>
-                <div style={{ display:"grid", gridTemplateColumns:"repeat(2,minmax(0,1fr))", gap:7 }}>
-                  {MOTIVOS_PROBLEMA_ENTREGA.map((motivo) => <button key={motivo} disabled={!!ocupado} onClick={() => { setMotivoProblema(motivo); setErro(null) }} style={{ border: motivoProblema === motivo ? "2px solid var(--primary)" : "1px solid var(--surface-secondary)", background:"var(--background)", color:"var(--foreground-secondary)", borderRadius:10, padding:10, textAlign:"left", fontWeight:800 }}>{ROTULOS_PROBLEMA_ENTREGA[motivo]}</button>)}
+                <div className="op-pendencia__motivos">
+                  {MOTIVOS_PROBLEMA_ENTREGA.map((motivo) => <button key={motivo} disabled={!!ocupado} onClick={() => { setMotivoProblema(motivo); setErro(null) }} className="op-pendencia__botao op-pendencia__botao--motivo" aria-pressed={motivoProblema === motivo}>{ROTULOS_PROBLEMA_ENTREGA[motivo]}</button>)}
                 </div>
-                {motivoProblema && <div style={{ border:"1px solid var(--surface-secondary)", borderRadius:12, padding:11, fontSize:12, lineHeight:1.45 }}>{mensagemPrevista}</div>}
-                {motivoProblema && telefoneValido && !contatoJaEnviado && <button disabled={!!ocupado} onClick={enviarProblema} style={estiloPrincipal}>ENVIAR AO CLIENTE</button>}
-                {motivoProblema && (!telefoneValido || !!erro || contatoJaEnviado) && <button disabled={!!ocupado} onClick={registrarSemContato} style={estiloSecundario}>REGISTRAR · REVER EM 5 MIN</button>}
+                {motivoProblema && <div className="op-pendencia__mensagem">{mensagemPrevista}</div>}
+                {motivoProblema && telefoneValido && !contatoJaEnviado && <button disabled={!!ocupado} onClick={enviarProblema} type="button" className="op-pendencia__botao op-pendencia__botao--principal">ENVIAR AO CLIENTE</button>}
+                {motivoProblema && (!telefoneValido || !!erro || contatoJaEnviado) && <button disabled={!!ocupado} onClick={registrarSemContato} type="button" className="op-pendencia__botao op-pendencia__botao--secundario">REGISTRAR · REVER EM 5 MIN</button>}
               </>
             )}
-            {telefoneValido && (contatoJaEnviado || !!erro) && <div style={{ display:"flex", gap:8 }}><a href={`https://wa.me/${telefoneWhatsApp}`} target="_blank" rel="noreferrer">WhatsApp</a><a href={`tel:+${telefoneWhatsApp}`}>Ligar</a></div>}
+            {telefoneValido && (contatoJaEnviado || !!erro) && <div className="op-pendencia__contato"><a href={`https://wa.me/${telefoneWhatsApp}`} target="_blank" rel="noreferrer">WhatsApp</a><a href={`tel:+${telefoneWhatsApp}`}>Ligar</a></div>}
           </div>
         ) : atual.motivo === "pagamento_pix_pendente" ? (
-          <div style={{ display:"flex", flexDirection:"column", gap:10, marginTop:16 }}>
-            <div style={estiloBlocoAcao}>
-              <button autoFocus disabled={!!ocupado} onClick={() => resolver(principal, "principal")} style={estiloPrincipal}>{ocupado === "principal" ? "CONFERINDO…" : "VERIFICAR PIX AGORA"}</button>
-              <small style={estiloResultado}>{resultadoPrincipal(atual)}</small>
+          <div className="op-pendencia__acoes">
+            <div className="op-pendencia__bloco op-pendencia__bloco--principal">
+              <button autoFocus aria-describedby="limpeza-efeito-principal" disabled={!!ocupado} onClick={() => resolver(principal, "principal")} type="button" className="op-pendencia__botao op-pendencia__botao--principal">{ocupado === "principal" ? "CONFERINDO…" : "VERIFICAR PIX AGORA"}</button>
+              <small id="limpeza-efeito-principal" className="op-pendencia__efeito">{resultadoPrincipal(atual)}</small>
             </div>
-            <div style={estiloBlocoAcao}>
-              <button disabled={!!ocupado} onClick={cancelarPix} style={estiloPerigo}>Cancelar por Pix não pago</button>
-              <small style={estiloResultado}>→ Cancela o pedido e passa ao próximo.</small>
+            <div className="op-pendencia__cancelar">
+              <button disabled={!!ocupado} onClick={cancelarPix} type="button" className="op-pendencia__botao op-pendencia__botao--perigo">Cancelar por Pix não pago</button>
             </div>
           </div>
         ) : (
-          <div style={{ display:"flex", flexDirection:"column", gap:10, marginTop:16 }}>
-            <div style={estiloBlocoAcao}>
-              <button autoFocus disabled={!!ocupado} onClick={() => resolver(principal, "principal")} style={estiloPrincipal}>{ocupado === "principal" ? "REGISTRANDO…" : principal.label}</button>
-              <small style={estiloResultado}>{resultadoPrincipal(atual)}</small>
+          <div className="op-pendencia__acoes">
+            <div className="op-pendencia__bloco op-pendencia__bloco--principal">
+              <button autoFocus aria-describedby="limpeza-efeito-principal" disabled={!!ocupado} onClick={() => resolver(principal, "principal")} type="button" className="op-pendencia__botao op-pendencia__botao--principal">{ocupado === "principal" ? "REGISTRANDO…" : principal.label}</button>
+              <small id="limpeza-efeito-principal" className="op-pendencia__efeito">{resultadoPrincipal(atual)}</small>
             </div>
 
             {secundaria && atual.motivo === "entrega_longa" ? (
-              <div style={estiloBlocoAcao}>
-                <button disabled={!!ocupado} onClick={() => adiarRota(ehRetirada ? "ainda_aguardando_retirada" : ehLocal ? "ainda_aguardando_servir" : "ainda_na_rua")} style={estiloSecundario}>{ocupado === "entrega" ? "REGISTRANDO…" : secundaria.label}</button>
-                <small style={estiloResultado}>{resultadoSecundario(atual)}</small>
+              <div className="op-pendencia__bloco">
+                <button aria-describedby="limpeza-efeito-adiar" disabled={!!ocupado} onClick={() => adiarRota(ehRetirada ? "ainda_aguardando_retirada" : ehLocal ? "ainda_aguardando_servir" : "ainda_na_rua")} type="button" className="op-pendencia__botao op-pendencia__botao--secundario">{ocupado === "entrega" ? "REGISTRANDO…" : secundaria.label}</button>
+                <small id="limpeza-efeito-adiar" className="op-pendencia__efeito">{resultadoSecundario(atual)}</small>
               </div>
             ) : secundaria ? (
-              <div style={estiloBlocoAcao}>
-                <button disabled={!!ocupado} onClick={() => resolver(secundaria, "secundaria")} style={estiloSecundario}>{ocupado === "secundaria" ? "REGISTRANDO…" : secundaria.label}</button>
-                <small style={estiloResultado}>{resultadoSecundario(atual)}</small>
+              <div className="op-pendencia__bloco">
+                <button aria-describedby="limpeza-efeito-adiar" disabled={!!ocupado} onClick={() => resolver(secundaria, "secundaria")} type="button" className="op-pendencia__botao op-pendencia__botao--secundario">{ocupado === "secundaria" ? "REGISTRANDO…" : secundaria.label}</button>
+                <small id="limpeza-efeito-adiar" className="op-pendencia__efeito">{resultadoSecundario(atual)}</small>
               </div>
             ) : null}
 
-            {atual.motivo === "entrega_longa" && contatoJaEnviado && (ehDelivery ? atual.exigirProblema : ehRetirada && atual.tentativasAdiamento >= 2) && (
-              <div style={estiloBlocoAcao}>
-                <button disabled={!!ocupado} onClick={() => adiarRota("cliente_respondeu")} style={estiloSecundario}>{ehRetirada ? "CLIENTE ESTÁ A CAMINHO · DAR 5 MIN" : "CLIENTE RESPONDEU · DAR 5 MIN"}</button>
-                <small style={estiloResultado}>→ Este pedido sai da vez e volta em {LIMIAR_REAVISO_ENTREGA_MIN} min.</small>
+            {atual.motivo === "entrega_longa" && contatoJaEnviado && ehDelivery && atual.exigirProblema && (
+              <div className="op-pendencia__bloco">
+                <button aria-describedby="limpeza-efeito-respondeu" disabled={!!ocupado} onClick={() => adiarRota("cliente_respondeu")} type="button" className="op-pendencia__botao op-pendencia__botao--secundario">CLIENTE RESPONDEU · DAR 5 MIN</button>
+                <small id="limpeza-efeito-respondeu" className="op-pendencia__efeito">O alerta volta em {LIMIAR_REAVISO_ENTREGA_MIN} min.</small>
               </div>
             )}
 
             {atual.motivo === "entrega_longa" && atual.podeRelatarProblema && (
-              <button disabled={!!ocupado} onClick={() => { setProblemaParaId(atual.pedidoId); setMotivoProblema(atual.entregaProblema?.motivo ?? null); setErro(null) }} style={estiloProblema}>⚠ {contatoJaEnviado ? "REVISAR PROBLEMA" : "PROBLEMA NA ENTREGA"}</button>
+              <button disabled={!!ocupado} onClick={() => { setProblemaParaId(atual.pedidoId); setMotivoProblema(atual.entregaProblema?.motivo ?? null); setErro(null) }} type="button" className="op-pendencia__botao op-pendencia__botao--problema">⚠ {contatoJaEnviado ? "REVISAR PROBLEMA" : "PROBLEMA NA ENTREGA"}</button>
             )}
 
             {atual.motivo === "entrega_longa" && ehRetirada && atual.tentativasAdiamento >= 1 && (
-              <button disabled={!!ocupado} onClick={() => { setProblemaParaId(atual.pedidoId); setMotivoProblema(null); setErro(null) }} style={estiloProblema}>{contatoJaEnviado ? "REVISAR CONTATO" : "AVISAR CLIENTE"}</button>
+              <button disabled={!!ocupado} onClick={() => { setProblemaParaId(atual.pedidoId); setMotivoProblema(null); setErro(null) }} type="button" className="op-pendencia__botao op-pendencia__botao--problema">{contatoJaEnviado ? "REVISAR CONTATO" : "AVISAR CLIENTE"}</button>
             )}
 
             {terciaria && (
-              <div style={estiloBlocoAcao}>
-                <button disabled={!!ocupado} onClick={() => resolver(terciaria, "terciaria")} style={estiloPerigo}>{ocupado === "terciaria" ? "REGISTRANDO…" : terciaria.label}</button>
-                <small style={estiloResultado}>→ Cancela o pedido e passa ao próximo.</small>
+              <div className="op-pendencia__cancelar">
+                <button disabled={!!ocupado} onClick={() => resolver(terciaria, "terciaria")} type="button" className="op-pendencia__botao op-pendencia__botao--perigo">{ocupado === "terciaria" ? "REGISTRANDO…" : terciaria.label}</button>
               </div>
             )}
           </div>
@@ -297,10 +299,3 @@ export default function LimpezaOperacionalGate({ pedidos, onResolver, ativo = tr
     </div>
   )
 }
-
-const estiloBlocoAcao = { display:"flex", flexDirection:"column", gap:4 } as const
-const estiloPrincipal = { minHeight:54, border:"none", borderRadius:13, padding:"12px 14px", background:"var(--primary)", color:"var(--primary-foreground)", fontSize:14, fontWeight:900, cursor:"pointer" } as const
-const estiloSecundario = { minHeight:48, border:"1px solid var(--surface-secondary)", borderRadius:12, padding:"11px 13px", background:"transparent", color:"var(--foreground-secondary)", fontSize:13, fontWeight:800, cursor:"pointer" } as const
-const estiloPerigo = { minHeight:44, border:"1px solid color-mix(in srgb,var(--danger) 45%,var(--surface-secondary))", borderRadius:12, padding:"10px 13px", background:"color-mix(in srgb,var(--danger) 8%,var(--surface))", color:"var(--danger)", fontSize:13, fontWeight:800, cursor:"pointer" } as const
-const estiloProblema = { minHeight:46, border:"1px solid var(--attention-border)", borderRadius:12, padding:"10px 13px", background:"var(--attention-surface)", color:"var(--attention-text)", fontSize:13, fontWeight:800, cursor:"pointer" } as const
-const estiloResultado = { color:"var(--foreground-muted)", fontSize:10.5, lineHeight:1.3, padding:"0 4px" } as const

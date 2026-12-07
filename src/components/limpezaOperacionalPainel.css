@@ -1,0 +1,162 @@
+.op-pendencia {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgba(var(--overlay-rgb), .68);
+  backdrop-filter: blur(6px);
+}
+.op-pendencia__painel {
+  box-sizing: border-box;
+  width: min(100%, 30rem);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  padding: clamp(1rem, 4vw, 1.625rem);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 20px 64px rgba(0, 0, 0, .32);
+  font-family: 'Archivo', sans-serif;
+}
+.op-pendencia__cabecalho { display: grid; gap: .625rem; }
+.op-pendencia__fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+}
+.op-pendencia__rotulo, .op-pendencia__contador {
+  margin: 0;
+  font-size: .8125rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.op-pendencia__rotulo { color: var(--attention-text); }
+.op-pendencia__contador { color: var(--foreground-secondary); white-space: nowrap; }
+.op-pendencia__cabecalho h2 {
+  margin: 0;
+  font-size: clamp(1.3125rem, 5vw, 1.625rem);
+  line-height: 1.2;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.op-pendencia__pedido {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-top: .875rem;
+  padding: .75rem .875rem;
+  border-radius: 12px;
+  background: var(--surface-secondary);
+}
+.op-pendencia__identificacao {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .125rem .625rem;
+  min-width: 0;
+  margin: 0;
+  font-size: .9375rem;
+  line-height: 1.35;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.op-pendencia__identificacao strong { font-size: 1rem; font-weight: 800; }
+.op-pendencia__tempo {
+  color: var(--foreground-secondary);
+  font-size: .8125rem;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.op-pendencia__descricao, .op-pendencia__erro {
+  margin: .625rem 0 0;
+  color: var(--foreground-secondary);
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.op-pendencia__erro { color: var(--danger-text); font-weight: 700; }
+.op-pendencia__acoes { display: grid; gap: .75rem; margin-top: 1rem; }
+.op-pendencia__bloco { display: grid; gap: .25rem; }
+.op-pendencia__bloco--principal { margin-bottom: .125rem; }
+.op-pendencia__botao {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: .625rem .875rem;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.op-pendencia__botao:focus-visible, .op-pendencia__contato a:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.op-pendencia__botao:disabled { opacity: .6; cursor: wait; }
+.op-pendencia__botao--principal {
+  min-height: 50px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: .9375rem;
+  font-weight: 800;
+}
+.op-pendencia__botao--secundario, .op-pendencia__botao--motivo, .op-pendencia__botao--problema {
+  border-color: var(--border);
+  color: var(--foreground);
+}
+.op-pendencia__cancelar {
+  display: grid;
+  justify-items: center;
+  border-top: 1px solid var(--surface-secondary);
+  padding-top: .25rem;
+}
+.op-pendencia__botao--perigo { color: var(--danger-text); }
+.op-pendencia__botao--problema { color: var(--attention-text); }
+.op-pendencia__efeito {
+  padding-inline: .125rem;
+  color: var(--foreground-secondary);
+  font-size: .8125rem;
+  line-height: 1.4;
+}
+.op-pendencia__botao--voltar { justify-self: start; text-decoration: underline; color: var(--foreground-secondary); }
+.op-pendencia__motivos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .5rem;
+}
+.op-pendencia__botao--motivo { text-align: start; }
+.op-pendencia__botao--motivo[aria-pressed='true'] {
+  border-color: var(--focus-ring);
+  background: var(--attention-surface);
+  color: var(--attention-text);
+}
+.op-pendencia__mensagem {
+  padding: .75rem;
+  border-radius: 10px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.op-pendencia__contato { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.op-pendencia__contato a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--foreground);
+  text-decoration: underline;
+}

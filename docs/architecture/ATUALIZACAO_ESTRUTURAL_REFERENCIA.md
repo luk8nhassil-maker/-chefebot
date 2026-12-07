@@ -82,14 +82,16 @@ estado terminal. Lógica pura, testável sem mock:
   dia" no fuso do estabelecimento, nunca no do navegador.
 
 Limiares (política do ChefeBot, constantes nomeadas no topo do módulo): Pix
-pendente 20 min, novo sem aceite 15 min, preparo 75 min, entrega 60 min.
+pendente 20 min, novo sem aceite 15 min, preparo 75 min, saída 20 min.
+A saída distingue entrega, retirada e salão. O adiamento é de 15 min para
+novo e de 5 min para preparo/saída, inclusive entre expedientes.
 
 O gate (`src/components/LimpezaOperacionalPainel.tsx`) é bloqueante e
 apresenta uma pendência por vez, sem "fechar" nem "ignorar".
 
-**Ativação:** `NEXT_PUBLIC_LIMPEZA_OPERACIONAL_ENABLED=true`. Desligado por
-padrão — mesma postura do Modo Sobrevivência 1.0. Com a flag ausente ou
-`false`, o painel de pedidos se comporta exatamente como antes.
+**Ativação:** ligado nas visões de pedidos ativos; não abre em Arquivados
+ou Tempo real. Um pedido em edição não ocupa a fila obrigatória, e o
+alerta de saída para delivery usa o seletor de entregador do painel.
 
 Efeito colateral adotado independentemente da flag: o PATCH de `/api/orders`
 passa a gravar `statusAtualizadoEm`. Campo aditivo e opcional; pedidos

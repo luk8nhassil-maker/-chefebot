@@ -117,6 +117,18 @@ describe("PATCH /api/orders — bloqueio durante edição do cliente", () => {
     expect(res.status).toBe(409);
   });
 
+  test("adiar pedido antigo grava o reaviso e não produz um segundo aceite", async () => {
+    const id = String(Date.now() - 48 * 60 * 60_000);
+    seedPedido({ id, pagamento: "Dinheiro", tipoEntrega: "pickup" });
+    const limpeza = { motivo: "novo_sem_aceite", acao: "adiou" };
+    const primeiro = await PATCH(patchRequest({ id, status: "novo", silent: true, limpeza }));
+    expect(primeiro.status).toBe(200);
+    expect(await primeiro.json()).toMatchObject({ status: "novo", limpezaOperacional: limpeza });
+    const duplicado = await PATCH(patchRequest({ id, status: "novo", silent: true, limpeza }));
+    expect(duplicado.status).toBe(409);
+    expect(redisStore.get(`pedido:auto-print-claim:${id}`)).toBeUndefined();
+  });
+
   test("aceite funciona normalmente quando não há edição em andamento", async () => {
     seedPedido();
     const res = await PATCH(patchRequest({ id: "ped_edicao_1", status: "em_preparo", silent: true }));

@@ -13,11 +13,11 @@ describe("LimpezaOperacionalPainel — contrato do modal obrigatório", () => {
     expect(source).not.toContain("atual.descricao")
     expect(source).toContain("Decida: fazer, aguardar ou cancelar.")
     expect(source).toContain("Atualize se avançou ou continua fazendo.")
-    expect(source).toContain("→ Vai para Fazendo e passa ao próximo.")
-    expect(source).toContain("→ Este pedido sai da vez e volta em ${minutos} min.")
-    expect(source).toContain("→ Finaliza o pedido e passa ao próximo.")
-    expect(source).toContain("→ Se pago, sai da pendência; se não, continua aguardando.")
-    expect(source).toContain("→ Cancela o pedido e passa ao próximo.")
+    expect(source).toContain("Move o pedido para Fazendo.")
+    expect(source).toContain("O alerta volta em ${minutos} min.")
+    expect(source).toContain("Finaliza este pedido.")
+    expect(source).toContain("Se confirmado, o Pix sai da fila. Se não, continua pendente.")
+    expect(source).not.toContain("Cancela o pedido e passa ao próximo.")
   })
 
   test("continua bloqueante e processa uma pendência por vez", () => {

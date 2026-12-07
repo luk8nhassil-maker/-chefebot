@@ -119,6 +119,44 @@ describe("classificarPendencia", () => {
     expect(classificarPendencia(pedido({ id: String(AGORA - 600 * MIN), status: "cancelado" }), AGORA)).toBeNull();
   });
 
+  test.each([
+    ["novo", "novo_sem_aceite", "delivery", 15],
+    ["em_preparo", "preparo_longo", "delivery", 5],
+    ["saiu_entrega", "entrega_longa", "delivery", 5],
+    ["saiu_entrega", "entrega_longa", "pickup", 5],
+    ["saiu_entrega", "entrega_longa", "dine_in", 5],
+  ] as const)("respeita o adiamento do expediente anterior: %s/%s/%s", (status, motivo, tipoEntrega, minutos) => {
+    const p = pedido({
+      id: String(AGORA - 48 * 60 * MIN), status, tipoEntrega,
+      statusAtualizadoEm: new Date(AGORA).toISOString(),
+    });
+    expect(classificarPendencia(p, AGORA)?.motivo).toBe(motivo);
+    const adiado = { ...p, limpezaOperacional: { motivo, acao: "adiou" as const, resolvidoEm: new Date(AGORA).toISOString() } };
+    expect(classificarPendencia(adiado, AGORA + minutos * MIN - 1)).toBeNull();
+    expect(classificarPendencia(adiado, AGORA + minutos * MIN)?.motivo).toBe(motivo);
+  });
+
+  test("não bloqueia a fila por comanda em edição e volta ao expirar", () => {
+    const emEdicao = pedido({
+      id: String(AGORA - 20 * MIN), tipoEntrega: "dine_in", editStatus: "editing",
+      editExpiresAt: new Date(AGORA + MIN).toISOString(),
+    });
+    const outro = pedido({ id: String(AGORA - 16 * MIN) });
+    expect(listarPendencias([emEdicao, outro], AGORA).map(p => p.pedidoId)).toEqual([outro.id]);
+    expect(classificarPendencia(emEdicao, AGORA + MIN)?.motivo).toBe("novo_sem_aceite");
+    expect(classificarPendencia({ ...emEdicao, editStatus: "edited" }, AGORA)?.motivo).toBe("novo_sem_aceite");
+  });
+
+  test("um adiamento de uma passagem anterior não pula o prazo da etapa reaberta", () => {
+    const p = pedido({
+      status: "saiu_entrega", tipoEntrega: "delivery",
+      statusAtualizadoEm: new Date(AGORA - 2 * MIN).toISOString(),
+      limpezaOperacional: { motivo: "entrega_longa", acao: "adiou", resolvidoEm: new Date(AGORA - 6 * MIN).toISOString(), tentativas: 2 },
+    });
+    expect(classificarPendencia(p, AGORA)).toBeNull();
+    expect(classificarPendencia(p, AGORA + 18 * MIN)).toMatchObject({ motivo: "entrega_longa", tentativasAdiamento: 0, exigirProblema: false });
+  });
+
   test("novo só cobra depois do primeiro prazo", () => {
     const antes = pedido({ id: String(AGORA - (LIMIAR_NOVO_SEM_ACEITE_MIN - 1) * MIN) });
     const depois = pedido({ id: String(AGORA - LIMIAR_NOVO_SEM_ACEITE_MIN * MIN) });
