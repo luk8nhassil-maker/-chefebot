@@ -255,6 +255,7 @@ export interface BotSession {
   bairroConfirmado?: boolean;
   paymentMethod?: string;
   escalado?: boolean;
+  atendimentoHumanoAssumido?: true; // estado da caixa, não do fluxo do bot
   historico?: ClienteHistorico;
   tentativasInvalidas?: number;
   // Confusões consecutivas (fallback seco) — usado para handoff automático ao humano.
@@ -2213,6 +2214,7 @@ export function prepararRetomadaSilenciosa(session: BotSession): BotSession {
     step,
     escalado: false,
     stepAnteriorEscalado: undefined,
+    atendimentoHumanoAssumido: undefined,
     aguardandoRetomada: true,
   };
 }

@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   const novoStep = session ? (escolherStepDeRetomada(session) as BotStep) : "category";
 
   const sessionFinal: BotSession = session
-    ? { ...session, step: novoStep, escalado: false, stepAnteriorEscalado: undefined }
+    ? { ...session, step: novoStep, escalado: false, stepAnteriorEscalado: undefined, atendimentoHumanoAssumido: undefined }
     : { step: "category", cart: [], deliveryFee: 0, tentativasInvalidas: 0 };
 
   // Preserva histórico da conversa (conversa:${phone}) — nunca deleta.

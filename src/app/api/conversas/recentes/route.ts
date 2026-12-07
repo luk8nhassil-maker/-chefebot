@@ -93,7 +93,7 @@ export async function GET(req: NextRequest) {
 
       let status: StatusConversa
       if (manual) {
-        status = session?.step === 'escalado' ? 'aguardando' : 'humano'
+        status = session?.step === 'escalado' && session.atendimentoHumanoAssumido !== true ? 'aguardando' : 'humano'
       } else if (session && !STEPS_BOT_ATIVOS.includes(session.step)) {
         status = 'robo'
       } else {
@@ -111,6 +111,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(conversas)
   } catch {
-    return NextResponse.json([], { status: 200 })
+    // Uma falha temporária não deve zerar a caixa já carregada no painel.
+    return NextResponse.json({ ok: false, error: 'Não foi possível atualizar as conversas' }, { status: 503 })
   }
 }

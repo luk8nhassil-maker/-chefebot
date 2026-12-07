@@ -117,6 +117,22 @@ describe("GET /api/conversas/recentes — normalização do member do ZSET", () 
     expect(phones).toContain(PHONE_B);
   });
 
+  test("só tira da fila depois da equipe assumir uma sessão escalada", async () => {
+    redisMock.zrange.mockResolvedValue([PHONE_A]);
+    setMeta(PHONE_A);
+    const session = { step: 'escalado', cart: [], deliveryFee: 0, escalado: true };
+    store.set(`session:${PHONE_A}`, session);
+    store.set(`manual:${PHONE_A}`, true);
+    const token = await createToken({ username: "atendente-teste", name: "Teste", role: "atendente" });
+    const status = async () => (await (await GET(getReq(token))).json())[0].status;
+    expect(await status()).toBe("aguardando");
+    store.set(`session:${PHONE_A}`, { ...session, atendimentoHumanoAssumido: true });
+    expect(await status()).toBe("humano");
+    // Se a equipe devolver, marcador antigo não autoriza modo humano:
+    store.delete(`manual:${PHONE_A}`);
+    expect(await status()).not.toBe("humano");
+  });
+
   test("todo item da resposta tem o shape público esperado", async () => {
     redisMock.zrange.mockResolvedValue([Number(PHONE_A)]);
     setMeta(PHONE_A);
@@ -138,5 +154,20 @@ describe("GET /api/conversas/recentes — autenticação (inalterado)", () => {
   test("sem token retorna 401", async () => {
     const res = await GET(getReq());
     expect(res.status).toBe(401);
+  });
+});
+
+describe("GET /api/conversas/recentes — falha e recuperação", () => {
+  test("não confunde Redis indisponível com caixa vazia", async () => {
+    const token = await createToken({ username: "atendente-teste", name: "Teste", role: "atendente" });
+    redisMock.zrange.mockRejectedValueOnce(new Error("conexão interrompida"));
+    const falha = await GET(getReq(token));
+    expect(falha.status).toBe(503);
+    expect(await falha.json()).toEqual({ ok: false, error: "Não foi possível atualizar as conversas" });
+    redisMock.zrange.mockResolvedValueOnce([PHONE_A]);
+    setMeta(PHONE_A);
+    const recuperou = await GET(getReq(token));
+    expect(recuperou.status).toBe(200);
+    expect(await recuperou.json()).toEqual([expect.objectContaining({ phone: PHONE_A })]);
   });
 });
