@@ -22,7 +22,7 @@ describe('mapa colaborativo local',()=>{
     expect(nomeDeRua('<script>alert()</script>')).toBeNull();
   });
   it('não revela marcações com menos de 3 contribuições',()=>{
-    expect(resumirMapa(new Map([[chave,2]]),new Set(),new Set())).toMatchObject({itens:[],areas:[],confirmados:0,recebidos:2});
+    expect(resumirMapa(new Map([[chave,2]]),new Set(),new Set())).toMatchObject({itens:[],areas:[],porBairro:[],confirmados:0,recebidos:2});
   });
   it('conta uma célula só, mesmo com duas sugestões concorrentes',()=>{
     const outra=chaveContribuicao(ponto,'Travessa de Exemplo');
@@ -57,6 +57,15 @@ describe('mapa colaborativo local',()=>{
     const out=resumirMapa(new Map([[chave,1],[k,1]]),new Set(),new Set());
     expect(out.areas).toHaveLength(0);
     expect(out.recebidos).toBe(2);
+  });
+  it('resume só os trechos elegíveis por bairro, sem coordenadas',()=>{
+    const centro=chaveContribuicao({...ponto,bairro:'Centro'},'Rua de Exemplo');
+    const baixa=chaveContribuicao({...ponto,bairro:'Outro'},'Rua de Exemplo');
+    const out=resumirMapa(new Map([[chave,3],[centro,5],[baixa,1]]),new Set([chave]),new Set());
+    expect(out.porBairro).toEqual([
+      {bairro:'Centro',trechos:1,confirmados:0},
+      {bairro:'Tucum',trechos:1,confirmados:1},
+    ]);
   });
   it('assina só bairro e célula, com validade curta',()=>{
     const token=criarComprovanteMapa(ponto,segredo,agora);

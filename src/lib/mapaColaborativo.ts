@@ -73,6 +73,7 @@ export function resumirMapa(totais:Map<string,number>, aprovados:Set<string>, ig
   const grupos=agruparGotas<Observacao>(observacoes);
   const itens:(Observacao&{origens:string[]})[]=[];
   const visiveis=new Map<string,{x:number;y:number;total:number;aprovado:boolean}>();
+  const porBairro=new Map<string,{bairro:string;trechos:number;confirmados:number}>();
   let totalGrupos=0,confirmados=0;
   for(const g of grupos){
     const total=g.reduce((s,n)=>s+n.total,0);
@@ -80,6 +81,11 @@ export function resumirMapa(totais:Map<string,number>, aprovados:Set<string>, ig
     if(total<MIN_VISITAS&&!aprovado)continue;
     totalGrupos++;
     if(aprovado)confirmados++;
+    const bairro=g[0].bairro;
+    const resumoBairro=porBairro.get(bairro)??{bairro,trechos:0,confirmados:0};
+    resumoBairro.trechos++;
+    if(aprovado)resumoBairro.confirmados++;
+    porBairro.set(bairro,resumoBairro);
     const peso=g.reduce((s,n)=>s+Math.max(1,n.total),0);
     const aprox=(e:'x'|'y')=>Math.floor(g.reduce((s,n)=>s+n[e]*Math.max(1,n.total),0)/peso/PASSO_VISIVEL)*PASSO_VISIVEL+PASSO_VISIVEL/2;
     const x=aprox('x'),y=aprox('y');
@@ -95,5 +101,5 @@ export function resumirMapa(totais:Map<string,number>, aprovados:Set<string>, ig
     }
   }
   itens.sort((a,b)=>Number(a.aprovado)-Number(b.aprovado)||b.total-a.total||a.rua.localeCompare(b.rua,'pt-BR'));
-  return {itens,areas:[...visiveis.values()],totalGrupos,confirmados,recebidos:[...totais.values()].reduce((a,b)=>a+b,0)};
+  return {itens,areas:[...visiveis.values()],totalGrupos,confirmados,porBairro:[...porBairro.values()].sort((a,b)=>a.bairro.localeCompare(b.bairro,'pt-BR')),recebidos:[...totais.values()].reduce((a,b)=>a+b,0)};
 }

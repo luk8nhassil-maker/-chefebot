@@ -46,7 +46,7 @@ export default async function AnalyticsLocalizacao({searchParams}:{searchParams:
       <a href="?periodo=7" aria-current={dias===7?'page':undefined}>Últimos 7 dias</a>
     </nav>
     {!d ? <p>Não foi possível carregar os dados. Tente novamente.</p> : d.abriram===0 ?
-      <p>Nenhuma visita registrada neste período.</p> : <>
+      <p>{ativo?'Nenhuma visita registrada neste período. O painel conta apenas visitas na etapa do endereço.':'Não há visitas anteriores no período e a coleta está desativada.'}</p> : <>
       <section aria-label="Indicadores" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(165px,1fr))',gap:12}}>
         {([['Visitas',d.abriram],['Tentaram usar o GPS',d.tentaram],['Sugestões mostradas',d.sugestaoExibida],['Chegaram ao pagamento',d.pagamento]] as const).map(([label,v])=>
           <div key={label} style={card}><span>{label}</span><strong style={{display:'block',fontSize:26}}>{fmt.format(v)}</strong></div>)}
