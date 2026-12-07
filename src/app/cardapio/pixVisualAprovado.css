@@ -1,0 +1,14 @@
+
+.pix-premium.pilot-pix{gap:12px}
+.pilot-pix .pix-alerta,.pilot-pix .pix-alerta.pago{padding:10px 6px;border:0;box-shadow:none;animation:none;background:none}
+.pilot-pix .pilot-pix-marca{display:block;margin:0 auto 10px;object-fit:contain}
+.pilot-pix .pix-alerta-headline{font-size:clamp(20px,5.7vw,25px);font-weight:800;letter-spacing:-.03em}
+.pilot-pix .pix-alerta-sub{margin:5px auto 0;max-width:30ch;color:var(--text-sub);font-size:13px;line-height:1.45}
+.pilot-pix .pix-resumo-linha{padding:9px 0;background:none;border:0}
+.pilot-pix .pix-qr-card,.pilot-pix .pix-copia-cola-card{padding:12px 0;background:none;border:0;box-shadow:none}
+.pilot-pix .pix-qr-glow{padding:13px;animation:none;max-width:min(100%,246px);margin-inline:auto;background:#fff;box-shadow:0 10px 26px #131b3018;border-radius:20px}
+.pilot-pix .pix-qr-svg{max-width:100%;height:auto}
+.pilot-pix .pix-copia-cola-campo{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pilot-pix .pix-copiar-btn:not(.copiado){background:var(--surface-secondary);color:var(--text);border:0}
+.pilot-pix .pix-copiar-btn.copiado{background:var(--brand);color:#1b1610;animation:pixPop .4s ease-out}
+@media(prefers-reduced-motion:reduce){.pilot-pix .pix-copiar-btn.copiado{animation:none}}
