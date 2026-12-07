@@ -28,10 +28,11 @@ describe("/pedidos — 'Novo pedido' tem um único fluxo seguro (sem modal legad
     expect(fonte).not.toContain("novoPedidoForm");
   });
 
-  test("os dois botões de 'Novo pedido' do painel abrem o mesmo fluxo em etapas", () => {
+  test("o botão desktop e o atalho mobile abrem o mesmo fluxo em etapas, sem duplicar o botão do cabeçalho", () => {
     expect(fonte).toContain("onClick={abrirNovoPedido}");
     const ocorrencias = [...fonte.matchAll(/onClick=\{abrirNovoPedido\}/g)];
-    expect(ocorrencias.length).toBe(2);
+    expect(ocorrencias.length).toBe(1);
+    expect(fonte).toContain("onNovoPedido={abrirNovoPedido}");
     expect(fonte).toContain("<NovoPedidoManual");
   });
 });
@@ -236,35 +237,56 @@ describe("/pedidos — cronômetro individual da etapa NA RUA", () => {
     expect(fonte).toContain('p.status === "saiu_entrega" ? `Na rua há ${mins} min`');
   });
 
-  test("o clique que muda de etapa zera o relógio otimista imediatamente e rollback restaura o carimbo anterior", () => {
+  test("a etapa e o relógio só mudam após confirmação do servidor; erro força nova leitura", () => {
     const corpo = fonte.slice(
       fonte.indexOf("const avancarStatus = async"),
       fonte.indexOf("// Resolução de uma pendência do gate")
     );
-    expect(corpo).toContain("const statusAtualizadoEmAnterior = pedido.statusAtualizadoEm");
-    expect(corpo).toContain("const statusAtualizadoEmOtimista = new Date().toISOString()");
-    expect(corpo).toContain("statusAtualizadoEm: statusAtualizadoEmOtimista");
-    expect(corpo).toContain("statusAtualizadoEm: statusAtualizadoEmAnterior");
+    expect(corpo).toContain("const estadoVisto = opcoes?.estadoVisto ?? estadoVistoDoPedido(pedido)");
+    expect(corpo).toContain("statusAtualizadoEm: data.statusAtualizadoEm");
+    expect(corpo.indexOf("setPedidos(prev")).toBeGreaterThan(corpo.indexOf("if (!r.ok)"));
+    expect(corpo).toContain("void carregarPedidosCompleto(null)");
+    expect(corpo).not.toContain("statusAtualizadoEmOtimista");
   });
 });
 
-describe("/pedidos — item 'Acesso do salão' no menu lateral (Equipe)", () => {
-  test("liga showEquipeNav no PanelShell — mostra só 'Equipe', sem trazer o grupo Gestão inteiro", () => {
+describe("/pedidos — retorno de atualização", () => {
+  test("Atualizar do aviso só relê pedidos, sem compensar entrega ou notificação", () => {
+    const bloco = fonte.slice(fonte.indexOf("const consultarPedidoConfirmado = () =>"), fonte.indexOf("const escalonados ="));
+    expect(bloco).toContain("void carregarPedidosCompleto(null)");
+    expect(bloco).not.toContain("PATCH");
+    expect(fonte).not.toContain("desfazerToast");
+  });
+});
+
+describe("/pedidos — atalho de Acesso do Salão", () => {
+  test("mostra acesso do Salão no topo sem abrir menu de gestão", () => {
     const blocoPanelShell = fonte.slice(fonte.indexOf("<PanelShell"), fonte.indexOf("<PanelShell") + 400);
-    expect(blocoPanelShell).toContain("showEquipeNav");
+    expect(fonte).toContain("Acesso do Salão");
+    expect(fonte).toContain("aria-haspopup=\"dialog\"");
     expect(blocoPanelShell).not.toContain("showGestaoNav");
   });
 });
 
 describe("/pedidos — comanda do Salão como uma unidade operacional visual", () => {
+  test("pagamento da comanda não é alterado no bilhete genérico da rodada", () => {
+    const bloco = fonte.slice(fonte.indexOf("{/* Editar forma de pagamento"), fonte.indexOf("{/* Alterar status dropdown"));
+    expect(bloco).toContain("!p.comandaId");
+    expect(bloco).toContain("pagamento !== PAGAMENTO_SALAO_EM_ABERTO");
+  });
+
   test("renderiza um único CTA operacional no rodapé da comanda", () => {
     expect(fonte).toContain("selecionarProximaAcaoFamilia")
-    expect(fonte).toContain("!familiaSalao && <div onClick={e => e.stopPropagation()}>")
+    const avulso = fonte.indexOf("{!familiaSalao ? (")
+    const fimResumo = fonte.indexOf("                  />", avulso)
+    const fimArtigo = fonte.indexOf("</article>", fimResumo)
+    expect(fonte.slice(avulso, fimResumo)).toContain("acionarEtapaPrincipal(pedido)")
+    expect(fonte.slice(fimResumo, fimArtigo)).not.toContain("acionarEtapaPrincipal")
     expect(fonte).toContain("ultimaDaFamilia && familiaSalao && alvoAcaoFamilia && alvoScFamilia")
   })
 
   test("o CTA unificado avança somente a rodada-alvo, nunca a família em lote", () => {
-    expect(fonte).toContain("avancarStatus(alvoAcaoFamilia.id, alvoNextStatusFamilia)")
+    expect(fonte).toContain("acionarEtapaPrincipal(alvoAcaoFamilia)")
     expect(fonte).not.toContain("familiaSalao.forEach(avancarStatus")
     expect(fonte).not.toContain("Promise.all(familiaSalao")
   })
@@ -284,8 +306,7 @@ describe("/pedidos — controle do WhatsApp exige interação explícita", () =>
   });
 
   test("toggle envia a origem identificada sem perder o botão operacional", () => {
-    expect(fonte).toContain('source: "painel_toggle"');
-    expect(fonte).toContain("const novo = !botAtivo");
-    expect(fonte).toContain("onClick={alternarBot}");
+    expect(fonte).toContain("<ControleWhatsAppPedidos />");
+    expect(fonte).not.toContain('fetch("/api/bot-status"');
   });
 });

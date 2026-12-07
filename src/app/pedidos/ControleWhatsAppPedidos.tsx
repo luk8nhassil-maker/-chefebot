@@ -1,0 +1,151 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import styles from "./controle-whatsapp.module.css";
+
+type Estado = { tipo: "carregando" } | { tipo: "confirmado"; ativo: boolean } | { tipo: "indisponivel" };
+
+async function lerAutomacao(signal?: AbortSignal): Promise<boolean> {
+  const resposta = await fetch("/api/bot-status", { cache: "no-store", credentials: "same-origin", signal });
+  if (!resposta.ok) throw new Error("Leitura indisponível");
+  const dados: unknown = await resposta.json();
+  const ativo = dados && typeof dados === "object" && "ativo" in dados ? dados.ativo : null;
+  if (typeof ativo !== "boolean") throw new Error("Estado não confirmado");
+  return ativo;
+}
+
+async function salvarAutomacao(destino: boolean, signal: AbortSignal): Promise<boolean> {
+  const resposta = await fetch("/api/bot-status", {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ativo: destino, source: "painel_toggle" }),
+  });
+  if (!resposta.ok) throw new Error("Alteração sem confirmação");
+  const dados: unknown = await resposta.json();
+  if (!dados || typeof dados !== "object" || !("ok" in dados) || dados.ok !== true
+      || !("ativo" in dados) || dados.ativo !== destino) throw new Error("Estado não confirmado");
+  return destino;
+}
+
+export default function ControleWhatsAppPedidos() {
+  const titulo = useId();
+  const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
+  const [confirmar, setConfirmar] = useState<boolean | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [retorno, setRetorno] = useState<string | null>(null);
+  const [tentativa, setTentativa] = useState(0);
+  const envioEmAndamento = useRef(false);
+
+  useEffect(() => {
+    const leitura = new AbortController();
+    const prazo = window.setTimeout(() => {
+      leitura.abort();
+      setEstado({ tipo: "indisponivel" });
+      setErro("A consulta demorou. Tente atualizar.");
+    }, 8000);
+    void lerAutomacao(leitura.signal).then(
+      ativo => {
+        if (!leitura.signal.aborted) {
+          setEstado({ tipo: "confirmado", ativo });
+          setErro(null);
+        }
+      },
+      () => {
+        if (!leitura.signal.aborted) {
+          setEstado({ tipo: "indisponivel" });
+          setErro("Não consegui consultar a automação. Tente atualizar.");
+        }
+      },
+    ).finally(() => window.clearTimeout(prazo));
+    return () => { window.clearTimeout(prazo); leitura.abort(); };
+  }, [tentativa]);
+
+  function recarregar() {
+    if (envioEmAndamento.current) return;
+    setEstado({ tipo: "carregando" });
+    setErro(null);
+    setRetorno(null);
+    setTentativa(n => n + 1);
+  }
+
+  async function aplicar() {
+    if (confirmar === null || estado.tipo !== "confirmado" || envioEmAndamento.current) return;
+    const destino = confirmar;
+    envioEmAndamento.current = true;
+    setSalvando(true);
+    setErro(null);
+    setRetorno(null);
+    const escrita = new AbortController();
+    const prazo = window.setTimeout(() => escrita.abort(), 8000);
+    try {
+      const ativo = await salvarAutomacao(destino, escrita.signal);
+      setEstado({ tipo: "confirmado", ativo });
+      setRetorno(ativo ? "Automação ativada." : "Automação pausada.");
+    } catch {
+      // Uma resposta perdida pode acontecer depois de o servidor gravar.
+      // Não mostramos o último estado conhecido como atual e não repetimos o POST.
+      setEstado({ tipo: "indisponivel" });
+      setErro("Não consegui confirmar a mudança. Atualize o estado antes de tentar de novo.");
+    } finally {
+      window.clearTimeout(prazo);
+      envioEmAndamento.current = false;
+      setSalvando(false);
+      setConfirmar(null);
+    }
+  }
+
+  const estadoTexto = estado.tipo === "carregando"
+    ? "Consultando automação…"
+    : estado.tipo === "indisponivel"
+      ? "Estado da automação desconhecido"
+      : estado.ativo
+        ? "Automação ativa"
+        : "Automação pausada";
+
+  return <>
+    <section className={styles.card} aria-labelledby={titulo}>
+      <div className={styles.linha}>
+        <span aria-hidden="true" className={styles.ponto} data-ativo={estado.tipo === "confirmado" ? String(estado.ativo) : "desconhecido"} />
+        <div className={styles.texto}>
+          <h2 id={titulo}>Atendimento automático</h2>
+          <p role="status">{estadoTexto}</p>
+          <p>Conexão do WhatsApp não verificada.</p>
+        </div>
+        {estado.tipo === "confirmado" ? (
+          <>
+            <button
+              type="button"
+              className={styles.acao}
+              disabled={salvando}
+              onClick={() => { setRetorno(null); setConfirmar(!estado.ativo); }}
+            >{estado.ativo ? "Pausar automação" : "Ativar automação"}</button>
+            <button type="button" className={styles.acao} disabled={salvando} onClick={recarregar}>Atualizar estado</button>
+          </>
+        ) : estado.tipo === "indisponivel" ? (
+          <button type="button" className={styles.acao} onClick={recarregar}>Atualizar estado</button>
+        ) : null}
+      </div>
+      {erro && <p className={styles.erro} role="alert">{erro}</p>}
+      {retorno && <p className={styles.retorno} role="status">{retorno}</p>}
+    </section>
+    <ConfirmDialog
+      aberto={confirmar !== null}
+      titulo={confirmar ? "Ativar o atendimento automático?" : "Pausar o atendimento automático?"}
+      descricao={confirmar
+        ? "A automação volta a atender nas conversas elegíveis. As assumidas pela equipe continuam manuais."
+        : "Pelo WhatsApp, os pedidos deixam de ser processados automaticamente. A equipe continua recebendo mensagens, e conversas novas ainda podem receber a saudação inicial."}
+      confirmarLabel={confirmar ? "Sim, ativar" : "Sim, pausar"}
+      cancelarLabel="Voltar"
+      ocupado={salvando}
+      ocupadoLabel="Confirmando…"
+      tom={confirmar ? "sucesso" : "atencao"}
+      onConfirmar={() => { void aplicar(); }}
+      onCancelar={() => setConfirmar(null)}
+    />
+  </>;
+}

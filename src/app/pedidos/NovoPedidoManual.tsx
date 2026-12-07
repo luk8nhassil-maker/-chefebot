@@ -68,6 +68,7 @@ import {
   motivoBloqueio,
   resumoEtapa,
   alternarSabor,
+  alternarAdicional,
   construirItemManual,
   calcularTotalManual,
   adicionarAoCarrinho,
@@ -373,7 +374,7 @@ export default function NovoPedidoManual({ menu, onFechar, onCriado }: Props) {
   const completa = montagemCompleta(etapas, selecao)
   // Radio (uma escolha) para tipos de decisão única; checkbox (múltiplas)
   // só para sabores de pizza, que aceitam até 2 (meio a meio).
-  const tipoControleEtapa: "radio" | "checkbox" = etapaAtual?.tipo === "sabores" ? "checkbox" : "radio"
+  const tipoControleEtapa: "radio" | "checkbox" = (etapaAtual?.tipo === "sabores" || etapaAtual?.tipo === "adicionais") ? "checkbox" : "radio"
 
   // --- carrinho ------------------------------------------------------------
   const [itens, setItens] = useState<ItemApp[]>([])
@@ -575,6 +576,10 @@ export default function NovoPedidoManual({ menu, onFechar, onCriado }: Props) {
       setSelecao((s) => alternarSabor(s, valor, etapaAtual.maxEscolhas))
     } else if (etapaAtual.tipo === "borda") {
       setSelecao((s) => ({ ...s, borda: valor === "" ? null : valor }))
+    } else if (etapaAtual.tipo === "adicionais") {
+      setSelecao((s) => alternarAdicional(s, valor))
+    } else if (etapaAtual.tipo === "adicional_opcional") {
+      setSelecao((s) => ({ ...s, adicionalOpcional: valor || null }))
     } else if (etapaAtual.tipo === "tamanho_item") {
       setSelecao((s) => ({ ...s, tamanhoItem: valor }))
     } else if (etapaAtual.tipo === "leite") {
@@ -590,6 +595,10 @@ export default function NovoPedidoManual({ menu, onFechar, onCriado }: Props) {
         return selecao.sabores.includes(valor)
       case "borda":
         return valor === "" ? selecao.borda === null : selecao.borda === valor
+      case "adicionais":
+        return selecao.adicionais?.includes(valor) ?? false
+      case "adicional_opcional":
+        return valor === "" ? !selecao.adicionalOpcional : selecao.adicionalOpcional === valor
       case "tamanho_item":
         return selecao.tamanhoItem === valor
       case "leite":
@@ -1498,7 +1507,7 @@ export default function NovoPedidoManual({ menu, onFechar, onCriado }: Props) {
                 <button onClick={voltarEtapa} style={{ ...btnSecondary, flex: 1 }}>
                   {etapaVisivel > 0 ? "Voltar" : "Cancelar item"}
                 </button>
-                {indiceEtapaPendente(etapas, selecao) === -1 ? (
+                {etapaVisivel === etapas.length - 1 && indiceEtapaPendente(etapas, selecao) === -1 ? (
                   <button onClick={confirmarMontagem} className="pm-cta" style={{ ...btnPrimary, flex: 2 }}>
                     Adicionar ao pedido
                   </button>

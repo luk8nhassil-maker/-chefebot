@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useState } from "react"
 import Image from "next/image"
+import OperacaoMobileNav from "./OperacaoMobileNav"
 import { Pizza } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
 
@@ -9,6 +10,10 @@ interface PanelShellProps {
   pedidosCount?: number
   conversasCount?: number
   conversasUrgent?: boolean
+  acaoAberta?: "novo" | "salao"
+  onNovoPedido?: () => void
+  onAcessoSalao?: () => void
+  carregandoNovo?: boolean
   /** Mostra o grupo "Gestão" (Dashboard, Configurações, Financeiro, Relatórios) na sidebar desktop.
    *  Desligado por padrão para não alterar o comportamento atual de /pedidos, /cardapio e /conversas. */
   showGestaoNav?: boolean
@@ -23,6 +28,7 @@ export default function PanelShell({
   pedidosCount = 0,
   conversasCount = 0,
   conversasUrgent = false,
+  acaoAberta, onNovoPedido, onAcessoSalao, carregandoNovo,
   showGestaoNav = false,
   showEquipeNav = false,
 }: PanelShellProps) {
@@ -62,6 +68,7 @@ export default function PanelShell({
   const onCustosProdutos = pathname.startsWith("/admin/custos-produtos")
   const onSalaoAcesso = pathname.startsWith("/admin/salao")
 
+  const abaOperacao = pathname === "/pedidos" ? "pedidos" : onConversas ? "conversas" : onCardapio ? "cardapio" : null
   const convBadgeColor = conversasUrgent ? "var(--danger)" : "var(--primary)"
   const convBadgeForeground = conversasUrgent ? "var(--on-danger)" : "var(--primary-foreground)"
 
@@ -223,7 +230,10 @@ export default function PanelShell({
 
       {/* Mobile: fixed bottom nav — ícone amarelo quando ativo, mas o label
           NUNCA fica amarelo (texto sempre --text-primary/--text-muted). */}
-      <nav className="ps-bottom-nav">
+      {abaOperacao ? <OperacaoMobileNav atual={abaOperacao} acaoAberta={acaoAberta}
+        onNovo={onNovoPedido} onSalao={onAcessoSalao} carregandoNovo={carregandoNovo}
+        pedidosCount={pedidosCount} conversasCount={conversasCount} conversasUrgent={conversasUrgent}
+      /> : <nav className="ps-bottom-nav">
         <button className="ps-nav-btn" onClick={() => router.push("/pedidos")}>
           <span style={{ position: "relative", display: "flex" }}>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="3" stroke={onPedidos ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2"/><line x1="8" y1="9" x2="16" y2="9" stroke={onPedidos ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2" strokeLinecap="round"/><line x1="8" y1="14" x2="13" y2="14" stroke={onPedidos ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2" strokeLinecap="round"/></svg>
@@ -242,7 +252,7 @@ export default function PanelShell({
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="7" height="7" rx="2" stroke={onCardapio ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2"/><rect x="13" y="4" width="7" height="7" rx="2" stroke={onCardapio ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2"/><rect x="4" y="13" width="7" height="7" rx="2" stroke={onCardapio ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2"/><rect x="13" y="13" width="7" height="7" rx="2" stroke={onCardapio ? "var(--primary)" : "var(--text-muted)"} strokeWidth="2.2"/></svg>
           <span style={{ fontSize: 11, fontWeight: onCardapio ? 900 : 800, color: onCardapio ? "var(--text-primary)" : "var(--text-muted)" }}>Cardápio</span>
         </button>
-      </nav>
+      </nav>}
 
       {/* Page content */}
       <div className="ps-content">

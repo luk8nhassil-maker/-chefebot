@@ -1,6 +1,11 @@
 "use client"
+import { PAGAMENTO_SALAO_EM_ABERTO } from "@/lib/salaoCozinhaAutomatica"
 import { useEffect, useEffectEvent, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
+import { KeyRound, ReceiptText, X } from "lucide-react"
+import Image from "next/image"
+import { menuIllustration } from "@/app/cardapio/menuIllustrations"
+import type { PedidoSnapshotItem } from "@/lib/pedidoSnapshot"
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { useDialogA11y } from '@/components/useDialogA11y'
 import PanelShell from "@/components/PanelShell"
@@ -11,6 +16,11 @@ import {
 } from "@/lib/pixAutoCheckConfig"
 import LimpezaOperacionalGate, { limpezaOperacionalAtiva } from "@/components/LimpezaOperacionalPainel"
 import NovoPedidoManual from "./NovoPedidoManual"
+import { BuscaHistoricoPedidos, buscaLocalDeSalao } from "./BuscaHistoricoPedidos"
+import AcessoSalaoDialog from "./AcessoSalaoDialog"
+import stylesAcessoSalao from "./acesso-salao.module.css"
+import ControleWhatsAppPedidos from "./ControleWhatsAppPedidos"
+import ResumoOperacionalPedido, { MarcasPagamentoPedido } from "./ResumoOperacionalPedido"
 import { adaptarCardapioParaMontagem, type MenuManual } from "@/lib/montagemManual"
 import {
   LIMIAR_ENTREGA_MIN,
@@ -19,6 +29,7 @@ import {
   type OpcaoResolucao,
   type RegistroLimpeza,
 } from "@/lib/limpezaOperacionalPedidos"
+import { estadoVistoDoPedido, pixPendenteParaAceite, PROXIMA_ETAPA_ATENDIMENTO, type PedidoEstadoVisto } from "@/lib/pedidoAcaoAtendente"
 import { mapearFamiliasVisiveis, selecionarPedidosPainel, selecionarProximaAcaoFamilia } from "@/lib/pedidoComandaPainel"
 import { iniciarPollingVisivel } from "@/lib/pollingVisivel"
 import { ESCALONAMENTO_TTL_MS } from "@/lib/escalonamento"
@@ -74,7 +85,7 @@ type Pedido = {
   preparoConcluidoEm?: string
   pizzasCount?: number
   snapshotOficial?: {
-    itens?: Array<{ kind?: string; quantidade?: number }>
+    itens?: Array<Partial<PedidoSnapshotItem>>
   }
   bairro?: string
   taxaEntrega?: number
@@ -239,9 +250,7 @@ function pedidoFoiEditado(p: Pick<Pedido, "editStatus">): boolean {
 // nenhum valor mágico aqui. 0-2min: intervalo inicial configurável (10s por
 // padrão); 2-5min: 20s; acima de 5min: 30s; sem nenhum Pix MP pendente: 2min.
 
-const NEXT_STATUS: Record<Status, Status | null> = {
-  novo: "em_preparo", em_preparo: "saiu_entrega", saiu_entrega: "entregue", entregue: null, cancelado: null,
-}
+const NEXT_STATUS = PROXIMA_ETAPA_ATENDIMENTO
 const ACTION_LABEL: Record<Status, string> = {
   novo: "Começar a fazer", em_preparo: "Saiu para entrega", saiu_entrega: "Confirmar entrega", entregue: "", cancelado: "",
 }
@@ -512,14 +521,16 @@ export default function PedidosPage() {
   // problema é de ACESSO aos pedidos — nunca "não há pedidos".
   const [erroCarga, setErroCarga] = useState<Extract<ResultadoCargaPedidos<never>, { tipo: "erro" }> | null>(null)
   const [jaCarregouPedidos, setJaCarregouPedidos] = useState(false)
+  const [acessoSalaoAberto, setAcessoSalaoAberto] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [userName, setUserName] = useState("Kellyne")
-  const [botAtivo, setBotAtivo] = useState(true)
-  const [salvandoBot, setSalvandoBot] = useState(false)
-  const [atualizando, setAtualizando] = useState<string | null>(null)
-  const atualizandoRef = useRef<string | null>(null)
+  const [atualizando, setAtualizando] = useState<ReadonlySet<string>>(() => new Set())
+  const atualizandoRef = useRef(new Set<string>())
   const [_manuais, setManuais] = useState<Record<string, boolean>>({})
   const [detailId, setDetailId] = useState<string | null>(null)
+  const pedidoVinculadoRef = useRef<string | null>(null)
+  const filtroDetalheAutomaticoRef = useRef<FiltroPedidos | null>(null)
+  const [avisoPedidoVinculado, setAvisoPedidoVinculado] = useState(false)
   // ESC/armadilha de foco na sacola de detalhe do pedido (mobile). O
   // conteúdo é de LEITURA primeiro (status, itens, pagamento) e só depois
   // ação — focoNoContainer evita que o foco pule direto para o 1º botão
@@ -531,7 +542,7 @@ export default function PedidosPage() {
   // trava o scroll por CSS logo abaixo, só em telas < 768px.
   const detalheRef = useDialogA11y(!!detailId, () => setDetailId(null), { focoNoContainer: true, travarScroll: false })
   const [cardUrgenciaFechado, setCardUrgenciaFechado] = useState(false)
-  const [toast, setToast] = useState<{ text: string; expires: number; pedidoId: string; prevStatus: Status } | null>(null)
+  const [toast, setToast] = useState<{ text: string; expires: number; erro?: boolean } | null>(null)
   const [now, setNow] = useState(0)
   const [leavingId, setLeavingId] = useState<string | null>(null)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
@@ -541,7 +552,7 @@ export default function PedidosPage() {
   const [reconciliandoPix, setReconciliandoPix] = useState(false)
   const reconciliandoPixRef = useRef(false)
   const [ultimaVerificacaoPix, setUltimaVerificacaoPix] = useState("")
-  const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status} | null>(null)
+  const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto} | null>(null)
   // ESC/armadilha de foco: selecionar entregador é uma lista de escolha
   // única, então o foco inicial no 1º nome (padrão do hook) já é o
   // comportamento certo — o atendente pode confirmar com Enter direto.
@@ -725,10 +736,6 @@ export default function PedidosPage() {
   const iniciarSomRepetido = () => { if (somRepetidoRef.current) return; somRepetidoRef.current = setInterval(() => tocarSomUrgente(), 3000) }
   const pararSomRepetido = () => { if (somRepetidoRef.current) { clearInterval(somRepetidoRef.current); somRepetidoRef.current = null } }
 
-  const carregarStatusBot = async () => {
-    try { const r = await fetch("/api/bot-status"); if (r.ok) { const d = await r.json(); setBotAtivo(d.ativo) } } catch {}
-  }
-
   // O painel mantém a mesma cadência de 3s, mas o caminho ocioso lê apenas
   // uma revisão minúscula do Redis. O array completo de pedidos só é baixado
   // quando a revisão muda ou quando uma expiração local exige a limpeza
@@ -848,7 +855,6 @@ export default function PedidosPage() {
       } catch {}
     };
     inscreverPush();
-    queueMicrotask(() => { void carregarStatusBot() })
     fetch("/api/entregadores").then(r => r.json()).then(d => setEntregadores(Array.isArray(d) ? (d as Entregador[]).filter((e) => e.ativo) : [])).catch(() => {})
     try { screen.orientation && (screen.orientation as ScreenOrientationCompat).lock?.("portrait").catch(() => {}) } catch {}
     const handleInstall = (event: Event) => { const e = event as BeforeInstallPromptEvent; e.preventDefault(); setInstallPrompt(e); const jaInstalou = window.matchMedia("(display-mode: standalone)").matches; if (!jaInstalou) setShowInstallBanner(true); };
@@ -1005,12 +1011,6 @@ export default function PedidosPage() {
 
   const toggleMute = () => {
     const novo = !muteadoRef.current; muteadoRef.current = novo; setMuteado(novo); localStorage.setItem("chefebot-mute", String(novo))
-  }
-
-  const alternarBot = async () => {
-    setSalvandoBot(true)
-    try { const novo = !botAtivo; const r = await fetch("/api/bot-status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ativo: novo, source: "painel_toggle" }) }); if (r.ok) setBotAtivo(novo) } catch {}
-    setSalvandoBot(false)
   }
 
   // Conciliador de Pix Mercado Pago (Nivel 6.2A/6.3B) — chama a rota admin
@@ -1280,64 +1280,75 @@ export default function PedidosPage() {
     novoStatus: Status,
     entregador?: {id: string; nome: string; telefone: string},
     limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] },
+    opcoes?: { modo?: "avancar"; silent?: boolean; estadoVisto?: PedidoEstadoVisto },
   ) => {
-    if (atualizandoRef.current === id) return false
+    if (atualizandoRef.current.has(id)) return false
     const pedido = pedidos.find(p => p.id === id)
     if (!pedido) return false
     const prevStatus = pedido.status
-    const statusAtualizadoEmAnterior = pedido.statusAtualizadoEm
-    const statusAtualizadoEmOtimista = new Date().toISOString()
     const F2S: Record<string, Status> = { novo: "novo", em_preparo: "em_preparo", saiu_entrega: "saiu_entrega", entregue: "entregue" }
     const willLeave = filtro !== "todos" && F2S[filtro] === prevStatus
-    atualizandoRef.current = id
-    setAtualizando(id)
-    // Atualização otimista: o painel reflete o novo status na hora do clique;
-    // se a API falhar, o status é revertido e a equipe vê o aviso de erro.
-    setPedidos(prev => prev.map(p => p.id === id ? {
-      ...p,
-      status: novoStatus,
-      statusAtualizadoEm: statusAtualizadoEmOtimista,
-    } : p))
-    if (willLeave) { setLeavingId(id); if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current); leaveTimerRef.current = setTimeout(() => setLeavingId(null), 350) }
-    else { setFlashId(id); if (flashTimerRef.current) clearTimeout(flashTimerRef.current); flashTimerRef.current = setTimeout(() => setFlashId(null), 750) }
-    try {
-      const r = await fetch("/api/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, status: novoStatus, estadoVisto: { status: pedido.status, atualizadoEm: pedido.statusAtualizadoEm ?? null }, entregador, ...(limpeza ? { limpeza } : {}) }) })
-      if (!r.ok) throw new Error("Falha ao atualizar status")
-      const data = await r.json().catch(() => null)
-      const firstName = pedido.cliente.split(" ")[0]
-      if (novoStatus === "entregue") tocarSomEntrega()
-      setToast({
-        text: data?.avisoOperacional ? `⚠️ ${data.avisoOperacional}` : `${firstName} → ${getStatusLabel({ ...pedido, status: novoStatus })}`,
-        expires: agoraEmMs() + 5000,
-        pedidoId: id,
-        prevStatus,
-      })
+    atualizandoRef.current.add(id)
+    setAtualizando(new Set(atualizandoRef.current))
+    const estadoVisto = opcoes?.estadoVisto ?? estadoVistoDoPedido(pedido)
+    const avisar = (text: string, erro = false) => {
+      const duracao = erro ? 8500 : 5000
+      setToast({ text, expires: agoraEmMs() + duracao, erro })
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
-      toastTimerRef.current = setTimeout(() => setToast(null), 5000)
-      // Quem dispara a impressão silenciosa é o SERVIDOR (claim atômico e
-      // persistente, ver src/lib/impressaoAutomatica.ts) — nunca mais a
-      // crença local de "eu vi o status novo". Isso é o que protege contra
-      // imprimir duas vezes o mesmo aceite quando duas abas/dispositivos
-      // tentam aceitar o mesmo pedido ao mesmo tempo.
-      if (data?.podeImprimirAutomaticamente) {
-        imprimirPedidoSilencioso(id)
+      toastTimerRef.current = setTimeout(() => setToast(null), duracao)
+    }
+    let erroSeguro = "Não consegui confirmar a atualização. Confira o estado atual antes de repetir."
+    try {
+      const r = await fetch("/api/orders", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status: novoStatus, estadoVisto, entregador, ...(limpeza ? { limpeza } : {}),
+          ...(opcoes?.modo ? { modo: opcoes.modo } : {}), ...(opcoes?.silent ? { silent: true } : {}) }),
+      })
+      const data = await r.json().catch(() => null)
+      if (!r.ok) {
+        if (r.status === 409 && typeof data?.error === "string") erroSeguro = data.error
+        throw new Error(erroSeguro)
       }
+      if (!data || data.status !== novoStatus) throw new Error(erroSeguro)
+      // A fila e o detalhe só avançam quando o servidor confirma. Uma
+      // consulta concorrente que já mostrou outra versão não é sobrescrita.
+      setPedidos(prev => prev.map(p => {
+        if (p.id !== id || p.status !== estadoVisto.status || (p.statusAtualizadoEm ?? null) !== estadoVisto.atualizadoEm) return p
+        return { ...p, status: data.status, statusAtualizadoEm: data.statusAtualizadoEm }
+      }))
+      if (willLeave) { setLeavingId(id); if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current); leaveTimerRef.current = setTimeout(() => setLeavingId(null), 350) }
+      else { setFlashId(id); if (flashTimerRef.current) clearTimeout(flashTimerRef.current); flashTimerRef.current = setTimeout(() => setFlashId(null), 750) }
+      setModalEntrega(modal => modal?.pedidoId === id ? null : modal)
+      setModalAlterarStatus(aberto => aberto === id ? null : aberto)
+      if (novoStatus === "entregue" && !opcoes?.silent) tocarSomEntrega()
+      avisar(data.avisoOperacional ? `⚠️ ${data.avisoOperacional}` : opcoes?.silent
+        ? "Pedido finalizado internamente. Nenhuma mensagem foi enviada."
+        : `${pedido.cliente.split(" ")[0]} → ${getStatusLabel({ ...pedido, status: novoStatus })}`)
+      // O direito de impressão é concedido uma única vez pelo servidor.
+      if (data.podeImprimirAutomaticamente) imprimirPedidoSilencioso(id)
       return true
     } catch {
-      setPedidos(prev => prev.map(p => p.id === id ? {
-        ...p,
-        status: prevStatus,
-        statusAtualizadoEm: statusAtualizadoEmAnterior,
-      } : p))
-      const firstName = pedido.cliente.split(" ")[0]
-      setToast({ text: `⚠️ Não consegui atualizar ${firstName}. Tente de novo.`, expires: agoraEmMs() + 5000, pedidoId: id, prevStatus })
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
-      toastTimerRef.current = setTimeout(() => setToast(null), 5000)
+      avisar(erroSeguro, true)
+      void carregarPedidosCompleto(null)
       return false
     } finally {
-      atualizandoRef.current = null
-      setModalEntrega(null); setAtualizando(null); setModalAlterarStatus(null)
+      atualizandoRef.current.delete(id)
+      setAtualizando(new Set(atualizandoRef.current))
     }
+  }
+
+  // Fila, comanda e detalhe usam a mesma entrada para o avanço normal.
+  const acionarEtapaPrincipal = async (pedido: Pedido, fecharDetalhe = false) => {
+    const destino = NEXT_STATUS[pedido.status]
+    if (!destino || pedidoEmEdicao(pedido) || pixPendenteParaAceite(pedido) || atualizandoRef.current.has(pedido.id)) return
+    const estadoVisto = estadoVistoDoPedido(pedido)
+    if (destino === "saiu_entrega" && entregadores.length > 0 && !isPedidoDineIn(pedido) && !isPedidoRetirada(pedido)) {
+      if (fecharDetalhe) setDetailId(aberto => aberto === pedido.id ? null : aberto)
+      setModalEntrega({ pedidoId: pedido.id, proxStatus: destino, estadoVisto })
+      return
+    }
+    const atualizado = await avancarStatus(pedido.id, destino, undefined, undefined, { modo: "avancar", estadoVisto })
+    if (atualizado && fecharDetalhe) setDetailId(aberto => aberto === pedido.id ? null : aberto)
   }
 
   // Resolução de uma pendência do gate de limpeza operacional. A ação de
@@ -1385,17 +1396,21 @@ export default function PedidosPage() {
     }
   }
 
+  // The mobile shortcut from another operational tab only opens a form.
+  // No request here can create an order or send the Salão link by itself.
+  const abrirManualPorAtalho = useEffectEvent(() => { void abrirNovoPedido() })
+
   const cancelarPedido = async (id: string) => {
     setCancelandoId(id)
-    await avancarStatus(id, "cancelado")
-    setCancelandoId(null); setDetailId(null)
+    const atualizado = await avancarStatus(id, "cancelado")
+    setCancelandoId(null)
+    if (atualizado) setDetailId(aberto => aberto === id ? null : aberto)
   }
 
-  const desfazerToast = () => {
-    if (!toast) return
-    setPedidos(prev => prev.map(p => p.id === toast.pedidoId ? { ...p, status: toast.prevStatus } : p))
-    fetch("/api/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: toast.pedidoId, status: toast.prevStatus }) })
-    setToast(null); setFlashId(null)
+  // Atualizar é somente leitura. Não há promessa de reverter notificações,
+  // impressão, pagamento, atribuição, fidelidade ou conclusão já produzidos.
+  const consultarPedidoConfirmado = () => {
+    void carregarPedidosCompleto(null)
   }
 
   const escalonados = pedidos.filter(p => p.escalonado && p.status === "novo")
@@ -1408,7 +1423,8 @@ export default function PedidosPage() {
   // Pedido real separado por baixo; este helper só mantém a família junta na
   // lista e faz filtro/busca operarem sobre a comanda inteira. Delivery e
   // retirada continuam individuais.
-  const pedidosFiltrados = selecionarPedidosPainel(pedidos, filtro, busca)
+  const buscaGlobal = filtro !== "tempo_real" && !!busca.trim() && !buscaLocalDeSalao(busca)
+  const pedidosFiltrados = selecionarPedidosPainel(pedidos, filtro, buscaGlobal ? "" : busca)
   const familiasSalaoVisiveis = mapearFamiliasVisiveis(pedidosFiltrados)
 
   const detalhePedido = pedidos.find(p => p.id === detailId) || null
@@ -1424,22 +1440,63 @@ export default function PedidosPage() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const filtroParam = params.get("filtro");
+    const pedidoVinculado = params.get("pedido");
+    if (pedidoVinculado && /^[a-zA-Z0-9_-]{1,120}$/.test(pedidoVinculado)) pedidoVinculadoRef.current = pedidoVinculado;
     if (isFiltroPedidos(filtroParam)) queueMicrotask(() => setFiltro(filtroParam));
+    const abrir = params.get("abrir");
+    if (abrir === "novo" || abrir === "salao") {
+      const destino = new URL(window.location.href);
+      destino.searchParams.delete("abrir");
+      window.history.replaceState(window.history.state, "", destino);
+      if (abrir === "novo") queueMicrotask(() => abrirManualPorAtalho());
+      else queueMicrotask(() => setAcessoSalaoAberto(true));
+    }
     // Navegar para /pedidos?acao=pausar nunca pode executar uma ação sensível.
-    // Somente o botão explícito alternarBot envia o POST autenticado.
+    // Só a confirmação explícita no controle envia o POST autenticado.
   }, [])
 
-  const toastSegs = toast ? Math.max(0, Math.ceil((toast.expires - now) / 1000)) : 0
+  useEffect(() => {
+    const id = pedidoVinculadoRef.current
+    if (!id || !jaCarregouPedidos || erroCarga) return
+    pedidoVinculadoRef.current = null
+    const vinculado = pedidos.find((p) => p.id === id)
+    queueMicrotask(() => {
+      if (vinculado) {
+        setFiltro(vinculado.status)
+        setDetailId(vinculado.id)
+      } else {
+        setAvisoPedidoVinculado(true)
+      }
+      const destino = new URL(window.location.href)
+      destino.searchParams.delete("pedido")
+      window.history.replaceState(window.history.state, "", destino)
+    })
+  }, [pedidos, jaCarregouPedidos, erroCarga])
+
+  useEffect(() => {
+    if (!jaCarregouPedidos || erroCarga || !window.matchMedia("(min-width: 1024px)").matches) return
+    if (filtroDetalheAutomaticoRef.current === filtro) return
+    filtroDetalheAutomaticoRef.current = filtro
+    if (filtro === "tempo_real" || filtro === "arquivados" || busca.trim()) return
+    const primeiro = filtro === "novo"
+      ? pedidosFiltrados.reduce<Pedido | undefined>((atual, p) => {
+          const tempo = (pedido: Pedido) => Number.parseInt(pedido.id, 10) || Date.parse(pedido.horario) || 0
+          return !atual || tempo(p) > tempo(atual) ? p : atual
+        }, undefined)
+      : pedidosFiltrados[0]
+    if (!primeiro) return
+    queueMicrotask(() => setDetailId((atual) => atual && pedidosFiltrados.some(p => p.id === atual) ? atual : primeiro.id))
+  }, [busca, erroCarga, filtro, jaCarregouPedidos, pedidosFiltrados])
+
   const toastVisible = !!toast && toast.expires > now
-  const avaliacaoMedia = "4,9"
   const tempoMedioPreparo = calcularMediaPreparoMinutos(pedidos)
-  const initials = userName.slice(0, 2).toUpperCase()
 
   const steps = [
     { key: "novo" as Status, stepLabel: "Novos", count: contagemPorStatus("novo") },
-    { key: "em_preparo" as Status, stepLabel: "Fazendo", count: contagemPorStatus("em_preparo") },
-    { key: "saiu_entrega" as Status, stepLabel: "Na rua", count: contagemPorStatus("saiu_entrega") },
-    { key: "entregue" as Status, stepLabel: "Prontos", count: contagemPorStatus("entregue") },
+    { key: "em_preparo" as Status, stepLabel: "Em preparo", count: contagemPorStatus("em_preparo") },
+    { key: "saiu_entrega" as Status, stepLabel: "Em saída", count: contagemPorStatus("saiu_entrega") },
+    { key: "entregue" as Status, stepLabel: "Finalizados", count: contagemPorStatus("entregue") },
+    { key: "cancelado" as Status, stepLabel: "Cancelados", count: contagemPorStatus("cancelado") },
   ]
 
   if (loading) return (
@@ -1606,14 +1663,10 @@ export default function PedidosPage() {
   }
 
   const finalizarPedidoSilencioso = async (id: string) => {
-    try {
-      const r = await fetch("/api/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, status: "entregue", silent: true }) })
-      if (r.ok) {
-        setPedidos(prev => prev.map(p => p.id === id ? { ...p, status: "entregue" } : p))
-        setFinalizarModal(null); setDetailId(null)
-        showSimpleToast("Pedido finalizado internamente. Nenhuma mensagem foi enviada.")
-      }
-    } catch {}
+    if (await avancarStatus(id, "entregue", undefined, undefined, { silent: true })) {
+      setFinalizarModal(aberto => aberto === id ? null : aberto)
+      setDetailId(aberto => aberto === id ? null : aberto)
+    }
   }
 
   const renderDetalhe = (p: Pedido) => {
@@ -1710,9 +1763,16 @@ export default function PedidosPage() {
             <div key={i}>
               {i > 0 && <div style={{ height: 1, background: "rgba(var(--overlay-rgb), 0.04)", margin: "6px 0" }} />}
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ width: 34, height: 34, borderRadius: 9, background: "rgba(var(--overlay-rgb), 0.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 17 }}>{getItemIcon(item)}</div>
-                <span style={{ flex: 1, fontSize: 14, fontWeight: 700, color: "var(--foreground)" }}>{item}</span>
-                <span style={{ fontSize: 12, fontWeight: 900, color: sc.accentSoft, background: "rgba(var(--overlay-rgb), 0.06)", padding: "3px 9px", borderRadius: 7, flexShrink: 0 }}>×1</span>
+                <div style={{ width: 40, height: 40, borderRadius: 10, background: "rgba(var(--overlay-rgb), 0.06)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 17 }}>
+                  {(() => {
+                    const snapshotItens = p.snapshotOficial?.itens
+                    const selecao = snapshotItens?.length === p.itens.length ? snapshotItens[i]?.selecao : undefined
+                    const chave = selecao && ("productId" in selecao ? selecao.productId : selecao.flavorIds.length === 1 ? selecao.flavorIds[0] : undefined)
+                    const arte = menuIllustration(chave || undefined)
+                    return arte ? <Image src={arte} alt="" width={36} height={36} unoptimized style={{ objectFit: "contain" }} /> : getItemIcon(item)
+                  })()}
+                </div>
+                <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 700, color: "var(--foreground)", overflowWrap: "anywhere" }}>{item}</span>
               </div>
             </div>
           ))}
@@ -1823,7 +1883,7 @@ export default function PedidosPage() {
                 <span style={{ width: 8, height: 8, borderRadius: 2, background: payDot, flexShrink: 0 }} />
                 {pagamento || "Pagamento não informado"}
               </div>
-              <span style={{ fontSize: 15, fontWeight: 900, color: "var(--foreground)" }}>R$ {p.total.toFixed(2).replace(".", ",")}</span>
+
             </div>
           </div>
         )}
@@ -1838,8 +1898,13 @@ export default function PedidosPage() {
           </div>
         )}
 
+        <div className="po-detail__total" aria-label="Total do pedido">
+          <span>Total do pedido</span>
+          <strong>{isPix && p.pixConfirmado && <MarcasPagamentoPedido pagamento={pagamento} somentePix />}{formatarValorReais(p.total)}</strong>
+        </div>
+
         {/* Editar forma de pagamento — só antes de qualquer confirmação real do dinheiro */}
-        {!isDone && !isCanceled && !emEdicaoDetail && !pagamentoJaConfirmadoClient(p) && (
+        {!isDone && !isCanceled && !emEdicaoDetail && !p.comandaId && pagamento !== PAGAMENTO_SALAO_EM_ABERTO && !pagamentoJaConfirmadoClient(p) && (
           <button onClick={() => abrirEditarPagamento(p)} style={{ height: 40, border: "1px solid var(--surface-secondary)", borderRadius: 12, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 800 }}>
             Editar forma de pagamento
           </button>
@@ -1864,13 +1929,13 @@ export default function PedidosPage() {
           </div>
         )}
 
-        {/* Ação principal — bloqueada enquanto o cliente edita (o backend também rejeita) */}
-        {!isDone && !isCanceled && nextStatus && (
+        {/* Ação principal: mesma verificação e despacho que os cartões da fila. */}
+        {!isDone && !isCanceled && nextStatus && !pixPendenteParaAceite(p) && (
           <button
-            onClick={() => { if (emEdicaoDetail) return; avancarStatus(p.id, nextStatus); setDetailId(null) }}
-            disabled={atualizando === p.id || emEdicaoDetail}
+            onClick={() => void acionarEtapaPrincipal(p, true)}
+            disabled={atualizando.has(p.id) || emEdicaoDetail}
             title={emEdicaoDetail ? "Aguarde o cliente concluir a edição" : undefined}
-            style={{ height: 58, border: "none", borderRadius: 16, background: emEdicaoDetail ? "var(--surface-secondary)" : sc.btnBg, color: emEdicaoDetail ? "var(--foreground-muted)" : sc.btnFg, fontSize: 17, fontWeight: 900, letterSpacing: "-0.2px", flexShrink: 0, opacity: atualizando === p.id ? 0.6 : 1, cursor: emEdicaoDetail ? "not-allowed" : "pointer" }}
+            style={{ height: 58, border: "none", borderRadius: 16, background: emEdicaoDetail ? "var(--surface-secondary)" : sc.btnBg, color: emEdicaoDetail ? "var(--foreground-muted)" : sc.btnFg, fontSize: 17, fontWeight: 900, letterSpacing: "-0.2px", flexShrink: 0, opacity: atualizando.has(p.id) ? 0.6 : 1, cursor: emEdicaoDetail ? "not-allowed" : "pointer" }}
           >
             {emEdicaoDetail ? "Aguarde o cliente concluir" : getActionLabel(p)}
           </button>
@@ -1879,7 +1944,7 @@ export default function PedidosPage() {
 
         {/* Finalizar no detalhe — bloqueado durante edição do cliente */}
         {!isDone && !isCanceled && !emEdicaoDetail && (
-          <button onClick={() => { setDetailId(null); setFinalizarModal(p.id) }} style={{ height: 44, border: "1px solid rgba(var(--overlay-rgb), 0.07)", borderRadius: 14, background: "transparent", color: "var(--foreground-muted)", fontSize: 13, fontWeight: 800, flexShrink: 0 }}>
+          <button disabled={atualizando.has(p.id) || pixPendenteParaAceite(p)} onClick={() => { setDetailId(null); setFinalizarModal(p.id) }} style={{ height: 44, border: "1px solid rgba(var(--overlay-rgb), 0.07)", borderRadius: 14, background: "transparent", color: "var(--foreground-muted)", fontSize: 13, fontWeight: 800, flexShrink: 0 }}>
             Finalizar pedido
           </button>
         )}
@@ -1906,7 +1971,7 @@ export default function PedidosPage() {
           </button>
         )}
 
-        <button onClick={() => setDetailId(null)} style={{ height: 44, border: "none", background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, flexShrink: 0 }}>Fechar</button>
+
       </>
     )
   }
@@ -1936,6 +2001,7 @@ export default function PedidosPage() {
         @keyframes cbShimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
         @keyframes cbWait { 0%,100%{opacity:1} 50%{opacity:.35} }
         .cb-header { background:var(--background); border-bottom:1px solid var(--surface); padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; position:sticky; top:0; z-index:10; }
+        @media (max-width: 767px) { .cb-header .cb-desktop-action { display: none; } }
         .cb-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-bottom:10px; }
         .cb-main { padding:12px 16px; display:flex; flex-direction:column; gap:14px; }
         .cbBusca::placeholder { color: var(--border-strong); }
@@ -1954,12 +2020,14 @@ export default function PedidosPage() {
            a lista de mensagens rolar (flex-1/min-h-0/overflow) e o composer ficar
            sempre fixo no rodapé. Não afeta a listagem normal de pedidos. */
         html:has(.cb-chat-mode),body:has(.cb-chat-mode) { overflow:hidden; height:100%; }
+        /* Telas estreitas usam o detalhe em modal; a coluna lateral
+           só aparece quando há espaço para manter a fila utilizável. */
         /* Bottom sheet do detalhe do pedido é overlay de verdade só no
-           mobile (< 768px); nessa faixa trava o scroll do fundo enquanto
+           mobile/tablet (< 1024px); nessa faixa trava o scroll do fundo enquanto
            está aberto. No desktop o detalhe é o <aside> inline (não é
            overlay) e o body precisa continuar rolando — ver useDialogA11y
            com travarScroll:false acima. */
-        @media (max-width: 767px) {
+        @media (max-width: 1023px) {
           html:has(.cb-mob-sheet-wrap),body:has(.cb-mob-sheet-wrap) { overflow:hidden; }
         }
         .ps-content:has(.cb-chat-mode) { display:flex; flex-direction:column; height:100svh; min-height:0; overflow:hidden; }
@@ -1995,11 +2063,13 @@ export default function PedidosPage() {
           .cb-header { border-bottom:1px solid var(--surface); padding:24px 28px 20px; position:static; }
           .cb-metrics { grid-template-columns:repeat(5,minmax(0,1fr)); }
           .cb-list-col { padding:16px 24px; }
-          .cb-detail-col { display:flex; flex-direction:column; width:420px; min-width:380px; flex-shrink:0; border-left:1px solid var(--surface); background:var(--background); overflow-y:auto; padding:16px 20px 32px; gap:12px; }
-          .cb-mob-sheet-wrap { display:none !important; }
           .cb-chat-left { width:280px; min-width:240px; flex-shrink:0; border-right:1px solid var(--surface); display:flex !important; }
           .cb-chat-right { display:flex !important; }
           .cb-mob-back { display:none !important; }
+        }
+        @media (min-width: 1024px) {
+          .cb-detail-col { display:flex; flex-direction:column; width:clamp(310px,31vw,420px); flex-shrink:0; border-left:1px solid var(--surface); background:var(--background); overflow-y:auto; padding:16px 20px 32px; gap:12px; }
+          .cb-mob-sheet-wrap { display:none !important; }
         }
       `}</style>
 
@@ -2025,12 +2095,12 @@ export default function PedidosPage() {
         <NovoPedidoManual
           menu={menuManual}
           onFechar={() => setNovoPedidoAberto(false)}
-          onCriado={(pedidoId) => {
+          onCriado={() => {
             setNovoPedidoAberto(false)
             // O pedido entra no painel como qualquer outro canal e imprime no
             // aceite, pelas regras que já existem — nada especial aqui.
             carregarPedidos()
-            setToast({ text: `Pedido criado ✓`, expires: agoraEmMs() + 5000, pedidoId, prevStatus: "novo" })
+            setToast({ text: `Pedido criado ✓`, expires: agoraEmMs() + 5000 })
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
             toastTimerRef.current = setTimeout(() => setToast(null), 5000)
           }}
@@ -2050,9 +2120,12 @@ export default function PedidosPage() {
 
       <PanelShell
         pedidosCount={emAberto}
+        onNovoPedido={abrirNovoPedido}
+        onAcessoSalao={() => setAcessoSalaoAberto(true)}
+        acaoAberta={novoPedidoAberto ? "novo" : acessoSalaoAberto ? "salao" : undefined}
+        carregandoNovo={carregandoMenu}
         conversasCount={escalonados.length}
         conversasUrgent={escalonados.some(p => Math.floor((now - (p.horarioEscalonado || parseInt(p.id))) / 60000) >= 8)}
-        showEquipeNav
       >
 
         {/* ── HEADER ── */}
@@ -2060,10 +2133,11 @@ export default function PedidosPage() {
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 10 }}>
             <div>
               <div style={{ fontSize: 20, fontWeight: 900, letterSpacing: "-0.4px", lineHeight: 1.1 }}>Pedidos</div>
-              <div style={{ fontSize: 11, color: "var(--foreground-muted)", fontWeight: 700, marginTop: 2 }}>Controle de pedidos da pizzaria</div>
+
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <button
+                className="cb-desktop-action"
                 onClick={abrirNovoPedido}
                 disabled={carregandoMenu}
                 title="Montar um pedido de telefone ou balcão"
@@ -2078,24 +2152,22 @@ export default function PedidosPage() {
             </div>
           </div>
 
+          {avisoPedidoVinculado && <p role="status" style={{ color: "var(--foreground-secondary)", fontSize: 12 }}>Esse pedido não está na fila atual. Você pode procurar pelo número no histórico.</p>}
           {erroMenu && (
             <p role="status" aria-live="polite" style={{ fontSize: 11.5, fontWeight: 800, color: "var(--attention-text)", margin: "0 0 10px" }}>
               {erroMenu}
             </p>
           )}
 
-          {/* Bot toggle */}
-          <button onClick={alternarBot} disabled={salvandoBot} style={{ display: "flex", alignItems: "center", gap: 9, width: "100%", padding: "10px 12px", background: botAtivo ? "color-mix(in srgb, var(--success) 6%, transparent)" : "color-mix(in srgb, var(--primary) 6%, transparent)", border: `1px solid ${botAtivo ? "color-mix(in srgb, var(--success) 28%, transparent)" : "color-mix(in srgb, var(--primary) 30%, transparent)"}`, borderRadius: 12, color: "var(--foreground)", textAlign: "left", marginBottom: 10 }}>
-            <span style={{ width: 9, height: 9, borderRadius: "50%", background: botAtivo ? "var(--success)" : "var(--primary)", flexShrink: 0, animation: botAtivo ? "cbPulse 2s infinite" : "none" }} />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 13, fontWeight: 900, letterSpacing: "-0.2px", color: "var(--foreground)" }}>{botAtivo ? "Bot atendendo" : "Bot pausado"}</div>
-              <div style={{ fontSize: 10, fontWeight: 700, color: botAtivo ? "var(--success)" : "var(--brand-text)", marginTop: 1 }}>{botAtivo ? "WhatsApp conectado" : "Você no comando"}</div>
-            </div>
-            <span style={{ fontSize: 11, fontWeight: 900, color: botAtivo ? "var(--success)" : "var(--brand-text)", background: "var(--background)", padding: "5px 10px", borderRadius: 8, flexShrink: 0 }}>{botAtivo ? "Pausar" : "Ativar"}</span>
+          <button className={`${stylesAcessoSalao.atalho} cb-desktop-action`} type="button" aria-haspopup="dialog" onClick={() => setAcessoSalaoAberto(true)}>
+            <KeyRound size={17} aria-hidden="true" /> Acesso do Salão
           </button>
+          <ControleWhatsAppPedidos />
 
-          {/* Métricas operacionais: pedidos e pizzas são grandezas separadas. */}
-          <div className="cb-metrics">
+          <details className="po-historico">
+            <summary>Histórico e números</summary>
+            {/* Métricas operacionais: pedidos e pizzas são grandezas separadas. */}
+            <div className="cb-metrics">
             <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 12, padding: "10px 10px" }}>
               <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: "-1px", lineHeight: 1, color: "var(--foreground)" }}>{totalPedidos}</div>
               <div style={{ fontSize: 9.5, fontWeight: 700, color: "var(--foreground-muted)", textTransform: "uppercase", letterSpacing: ".5px", marginTop: 2 }}>Pedidos</div>
@@ -2118,38 +2190,41 @@ export default function PedidosPage() {
             </div>
           </div>
 
-          {/* Pipeline + Novo + Limpar */}
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-            <div className="cbPipeScroll">
-              <button onClick={() => setFiltro("tempo_real")} style={{ border: `1px solid ${filtro === "tempo_real" ? "var(--info)" : "var(--surface-secondary)"}`, background: filtro === "tempo_real" ? "var(--info)" : "transparent", color: filtro === "tempo_real" ? "var(--background)" : "var(--foreground-secondary)", fontSize: 11, fontWeight: 900, padding: "6px 11px", borderRadius: 14, flexShrink: 0 }}>⚡ Tempo real · {sessoes.length}</button>
-              {steps.map((s) => {
-                const active = filtro === s.key; const sc = STATUS_COLOR[s.key]
-                return (
-                  <button key={s.key} onClick={() => setFiltro(active ? "todos" : s.key)} style={{ border: `1px solid ${active ? sc.accentBorder : "var(--surface-secondary)"}`, background: active ? sc.accentBg : "var(--surface)", color: active ? sc.accent : "var(--foreground-secondary)", fontSize: 11, fontWeight: 900, padding: "6px 11px", borderRadius: 14, flexShrink: 0 }}>
-                    {s.stepLabel} · {s.count}
-                  </button>
-                )
-              })}
-              <button onClick={() => setFiltro("arquivados")} style={{ border: `1px solid ${filtro === "arquivados" ? "color-mix(in srgb, var(--attention) 60%, transparent)" : "var(--surface-secondary)"}`, background: filtro === "arquivados" ? "color-mix(in srgb, var(--attention) 15%, transparent)" : "transparent", color: filtro === "arquivados" ? "var(--attention)" : "var(--foreground-muted)", fontSize: 11, fontWeight: 900, padding: "6px 11px", borderRadius: 14, flexShrink: 0 }}>📦 Arquivados</button>
+            <div className="po-historico__acoes">
+              <button type="button" onClick={() => setFiltro("tempo_real")}>Tempo real · {sessoes.length}</button>
+              <button type="button" onClick={() => setModalArquivarExpediente(true)}>Arquivar não resolvidos do expediente</button>
+              <button type="button" onClick={() => setModalLimpar(true)}>Arquivar entregues</button>
             </div>
-            <button onClick={() => setModalArquivarExpediente(true)} title="Arquivar não resolvidos do expediente" style={{ height: 32, border: "1px solid color-mix(in srgb, var(--attention) 40%, transparent)", background: "color-mix(in srgb, var(--attention) 8%, transparent)", color: "var(--attention)", fontSize: 11, fontWeight: 900, padding: "0 10px", borderRadius: 10, flexShrink: 0, whiteSpace: "nowrap" }}>📦</button>
-            <button onClick={abrirNovoPedido} disabled={carregandoMenu} title="Montar um pedido de telefone ou balcão" style={{ height: 32, border: "1px solid color-mix(in srgb, var(--primary) 50%, transparent)", background: "color-mix(in srgb, var(--primary) 10%, transparent)", color: "var(--brand-text)", fontSize: 11, fontWeight: 900, padding: "0 10px", borderRadius: 10, flexShrink: 0, opacity: carregandoMenu ? 0.6 : 1 }}>+ Novo</button>
-            <button onClick={() => setModalLimpar(true)} title="Limpar histórico" style={{ width: 32, height: 32, border: "1px solid var(--surface-secondary)", borderRadius: 10, background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none"><polyline points="3,6 5,6 21,6" stroke="var(--foreground-muted)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6" stroke="var(--foreground-muted)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M10 11v6M14 11v6" stroke="var(--foreground-muted)" strokeWidth="2.2" strokeLinecap="round"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2" stroke="var(--foreground-muted)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            </button>
-          </div>
+          </details>
 
           {/* Busca */}
-          <div style={{ position: "relative" }}>
-            <input className="cbBusca" type="text" placeholder="Buscar por nome, telefone, bairro ou #número..." value={busca} onChange={e => setBusca(e.target.value)} style={{ width: "100%", height: 44, background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 12, padding: "0 40px 0 14px", color: "var(--foreground)", fontSize: 13, fontWeight: 700, fontFamily: "'Archivo', sans-serif", outline: "none", boxSizing: "border-box" }} />
-            {busca ? <button onClick={() => setBusca("")} style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--foreground-muted)", fontSize: 18, lineHeight: 1, padding: "4px", cursor: "pointer" }}>×</button>
+          <div style={{ position: "relative", marginBottom: 8 }}>
+            <input className="cbBusca" type="search" aria-label="Buscar pedidos" maxLength={80} placeholder="Buscar por nome, telefone, bairro ou #número..." value={busca} onChange={e => setBusca(e.target.value)} style={{ width: "100%", height: 44, background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 12, padding: "0 40px 0 14px", color: "var(--foreground)", fontSize: 13, fontWeight: 700, fontFamily: "'Archivo', sans-serif", outline: "none", boxSizing: "border-box" }} />
+            {busca ? <button aria-label="Limpar busca" onClick={() => setBusca("")} style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--foreground-muted)", fontSize: 18, lineHeight: 1, padding: "4px", cursor: "pointer" }}>×</button>
               : <svg style={{ position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="var(--border-strong)" strokeWidth="2.2"/><path d="M16.5 16.5l3.5 3.5" stroke="var(--border-strong)" strokeWidth="2.2" strokeLinecap="round"/></svg>}
           </div>
+          <nav className="cbPipeScroll po-filtros" aria-label="Filtrar pedidos">
+            <button type="button" aria-pressed={filtro === "todos"} onClick={() => setFiltro("todos")}>Todos</button>
+            {steps.map((s) => {
+              const sc = STATUS_COLOR[s.key]
+              const ativo = filtro === s.key
+              return <button key={s.key} type="button" onClick={() => setFiltro(s.key)} aria-pressed={ativo}
+                style={{ color: sc.accent, background: ativo ? sc.accentBg : "var(--surface-secondary)" }}>
+                {s.stepLabel}<b>{s.count}</b>
+              </button>
+            })}
+            <button type="button" aria-pressed={filtro === "arquivados"} onClick={() => setFiltro("arquivados")}>Arquivados</button>
+          </nav>
+
         </header>
 
         {/* ── CONTEÚDO ── */}
         <div className="cb-workspace">
         <main className={`cb-list-col${filtro === "tempo_real" ? " cb-chat-mode" : ""}`}>
+
+        {buscaGlobal ? (
+          <BuscaHistoricoPedidos busca={busca} abrirPedido={setDetailId} pedidosAtivos={new Set(pedidos.map(p => p.id))} />
+        ) : <>
 
         {/* Install Banner */}
         {showInstallBanner && (
@@ -2541,11 +2616,10 @@ export default function PedidosPage() {
                 : pedido.status === "saiu_entrega"
                   ? (timerMins < 10 ? "var(--success)" : timerMins < LIMIAR_ENTREGA_MIN ? "var(--primary)" : "var(--danger)")
                   : minsPrep < 20 ? "var(--success)" : minsPrep < 34 ? "var(--primary)" : "var(--danger)"
-            const firstName = pedido.cliente.split(" ")[0]
             const pagamento = pedido.pagamento || ""
             const isPix = pagamento.toLowerCase().includes("pix")
             const hibridoParts = parseHybridPayment(pagamento)
-            const pixPendente = isPix && !pedido.pixConfirmado && pedido.status === "novo"
+            const pixPendente = pixPendenteParaAceite(pedido)
             const pixEmRevisaoOuSuspeito = isPix && !pedido.pixConfirmado && labelPixRevisaoOuSuspeito(pedido)
             const isRetirada = !isDineIn && (!pedido.tipoEntrega || pedido.tipoEntrega === "pickup" || pedido.tipoEntrega === "retirada" || pedido.endereco === "Retirada na loja")
             const emEdicao = pedidoEmEdicao(pedido)
@@ -2567,10 +2641,7 @@ export default function PedidosPage() {
               ? NEXT_STATUS[alvoAcaoFamilia.status]
               : null
             const alvoEmEdicaoFamilia = alvoAcaoFamilia ? pedidoEmEdicao(alvoAcaoFamilia) : false
-            const alvoPixPendenteFamilia = !!alvoAcaoFamilia
-              && alvoAcaoFamilia.status === "novo"
-              && (alvoAcaoFamilia.pagamento || "").toLowerCase().includes("pix")
-              && !alvoAcaoFamilia.pixConfirmado
+            const alvoPixPendenteFamilia = !!alvoAcaoFamilia && pixPendenteParaAceite(alvoAcaoFamilia)
             const alvoScFamilia = alvoAcaoFamilia ? STATUS_COLOR[alvoAcaoFamilia.status] : null
             const alvoRotuloFamilia = alvoAcaoFamilia?.rodadaNumero === 1
               ? "Pedido inicial"
@@ -2629,7 +2700,8 @@ export default function PedidosPage() {
                 onClick={() => setDetailId(pedido.id === detailId ? null : pedido.id)}
                 style={{
                   background: isSelected ? "var(--background)" : "var(--background)",
-                  border: familiaSalao ? "none" : `1.5px solid ${isSelected ? sc.accentBorder : rowBorder}`,
+                  border: familiaSalao ? "none" : `1px solid ${isSelected || pedido.escalonado || pedido.cancelamentoSolicitado ? rowBorder : "transparent"}`,
+                  boxShadow: familiaSalao ? undefined : "0 3px 14px rgba(var(--overlay-rgb), .09)",
                   borderLeft: familiaSalao ? "1.5px solid color-mix(in srgb, var(--primary) 34%, transparent)" : undefined,
                   borderRight: familiaSalao ? "1.5px solid color-mix(in srgb, var(--primary) 34%, transparent)" : undefined,
                   borderTop: familiaSalao ? "1px solid var(--surface-secondary)" : undefined,
@@ -2638,7 +2710,7 @@ export default function PedidosPage() {
                     ? (ultimaDaFamilia && !alvoAcaoFamilia ? "0 0 14px 14px" : 0)
                     : 14,
                   marginTop: undefined,
-                  padding: "11px 13px",
+                  padding: familiaSalao ? "11px 13px" : 14,
                   display: "flex",
                   flexDirection: "column",
                   gap: 0,
@@ -2647,109 +2719,59 @@ export default function PedidosPage() {
                   transition: "border-color .15s, background .15s",
                 }}
               >
-                {/* Layout: avatar dot + conteúdo */}
-                <div style={{ display: "flex", alignItems: "flex-start", gap: 11 }}>
-                  {/* Dot de status */}
-                  <div style={{ marginTop: 3, flexShrink: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                    <div style={{ width: 10, height: 10, borderRadius: "50%", background: isDone ? "var(--success)" : isCanceled ? "var(--danger)" : sc.accent, boxShadow: isDone || isCanceled ? "none" : `0 0 6px color-mix(in srgb, ${sc.accent} 33%, transparent)` }} />
-                  </div>
-
-                  {/* Conteúdo principal */}
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    {/* Linha 1: nome + badges + timer */}
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
-                      {familiaSalao && (
-                        <span style={{ fontSize: 9, fontWeight: 900, color: "var(--brand-text)", background: "color-mix(in srgb, var(--primary) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--primary) 24%, transparent)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>
-                          {pedido.rodadaNumero === 1 ? "Pedido inicial" : `Complemento ${pedido.rodadaNumero ?? indiceFamilia + 1}`}
-                        </span>
-                      )}
-                      {!familiaSalao && pedido.numero != null && <span style={{ fontSize: 10, fontWeight: 900, color: "var(--border-strong)", flexShrink: 0 }}>#{pedido.numero}</span>}
-                      {familiaSalao ? <span style={{ flex: 1 }} /> : <span style={{ fontSize: 14, fontWeight: 900, color: "var(--text-primary)", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{firstName}</span>}
-                      {pedido.escalonado && <span style={{ fontSize: 11, flexShrink: 0 }}>🚨</span>}
-                      {!familiaSalao && pedido.origem === "painel" && <span style={{ fontSize: 9, fontWeight: 900, color: "var(--brand-text)", background: "color-mix(in srgb, var(--primary) 14%, transparent)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>🧑‍🍳 Painel</span>}
-                      {!familiaSalao && (pedido.origem === "site" || pedido.origem === "app") && <span style={{ fontSize: 9, fontWeight: 900, color: "var(--info)", background: "color-mix(in srgb, var(--info) 12%, transparent)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>🌐 Site</span>}
-                      {pixPendente && <span style={{ fontSize: 9, fontWeight: 900, color: "var(--attention-text)", background: "var(--attention-surface)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>{hibridoParts ? "PIX parcial ⏳" : "PIX⏳"}</span>}
-                      {pixEmRevisaoOuSuspeito && <span style={{ fontSize: 9, fontWeight: 900, color: pedido.pix?.status === "suspeito" ? "var(--danger)" : "var(--attention-text)", background: pedido.pix?.status === "suspeito" ? "color-mix(in srgb, var(--danger) 12%, transparent)" : "var(--attention-surface)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>{pixEmRevisaoOuSuspeito}</span>}
-                      {emEdicao && <span style={{ fontSize: 9, fontWeight: 900, color: "var(--info)", background: "color-mix(in srgb, var(--info) 14%, transparent)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>✎ Cliente editando</span>}
-                      {!emEdicao && foiEditado && <span style={{ fontSize: 9, fontWeight: 900, color: "var(--attention-text)", background: "var(--attention-surface)", padding: "2px 5px", borderRadius: 5, flexShrink: 0 }}>✎ Alterado pelo cliente</span>}
-                      {pedido.cancelamentoSolicitado && <span style={{ fontSize: 11, flexShrink: 0 }}>⚠️</span>}
-                      <span style={{ fontSize: 10, fontWeight: 900, color: pixPendente ? "var(--attention-text)" : (isPix && pedido.pixConfirmado && pedido.status === "novo" ? "var(--success)" : sc.accent), background: pixPendente ? "var(--attention-surface)" : (isPix && pedido.pixConfirmado && pedido.status === "novo" ? "color-mix(in srgb, var(--success) 12%, transparent)" : sc.accentBg), padding: "2px 7px", borderRadius: 6, border: `1px solid ${pixPendente ? "var(--attention-border)" : (isPix && pedido.pixConfirmado && pedido.status === "novo" ? "color-mix(in srgb, var(--success) 35%, transparent)" : sc.accentBorder)}`, textTransform: "uppercase", letterSpacing: ".4px", flexShrink: 0 }}>{pixPendente ? (hibridoParts ? "Aguardando Pix parcial" : "Aguardando Pix") : (isPix && pedido.pixConfirmado && pedido.status === "novo" ? (hibridoParts ? "Pix parcial pago" : "Pago") : getStatusLabel(pedido))}</span>
+                {!familiaSalao ? (
+                  <ResumoOperacionalPedido
+                    id={pedido.id} numero={pedido.numero} cliente={pedido.cliente}
+                    entrega={isDineIn ? "local" : isRetirada ? "retirada" : "delivery"}
+                    bairro={pedido.bairro} itens={pedido.itens}
+                    quantidade={pedido.snapshotOficial?.itens?.length
+                      ? pedido.snapshotOficial.itens.reduce((soma, item) => soma + Math.max(1, Number(item.quantidade) || 1), 0)
+                      : undefined}
+                    status={pixEmRevisaoOuSuspeito || (pixPendente ? (hibridoParts ? "Aguardando Pix parcial" : "Aguardando Pix") : getStatusLabel(pedido))}
+                    tomStatus={pixPendente || pixEmRevisaoOuSuspeito ? "var(--attention-text)" : sc.accent}
+                    origem={pedido.origem === "site" || pedido.origem === "app" ? "Site" : pedido.origem === "painel" ? "Painel" : pedido.origem === "whatsapp" ? "WhatsApp" : undefined}
+                    editando={emEdicao} alterado={foiEditado} cancelamentoSolicitado={pedido.cancelamentoSolicitado}
+                    pagamento={pagamento} total={pedido.total} horario={pedido.horario}
+                    troco={!isDone && !isCanceled && pedido.troco ? pedido.troco : undefined}
+                    tempo={!isDone && !isCanceled ? {
+                      minutos: timerMins, cor: timerColor, meta: isNovo ? 7 : pedido.status === "saiu_entrega" ? LIMIAR_ENTREGA_MIN : 40,
+                      rotulo: isNovo ? "Aguardando aceite" : pedido.status === "em_preparo" ? "Em preparo" : isRetirada ? "Aguardando retirada" : isDineIn ? "Aguardando serviço" : "Na rua",
+                    } : undefined}
+                    aberto={isSelected} verDetalhes={() => setDetailId(isSelected ? null : pedido.id)}
+                    acao={pedido.escalonado ? (
+                      <button type="button" onClick={() => { assumirConversa(pedido.telefone); setCardUrgenciaFechado(true) }}
+                        style={{ padding: "0 10px", border: 0, borderRadius: 10, background: "var(--danger)", color: "var(--on-danger)", fontWeight: 800 }}>Assumir conversa</button>
+                    ) : pixPendente && !emEdicao ? (
+                      <button type="button" onClick={() => abrirVerificacaoPix(pedido.id)} title="Ação manual de exceção"
+                        style={{ padding: "0 10px", border: 0, borderRadius: 10, background: "var(--attention-surface)", color: "var(--attention-text)", fontWeight: 800 }}>Conferir Pix</button>
+                    ) : !pixPendente && !isDone && !isCanceled && nextStatus ? (
+                      <button type="button" onClick={() => void acionarEtapaPrincipal(pedido)}
+                        disabled={atualizando.has(pedido.id) || emEdicao} title={emEdicao ? "Aguarde o cliente concluir a edição" : undefined}
+                        style={{ padding: "0 10px", border: 0, borderRadius: 10, background: emEdicao ? "var(--surface-secondary)" : sc.btnBg, color: emEdicao ? "var(--foreground-muted)" : sc.btnFg, fontWeight: 850 }}>
+                        {atualizando.has(pedido.id) ? "Atualizando…" : emEdicao ? "Em edição" : getActionLabel(pedido)}
+                      </button>
+                    ) : undefined}
+                  />
+                ) : (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                      <strong style={{ flex: 1, color: "var(--brand-text)", fontSize: 13 }}>
+                        {pedido.rodadaNumero === 1 ? "Pedido inicial" : `Complemento ${pedido.rodadaNumero ?? indiceFamilia + 1}`}
+                      </strong>
+                      <span style={{ color: sc.accent, background: sc.accentBg, borderRadius: 7, padding: "3px 7px", fontWeight: 800, fontSize: 11 }}>
+                        {pixEmRevisaoOuSuspeito || (pixPendente ? (hibridoParts ? "Aguardando Pix parcial" : "Aguardando Pix") : getStatusLabel(pedido))}
+                      </span>
+                      <button type="button" className="po-card__detalhes" onClick={e => { e.stopPropagation(); setDetailId(isSelected ? null : pedido.id) }} aria-expanded={isSelected}>Detalhes</button>
                     </div>
-
-                    {/* Linha 2: infos compactas */}
-                    {familiaSalao ? (
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 700, color: "var(--foreground-muted)", marginBottom: 6 }}>
-                        <span style={{ flexShrink: 0 }}>{pedido.itens.length} {pedido.itens.length === 1 ? "item" : "itens"}</span>
-                        <span style={{ color: "var(--border-strong)" }}>·</span>
-                        <span style={{ flexShrink: 0, fontWeight: 900, color: "var(--foreground-secondary)" }}>R${pedido.total.toFixed(2).replace(".", ",")}</span>
-                        <span style={{ flex: 1 }} />
-                        <span style={{ flexShrink: 0, fontWeight: 900, color: timerColor, fontSize: 11 }}>{timerMins}m</span>
-                      </div>
-                    ) : (
-                      <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: "var(--foreground-muted)", marginBottom: 9 }}>
-                        <span style={{ flexShrink: 0 }}>{isDineIn ? "🍽️" : isRetirada ? "🏪" : "🛵"}</span>
-                        <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: "var(--foreground-muted)" }}>{isDineIn ? "No local" : isRetirada ? "Retirada" : (pedido.bairro || pedido.endereco || "—")}</span>
-                        <span style={{ flexShrink: 0, color: "var(--border-strong)" }}>·</span>
-                        <span style={{ flexShrink: 0 }}>{pedido.itens.length}it</span>
-                        <span style={{ flexShrink: 0, color: "var(--border-strong)" }}>·</span>
-                        <span style={{ flexShrink: 0, color: isPix ? "var(--success)" : "var(--foreground-muted)" }}>{isPix ? "Pix" : (pagamento.split(" ")[0] || "—")}</span>
-                        <span style={{ flexShrink: 0, color: "var(--border-strong)" }}>·</span>
-                        <span style={{ flexShrink: 0, fontWeight: 900, color: "var(--foreground-secondary)" }}>R${pedido.total.toFixed(2).replace(".", ",")}</span>
-                        <span style={{ flexShrink: 0, fontWeight: 900, color: timerColor, marginLeft: 2, fontSize: 11 }}>{timerMins}m</span>
-                      </div>
-                    )}
-
-                    {/* Aviso de edição em andamento — pedido continua na fila, só o aceite fica bloqueado */}
-                    {emEdicao && (
-                      <div style={{ marginBottom: 8, padding: "6px 10px", borderRadius: 8, background: "color-mix(in srgb, var(--info) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--info) 30%, transparent)" }}>
-                        <span style={{ fontSize: 11, fontWeight: 800, color: "var(--info)" }}>O cliente está alterando este pedido. Aguarde a finalização para revisar e aceitar.</span>
-                      </div>
-                    )}
-                    {!emEdicao && foiEditado && (
-                      <div style={{ marginBottom: 8, padding: "6px 10px", borderRadius: 8, background: "var(--attention-surface)", border: "1px solid var(--attention-border)" }}>
-                        <span style={{ fontSize: 11, fontWeight: 800, color: "var(--attention-text)" }}>Revise as alterações antes de aceitar.</span>
-                      </div>
-                    )}
-
-                    {/* Linha 3: pedido avulso mantém sua ação; comanda usa um único CTA no rodapé */}
-                    {!familiaSalao && <div onClick={e => e.stopPropagation()}>
-                      {pedido.escalonado && (
-                        <button
-                          onClick={() => { assumirConversa(pedido.telefone); setCardUrgenciaFechado(true) }}
-                          style={{ height: 30, padding: "0 14px", border: "none", borderRadius: 8, background: "var(--danger)", color: "var(--foreground)", fontSize: 12, fontWeight: 900 }}
-                        >🚨 Assumir conversa</button>
-                      )}
-                      {!pedido.escalonado && pixPendente && !emEdicao && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
-                          <button
-                            onClick={() => abrirVerificacaoPix(pedido.id)}
-                            style={{ height: 30, padding: "0 14px", border: "1px solid var(--attention-border)", borderRadius: 8, background: "var(--attention-surface)", color: "var(--attention-text)", fontSize: 12, fontWeight: 900 }}
-                          >VERIFICAR PAGAMENTO</button>
-                          <span style={{ fontSize: 9, fontWeight: 800, color: "var(--foreground-muted)", textTransform: "uppercase", letterSpacing: ".3px" }}>Ação manual de exceção</span>
-                        </div>
-                      )}
-                      {!pedido.escalonado && !pixPendente && !isDone && !isCanceled && nextStatus && (
-                        <button
-                          onClick={() => {
-                            if (emEdicao) return
-                            if (nextStatus === "saiu_entrega" && entregadores.length > 0 && !isPedidoDineIn(pedido) && !isPedidoRetirada(pedido)) {
-                              setModalEntrega({ pedidoId: pedido.id, proxStatus: nextStatus })
-                            } else {
-                              avancarStatus(pedido.id, nextStatus)
-                            }
-                          }}
-                          disabled={atualizando === pedido.id || emEdicao}
-                          title={emEdicao ? "Aguarde o cliente concluir a edição" : undefined}
-                          style={{ height: 30, padding: "0 14px", border: "none", borderRadius: 8, background: emEdicao ? "var(--surface-secondary)" : sc.btnBg, color: emEdicao ? "var(--foreground-muted)" : sc.btnFg, fontSize: 12, fontWeight: 900, opacity: atualizando === pedido.id ? 0.6 : 1, cursor: emEdicao ? "not-allowed" : "pointer" }}
-                        >
-                          {atualizando === pedido.id ? "..." : emEdicao ? "Edição em andamento" : getActionLabel(pedido)}
-                        </button>
-                      )}
-                      {isDone && <span style={{ fontSize: 11, fontWeight: 800, color: "var(--success)" }}>✓ Entregue</span>}
-                      {isCanceled && <span style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-muted)" }}>✗ Cancelado</span>}
-                    </div>}
+                    <div style={{ display: "flex", alignItems: "center", gap: 7, fontWeight: 800, fontSize: 12 }}>
+                      <span>{pedido.itens.length} {pedido.itens.length === 1 ? "item" : "itens"}</span>
+                      <span>·</span><span>R${pedido.total.toFixed(2).replace(".", ",")}</span>
+                      <span style={{ marginInlineStart: "auto", color: timerColor }}>{timerMins}m</span>
+                    </div>
+                    {emEdicao && <p style={{ margin: 0, color: "var(--info)", fontSize: 12 }}>Edição em andamento. Aguarde para aceitar.</p>}
+                    {!emEdicao && foiEditado && <p style={{ margin: 0, color: "var(--attention-text)", fontSize: 12 }}>✎ Alterado pelo cliente</p>}
                   </div>
-                </div>
+                )}
               </article>
               {ultimaDaFamilia && familiaSalao && alvoAcaoFamilia && alvoScFamilia && (
                 <div
@@ -2762,18 +2784,11 @@ export default function PedidosPage() {
                     <button onClick={() => abrirVerificacaoPix(alvoAcaoFamilia.id)} style={{ width: "min(100%, 320px)", height: 34, padding: "0 16px", border: "1px solid var(--attention-border)", borderRadius: 9, background: "var(--attention-surface)", color: "var(--attention-text)", fontSize: 12, fontWeight: 900 }}>VERIFICAR PAGAMENTO · {alvoRotuloFamilia}</button>
                   ) : alvoNextStatusFamilia ? (
                     <button
-                      onClick={() => {
-                        if (alvoEmEdicaoFamilia) return
-                        if (alvoNextStatusFamilia === "saiu_entrega" && entregadores.length > 0 && !isPedidoDineIn(alvoAcaoFamilia) && !isPedidoRetirada(alvoAcaoFamilia)) {
-                          setModalEntrega({ pedidoId: alvoAcaoFamilia.id, proxStatus: alvoNextStatusFamilia })
-                        } else {
-                          avancarStatus(alvoAcaoFamilia.id, alvoNextStatusFamilia)
-                        }
-                      }}
-                      disabled={atualizando === alvoAcaoFamilia.id || alvoEmEdicaoFamilia}
-                      style={{ width: "min(100%, 320px)", height: 34, padding: "0 16px", border: "none", borderRadius: 9, background: alvoEmEdicaoFamilia ? "var(--surface-secondary)" : alvoScFamilia.btnBg, color: alvoEmEdicaoFamilia ? "var(--foreground-muted)" : alvoScFamilia.btnFg, fontSize: 12, fontWeight: 900, opacity: atualizando === alvoAcaoFamilia.id ? 0.6 : 1, cursor: alvoEmEdicaoFamilia ? "not-allowed" : "pointer" }}
+                      onClick={() => void acionarEtapaPrincipal(alvoAcaoFamilia)}
+                      disabled={atualizando.has(alvoAcaoFamilia.id) || alvoEmEdicaoFamilia}
+                      style={{ width: "min(100%, 320px)", height: 34, padding: "0 16px", border: "none", borderRadius: 9, background: alvoEmEdicaoFamilia ? "var(--surface-secondary)" : alvoScFamilia.btnBg, color: alvoEmEdicaoFamilia ? "var(--foreground-muted)" : alvoScFamilia.btnFg, fontSize: 12, fontWeight: 900, opacity: atualizando.has(alvoAcaoFamilia.id) ? 0.6 : 1, cursor: alvoEmEdicaoFamilia ? "not-allowed" : "pointer" }}
                     >
-                      {atualizando === alvoAcaoFamilia.id ? "Atualizando…" : alvoEmEdicaoFamilia ? `Edição em andamento · ${alvoRotuloFamilia}` : `${getActionLabel(alvoAcaoFamilia)} · ${alvoRotuloFamilia}`}
+                      {atualizando.has(alvoAcaoFamilia.id) ? "Atualizando…" : alvoEmEdicaoFamilia ? `Edição em andamento · ${alvoRotuloFamilia}` : `${getActionLabel(alvoAcaoFamilia)} · ${alvoRotuloFamilia}`}
                     </button>
                   ) : null}
                 </div>
@@ -2781,22 +2796,30 @@ export default function PedidosPage() {
               </div>
             )
           })}
+        </>}
         </main>
 
-        {detalhePedido && (
-          <aside className="cb-detail-col">
-            {renderDetalhe(detalhePedido)}
+        {filtro !== "tempo_real" && (
+          <aside className="cb-detail-col" aria-label="Detalhes do pedido">
+            {detalhePedido ? renderDetalhe(detalhePedido) : (
+              <div className="po-detail__empty">
+                <span><ReceiptText size={42} strokeWidth={1.65} aria-hidden="true" /></span>
+                <strong>Nenhum pedido selecionado</strong>
+                <p>Escolha um pedido da fila para abrir o bilhete.</p>
+              </div>
+            )}
           </aside>
         )}
         </div>
 
       </PanelShell>
+      {acessoSalaoAberto && <AcessoSalaoDialog onFechar={() => setAcessoSalaoAberto(false)} />}
 
       {/* Toast */}
       {toastVisible && (
-        <div style={{ position: "fixed", bottom: 96, left: 0, right: 0, margin: "0 auto", width: "calc(100% - 32px)", maxWidth: 343, background: "var(--surface)", border: "1px solid var(--surface-elevated)", borderRadius: 16, padding: "12px 12px 12px 16px", display: "flex", alignItems: "center", gap: 12, animation: "cbToastIn .25s ease both", zIndex: 50, boxShadow: "0 12px 32px rgba(0,0,0,.55)" }}>
+        <div role={toast?.erro ? "alert" : "status"} style={{ position: "fixed", bottom: 96, left: 0, right: 0, margin: "0 auto", width: "calc(100% - 32px)", maxWidth: 343, background: "var(--surface)", border: "1px solid var(--surface-elevated)", borderRadius: 16, padding: "12px 12px 12px 16px", display: "flex", alignItems: "center", gap: 12, animation: "cbToastIn .25s ease both", zIndex: toast?.erro ? 4010 : 50, boxShadow: "0 12px 32px rgba(0,0,0,.55)" }}>
           <span style={{ flex: 1, fontSize: 14, fontWeight: 800, letterSpacing: "-0.2px" }}>{toast?.text}</span>
-          <button onClick={desfazerToast} style={{ border: "none", background: "color-mix(in srgb, var(--primary) 16%, transparent)", color: "var(--brand-text)", fontWeight: 900, fontSize: 14, padding: "11px 14px", borderRadius: 11, flexShrink: 0 }}>Desfazer · {toastSegs}</button>
+          <button onClick={consultarPedidoConfirmado} style={{ border: "none", background: "color-mix(in srgb, var(--primary) 16%, transparent)", color: "var(--brand-text)", fontWeight: 900, fontSize: 14, padding: "11px 14px", borderRadius: 11, flexShrink: 0 }}>Atualizar pedidos</button>
         </div>
       )}
 
@@ -2813,7 +2836,7 @@ export default function PedidosPage() {
           <div className="cb-mob-sheet-wrap">
             <div onClick={() => setDetailId(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 60, animation: "cbFadeIn .2s ease both" }} />
             <div ref={detalheRef} role="dialog" aria-modal="true" aria-label={`Detalhe do pedido${detalhePedido.numero != null ? ` #${detalhePedido.numero}` : ""}`} tabIndex={-1} style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 375, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "10px 20px 26px", display: "flex", flexDirection: "column", gap: 12, maxHeight: "88vh", overflowY: "auto", outline: "none" }}>
-              <div style={{ width: 44, height: 5, borderRadius: 3, background: "var(--surface-elevated)", margin: "2px auto 0", flexShrink: 0 }} />
+              <div className="po-detail__close-row"><button type="button" onClick={() => setDetailId(null)} aria-label="Fechar detalhes"><X size={27} aria-hidden="true" /></button></div>
               {renderDetalhe(detalhePedido)}
             </div>
           </div>
@@ -2826,8 +2849,8 @@ export default function PedidosPage() {
             <div ref={modalEntregaRef} role="dialog" aria-modal="true" aria-labelledby="entrega-modal-titulo" style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 375, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "20px 20px 36px", display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ width: 44, height: 5, borderRadius: 3, background: "var(--surface-elevated)", margin: "0 auto 6px" }} />
               <p id="entrega-modal-titulo" style={{ margin: 0, fontSize: 18, fontWeight: 900, letterSpacing: "-0.3px" }}>Selecionar entregador</p>
-              {entregadores.filter(e => e.ativo).map(e => (<button key={e.id} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, e)} style={{ height: 56, border: "1px solid var(--surface-secondary)", borderRadius: 16, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 16px" }}>{e.nome}</button>))}
-              <button onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus)} style={{ height: 48, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800 }}>Sem entregador</button>
+              {entregadores.filter(e => e.ativo).map(e => (<button key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, e, undefined, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 56, border: "1px solid var(--surface-secondary)", borderRadius: 16, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 16px" }}>{e.nome}</button>))}
+              <button disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, undefined, undefined, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 48, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800 }}>Sem entregador</button>
             </div>
           </>
         )}
@@ -3066,6 +3089,8 @@ export default function PedidosPage() {
         titulo="Finalizar pedido?"
         descricao="O pedido é marcado como finalizado no painel. Nenhuma mensagem é enviada ao cliente."
         confirmarLabel="Finalizar"
+        ocupado={!!finalizarModal && atualizando.has(finalizarModal)}
+        ocupadoLabel="Finalizando..."
         tom="sucesso"
         onConfirmar={() => { if (finalizarModal) finalizarPedidoSilencioso(finalizarModal) }}
         onCancelar={() => setFinalizarModal(null)}
@@ -3150,15 +3175,6 @@ export default function PedidosPage() {
       {/* OLD_SIDEBAR - REMOVED */}
       {false && <aside style={{ display: "none" }}>
         <div style={{ fontSize: 9, fontWeight: 900, textTransform: "uppercase", letterSpacing: "1.2px", color: "var(--border-strong)", marginBottom: 4 }}>Dashboard</div>
-
-        {/* Bot status */}
-        <div style={{ padding: "12px 14px", borderRadius: 13, background: botAtivo ? "color-mix(in srgb, var(--success) 6%, transparent)" : "color-mix(in srgb, var(--primary) 6%, transparent)", border: `1px solid ${botAtivo ? "color-mix(in srgb, var(--success) 25%, transparent)" : "color-mix(in srgb, var(--primary) 28%, transparent)"}`, display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ width: 9, height: 9, borderRadius: "50%", background: botAtivo ? "var(--success)" : "var(--primary)", flexShrink: 0, animation: botAtivo ? "cbPulse 2s infinite" : "none" }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 900, color: "var(--foreground)" }}>{botAtivo ? "Bot atendendo" : "Bot pausado"}</div>
-            <div style={{ fontSize: 10, fontWeight: 700, color: botAtivo ? "var(--success)" : "var(--brand-text)", marginTop: 1 }}>{botAtivo ? "WhatsApp ativo" : "Você no comando"}</div>
-          </div>
-        </div>
 
         {/* Métricas */}
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>

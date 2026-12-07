@@ -10,7 +10,9 @@ export default function PedidosSalaoNav() {
   if (pathname === "/pedidos/salao") return null;
 
   return (
-    <Link
+    <>
+    <style>{`@media(max-width:767px){a.ops-caixa-salao-flutuante{display:none!important}}`}</style>
+    <Link className="ops-caixa-salao-flutuante"
       href="/pedidos/salao"
       style={{
         position: "fixed",
@@ -34,5 +36,6 @@ export default function PedidosSalaoNav() {
     >
       <ReceiptText size={16} /> Caixa do Salão
     </Link>
+    </>
   );
 }
