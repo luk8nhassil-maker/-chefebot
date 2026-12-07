@@ -2,10 +2,10 @@
 
 import { useEffect, useRef } from 'react'
 import type { Map, Marker } from 'leaflet'
-import type { LocalizacaoEntregador } from '@/types/entregador'
+import type { LocalizacaoPublica } from '@/types/entregador'
 
 interface Props {
-  localizacao: LocalizacaoEntregador
+  localizacao: LocalizacaoPublica
 }
 
 export default function MapaEntregador({ localizacao }: Props) {
@@ -16,8 +16,10 @@ export default function MapaEntregador({ localizacao }: Props) {
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
 
-    // Importa leaflet apenas no cliente
+    // O carregamento pode terminar depois de a rota deixar de estar visível.
+    let ativo = true
     import('leaflet').then(L => {
+      if (!ativo || !containerRef.current || mapRef.current) return
       // Fix default icon paths
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       delete (L.Icon.Default.prototype as any)._getIconUrl
@@ -50,6 +52,7 @@ export default function MapaEntregador({ localizacao }: Props) {
     })
 
     return () => {
+      ativo = false
       if (mapRef.current) {
         mapRef.current.remove()
         mapRef.current = null

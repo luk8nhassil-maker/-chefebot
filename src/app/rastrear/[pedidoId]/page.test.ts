@@ -47,8 +47,8 @@ describe("/rastrear/[pedidoId] — menu inferior fixo com Pedido ativo", () => {
 
   test("preserva token/polling/status/Pix/mapa: params, fetchStatus, fetchLocalizacao e intervalo continuam intactos", () => {
     expect(fonte).toContain("params.then(p => setPedidoId(p.pedidoId))");
-    expect(fonte).toContain("fetch(`/api/pedido-status?pedidoId=${pedidoId}`");
-    expect(fonte).toContain("fetch(`/api/localizacao?pedidoId=${pedidoId}`");
+    expect(fonte).toContain("fetch(`/api/pedido-status?pedidoId=${id}`");
+    expect(fonte).toContain("fetchCliente(`/api/localizacao?pedidoId=${id}`");
     expect(fonte).toContain("setInterval(talvezAtualizar, 10000)");
     expect(fonte).toContain("MapaEntregador");
   });
@@ -94,12 +94,14 @@ describe("/rastrear/[pedidoId] — [bloqueio] WhatsApp dinâmico, sem número fi
 
 describe("/rastrear/[pedidoId] — polling pausado com aba oculta", () => {
   test("polling de status/localização só consulta com document.visibilityState visible", () => {
-    expect(fonte).toMatch(/if \(document\.visibilityState === 'visible'\) \{\s*fetchStatus\(\)\s*fetchLocalizacao\(\)/);
+    expect(fonte).toContain("if (document.visibilityState !== 'visible') return");
+    expect(fonte).toContain("if (document.visibilityState === 'visible') void consultar()");
+    expect(fonte).toContain("headers.set('X-Chefe-Rota', rota)");
   });
 
   test("polling de status/localização escuta visibilitychange e limpa o listener ao desmontar", () => {
     expect(fonte).toContain("intervalRef.current = setInterval(talvezAtualizar, 10000)");
-    expect(fonte).toMatch(/document\.addEventListener\('visibilitychange', talvezAtualizar\)[\s\S]{0,120}if \(intervalRef\.current\) clearInterval/);
+    expect(fonte).toMatch(/document\.addEventListener\('visibilitychange', talvezAtualizar\)[\s\S]{0,230}if \(intervalRef\.current\) clearInterval/);
   });
 
   test("polling de edição (token) só consulta com aba visível e limpa o listener ao desmontar", () => {

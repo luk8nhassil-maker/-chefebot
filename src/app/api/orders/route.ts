@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/auth'
+import { emitirAcessoGpsPedido } from '@/lib/acessoGpsPedido.server'
 import { redis } from '@/lib/redis'
 import { gerarIdPedidoUnico, proximoNumeroPedido } from '@/lib/numeracao'
 import { criarPixMetadata, sanitizarPedidoPixResposta, type PixMetadata } from '@/lib/pix'
@@ -866,9 +867,11 @@ export async function PATCH(req: NextRequest) {
     }
 
     try {
+      const acessoGps = emitirAcessoGpsPedido(pedido.id, entregadorCanonico.id)
+      const linkRastreio = `${APP_BASE_URL}/rastrear/${encodeURIComponent(pedido.id)}${acessoGps ? `#rota=${encodeURIComponent(acessoGps)}` : ''}`
       const resultadoCliente = await enviarTextoWhatsApp(
         sanitizePhone(pedido.telefone),
-        `Seu pedido saiu! 🛵\nEntregador: *${entregadorCanonico.nome}*\nAcompanhe: ${APP_BASE_URL}/rastrear/${pedido.id}`
+        `Seu pedido saiu! 🛵\nEntregador: *${entregadorCanonico.nome}*\nAcompanhe: ${linkRastreio}`
       )
       if (!resultadoCliente.ok) {
         avisosOperacionais.push('Acesso do entregador mantido, mas o aviso de rastreamento ao cliente não foi enviado.')

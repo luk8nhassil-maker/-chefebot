@@ -160,11 +160,11 @@ export default function PagamentoPixPage({ params }: PageProps) {
         )}
 
         {dados && estado === 'indisponivel' && (
-          <TelaIndisponivel pedidoId={dados.id} whatsappPizzaria={dados.whatsappPizzaria} />
+          <TelaIndisponivel pedidoId={dados.id} token={token} whatsappPizzaria={dados.whatsappPizzaria} />
         )}
 
         {dados && estado === 'em_analise' && (
-          <TelaEmAnalise titulo={dados.titulo} mensagem={dados.mensagem} pedidoId={dados.id} />
+          <TelaEmAnalise titulo={dados.titulo} mensagem={dados.mensagem} pedidoId={dados.id} token={token} />
         )}
 
         {dados && (estado === 'aguardando' || estado === 'confirmado') && (() => {
@@ -203,7 +203,7 @@ export default function PagamentoPixPage({ params }: PageProps) {
               )}
 
               {estado === 'confirmado' && dados.id && (
-                <Link href={`/rastrear/${dados.id}`} style={{ ...botaoPrimario, marginTop: 16, textDecoration: 'none', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                <Link href={`/rastrear/${encodeURIComponent(dados.id)}?token=${encodeURIComponent(token ?? "")}`} style={{ ...botaoPrimario, marginTop: 16, textDecoration: 'none', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                   <CheckCircle2 size={18} /> Acompanhar meu pedido
                 </Link>
               )}
@@ -298,7 +298,7 @@ function TelaAvisoSimples({ titulo, mensagem, children }: { titulo: string; mens
 // O contato do WhatsApp vem só da configuração pública já sanitizada pelo
 // backend (whatsappPizzaria) — nunca um número fixo no código; sem
 // configuração válida, o botão simplesmente não aparece.
-function TelaIndisponivel({ pedidoId, whatsappPizzaria }: { pedidoId?: string; whatsappPizzaria?: string }) {
+function TelaIndisponivel({ pedidoId, whatsappPizzaria, token }: { pedidoId?: string; whatsappPizzaria?: string; token?: string | null }) {
   return (
     <div style={{ background: 'var(--danger-soft)', color: 'var(--danger-soft-foreground)', borderRadius: 16, padding: 22, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
@@ -309,7 +309,7 @@ function TelaIndisponivel({ pedidoId, whatsappPizzaria }: { pedidoId?: string; w
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {pedidoId && (
-          <Link href={`/rastrear/${pedidoId}`} style={{ ...botaoPrimario, textDecoration: 'none', textAlign: 'center' }}>
+          <Link href={`/rastrear/${encodeURIComponent(pedidoId)}?token=${encodeURIComponent(token ?? "")}`} style={{ ...botaoPrimario, textDecoration: 'none', textAlign: 'center' }}>
             Acompanhar pedido
           </Link>
         )}
@@ -331,7 +331,7 @@ function TelaIndisponivel({ pedidoId, whatsappPizzaria }: { pedidoId?: string; w
   )
 }
 
-function TelaEmAnalise({ titulo, mensagem, pedidoId }: { titulo?: string; mensagem?: string; pedidoId?: string }) {
+function TelaEmAnalise({ titulo, mensagem, pedidoId, token }: { titulo?: string; mensagem?: string; pedidoId?: string; token: string | null }) {
   return (
     <div style={{ background: 'var(--info-soft)', color: 'var(--info-soft-foreground)', borderRadius: 16, padding: 22, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div>
@@ -341,7 +341,7 @@ function TelaEmAnalise({ titulo, mensagem, pedidoId }: { titulo?: string; mensag
         </p>
       </div>
       {pedidoId && (
-        <Link href={`/rastrear/${pedidoId}`} style={{ ...botaoPrimario, textDecoration: 'none', textAlign: 'center' }}>
+        <Link href={`/rastrear/${encodeURIComponent(pedidoId)}?token=${encodeURIComponent(token ?? "")}`} style={{ ...botaoPrimario, textDecoration: 'none', textAlign: 'center' }}>
           Acompanhar pedido
         </Link>
       )}

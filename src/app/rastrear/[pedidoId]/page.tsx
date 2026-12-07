@@ -5,7 +5,8 @@ import dynamic from 'next/dynamic'
 import { ChevronLeft } from 'lucide-react'
 import './acompanharAprovado.css'
 import '../../cardapio/navegacaoAprovada.css'
-import type { LocalizacaoEntregador } from '@/types/entregador'
+import type { LocalizacaoPublica } from '@/types/entregador'
+import { fetchCliente } from '@/lib/clienteSessaoFront'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
@@ -92,14 +93,13 @@ function getInfoStatus(status: string, tipoEntrega: string): InfoStatus {
 export default function RastrearPage({ params }: PageProps) {
   const [pedidoId, setPedidoId] = useState<string | null>(null)
   const [pedidoStatus, setPedidoStatus] = useState<PedidoStatus | null>(null)
-  const [localizacao, setLocalizacao] = useState<LocalizacaoEntregador | null>(null)
+  const [localizacao, setLocalizacao] = useState<LocalizacaoPublica | null>(null)
   const [carregando, setCarregando] = useState(true)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const { pendente: pixPendente } = usePixPendente()
   // Token público — só presente quando o cliente chega por um link que o
-  // inclui (ex: confirmação de pedido do site). Sem token, a página segue
-  // funcionando normalmente (rastreio do motoboy), só sem a opção de editar
-  // e sem o contato dinâmico do WhatsApp.
+  // inclui (ex: confirmação de pedido do site). Sem ele o status básico
+  // continua visível; o GPS exige a sessão do cliente ou o link privado.
   const [statusToken, setStatusToken] = useState<string | null>(null)
   const [edicao, setEdicao] = useState<EdicaoStatus | null>(null)
   const [whatsappPizzaria, setWhatsappPizzaria] = useState<string | undefined>(undefined)
@@ -165,47 +165,62 @@ export default function RastrearPage({ params }: PageProps) {
   }
 
   useEffect(() => {
-    if (!pedidoId) return
+    if (!pedidoId) return;
+    const id = encodeURIComponent(pedidoId);
+    let consulta: AbortController | null = null;
+    let expirarGps: ReturnType<typeof setTimeout> | null = null;
 
-    async function fetchStatus() {
+    async function consultar() {
+      if (document.visibilityState !== 'visible') return;
+      consulta?.abort();
+      const req = new AbortController();
+      consulta = req;
+      const opcoes = { signal: req.signal, cache: 'no-store' as const };
       try {
-        const res = await fetch(`/api/pedido-status?pedidoId=${pedidoId}`, { cache: 'no-store' })
-        if (res.ok) {
-          const data = await res.json()
-          setPedidoStatus(data)
+        const res = await fetch(`/api/pedido-status?pedidoId=${id}`, opcoes);
+        if (!res.ok) throw new Error('status indisponível');
+        const data: PedidoStatus = await res.json();
+        if (req.signal.aborted) return;
+        setPedidoStatus(data);
+        if (data.tipoEntrega !== 'delivery' || data.status !== 'saiu_entrega') {
+          setLocalizacao(null);
+          return;
         }
-      } catch {}
-      setCarregando(false)
-    }
 
-    async function fetchLocalizacao() {
-      try {
-        const res = await fetch(`/api/localizacao?pedidoId=${pedidoId}`)
-        if (res.ok) {
-          const data = await res.json()
-          setLocalizacao(data)
-        }
-      } catch {}
-    }
-
-    fetchStatus()
-    fetchLocalizacao()
-
-    // Atualiza status e localização a cada 10s, só enquanto a aba está
-    // visível, e imediatamente ao voltar para ela — mesmo padrão de
-    // src/app/cliente/pedidos/page.tsx.
-    function talvezAtualizar() {
-      if (document.visibilityState === 'visible') {
-        fetchStatus()
-        fetchLocalizacao()
+        const headers = new Headers();
+        // O acesso de rastreamento fica no fragmento e no cabeçalho, nunca na
+        // URL da API, registro de acesso ou referer de páginas externas.
+        const rota = new URLSearchParams(window.location.hash.slice(1)).get('rota');
+        const pedidoToken = new URLSearchParams(window.location.search).get('token');
+        if (rota && /^\d{10}\.[A-Za-z0-9_-]{43}$/.test(rota)) headers.set('X-Chefe-Rota', rota);
+        if (pedidoToken && /^[A-Za-z0-9_-]{1,256}$/.test(pedidoToken)) headers.set('X-Chefe-Pedido', pedidoToken);
+        const mapa = await fetchCliente(`/api/localizacao?pedidoId=${id}`, { ...opcoes, headers });
+        const loc: LocalizacaoPublica | null = mapa.ok ? await mapa.json() : null;
+        if (req.signal.aborted) return;
+        if (expirarGps) clearTimeout(expirarGps);
+        const restante = loc && loc.pedidoId === pedidoId ? 30_000 - Math.max(0, Date.now() - loc.timestamp) : 0;
+        setLocalizacao(loc && restante > 0 ? loc : null);
+        if (restante > 0) expirarGps = setTimeout(() => setLocalizacao(null), restante);
+      } catch {
+        if (!req.signal.aborted) setLocalizacao(null);
+      } finally {
+        if (!req.signal.aborted) setCarregando(false);
       }
     }
-    intervalRef.current = setInterval(talvezAtualizar, 10000)
-    document.addEventListener('visibilitychange', talvezAtualizar)
 
+    function talvezAtualizar() {
+      if (document.visibilityState === 'visible') void consultar();
+      else { consulta?.abort(); setLocalizacao(null); }
+    }
+
+    void consultar();
+    intervalRef.current = setInterval(talvezAtualizar, 10000);
+    document.addEventListener('visibilitychange', talvezAtualizar);
     return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current)
-      document.removeEventListener('visibilitychange', talvezAtualizar)
+      consulta?.abort();
+      if (expirarGps) clearTimeout(expirarGps);
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      document.removeEventListener('visibilitychange', talvezAtualizar);
     }
   }, [pedidoId])
 
@@ -215,7 +230,7 @@ export default function RastrearPage({ params }: PageProps) {
 
   const isDelivery = pedidoStatus?.tipoEntrega === 'delivery'
   const emRota = pedidoStatus?.status === 'saiu_entrega'
-  const mostrarMapa = isDelivery && emRota && !!localizacao
+  const mostrarMapa = isDelivery && emRota && localizacao?.pedidoId === pedidoId
 
   const etapas = pedidoStatus ? getEtapasTimeline(pedidoStatus.tipoEntrega) : []
   const idxAtual = pedidoStatus ? Math.max(0, ORDEM_STATUS.indexOf(pedidoStatus.status)) : 0
@@ -229,7 +244,7 @@ export default function RastrearPage({ params }: PageProps) {
       </header>
 
       {/* Área do mapa — só para delivery em rota */}
-      {mostrarMapa && (
+      {mostrarMapa && localizacao && (
         <div style={{ flex: 1, minHeight: '50vh', position: 'relative' }}>
           <MapaEntregador localizacao={localizacao} />
         </div>

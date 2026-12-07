@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
+import { chaveRotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
 import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
 import type { PedidoEntregador } from "@/types/entregador";
@@ -163,16 +165,22 @@ export async function POST(req: NextRequest) {
 
     const pedidoFila = fila[indexFila];
     if (acao === "iniciar") {
-      if (pedidoFila.status === "em_rota" && pedidoMain.status === "saiu_entrega") {
-        return NextResponse.json({ ok: true, pedido: pedidoFila });
-      }
-      if (pedidoFila.status !== "pendente" || pedidoMain.status !== "saiu_entrega") {
+      if (!["pendente", "em_rota"].includes(pedidoFila.status) || pedidoMain.status !== "saiu_entrega" ||
+          (pedidoMain.tipoEntrega && pedidoMain.tipoEntrega !== "delivery")) {
         return NextResponse.json({ ok: false, error: "Transição inválida" }, { status: 409 });
       }
-      const atualizados = [...fila];
-      atualizados[indexFila] = { ...pedidoFila, status: "em_rota" };
-      await redis.set(filaKey, atualizados, { ex: 86400 });
-      return NextResponse.json({ ok: true, pedido: atualizados[indexFila] });
+      let iniciada = pedidoFila;
+      if (pedidoFila.status === "pendente") {
+        const atualizados = [...fila];
+        iniciada = { ...pedidoFila, status: "em_rota" };
+        atualizados[indexFila] = iniciada;
+        await redis.set(filaKey, atualizados, { ex: 86400 });
+      }
+      // Cada toque em Iniciar/Retomar escolhe uma única entrega de GPS.
+      // A amostra anterior fica inválida até chegar a primeira nova posição.
+      const sessaoGpsId = randomUUID();
+      await redis.set(chaveRotaGpsAtiva(auth.entregador.id), { pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId }, { ex: 21600 });
+      return NextResponse.json({ ok: true, pedido: iniciada, sessaoGpsId }, { headers: { "Cache-Control": "no-store" } });
     }
 
     // acao === "entregar": toda a validação de estado e a escrita

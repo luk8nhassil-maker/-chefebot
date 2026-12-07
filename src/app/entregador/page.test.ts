@@ -32,7 +32,7 @@ describe("/entregador — autenticação e sessão", () => {
 
   it("ações e localização enviam somente os campos operacionais", () => {
     expect(fonte).toContain("JSON.stringify({ pedidoId, acao })");
-    expect(fonte).toMatch(/JSON\.stringify\(\{\s*pedidoId,\s*lat:/);
+    expect(fonte).toMatch(/JSON\.stringify\(\{\s*pedidoId,\s*sessaoGpsId,\s*lat:/);
     expect(fonte).not.toMatch(/JSON\.stringify\(\{[^}]*entregadorId[^}]*pedidoId/);
   });
 

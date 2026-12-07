@@ -20,6 +20,7 @@ export default function EntregadorPage() {
   const [rastreando, setRastreando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
   const watchRef = useRef<number | null>(null)
+  const sessaoGpsRef = useRef<string | null>(null)
   const wakeLockRef = useRef<WakeLockSentinel | null>(null)
 
   const buscarPedidos = useCallback(async () => {
@@ -128,6 +129,7 @@ export default function EntregadorPage() {
   }
 
   function liberarRastreamento() {
+    sessaoGpsRef.current = null
     if (watchRef.current !== null) {
       navigator.geolocation.clearWatch(watchRef.current)
       watchRef.current = null
@@ -164,7 +166,10 @@ export default function EntregadorPage() {
     }
     setErro('')
     try {
-      await executarAcao(pedidoId, 'iniciar')
+      const resultado = await executarAcao(pedidoId, 'iniciar')
+      const sessaoGpsId = resultado?.sessaoGpsId
+      if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new Error('Não consegui confirmar a rota. Atualize a página e tente de novo.')
+      sessaoGpsRef.current = sessaoGpsId
       await ativarWakeLock()
       setRastreando(pedidoId)
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota' } : p))
@@ -172,21 +177,26 @@ export default function EntregadorPage() {
       if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current)
       watchRef.current = navigator.geolocation.watchPosition(
         async (pos) => {
+          if (sessaoGpsRef.current !== sessaoGpsId) return
           try {
             const res = await fetch('/api/localizacao', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                pedidoId,
+                pedidoId, sessaoGpsId,
                 lat: pos.coords.latitude,
                 lng: pos.coords.longitude,
               }),
             })
+            if (sessaoGpsRef.current !== sessaoGpsId) return
             if (res.status === 401) {
               liberarRastreamento()
               setEstado('sem_sessao')
               setEntregador(null)
               setPedidos([])
+            } else if (res.status === 409) {
+              liberarRastreamento()
+              setErro('Esta não é a entrega ativa. Atualize sua lista antes de retomar o GPS.')
             }
           } catch {}
         },
