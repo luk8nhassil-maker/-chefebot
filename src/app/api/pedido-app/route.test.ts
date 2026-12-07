@@ -90,10 +90,15 @@ vi.mock("@/lib/auth", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/auth")>(),
   verifyToken: async (token: string) => token === "atendente-sintetico"
     ? { username: "teste", role: "atendente" }
+    : token === "admin-pix-sintetico" ? { username: "operador-pix", role: "admin" }
+    : token === "dev-pix-sintetico" ? { username: "outro-operador", role: "dev" }
     : null,
 }));
 
 import { POST } from "./route";
+import { POST as PIX_TESTE } from "../admin/pix-teste/route";
+import { NOME_PIX_TESTE, ORIGEM_PIX_TESTE } from "@/lib/pixTestePrivado";
+import { VERCEL_PROJECT_CHEFEBOT_OFICIAL } from "@/lib/vercelProjeto";
 import { PATCH as OPERAR_PEDIDO } from "../orders/route";
 import { encryptMercadoPagoToken } from "@/lib/mercadoPagoIntegracao";
 import { buildPizzaCatalog } from "@/lib/catalog/pizzas";
@@ -2766,6 +2771,82 @@ describe("POST /api/pedido-app — snapshotOficial (Fase 3)", () => {
     }));
 
     expect(res.status).toBe(400);
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+});
+
+describe("Pix privado de R$ 0,01 — teste operacional isolado", () => {
+  function preparar() {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("VERCEL_PROJECT_ID", VERCEL_PROJECT_CHEFEBOT_OFICIAL);
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_CHAVE", "ad".repeat(32));
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_OPERADOR", "operador-pix");
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_ATE", new Date(Date.now() + 10 * 60_000).toISOString());
+    vi.stubEnv("PIX_PROVIDER", "mercadopago");
+  }
+  function request(token = "admin-pix-sintetico", body: unknown = { confirmar: true }, origin = ORIGEM_PIX_TESTE) {
+    return new NextRequest(ORIGEM_PIX_TESTE + "/api/admin/pix-teste", { method: "POST",
+      headers: { "content-type": "application/json", origin, ...(token ? { cookie: "auth-token=" + token } : {}) },
+      body: JSON.stringify(body),
+    });
+  }
+  it("não faz pedido em instalação desligada, fora da janela, Preview ou projeto legado", async () => {
+    preparar();
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_ATE", new Date(Date.now() - 1_000).toISOString());
+    expect((await PIX_TESTE(request())).status).toBe(404);
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_ATE", new Date(Date.now() + 31 * 60_000).toISOString());
+    expect((await PIX_TESTE(request())).status).toBe(404);
+    preparar();
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect((await PIX_TESTE(request())).status).toBe(404);
+    preparar();
+    vi.stubEnv("VERCEL_PROJECT_ID", "projeto-legado-sintetico");
+    expect((await PIX_TESTE(request())).status).toBe(404);
+    preparar();
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_CHAVE", "");
+    expect((await PIX_TESTE(request())).status).toBe(404);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+  });
+  it("aceita somente a sessão designada e a origem oficial; o operador não fornece preço", async () => {
+    preparar();
+    expect((await PIX_TESTE(request(""))).status).toBe(404);
+    expect((await PIX_TESTE(request("atendente-sintetico"))).status).toBe(404);
+    expect((await PIX_TESTE(request("dev-pix-sintetico"))).status).toBe(404);
+    expect((await PIX_TESTE(request("admin-pix-sintetico", { confirmar: true }, "https://outra.example"))).status).toBe(404);
+    expect((await PIX_TESTE(request("admin-pix-sintetico", { confirmar: true, total: 3 }))).status).toBe(400);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+  });
+  it("não permite usar o item reservado pela rota pública, mesmo com o cookie do operador", async () => {
+    preparar();
+    const publico = new NextRequest(ORIGEM_PIX_TESTE + "/api/pedido-app", { method: "POST",
+      headers: { "content-type": "application/json", cookie: "auth-token=admin-pix-sintetico" },
+      body: JSON.stringify({ ...basePayload, itens: [{ kind: "simple", name: NOME_PIX_TESTE, price: 0.01, qty: 1 }] }),
+    });
+    expect((await POST(publico)).status).toBe(400);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+  });
+  it("reenvios com a mesma ativação resultam em um pedido de retirada e um Pix de um centavo", async () => {
+    preparar();
+    const a = await PIX_TESTE(request());
+    expect(a.status).toBe(200);
+    expect(a.headers.get("cache-control")).toContain("no-store");
+    const primeiro = await a.json();
+    expect(primeiro).toMatchObject({ ok: true, total: 0.01, pix: {provider: "mercadopago", valorEsperado: 0.01} });
+    const b = await PIX_TESTE(request());
+    expect((await b.json()).pedidoId).toBe(primeiro.pedidoId);
+    vi.stubEnv("CHEFEBOT_PIX_TESTE_ATE", new Date(Date.now() + 15 * 60_000).toISOString());
+    expect((await (await PIX_TESTE(request())).json()).pedidoId).toBe(primeiro.pedidoId);
+    expect(store.get("pedidos")).toMatchObject([{ id: primeiro.pedidoId, tipoEntrega: "retirada", status: "novo", pagamento: "Pix", testeOperacional: "pix_privado", telefone: "" }]);
+    expect(store.get("pedidos")).toHaveLength(1);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledWith(expect.objectContaining({ valorEsperado: 0.01 }));
+  });
+  it("se o provedor não gerar o Pix automático, não usa Pix manual nem coloca pedido na fila", async () => {
+    preparar();
+    criarCobrancaPixMercadoPagoMock.mockRejectedValueOnce(new Error("provador de sandbox recusa valor"));
+    const r = await PIX_TESTE(request());
+    expect(r.status).toBe(502);
+    expect(await r.json()).toMatchObject({ ok: false });
     expect(store.get("pedidos")).toBeUndefined();
   });
 });

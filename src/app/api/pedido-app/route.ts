@@ -62,6 +62,8 @@ import {
   type SnapshotFinanceiroAttempt,
 } from "@/survival/pedidoIdempotencia";
 
+import { autorizarPixTeste, NOME_PIX_TESTE, NOTA_PIX_TESTE, VALOR_PIX_TESTE } from "@/lib/pixTestePrivado";
+
 export const maxDuration = 20;
 
 type PedidoApp = {
@@ -759,7 +761,7 @@ async function liberarClaimSeAdquirido(
 // verdade e rejeita sem sessão válida) pode sequer TENTAR ler o cookie.
 async function processarPedidoApp(
   req: NextRequest,
-  opts: { sessaoAdministrativaPermitida: boolean }
+  opts: { sessaoAdministrativaPermitida: boolean; pixTestePrivado?: boolean }
 ): Promise<NextResponse> {
   let clientRequestId: string | null = null;
   let requestFingerprint: string | null = null;
@@ -782,6 +784,7 @@ async function processarPedidoApp(
 
   try {
     const body = (await req.json()) as PedidoApp;
+    const pixTestePrivado = opts.pixTestePrivado === true;
 
     // =================================================================
     // FASE 1 — validações ESTRUTURAIS puras (revisão de segurança, 5ª
@@ -894,6 +897,23 @@ async function processarPedidoApp(
     // painel administrativo — ver src/lib/salaoAuth.ts). Usada só para
     // dispensar o telefone obrigatório: mesa não tem telefone. Nunca
     // participa de origem nem de idempotência administrativa.
+    // Teste privado: só uma entrada de servidor pode ativar, com sessão e autorização revalidadas.
+    // O item reservado nunca é selecionável pelo checkout público nem pelo pedido manual comum.
+    const temItemDeTeste = body.itens.some((item) => typeof item?.name === "string" && item.name.trim().toLowerCase() === NOME_PIX_TESTE.toLowerCase());
+    if (pixTestePrivado) {
+      const acesso = autorizarPixTeste(sessaoAdmin);
+      const item = body.itens[0];
+      if (!acesso || body.clientRequestId !== acesso.requestId || !temItemDeTeste || body.itens.length !== 1 ||
+          item.kind !== "simple" || item.qty !== 1 || item.price !== VALOR_PIX_TESTE ||
+          item.pizzaSelection || item.simpleSelection || body.tipoEntrega !== "retirada" ||
+          body.pagamento !== "Pix" || body.observacao !== NOTA_PIX_TESTE ||
+          !body.semTelefonePainel || body.telefone || body.whatsappToken || body.behaviorSessionId ||
+          body.premioRanking || body.recompensaJornada || body.resgateId) {
+        return NextResponse.json({ ok: false, error: "Teste privado indisponível." }, { status: 404 });
+      }
+    } else if (temItemDeTeste) {
+      return NextResponse.json({ ok: false, error: "Item indisponível." }, { status: 400 });
+    }
     const sessaoSalao = await lerSessaoSalao(req);
 
     // A proteção de idempotência do pedido administrativo NÃO depende da flag
@@ -1200,6 +1220,9 @@ async function processarPedidoApp(
       let itensResolvidos: { itemCanonico: ItemApp; linha: string; unitPrice: number | null; qty: number; motivo?: string }[];
       try {
         itensResolvidos = body.itens.map((item) => {
+          if (pixTestePrivado) {
+            return { itemCanonico: item, linha: formatItem(item), unitPrice: VALOR_PIX_TESTE, qty: 1 };
+          }
           // Fail-closed (hardening pós-auditoria, 5ª rodada): pizzaSelection
           // E simpleSelection juntas no mesmo item nunca são resolvidas por
           // precedência silenciosa (a pizza sempre "ganhava" antes, e a
@@ -1635,7 +1658,7 @@ async function processarPedidoApp(
         : undefined;
 
     try {
-      numeroPedido = await proximoNumeroPedido();
+      const numeroNormal = pixTestePrivado ? 0 : await proximoNumeroPedido();
       statusToken = criarTokenPublicoAcompanhamento();
       const pixBase = premioRankingId && total === 0 ? undefined : criarPixMetadata(pedidoId, body.pagamento, total);
       pix = await prepararPixProviderMercadoPago({
@@ -1644,6 +1667,13 @@ async function processarPedidoApp(
         clienteNome: body.cliente,
         payerEmail: body.email,
       });
+      if (pixTestePrivado && (total !== VALOR_PIX_TESTE || pix?.valorEsperado !== VALOR_PIX_TESTE ||
+          pix.provider !== "mercadopago" || !pix.providerPaymentId || !pix.qrCode?.trim())) {
+        // Não persistir um pedido sem cobrança automática válida nem oferecer Pix manual neste teste.
+        await liberarClaimSeAdquirido(clientRequestId, ownerToken, requestFingerprint, claimAdquirido);
+        return NextResponse.json({ ok: false, error: "Não foi possível gerar o Pix automático de R$ 0,01. Nenhum pedido foi criado." }, { status: 502 });
+      }
+      numeroPedido = pixTestePrivado ? await proximoNumeroPedido() : numeroNormal;
       const novoPedido = {
         id: pedidoId,
         numero: numeroPedido,
@@ -1682,6 +1712,7 @@ async function processarPedidoApp(
         origem: origemDoPedido(sessaoAdmin),
         statusToken,
         ...(body.observacao ? { observacao: body.observacao } : {}),
+        ...(pixTestePrivado ? { testeOperacional: "pix_privado" } : {}),
         pagamento: premioRankingId && total === 0 ? "Prêmio (sem cobrança)" : body.pagamento,
         ...(pix ? { pix } : {}),
         ...(body.troco ? { troco: body.troco } : {}),
@@ -1944,7 +1975,7 @@ async function processarPedidoApp(
 
     // Dispara notificação push para a Kellyne (mesmo canal do WhatsApp).
     // Testes nunca acionam integração externa real.
-    if (process.env.NODE_ENV !== "test") try {
+    if (!pixTestePrivado && process.env.NODE_ENV !== "test") try {
       const vercelUrl = process.env.VERCEL_URL?.trim();
       if (!vercelUrl) throw new Error("push_base_url_ausente");
       const baseUrl = `https://${vercelUrl}`;
