@@ -48,7 +48,7 @@ describe("/pedido/pagamento/[token] — tela persistente de retomada do Pix", ()
   });
 
   test("transição para acompanhamento quando o Pix é confirmado", () => {
-    expect(fonte).toMatch(/estado === 'confirmado'[\s\S]{0,200}\/rastrear\/\$\{dados\.id\}/);
+    expect(fonte).toMatch(/estado === 'confirmado'[\s\S]{0,200}\/rastrear\/\$\{encodeURIComponent\(dados\.id\)\}\?token=\$\{encodeURIComponent\(token \?\? ""\)\}/);
   });
 
   test("limpa a referência local quando o backend confirma que não há mais pendência", () => {

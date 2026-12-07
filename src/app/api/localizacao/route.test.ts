@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { store, redisMock, authMock } = vi.hoisted(() => {
+const { store, redisMock, authMock, clienteAuthMock, clienteMock } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
   return {
     store,
@@ -14,6 +14,8 @@ const { store, redisMock, authMock } = vi.hoisted(() => {
       }),
     },
     authMock: vi.fn(),
+    clienteAuthMock: vi.fn(),
+    clienteMock: vi.fn(),
   };
 });
 
@@ -23,7 +25,11 @@ vi.mock("@/lib/entregadorAuth", async (importOriginal) => {
   return { ...actual, autenticarEntregador: authMock };
 });
 
+vi.mock("@/lib/clienteAuth", () => ({ CLIENTE_COOKIE: "cliente-token", lerSessaoCliente: clienteAuthMock }));
+vi.mock("@/lib/clientes", () => ({ buscarClientePorId: clienteMock }));
+
 import { GET, POST } from "./route";
+import { emitirAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
 
 const authA = {
   entregador: { id: "ent-a", nome: "A", telefone: "86999990000", ativo: true },
@@ -34,19 +40,22 @@ function postRequest(body: unknown) {
   return new NextRequest("https://x.test/api/localizacao", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ sessaoGpsId: "rota-a", ...body as object }),
   });
 }
 
 function seedAutorizado(statusFila = "em_rota", entregadorId = "ent-a") {
   store.set("entregador:pedidos:ent-a", [{ pedidoId: "ped-1", status: statusFila }]);
-  store.set("pedidos", [{ id: "ped-1", status: "saiu_entrega", entregador: { id: entregadorId } }]);
+  store.set("pedidos", [{ id: "ped-1", status: "saiu_entrega", tipoEntrega:"delivery", statusToken:"token-pedido-correto", clienteId:"cliente-a", entregador: { id: entregadorId } }]);
+  store.set("entregador:rota-gps-ativa:ent-a", { pedidoId:"ped-1", iniciouEm:Date.now()-1000, sessaoId:"rota-a" });
 }
 
 beforeEach(() => {
   store.clear();
   vi.clearAllMocks();
   authMock.mockResolvedValue(authA);
+  clienteAuthMock.mockResolvedValue(null);
+  clienteMock.mockResolvedValue(null);
 });
 
 describe("POST /api/localizacao", () => {
@@ -89,11 +98,93 @@ describe("POST /api/localizacao", () => {
   });
 });
 
+function leitura(headers?: Record<string, string>) {
+  return GET(new NextRequest("https://x.test/api/localizacao?pedidoId=ped-1", { headers }));
+}
+function amostra(timestamp = Date.now(), entregadorId = "ent-a") {
+  store.set("loc:ped-1", { entregadorId, pedidoId: "ped-1", lat: -6, lng: -44, timestamp, sessaoGpsId: "rota-a" });
+}
+
 describe("GET /api/localizacao", () => {
-  it("continua público e não expõe entregadorId", async () => {
-    store.set("loc:ped-1", { entregadorId: "ent-a", pedidoId: "ped-1", lat: -6, lng: -44, timestamp: 123 });
-    const res = await GET(new NextRequest("https://x.test/api/localizacao?pedidoId=ped-1"));
+  it("sem credencial não consulta dados e não revela localização", async () => {
+    seedAutorizado(); amostra();
+    const res = await leitura();
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(redisMock.get).not.toHaveBeenCalled();
+  });
+
+  it("com o token do próprio pedido revela só a amostra recente autorizada", async () => {
+    seedAutorizado(); const agora = Date.now(); amostra(agora);
+    const res = await leitura({ "x-chefe-pedido": "token-pedido-correto" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ pedidoId: "ped-1", lat: -6, lng: -44, timestamp: 123 });
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await res.json()).toEqual({ pedidoId: "ped-1", lat: -6, lng: -44, timestamp: agora });
+  });
+
+  it("token alheio ou passado como query nunca libera GPS", async () => {
+    seedAutorizado(); amostra();
+    expect((await leitura({ "x-chefe-pedido": "token-alheio" })).status).toBe(404);
+    expect((await GET(new NextRequest("https://x.test/api/localizacao?pedidoId=ped-1&token=token-pedido-correto"))).status).toBe(404);
+  });
+
+  it("sessão só lê o pedido pertencente ao cliente verificado", async () => {
+    seedAutorizado(); amostra();
+    clienteAuthMock.mockResolvedValue({ clienteId: "cliente-verificado" });
+    const h = { authorization: "Bearer sessao-valida" };
+    clienteMock.mockResolvedValue({ clienteId: "cliente-verificado", telefone: "98999999999" });
+    expect((await leitura(h)).status).toBe(404);
+    clienteMock.mockResolvedValue({ clienteId: "cliente-a", telefone: "98999999999" });
+    expect((await leitura(h)).status).toBe(200);
+  });
+
+  it("link de WhatsApp é somente para este pedido e entregador, e expira", async () => {
+    const antes = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = "qa-isolado-sem-acesso-real";
+    try {
+      seedAutorizado(); amostra();
+      const certo = emitirAcessoGpsPedido("ped-1", "ent-a")!;
+      const outra = emitirAcessoGpsPedido("outro", "ent-a")!;
+      const reatribuido = emitirAcessoGpsPedido("ped-1", "ent-b")!;
+      const expirado = emitirAcessoGpsPedido("ped-1", "ent-a", Date.now() - 7*3600_000)!;
+      expect((await leitura({ "x-chefe-rota": certo })).status).toBe(200);
+      for (const token of [outra, reatribuido, expirado]) {
+        expect((await leitura({ "x-chefe-rota": token })).status).toBe(404);
+      }
+    } finally {
+      if (antes === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = antes;
+    }
+  });
+
+  it.each(["entregue", "cancelado", "em_preparo"])("encerra visualização em %s", async status => {
+    seedAutorizado(); amostra();
+    store.set("pedidos", [{ id: "ped-1", status, statusToken:"token-pedido-correto", entregador:{id:"ent-a"} }]);
+    expect((await leitura({ "x-chefe-pedido": "token-pedido-correto" })).status).toBe(404);
+  });
+
+  it("GPS antigo, amostra de outro entregador ou de outra rodada ficam ocultos", async () => {
+    seedAutorizado();
+    const h = { "x-chefe-pedido": "token-pedido-correto" };
+    amostra(Date.now()-90_000); expect((await leitura(h)).status).toBe(404);
+    amostra(Date.now(), "ent-b"); expect((await leitura(h)).status).toBe(404);
+    amostra();
+    store.set("entregador:rota-gps-ativa:ent-a", { pedidoId:"ped-2", iniciouEm:Date.now(), sessaoId:"rota-b" });
+    expect((await leitura(h)).status).toBe(404);
+    expect((await POST(postRequest({ pedidoId:"ped-1", lat:-6, lng:-44 }))).status).toBe(409);
+  });
+
+  it("retomar a mesma entrega exige uma amostra da nova sessão", async () => {
+    seedAutorizado(); amostra();
+    store.set("entregador:rota-gps-ativa:ent-a", { pedidoId:"ped-1", iniciouEm:Date.now()-1000, sessaoId:"rota-nova" });
+    expect((await leitura({ "x-chefe-pedido": "token-pedido-correto" })).status).toBe(404);
+    expect((await POST(postRequest({ pedidoId:"ped-1", lat:-6, lng:-44 }))).status).toBe(409);
+    expect((await POST(postRequest({ pedidoId:"ped-1", lat:-6, lng:-44, sessaoGpsId:"rota-nova" }))).status).toBe(200);
+    expect((await leitura({ "x-chefe-pedido": "token-pedido-correto" })).status).toBe(200);
+  });
+
+  it("sem o aceite do motoboy não exibe mapa mesmo com o status do painel em saída", async () => {
+    seedAutorizado("pendente"); amostra();
+    expect((await leitura({ "x-chefe-pedido": "token-pedido-correto" })).status).toBe(404);
   });
 });

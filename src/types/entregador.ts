@@ -25,6 +25,7 @@ export interface LocalizacaoEntregador {
   lat: number
   lng: number
   timestamp: number
+  sessaoGpsId?: string
 }
 
-export type LocalizacaoPublica = Omit<LocalizacaoEntregador, "entregadorId">
+export type LocalizacaoPublica = Omit<LocalizacaoEntregador, "entregadorId" | "sessaoGpsId">
