@@ -1,5 +1,5 @@
 export type PontoEntrega = { lat: number; lng: number };
-export type RotaEntrega = { km: number; shape: Array<[number, number]> };
+export type RotaEntrega = { km: number; shape: Array<[number, number]>; junctions?: number[] };
 export type AmostraGps = PontoEntrega & { timestamp: number };
 
 export function metrosEntrePontos(a: PontoEntrega, b: PontoEntrega): number {
@@ -34,7 +34,7 @@ export function obterCalculadorDeRota() {
     return (origem: PontoEntrega, destino: PontoEntrega) => {
       if (!pontoNoRecorte(origem) || !pontoNoRecorte(destino)) return null;
       const rota = resolver({ lat: origem.lat, lon: origem.lng }, { lat: destino.lat, lon: destino.lng });
-      return rota && rota.shape.length > 1 ? { km: rota.km, shape: rota.shape } : null;
+      return rota && rota.shape.length > 1 ? { km: rota.km, shape: rota.shape, junctions: rota.junctions } : null;
     };
   }).catch(err => { moduloLocal = undefined; throw err; });
   return moduloLocal;
