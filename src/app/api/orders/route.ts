@@ -846,7 +846,14 @@ export async function PATCH(req: NextRequest) {
   }
 
     if (pedidos[index].premioRankingId) {
-      await sincronizarPremioDoPedido({ ...pedidos[index], statusAnterior })
+      try {
+        await sincronizarPremioDoPedido({ ...pedidos[index], statusAnterior })
+      } catch {
+        // O pedido já está persistido. Não instruir o atendente a refazer a aprovação.
+        // O vínculo continua indexado e o processo de recuperação pode retomá-lo.
+        console.error("[ChefeBot] Status do presente pendente de sincronização.")
+        avisosOperacionais.push("Pedido atualizado, mas o status do presente ainda está sendo sincronizado.")
+      }
     }
     const resposta = sanitizarPedidoPixResposta(pedidos[index])
     return NextResponse.json({

@@ -99,6 +99,18 @@ export async function obterTemporada(tenantId: string, temporadaId: string): Pro
   return redis.get<ConfigTemporada>(chaveTemporada(tenantId, temporadaId));
 }
 
+/** Leitura da temporada atual sem encerrar, recuperar ou alterar registros. */
+export async function lerTemporadaAtivaParaRecalculo(tenantId: string): Promise<ConfigTemporada | null> {
+  if (process.env.RANKING3_ENABLED === "true") {
+    const atual = await new Ranking3Store(redis, tenantId).atual();
+    return atual ? configVirtual(tenantId, atual) : null;
+  }
+  const id = await redis.get<string>(chaveTemporadaAtiva(tenantId));
+  if (!id || id.startsWith("r3-")) return null;
+  const config = await obterTemporada(tenantId, id);
+  return config?.estado === "ativa" && !temporadaExpirada(config) ? config : null;
+}
+
 export async function obterTemporadaAtiva(tenantId: string): Promise<ConfigTemporada | null> {
   if (!tenantId) return null;
   if (process.env.RANKING3_ENABLED === "true") {

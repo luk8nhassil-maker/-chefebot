@@ -10,7 +10,11 @@ export async function GET(req: Request) {
   if (process.env.VERCEL_ENV !== "production" || process.env.VERCEL_PROJECT_ID !== VERCEL_PROJECT_CHEFEBOT_OFICIAL || !ranking3Ativo()) return Response.json({ skipped: true });
   try {
     const vinculos = await recuperarVinculosRanking3();
-    return Response.json({ ...await ranking3().recuperar(Date.now(), obterElegibilidadeRankingNoCorte), vinculos, avisos: await reconciliarAvisosPendentes() });
+    const fechamento = await ranking3().recuperar(Date.now(), obterElegibilidadeRankingNoCorte);
+    const avisos = await reconciliarAvisosPendentes();
+    const falhaParcial = vinculos.comFalha > 0;
+    return Response.json({ ...fechamento, vinculos, avisos, ...(falhaParcial ? { error: "sincronizacao_parcial" } : {}) },
+      { status: falhaParcial ? 503 : 200 });
   } catch {
     console.error("[ranking3] fechamento pendente; dados preservados para recuperação");
     return Response.json({ error: "fechamento_pendente" }, { status: 503 });

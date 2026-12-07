@@ -86,7 +86,15 @@ vi.mock("@/lib/mercadoPagoPix", () => ({
   criarCobrancaPixMercadoPago: criarCobrancaPixMercadoPagoMock,
 }));
 
+vi.mock("@/lib/auth", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/auth")>(),
+  verifyToken: async (token: string) => token === "atendente-sintetico"
+    ? { username: "teste", role: "atendente" }
+    : null,
+}));
+
 import { POST } from "./route";
+import { PATCH as OPERAR_PEDIDO } from "../orders/route";
 import { encryptMercadoPagoToken } from "@/lib/mercadoPagoIntegracao";
 import { buildPizzaCatalog } from "@/lib/catalog/pizzas";
 import { buildSimpleCatalog } from "@/lib/catalog/simpleProducts";
@@ -200,6 +208,46 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
     expect((await POST(await req({ ...payload(), clientRequestId: "ranking3-outra-tentativa-0002" }))).status).toBe(409);
     expect(store.get("pedidos")).toHaveLength(1);
   });
+  const cancelarNoPainel = (id: string, atendente = true) => {
+    const r = new NextRequest("http://localhost/api/orders", {
+      method: "PATCH", body: JSON.stringify({ id, status: "cancelado" }),
+      headers: { "Content-Type": "application/json" },
+    });
+    if (atendente) r.cookies.set("auth-token", "atendente-sintetico");
+    return OPERAR_PEDIDO(r);
+  };
+
+  it("somente o cancelamento efetivo devolve o mesmo prêmio uma vez e permite novo pedido grátis", async () => {
+    vi.stubEnv("PIX_PROVIDER", "mercadopago");
+    const original = { ...payload(), pagamento: "Pix" };
+    const primeiro = await (await POST(await req(original))).json();
+    expect(primeiro).toMatchObject({ ok: true, total: 0 });
+
+    // O painel só recebe a solicitação do cliente. O direito permanece vinculado.
+    await redisMock.set("pedidos", (store.get("pedidos") as PedidoSalvo[]).map((p) => ({ ...p, cancelamentoSolicitado: true })));
+    expect((await cancelarNoPainel(primeiro.pedidoId, false)).status).toBe(401);
+    expect(premio.estado).toBe("associado");
+    expect((await POST(await req({ ...original, clientRequestId: "ranking3-nova-tentativa-sintetica-0002" }))).status).toBe(409);
+
+    const cancelado = await cancelarNoPainel(primeiro.pedidoId);
+    expect(cancelado.status).toBe(200);
+    const canceladoBody = await cancelado.json();
+    expect(canceladoBody).toMatchObject({ status: "cancelado", cancelamentoSolicitado: false });
+    expect(canceladoBody.avisoOperacional ?? "").not.toContain("status do presente ainda");
+
+    expect(premio).toMatchObject({ id: premioInicial.id, clienteId: titular, estado: "disponivel", ultimoCancelamentoPedidoId: primeiro.pedidoId });
+    expect(premio.pedidoId).toBeUndefined();
+    const restaurado = { ...premio };
+    expect((await cancelarNoPainel(primeiro.pedidoId)).status).toBe(200);
+    expect(premio).toEqual(restaurado);
+    const novo = await (await POST(await req({ ...original, clientRequestId: "ranking3-nova-tentativa-sintetica-0002" }))).json();
+    expect(novo).toMatchObject({ ok: true, total: 0 });
+    expect(novo.pedidoId).not.toBe(primeiro.pedidoId);
+    expect(premio).toMatchObject({ id: premioInicial.id, estado: "associado", pedidoId: novo.pedidoId });
+    expect(store.get("pedidos")).toHaveLength(2);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+  });
+
   it("delivery cobra só a taxa normal mais extras opcionais a preço oficial", async () => {
     const body = { ...payload(), tipoEntrega: "delivery", bairro: "Centro", rua: "Rua Sintética", numero: "1", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 0, qty: 1 }] };
     const r = await POST(await req(body));
@@ -839,6 +887,22 @@ describe("POST /api/pedido-app — idempotência (Modo Sobrevivência)", () => {
     const body2 = await r2.json();
     expect(body1.pedidoId).not.toBe(body2.pedidoId);
     expect((store.get("pedidos") as unknown[]).length).toBe(2);
+  });
+
+  it("checkout web protege o reenvio de Pix mesmo com o modo global desligado", async () => {
+    vi.stubEnv("SURVIVAL_MODE_ENABLED", "false");
+    vi.stubEnv("PIX_PROVIDER", "mercadopago");
+    const payload = { ...basePayload, pagamento: "Pix", email: "cliente@example.com", clientRequestId: "web-checkout-".concat("1ab5".repeat(8)) };
+    const primeira = await POST(postReq(payload));
+    expect(primeira.status).toBe(200);
+    const segunda = await POST(postReq(payload));
+    expect(segunda.status).toBe(200);
+    const a = await primeira.json();
+    const b = await segunda.json();
+    expect(b.pedidoId).toBe(a.pedidoId);
+    expect(b.pix).toEqual(a.pix);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+    expect((store.get("pedidos") as unknown[])).toHaveLength(1);
   });
 
   it("[cenário 2/3] reenviar o mesmo clientRequestId + mesmo payload (retry após timeout de rede) devolve o pedido já criado, reconstruído a partir do dado FRESCO, sem duplicar", async () => {

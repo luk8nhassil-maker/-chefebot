@@ -394,7 +394,16 @@ export default function FidelidadePage() {
     setAcaoEmCurso(true)
     setMensagemAcao(null)
     try {
-      const r = await fetch('/api/admin/fidelidade/ranking/reconstruir', { method: 'POST' })
+      const rota = '/api/admin/fidelidade/ranking/reconstruir'
+      const consulta = await fetch(rota, { method: 'POST' })
+      const plano = await consulta.json()
+      if (!consulta.ok || !plano.ok) throw new Error(plano.error ?? 'Não foi possível conferir o ranking')
+      if (plano.clientesRecalculaveis === 0) {
+        setMensagemAcao('Nenhuma pontuação com dados suficientes para recalcular.')
+        return
+      }
+      if (!window.confirm(`Recalcular ${plano.clientesRecalculaveis} pontuações com os dados disponíveis? O extrato e os prêmios não serão alterados.`)) return
+      const r = await fetch(`${rota}?aplicar=1&temporada=${encodeURIComponent(plano.temporadaId)}`, { method: 'POST' })
       const data = await r.json()
       if (!r.ok || !data.ok) throw new Error(data.error ?? 'Erro ao reconstruir ranking')
       setMensagemAcao(`Ranking atualizado com ${data.clientesProcessados} clientes da temporada.`)
@@ -699,11 +708,8 @@ export default function FidelidadePage() {
                 ) : status.ranking.top5.length === 0 ? (
                   <div style={{ fontSize: 13, color: 'var(--foreground-muted)' }}>
                     <div style={{ fontStyle: 'italic', marginBottom: 10 }}>
-                      O ranking ainda não foi carregado para os pedidos já entregues desta temporada.
+                      Nenhuma pontuação disponível para esta temporada.
                     </div>
-                    <button type="button" onClick={reconstruirRanking} disabled={acaoEmCurso} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontWeight: 700, cursor: acaoEmCurso ? 'wait' : 'pointer' }}>
-                      {acaoEmCurso ? 'Atualizando…' : 'Atualizar ranking'}
-                    </button>
                   </div>
                 ) : (
                   <div>
@@ -737,6 +743,11 @@ export default function FidelidadePage() {
                       )}
                     </div>
                   </div>
+                )}
+                {status.ranking.configurado && (
+                  <button type="button" onClick={reconstruirRanking} disabled={acaoEmCurso} style={{ marginTop: 12, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontWeight: 700 }}>
+                    {acaoEmCurso ? 'Conferindo…' : 'Recalcular ranking'}
+                  </button>
                 )}
               </div>
             </div>

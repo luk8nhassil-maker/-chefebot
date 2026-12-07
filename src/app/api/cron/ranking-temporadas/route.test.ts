@@ -9,7 +9,7 @@ import { VERCEL_PROJECT_CHEFEBOT_OFICIAL } from "@/lib/vercelProjeto";
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubEnv("CRON_SECRET", "credencial-sintetica"); vi.stubEnv("RANKING3_ENABLED", "true");
   vi.stubEnv("VERCEL_ENV", "production"); vi.stubEnv("VERCEL_PROJECT_ID", VERCEL_PROJECT_CHEFEBOT_OFICIAL);
-  m.recuperar.mockResolvedValue({ fechados: 1, pendentes: false }); m.vinculos.mockResolvedValue({ reconciliados: 0, semPedido: 0 }); m.avisos.mockResolvedValue({ enviados: 0 });
+  m.recuperar.mockResolvedValue({ fechados: 1, pendentes: false }); m.vinculos.mockResolvedValue({ reconciliados: 0, semPedido: 0, comFalha: 0 }); m.avisos.mockResolvedValue({ enviados: 0 });
 });
 afterEach(() => vi.unstubAllEnvs());
 const req = () => new Request("http://localhost/api/cron/ranking-temporadas", { headers: { authorization: "Bearer credencial-sintetica" } });
@@ -27,6 +27,14 @@ describe("Ranking3 — scheduler autenticado e restrito", () => {
   });
   it("recupera automaticamente sem mensagens ou navegação de clientes", async () => {
     expect((await GET(req())).status).toBe(200); expect(m.recuperar).toHaveBeenCalledOnce(); expect(m.vinculos).toHaveBeenCalledOnce(); expect(m.avisos).toHaveBeenCalledOnce();
+  });
+  it("informa falha parcial sem deixar de fechar temporada e reconciliar avisos", async () => {
+    m.vinculos.mockResolvedValue({ reconciliados: 1, semPedido: 0, comFalha: 1 });
+    const res = await GET(req());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "sincronizacao_parcial", vinculos: { reconciliados: 1, comFalha: 1 } });
+    expect(m.recuperar).toHaveBeenCalledOnce();
+    expect(m.avisos).toHaveBeenCalledOnce();
   });
   it("erro é explícito, nunca fabrica fechamento bem-sucedido", async () => {
     m.recuperar.mockRejectedValue(new Error("Redis temporariamente indisponível"));
