@@ -1,0 +1,45 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
+import type { PedidoEntregador } from '@/types/entregador'
+import Page from './page'
+
+const n=vi.hoisted(()=>({replace:vi.fn()}))
+vi.mock('next/navigation',()=>({useRouter:()=>n}))
+vi.mock('next/dynamic',()=>({default:()=>({localizacao}:{localizacao:PosicaoNavegacao})=><div data-testid="mapa-local">{localizacao.pedidoId} {localizacao.lat}</div>}))
+afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks()})
+
+it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem antecipar envio ao cliente',async()=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ const fila=['a','b'].map((pedidoId,i):PedidoEntregador=>({pedidoId,clienteNome:'Cliente '+i,clienteTelefone:'',endereco:'Rua '+i,total:12,itens:[],status:'pendente',entregadorId:'motoboy',entregadorNome:'Teste',entregadorTelefone:'',horarioSaida:''}))
+ let position:PositionCallback|undefined
+ const watch=vi.fn((ok:PositionCallback)=>{position=ok;return 1})
+ vi.stubGlobal('navigator',{geolocation:{watchPosition:watch,clearWatch:vi.fn()}})
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
+  if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+  if(path==='/api/entregador-pedidos'&&opts?.method==='POST')return Response.json({sessaoGpsId:'gps-b',destino:{lat:-4.209,lng:-44.45}})
+  if(path==='/api/entregador-pedidos')return Response.json(fila)
+  if(path==='/api/localizacao')return Response.json({ok:true})
+  return Response.json({}, {status:404})
+ })
+ vi.stubGlobal('fetch',fetch)
+ render(<Page/>)
+ const botoes=await screen.findAllByRole('button',{name:/Iniciar Entrega/})
+ expect(watch).not.toHaveBeenCalled();expect(screen.queryByTestId('mapa-local')).toBeNull()
+ fireEvent.click(botoes[1]);await waitFor(()=>expect(watch).toHaveBeenCalledTimes(1))
+ const one=fetch.mock.calls.find(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')
+ expect(JSON.parse(String(one?.[1]?.body))).toEqual({pedidoId:'b',acao:'iniciar'})
+ const now=Date.now()
+ function fix(latitude:number,timestamp:number){
+  position?.({coords:{latitude,longitude:-44.45,accuracy:7,heading:0,speed:3,altitude:null,altitudeAccuracy:null},timestamp} as GeolocationPosition)
+ }
+ await act(async()=>fix(-4.211,now))
+ expect(await screen.findByTestId('mapa-local')).toHaveTextContent('b -4.211')
+ await act(async()=>fix(-4.21097,now+10))
+ expect(screen.getByTestId('mapa-local')).toHaveTextContent('b -4.21097')
+ const gps=fetch.mock.calls.filter(([p])=>p==='/api/localizacao')
+ expect(gps).toHaveLength(1)
+ expect(JSON.parse(String(gps[0][1]?.body))).toEqual({pedidoId:'b',sessaoGpsId:'gps-b',lat:-4.211,lng:-44.45})
+})
