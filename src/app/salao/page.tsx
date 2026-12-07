@@ -26,7 +26,6 @@ import {
   Coins,
   LogOut,
   Pizza,
-  Plus,
   Printer,
   ReceiptText,
   Search,
@@ -444,7 +443,7 @@ export default function SalaoPage() {
   const aberturaEmVoo = useRef(false)
   const aberturaRequestId = useRef<string | null>(null)
 
-  const categoriaInicio = useRef<CategoriaManual>("pizza")
+  const [categoriaInicio, setCategoriaInicio] = useState<CategoriaManual>("pizza")
   const scrollInicio = useRef<number | null>(null)
   useEffect(() => {
     if (tela.tipo === "home" && aba === "pedido" && scrollInicio.current !== null) {
@@ -459,7 +458,7 @@ export default function SalaoPage() {
   async function comecarPedido(categoria: CategoriaManual = "pizza") {
     if (aberturaEmVoo.current) return
     aberturaEmVoo.current = true
-    categoriaInicio.current = categoria
+    setCategoriaInicio(categoria)
     scrollInicio.current = window.scrollY
     setAbrindoRascunho(true)
     setErroRascunho("")
@@ -606,7 +605,7 @@ export default function SalaoPage() {
         comandaId={comanda.id}
         rodadaId={ativa.id}
         tela={tela.tipo}
-        categoriaInicial={categoriaInicio.current}
+        categoriaInicial={categoriaInicio}
         menu={menu}
         onVoltar={voltarParaInicio}
         onTrocarTela={(tipo) => setTela({ tipo, comandaId: comanda.id })}
