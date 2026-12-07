@@ -16,6 +16,7 @@ import {
   construirItemManual as construirItemManualBase,
   listarProdutosManuais as listarProdutosManuaisBase,
   montarEtapas as montarEtapasBase,
+  resolverPizzaSelectionIds,
   type Etapa,
   type MenuManual,
   type ProdutoManual as ProdutoManualBase,
@@ -25,6 +26,7 @@ import {
   ACRESCIMO_LEITE_JARRA_G_CENTS,
   ACRESCIMO_LEITE_JARRA_P_CENTS,
   resolverItemComSelecaoSimplesEstruturada,
+  resolverItemComSelecaoEstruturada,
 } from "./pedidoAppSelecaoEstruturada";
 import { norm, type ItemApp } from "./pedidoAppItens";
 import type { SimpleCatalogProduct } from "./catalog/simpleProducts";
@@ -179,7 +181,10 @@ export function montarEtapas(produto: ProdutoManual, menu: MenuManual): Etapa[] 
     ];
   }
 
-  return montarEtapasBase(produto, menu);
+  const etapas = montarEtapasBase(produto, menu);
+  return menu.pizzaCatalogPresente && menu.pizzaCatalog
+    ? etapas.map((e) => e.tipo === "borda" ? { ...e, maxEscolhas: 2 } : e)
+    : etapas;
 }
 
 function resolverSelecaoSimples(
@@ -198,7 +203,21 @@ export function construirItemManual(
   selecao: SelecaoMontagem,
   menu: MenuManual,
   qty = 1,
+  bordas?: readonly string[],
 ): ItemApp | null {
+  if (produto.categoria === "pizza" && bordas?.length === 2) {
+    const catalog = menu.pizzaCatalog;
+    if (!menu.pizzaCatalogPresente || !catalog || !produto.tamanhoPizza) return null;
+    const base = resolverPizzaSelectionIds(catalog, produto.tamanhoPizza, selecao.sabores, null, selecao.adicionais ?? []);
+    const ids = bordas.map((label) => catalog.borders.find((b) => b.label === label)?.id);
+    if (!base || !ids[0] || !ids[1]) return null;
+    const pizzaSelection = { ...base, borderIds: [ids[0], ids[1]] };
+    const item: ItemApp = { kind: "pizza", name: "", price: 0, qty, pizzaSelection };
+    const resolvido = resolverItemComSelecaoEstruturada(item, catalog, { permitirMultiplasBordas: true });
+    return resolvido.ok ? { ...resolvido.item, pizzaSelection } : null;
+  }
+  if (bordas && bordas.length > 2) return null;
+  if (produto.categoria === "pizza" && bordas) selecao = { ...selecao, borda: bordas[0] ?? null };
   if (!produto.modoSucoSalao) return construirItemManualBase(produto, selecao, menu, qty);
   if (!Number.isInteger(qty) || qty < 1 || !menu.catalogPresente || !menu.catalog) return null;
 

@@ -23,6 +23,27 @@ const { store, redisMock } = vi.hoisted(() => {
     }),
     expire: vi.fn(async () => 1),
     eval: vi.fn(async (_script: string, keys: string[], args: unknown[]) => {
+      if (keys[0].startsWith("salao:conta:lock:v1:") && keys[1]?.startsWith("salao:edicao:v1:")) {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        const atual = store.get(keys[1]) as { tipo?: string; token: string; rodadaId: string } | undefined;
+        if (atual?.tipo === "oficial") return 0;
+        if (atual && (atual.token !== args[1] || atual.rodadaId !== args[2])) return args[3] === "liberar" ? 1 : 0;
+        if (!atual && args[3] === "renovar") return 0;
+        if (args[3] === "liberar") store.delete(keys[1]);
+        else store.set(keys[1], JSON.parse(String(args[4])));
+        return 1;
+      }
+      if (keys[0] === "salao:comandas:mutex" && keys[1] === "salao:comandas") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const key = keys[0];
       if (!key || store.get(key) !== args[0]) return 0;
       store.delete(key);
@@ -54,6 +75,7 @@ const SIZE_G = "size-g";
 const FLAVOR_CHOCOLATE = "flavor-chocolate";
 
 import { POST as enviarRodada } from "./route";
+import { POST as reservarEdicao } from "../../../edicao/route";
 import { POST as criarRodadaRoute } from "../../route";
 import { PATCH as atualizarRodada } from "../route";
 import { SALAO_COOKIE, criarTokenSalao } from "@/lib/salaoAuth";
@@ -101,6 +123,22 @@ describe("POST /api/salao/comandas/[id]/rodadas/[rodadaId]/enviar", () => {
   it("bloqueia sem sessão do Salão", async () => {
     const res = await enviarRodada(reqSemSessao({ clientRequestId: "a".repeat(20) }), paramsFor("x", "y"));
     expect(res.status).toBe(401);
+  });
+
+  it("dois terminais: impede envio e alteração do complemento de outro aparelho em edição", async () => {
+    const terminalA = await criarTokenSalao();
+    const terminalB = await criarTokenSalao();
+    const { comandaId: id, rodadaId } = await comandaComRodada2ComItens(terminalA);
+    const tokenEdicao = "terminal-A-complemento";
+    const paramsEdicao = { params: Promise.resolve({ id }) };
+    expect((await reservarEdicao(req(terminalA, { acao: "abrir", rodadaId, tokenEdicao }), paramsEdicao)).status).toBe(200);
+    expect((await enviarRodada(req(terminalB, { clientRequestId: "envio-B-aguardar0000" }), paramsFor(id, rodadaId))).status).toBe(409);
+    expect((await atualizarRodada(req(terminalB, { itens: [] }), paramsFor(id, rodadaId))).status).toBe(409);
+    expect(store.get("pedidos")).toBeUndefined();
+    expect((await atualizarRodada(req(terminalA, { tokenEdicao, itens: [{ kind: "simple", name: "Refrigerante 2L", qty: 3 }] }), paramsFor(id, rodadaId))).status).toBe(200);
+    expect((await enviarRodada(req(terminalA, { tokenEdicao, clientRequestId: "envio-A-aprovado0000" }), paramsFor(id, rodadaId))).status).toBe(200);
+    expect((await buscarComanda(id))?.rodadas?.[1]).toMatchObject({ status: "enviada", itens: [{ qty: 3 }] });
+    expect(store.get("pedidos")).toHaveLength(1);
   });
 
   it("exige clientRequestId", async () => {

@@ -1,7 +1,8 @@
-import { createHash, randomUUID, timingSafeEqual } from "crypto";
+import { createHash, timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
-import { adquirirMutexPedidos, liberarMutexPedidos, persistirPedidosComRevisao } from "@/lib/pedidosConcorrencia";
+import { adquirirMutexComandas, liberarMutexComandas } from "@/lib/comandas";
+import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
 import {
   faturamentoDosPedidosEntregues,
   resumirRiscosLaterais,
@@ -22,16 +23,31 @@ const ROLLBACK_KEY = `migracao:${MIGRATION_ID}:rollback`;
 const BACKUP_TTL = 30 * 24 * 60 * 60;
 const CHAVE_COMANDAS = "salao:comandas";
 const CHAVE_MUTEX_COMANDAS = "salao:comandas:mutex";
-const MUTEX_COMANDAS_TTL = 5;
-const MUTEX_COMANDAS_TENTATIVAS = 20;
-const MUTEX_COMANDAS_ESPERA_MS = 50;
-
-const LIBERAR_MUTEX_COMANDAS_LUA = `
-if redis.call("GET", KEYS[1]) == ARGV[1] then
-  return redis.call("DEL", KEYS[1])
-end
-return 0
+// Nenhum rollback regrava um snapshot depois de perder um dos mutexes.
+const EXECUTAR_MIGRACAO_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] or redis.call("GET", KEYS[2]) ~= ARGV[2] then return 0 end
+redis.call("INCR", KEYS[5])
+redis.call("MSET", KEYS[3], ARGV[3], KEYS[4], ARGV[4], KEYS[6], ARGV[5], KEYS[7], ARGV[6])
+redis.call("EXPIRE", KEYS[6], ARGV[7])
+redis.call("EXPIRE", KEYS[7], ARGV[7])
+return 1
 `;
+
+const REVERTER_MIGRACAO_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] or redis.call("GET", KEYS[2]) ~= ARGV[2] then return 0 end
+redis.call("INCR", KEYS[5])
+redis.call("MSET", KEYS[3], ARGV[3], KEYS[4], ARGV[4])
+redis.call("DEL", KEYS[6])
+redis.call("SET", KEYS[7], ARGV[5], "EX", ARGV[6])
+return 1
+`;
+
+function respostaMigracaoIncerta() {
+  return NextResponse.json(
+    { ok: false, error: "Não foi possível confirmar a manutenção. Verifique o estado antes de tentar novamente." },
+    { status: 503 },
+  );
+}
 
 type Pedido = RegistroPedidoTeste & Record<string, unknown>;
 type Comanda = RegistroComandaTeste & Record<string, unknown>;
@@ -53,10 +69,6 @@ type RegistroMigracao = {
   faturamentoRemovido: number;
   backupKey: string;
 };
-
-function esperar(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function tokenValido(token: string | null): boolean {
   if (!token) return false;
@@ -112,20 +124,6 @@ function construirAlvos(pedidos: Pedido[], comandas: Comanda[]) {
   };
 }
 
-async function adquirirMutexComandas(): Promise<string> {
-  for (let tentativa = 0; tentativa < MUTEX_COMANDAS_TENTATIVAS; tentativa++) {
-    const token = randomUUID();
-    const obtido = await redis.set(CHAVE_MUTEX_COMANDAS, token, { nx: true, ex: MUTEX_COMANDAS_TTL }).catch(() => null);
-    if (obtido) return token;
-    await esperar(MUTEX_COMANDAS_ESPERA_MS);
-  }
-  throw new Error("mutex_comandas_indisponivel");
-}
-
-async function liberarMutexComandas(token: string): Promise<void> {
-  await redis.eval(LIBERAR_MUTEX_COMANDAS_LUA, [CHAVE_MUTEX_COMANDAS], [token]).catch(() => null);
-}
-
 async function lerDados(): Promise<{ pedidos: Pedido[]; comandas: Comanda[] }> {
   const [pedidos, comandas] = await Promise.all([
     redis.get<Pedido[]>("pedidos"),
@@ -137,12 +135,12 @@ async function lerDados(): Promise<{ pedidos: Pedido[]; comandas: Comanda[] }> {
   };
 }
 
-async function comLocks<T>(fn: () => Promise<T>): Promise<T> {
+async function comLocks<T>(fn: (tokenPedidos: string, tokenComandas: string) => Promise<T>): Promise<T> {
   const tokenPedidos = await adquirirMutexPedidos();
   let tokenComandas: string | null = null;
   try {
     tokenComandas = await adquirirMutexComandas();
-    return await fn();
+    return await fn(tokenPedidos, tokenComandas);
   } finally {
     if (tokenComandas) await liberarMutexComandas(tokenComandas);
     await liberarMutexPedidos(tokenPedidos);
@@ -207,7 +205,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Fingerprint do dry-run obrigatório" }, { status: 400 });
     }
 
-    return comLocks(async () => {
+    return comLocks(async (tokenPedidos, tokenComandas) => {
       const jaExecutada = await redis.get<RegistroMigracao>(MIGRATION_KEY);
       if (jaExecutada) {
         return NextResponse.json({ ok: true, mode: "execute", idempotente: true, ...(await verificarEstado()) });
@@ -238,35 +236,10 @@ export async function GET(req: NextRequest) {
         pedidos: alvos.pedidosTeste,
         comandas: alvos.comandasTeste,
       };
-      await redis.set(BACKUP_KEY, backup, { ex: BACKUP_TTL });
-      const backupLido = await redis.get<Backup>(BACKUP_KEY);
-      if (!backupLido || backupLido.fingerprint !== backup.fingerprint || backupLido.pedidos.length !== backup.pedidos.length || backupLido.comandas.length !== backup.comandas.length) {
-        await redis.del(BACKUP_KEY).catch(() => null);
-        return NextResponse.json({ ok: false, error: "Falha ao validar o backup. Nada foi apagado." }, { status: 503 });
-      }
-
       const idsPedidos = new Set(alvos.pedidosTeste.map((p) => stringSegura(p.id)));
       const idsComandas = new Set(alvos.comandasTeste.map((c) => stringSegura(c.id)));
       const pedidosRestantes = pedidos.filter((p) => !idsPedidos.has(stringSegura(p.id)));
       const comandasRestantes = comandas.filter((c) => !idsComandas.has(stringSegura(c.id)));
-
-      try {
-        await persistirPedidosComRevisao(pedidosRestantes);
-        await redis.set(CHAVE_COMANDAS, comandasRestantes);
-      } catch (err) {
-        // Rollback imediato usando os snapshots frescos lidos sob os dois
-        // locks. O backup continua preservado mesmo se a restauração falhar.
-        await persistirPedidosComRevisao(pedidos).catch(() => null);
-        await redis.set(CHAVE_COMANDAS, comandas).catch(() => null);
-        return NextResponse.json({ ok: false, error: "Falha durante a exclusão; rollback imediato solicitado." }, { status: 503 });
-      }
-
-      const pos = construirAlvos((await redis.get<Pedido[]>("pedidos")) || [], (await redis.get<Comanda[]>(CHAVE_COMANDAS)) || []);
-      if (pos.pedidosTeste.length !== 0 || pos.comandasTeste.length !== 0) {
-        await persistirPedidosComRevisao(pedidos).catch(() => null);
-        await redis.set(CHAVE_COMANDAS, comandas).catch(() => null);
-        return NextResponse.json({ ok: false, error: "Verificação pós-exclusão falhou; rollback imediato solicitado." }, { status: 500 });
-      }
 
       const registro: RegistroMigracao = {
         migrationId: MIGRATION_ID,
@@ -277,7 +250,12 @@ export async function GET(req: NextRequest) {
         faturamentoRemovido: alvos.faturamentoAfetado,
         backupKey: BACKUP_KEY,
       };
-      await redis.set(MIGRATION_KEY, registro, { ex: BACKUP_TTL }).catch(() => null);
+      const gravou = await redis.eval(
+        EXECUTAR_MIGRACAO_LUA,
+        [CHAVE_MUTEX_PEDIDOS, CHAVE_MUTEX_COMANDAS, "pedidos", CHAVE_COMANDAS, CHAVE_REVISAO_PEDIDOS, BACKUP_KEY, MIGRATION_KEY],
+        [tokenPedidos, tokenComandas, JSON.stringify(pedidosRestantes), JSON.stringify(comandasRestantes), JSON.stringify(backup), JSON.stringify(registro), String(BACKUP_TTL)],
+      ).catch(() => null);
+      if (gravou !== 1) return respostaMigracaoIncerta();
 
       return NextResponse.json({
         ok: true,
@@ -294,7 +272,7 @@ export async function GET(req: NextRequest) {
   }
 
   if (modo === "rollback") {
-    return comLocks(async () => {
+    return comLocks(async (tokenPedidos, tokenComandas) => {
       const backup = await redis.get<Backup>(BACKUP_KEY);
       if (!backup) {
         return NextResponse.json({ ok: false, error: "Backup não encontrado" }, { status: 404 });
@@ -305,10 +283,18 @@ export async function GET(req: NextRequest) {
       const restaurarPedidos = backup.pedidos.filter((p) => !idsPedidos.has(stringSegura(p.id)));
       const restaurarComandas = backup.comandas.filter((c) => !idsComandas.has(stringSegura(c.id)));
 
-      await persistirPedidosComRevisao([...pedidos, ...restaurarPedidos]);
-      await redis.set(CHAVE_COMANDAS, [...comandas, ...restaurarComandas]);
-      await redis.del(MIGRATION_KEY).catch(() => null);
-      await redis.set(ROLLBACK_KEY, { realizadoEm: new Date().toISOString(), pedidos: restaurarPedidos.length, comandas: restaurarComandas.length }, { ex: BACKUP_TTL }).catch(() => null);
+      const gravou = await redis.eval(
+        REVERTER_MIGRACAO_LUA,
+        [CHAVE_MUTEX_PEDIDOS, CHAVE_MUTEX_COMANDAS, "pedidos", CHAVE_COMANDAS, CHAVE_REVISAO_PEDIDOS, MIGRATION_KEY, ROLLBACK_KEY],
+        [
+          tokenPedidos, tokenComandas,
+          JSON.stringify([...pedidos, ...restaurarPedidos]),
+          JSON.stringify([...comandas, ...restaurarComandas]),
+          JSON.stringify({ realizadoEm: new Date().toISOString(), pedidos: restaurarPedidos.length, comandas: restaurarComandas.length }),
+          String(BACKUP_TTL),
+        ],
+      ).catch(() => null);
+      if (gravou !== 1) return respostaMigracaoIncerta();
 
       return NextResponse.json({
         ok: true,

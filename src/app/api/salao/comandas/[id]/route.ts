@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lerSessaoSalao } from "@/lib/salaoAuth";
-import { atualizarItensComanda, validarItensComanda } from "@/lib/comandas";
-import { executarMutacaoComContaAbertaSalao } from "@/lib/salaoConta.server";
+import { atualizarItensComanda, comRodadasNormalizadas, validarItensComanda } from "@/lib/comandas";
+import { executarMutacaoComEdicaoSalao, lerTokenEdicaoSalao } from "@/lib/salaoEdicao.server";
 import { ERRO_ESCRITA_SALAO_PREVIEW, escritaSalaoBloqueadaNoPreview } from "@/lib/salaoAmbiente";
 
 export const dynamic = "force-dynamic";
@@ -20,19 +20,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   const { id } = await params;
-  let body: { itens?: unknown; observacao?: string; complemento?: string };
+  let body: { tokenEdicao?: unknown; itens?: unknown; observacao?: string; complemento?: string };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ ok: false, error: "Payload inválido" }, { status: 400 });
   }
 
-  const validacao = await validarItensComanda(body.itens);
+  const validacao = await validarItensComanda(body.itens, { permitirVazio: true });
   if (!validacao.ok) {
     return NextResponse.json({ ok: false, error: validacao.error }, { status: 400 });
   }
 
-  const mutacao = await executarMutacaoComContaAbertaSalao(id, () =>
+  const mutacao = await executarMutacaoComEdicaoSalao(id, { token: lerTokenEdicaoSalao(body.tokenEdicao), rodadaId: `rodada_${id}_1`, inicial: true }, () =>
     atualizarItensComanda(id, validacao.itens, {
       observacao: body.observacao,
       complemento: body.complemento,
@@ -50,5 +50,5 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ ok: false, error: "Esta comanda não está mais aberta" }, { status: 409 });
   }
 
-  return NextResponse.json({ ok: true, comanda: resultado, total: validacao.total });
+  return NextResponse.json({ ok: true, comanda: comRodadasNormalizadas(resultado), total: validacao.total });
 }

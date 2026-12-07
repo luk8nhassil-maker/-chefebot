@@ -20,6 +20,12 @@ vi.mock("@/lib/redis", () => ({
     // Compare-and-delete atômico do lock GLOBAL de "pedidos" (ver
     // src/lib/pedidosConcorrencia.ts) — 1 chave + 1 arg (o token).
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (redisStore.get(keys[0]) !== args[0]) return 0;
+        redisStore.set(keys[2], Number(redisStore.get(keys[2]) ?? 0) + 1);
+        redisStore.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const [chave] = keys;
       const [tokenEsperado] = args;
       if (redisStore.get(chave) === tokenEsperado) {
@@ -78,6 +84,8 @@ const fetchMock = vi.fn<
 vi.stubGlobal("fetch", fetchMock);
 
 import { PATCH } from "./route";
+import { GET as GET_STATUS_CLIENTE } from "../pedido-app/status/route";
+import { iniciarAcompanhamentoCheckout } from "@/lib/acompanhamentoCheckout";
 
 function seedPedido(overrides: Record<string, unknown> = {}) {
   const pedido = {
@@ -346,4 +354,49 @@ describe("PATCH /api/orders — cliente recebe a sequência completa de status",
     expect(prepararConviteRankingMock).not.toHaveBeenCalled();
     expect(textosEnviados()).not.toContain("CONVITE NÃO PODE SAIR");
   });
+});
+
+
+test("Pix pago continua observando o mesmo pedido da tela do atendente até a entrega", async () => {
+  vi.useFakeTimers();
+  const pedido = seedPedido({
+    origem: "site", tipoEntrega: "retirada", endereco: "Retirada na loja",
+    status: "novo", statusToken: "token-ficticio", pagamento: "Pix",
+    pixConfirmado: false, pix: { status: "pendente" },
+  });
+  const atualizar = vi.fn();
+  const parar = iniciarAcompanhamentoCheckout({
+    consultar: async () => {
+      const response = await GET_STATUS_CLIENTE(new NextRequest(
+        "https://teste.invalid/api/pedido-app/status?id=ped_notif_1&token=token-ficticio",
+      ));
+      expect(response.status).toBe(200);
+      return response.json();
+    },
+    atualizar,
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(atualizar).toHaveBeenLastCalledWith({ status: "novo", pagamentoStatus: "aguardando_pix" });
+    // Mesmo registro confirmado pelo Pix, sem transação ou provedor real.
+    redisStore.set("pedidos", [{ ...pedido, pixConfirmado: true, pix: { status: "confirmado" } }]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(atualizar).toHaveBeenLastCalledWith({ status: "novo", pagamentoStatus: "pago" });
+
+    const aceite = await PATCH(patchRequest({ id: pedido.id, status: "em_preparo", silent: true }));
+    expect(aceite.status).toBe(200);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(atualizar).toHaveBeenLastCalledWith({ status: "em_preparo", pagamentoStatus: "pago" });
+    expect((redisStore.get("pedidos") as unknown[])).toHaveLength(1);
+
+    const entrega = await PATCH(patchRequest({ id: pedido.id, status: "entregue", silent: true }));
+    expect(entrega.status).toBe(200);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(atualizar).toHaveBeenLastCalledWith({ status: "entregue", pagamentoStatus: "pago" });
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(atualizar).toHaveBeenCalledTimes(4);
+  } finally {
+    parar();
+    vi.useRealTimers();
+  }
 });

@@ -5,6 +5,16 @@ const redisStore = new Map<string, unknown>();
 
 vi.mock("@/lib/redis", () => ({
   redis: {
+    eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (redisStore.get(keys[0]) !== args[0]) return 0;
+        redisStore.set(keys[2], Number(redisStore.get(keys[2]) ?? 0) + 1);
+        redisStore.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
+      if (redisStore.get(keys?.[0]) === args?.[0]) return redisStore.delete(keys[0]) ? 1 : 0;
+      return 0;
+    }),
     get: vi.fn(async (key: string) => (redisStore.has(key) ? redisStore.get(key) : null)),
     set: vi.fn(async (key: string, value: unknown) => {
       redisStore.set(key, value);

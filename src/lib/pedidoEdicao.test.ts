@@ -9,6 +9,10 @@ const { store, redisMock } = vi.hoisted(() => {
       store.set(key, value);
       return "OK";
     }),
+    eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (store.get(keys[0]) !== args[0]) return 0;
+      return store.delete(keys[0]) ? 1 : 0;
+    }),
     del: vi.fn(async (key: string) => {
       const existed = store.has(key);
       store.delete(key);

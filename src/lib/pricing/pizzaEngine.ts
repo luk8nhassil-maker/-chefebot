@@ -26,6 +26,7 @@ export type PizzaSelectionById = {
   sizeId: string;
   flavorIds: string[]; // 1 sabor, ou exatamente 2 para meio a meio
   borderId?: string;
+  borderIds?: string[];
   addOnIds?: string[];
   quantity: number;
 };
@@ -75,16 +76,25 @@ export function precificarPizzaPorId(selection: PizzaSelectionById, catalog: Piz
 
   const isMini = size.code === "MINI";
 
-  let borderLabel: string | undefined;
+  if (selection.borderIds !== undefined && (
+    !Array.isArray(selection.borderIds) ||
+    selection.borderIds.length !== 2 ||
+    new Set(selection.borderIds).size !== 2 ||
+    selection.borderIds.some((id) => typeof id !== "string" || !id) ||
+    selection.borderId !== undefined
+  )) return { ok: false, error: "Selecione até duas bordas diferentes" };
+  const borderIds = selection.borderIds ?? (selection.borderId ? [selection.borderId] : []);
+  const borderLabels: string[] = [];
   let borderCents = 0;
-  if (selection.borderId) {
+  for (const borderId of borderIds) {
     if (isMini) return { ok: false, error: "Mini não aceita borda" };
-    const border = catalog.borders.find((entry) => entry.id === selection.borderId);
+    const border = catalog.borders.find((entry) => entry.id === borderId);
     if (!border) return { ok: false, error: "Borda não encontrada" };
     if (!border.available) return { ok: false, error: `Borda indisponível: ${border.label}` };
-    borderLabel = border.label;
-    borderCents = border.pricesBySizeCode[size.code as "P" | "M" | "G" | "F"];
+    borderLabels.push(border.label);
+    borderCents += border.pricesBySizeCode[size.code as "P" | "M" | "G" | "F"];
   }
+  const borderLabel = borderLabels.length ? borderLabels.join(" + ") : undefined;
 
   const addOnLabels: string[] = [];
   let addOnCents = 0;

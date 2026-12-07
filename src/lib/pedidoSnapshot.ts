@@ -16,7 +16,7 @@ import type { ItemApp } from "@/lib/pedidoAppItens";
 
 /** Seleção estruturada de pizza — sizeId/flavorIds/borderId/addOnIds
  * (cardápio 2026). */
-export type SelecaoSnapshotPizza = { sizeId: string; flavorIds: string[]; borderId?: string; addOnIds?: string[] };
+export type SelecaoSnapshotPizza = { sizeId: string; flavorIds: string[]; borderId?: string; borderIds?: string[]; addOnIds?: string[] };
 /** Seleção estruturada de produto simples — Calzone, Pastel de Forno/Feira,
  * Macarronada, sucos (cardápio 2026). Discriminada de SelecaoSnapshotPizza
  * por `productId`. */
@@ -90,6 +90,7 @@ function sanitizarSelecao(selecao: SelecaoSnapshot | undefined): SelecaoSnapshot
     sizeId: selecao.sizeId,
     flavorIds: [...selecao.flavorIds],
     ...(selecao.borderId !== undefined ? { borderId: selecao.borderId } : {}),
+    ...(selecao.borderIds !== undefined ? { borderIds: [...selecao.borderIds] } : {}),
     ...(selecao.addOnIds !== undefined ? { addOnIds: [...selecao.addOnIds] } : {}),
   };
 }

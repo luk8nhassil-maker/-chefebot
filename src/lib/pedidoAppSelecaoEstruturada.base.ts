@@ -33,7 +33,8 @@ export function temSelecaoEstruturada(item: object): boolean {
 
 export function resolverItemComSelecaoEstruturada(
   item: ItemApp,
-  catalog: PizzaCatalog
+  catalog: PizzaCatalog,
+  { permitirMultiplasBordas = false } = {}
 ): { ok: true; item: ItemApp } | { ok: false; error: string } {
   if (item.kind !== "pizza") return { ok: false, error: "Seleção estruturada só é aceita para pizza" };
   if (!Number.isInteger(item.qty) || item.qty < 1) return { ok: false, error: "Quantidade inválida" };
@@ -46,11 +47,19 @@ export function resolverItemComSelecaoEstruturada(
     return { ok: false, error: "Seleção de pizza inválida" };
   }
 
+  if (selecao.borderIds !== undefined && !permitirMultiplasBordas) {
+    return { ok: false, error: "Duas bordas estão disponíveis apenas no Salão" };
+  }
+  if (selecao.borderId !== undefined && (typeof selecao.borderId !== "string" || !selecao.borderId)) {
+    return { ok: false, error: "Seleção de borda inválida" };
+  }
+
   const resultado = precificarPizzaPorId(
     {
       sizeId: selecao.sizeId,
       flavorIds: selecao.flavorIds,
       borderId: selecao.borderId,
+      borderIds: selecao.borderIds,
       addOnIds: selecao.addOnIds,
       quantity: item.qty,
     },

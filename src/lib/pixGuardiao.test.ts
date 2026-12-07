@@ -15,6 +15,12 @@ const { store, redisMock } = vi.hoisted(() => {
       return existia ? 1 : 0;
     }),
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const [key] = keys;
       const [esperado] = args;
       if (store.get(key) === esperado) {

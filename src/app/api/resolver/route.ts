@@ -2,6 +2,8 @@
 import { verifyToken } from "@/lib/auth";
 import { redis } from "@/lib/redis";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
+import { ehPedidoSalaoParaInicioAutomatico } from "@/lib/salaoCozinhaAutomatica";
+import { edicaoOficialSalaoHabilitada } from "@/lib/salaoAmbiente";
 import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
 
 async function checkAuth(req: NextRequest) {
@@ -22,6 +24,8 @@ type Pedido = {
   horario: string;
   endereco: string;
   escalonado?: boolean;
+  tipoEntrega?: string;
+  pagamento?: string;
   cancelamentoSolicitado?: boolean;
   observacao?: string;
 };
@@ -44,15 +48,26 @@ export async function POST(req: NextRequest) {
   // Fecha o card urgente no painel e devolve o pedido para o fluxo normal
   // (cozinha), protegido pelo lock GLOBAL de "pedidos" (ver
   // src/lib/pedidosConcorrencia.ts).
-  await mutarPedidos<Pedido, void>((pedidosFrescos) => ({
-    persistir: true,
-    pedidos: pedidosFrescos.map(p =>
-      p.telefone === phone && p.escalonado === true && p.status === "novo"
-        ? { ...p, escalonado: false, status: "em_preparo" as const }
-        : p
-    ),
-    resultado: undefined,
-  }));
+  const bloqueouSalao = await mutarPedidos<Pedido, boolean>((pedidosFrescos) => {
+    let comandaAguardando = false;
+    let mudouOutroPedido = false;
+    const pedidos = pedidosFrescos.map(p => {
+      if (p.telefone !== phone || p.escalonado !== true || p.status !== "novo") return p;
+      if (edicaoOficialSalaoHabilitada() && ehPedidoSalaoParaInicioAutomatico(p)) {
+        comandaAguardando = true;
+        return p;
+      }
+      mudouOutroPedido = true;
+      return { ...p, escalonado: false, status: "em_preparo" as const };
+    });
+    return comandaAguardando && !mudouOutroPedido
+      ? { persistir: false, resultado: true }
+      : { persistir: true, pedidos, resultado: false };
+  });
+  if (bloqueouSalao) {
+    return NextResponse.json({ ok: false, code: "salao_aguarda_aceite",
+      error: "A comanda aguarda confirmação no painel de pedidos." }, { status: 409 });
+  }
 
   // Limpa tudo relacionado ao cliente — sessão, manual, resolvendo
   await redis.del(`session:${phone}`);

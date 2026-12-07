@@ -1301,7 +1301,7 @@ export default function PedidosPage() {
     if (willLeave) { setLeavingId(id); if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current); leaveTimerRef.current = setTimeout(() => setLeavingId(null), 350) }
     else { setFlashId(id); if (flashTimerRef.current) clearTimeout(flashTimerRef.current); flashTimerRef.current = setTimeout(() => setFlashId(null), 750) }
     try {
-      const r = await fetch("/api/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, status: novoStatus, entregador, ...(limpeza ? { limpeza } : {}) }) })
+      const r = await fetch("/api/orders", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, status: novoStatus, estadoVisto: { status: pedido.status, atualizadoEm: pedido.statusAtualizadoEm ?? null }, entregador, ...(limpeza ? { limpeza } : {}) }) })
       if (!r.ok) throw new Error("Falha ao atualizar status")
       const data = await r.json().catch(() => null)
       const firstName = pedido.cliente.split(" ")[0]

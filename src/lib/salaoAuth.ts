@@ -1,16 +1,8 @@
 import { SignJWT, jwtVerify } from "jose";
 import { redis } from "./redis";
 
-// Sessão do Módulo Salão — TOTALMENTE separada do login administrativo
-// (src/lib/auth.ts): cookie próprio, segredo próprio, sem nenhuma conta em
-// USERS e sem nenhum papel (Role) novo. Pensado para um tablet/terminal
-// fixo do salão, não para uma conta pessoal por atendente.
-//
-// Não há mais código de acesso protegendo a entrada: /api/salao/login
-// emite a sessão livremente (decisão de produto — priorizar velocidade de
-// adoção agora e revisitar segurança depois). O único cadastro do admin
-// aqui é o WhatsApp do atendimento do salão, usado para contato — não é
-// segredo e pode ser devolvido em texto claro no GET.
+// Cookie operacional emitido depois do login da equipe; não dá acesso ao painel.
+const AUDIENCIA_TERMINAL = "chefebot-salao-terminal";
 
 export const SALAO_COOKIE = "salao-session";
 const SESSAO_DURACAO = "12h";
@@ -19,9 +11,11 @@ const CHAVE_CONFIG_SALAO = "config:salao";
 type ConfigSalao = { whatsappAtendimento?: string; atualizadoEm?: string };
 
 function getSecretSalao() {
-  return new TextEncoder().encode(
-    process.env.SALAO_SESSION_SECRET ?? process.env.AUTH_SECRET ?? "chefebot-dev-secret-troque-em-producao"
-  );
+  const secret = process.env.SALAO_SESSION_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("Sessão do Salão não configurada.");
+  }
+  return new TextEncoder().encode(secret || "chefebot-dev-secret-troque-em-producao");
 }
 
 export async function obterConfigSalao(): Promise<ConfigSalao> {
@@ -35,13 +29,17 @@ export async function definirWhatsappAtendimentoSalao(numero: string): Promise<v
 export async function criarTokenSalao(): Promise<string> {
   return new SignJWT({ tipo: "salao" })
     .setProtectedHeader({ alg: "HS256" })
+    .setAudience(AUDIENCIA_TERMINAL)
+    .setJti(crypto.randomUUID())
     .setExpirationTime(SESSAO_DURACAO)
     .sign(getSecretSalao());
 }
 
 async function verificarTokenSalao(token: string): Promise<boolean> {
   try {
-    const { payload } = await jwtVerify(token, getSecretSalao());
+    const { payload } = await jwtVerify(token, getSecretSalao(), {
+      algorithms: ["HS256"], audience: AUDIENCIA_TERMINAL, requiredClaims: ["exp"],
+    });
     return payload.tipo === "salao";
   } catch {
     return false;

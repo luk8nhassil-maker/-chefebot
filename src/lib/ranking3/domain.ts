@@ -141,7 +141,7 @@ export function saboresElegiveis(premio: Pick<Premio, "tetoCents">, catalogo: Pi
 export function materializarPizza(premio: Pick<Premio, "id" | "tetoCents">, selecao: unknown, catalogo: PizzaCatalog): ItemApp {
   if (!selecao || typeof selecao !== "object") throw new Error("selecao_invalida");
   const s = selecao as Record<string, unknown>;
-  if (s.sizeId !== "size-f" || !Array.isArray(s.flavorIds) || s.flavorIds.length < 1 || s.flavorIds.length > 2 || new Set(s.flavorIds).size !== s.flavorIds.length || s.borderId || (s.addOnIds && (!Array.isArray(s.addOnIds) || s.addOnIds.length))) throw new Error("pizza_premio_invalida");
+  if (s.sizeId !== "size-f" || !Array.isArray(s.flavorIds) || s.flavorIds.length < 1 || s.flavorIds.length > 2 || new Set(s.flavorIds).size !== s.flavorIds.length || s.borderId || s.borderIds !== undefined || (s.addOnIds && (!Array.isArray(s.addOnIds) || s.addOnIds.length))) throw new Error("pizza_premio_invalida");
   const elegiveis = saboresElegiveis(premio, catalogo);
   const sabores = s.flavorIds.map((id) => elegiveis.find((f) => f.id === id));
   if (sabores.some((sabor) => !sabor)) throw new Error("sabor_premio_indisponivel");

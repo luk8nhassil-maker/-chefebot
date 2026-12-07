@@ -20,6 +20,11 @@ const { store, redisMock } = vi.hoisted(() => {
     }),
     expire: vi.fn(async () => 1),
     eval: vi.fn(async (_script: string, keys: string[], args: unknown[]) => {
+      if (keys[0] === "salao:comandas:mutex" && keys[1] === "salao:comandas") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        store.set(keys[1], JSON.parse(String(args[1])));
+        return 1;
+      }
       const key = keys[0];
       if (!key || store.get(key) !== args[0]) return 0;
       store.delete(key);

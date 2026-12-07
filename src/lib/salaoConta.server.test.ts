@@ -9,6 +9,17 @@ const { store, redisMock } = vi.hoisted(() => {
       store.set(key, value);
       return "OK";
     }),
+    sadd: vi.fn(async (key: string, id: string) => {
+      const membros = new Set((store.get(key) as string[] | undefined) ?? []);
+      membros.add(id);
+      store.set(key, [...membros]);
+      return 1;
+    }),
+    srem: vi.fn(async (key: string, id: string) => {
+      store.set(key, ((store.get(key) as string[] | undefined) ?? []).filter((value) => value !== id));
+      return 1;
+    }),
+    smembers: vi.fn(async (key: string) => (store.get(key) as string[] | undefined) ?? []),
     eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
       const [key] = keys;
       const [token] = args;
@@ -32,7 +43,10 @@ vi.mock("./comandas", () => ({
 vi.mock("./menu.server", () => ({ getMENUDinamico: vi.fn(async () => ({ payments: [] })) }));
 vi.mock("./pedidosConcorrencia", () => ({ mutarPedidos: vi.fn() }));
 
-import { executarMutacaoComContaAbertaSalao } from "./salaoConta.server";
+import { executarMutacaoComContaAbertaSalao, fecharContaSalao, listarResumosOperacionais } from "./salaoConta.server";
+import { buscarComanda, fecharComanda, listarComandas, type Comanda } from "./comandas";
+import { getMENUDinamico } from "./menu.server";
+import { mutarPedidos } from "./pedidosConcorrencia";
 
 const ESTADO_KEY = "salao:conta:v1:comanda-1";
 const LOCK_KEY = "salao:conta:lock:v1:comanda-1";
@@ -59,6 +73,27 @@ describe("Salão — serialização da conta", () => {
     expect(redisMock.set).toHaveBeenCalledWith(LOCK_KEY, expect.any(String), { nx: true, ex: 20 });
     expect(redisMock.eval).toHaveBeenCalledTimes(1);
     expect(store.has(LOCK_KEY)).toBe(false);
+  });
+
+  it("deixa a comanda nova sem estado salvo iniciar em aberto", async () => {
+    const fn = vi.fn(async () => "gravado");
+    await expect(executarMutacaoComContaAbertaSalao("comanda-1", fn)).resolves.toEqual({ ok: true, valor: "gravado" });
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it("responde 503 e não grava quando ler o estado falha", async () => {
+    redisMock.get.mockRejectedValueOnce(new Error("falha temporária"));
+    const fn = vi.fn(async () => "não deve gravar");
+    await expect(executarMutacaoComContaAbertaSalao("comanda-1", fn)).resolves.toMatchObject({ ok: false, status: 503 });
+    expect(fn).not.toHaveBeenCalled();
+    expect(store.has(LOCK_KEY)).toBe(false);
+  });
+
+  it("não trata estado inconsistente como conta ausente", async () => {
+    store.set(ESTADO_KEY, { comandaId: "outra", status: "aberta" });
+    const fn = vi.fn(async () => "não deve gravar");
+    await expect(executarMutacaoComContaAbertaSalao("comanda-1", fn)).resolves.toMatchObject({ ok: false, status: 503 });
+    expect(fn).not.toHaveBeenCalled();
   });
 
   it("não executa a mutação se a conta já foi solicitada", async () => {
@@ -113,5 +148,100 @@ describe("Salão — serialização da conta", () => {
 
     expect(resultado).toEqual({ ok: true, valor: "ok" });
     expect(store.get(LOCK_KEY)).toBe("novo-dono");
+  });
+});
+
+const INDICE = "salao:conta:fechamentos-pendentes:v1";
+const COMANDA_ID = "comanda-1";
+const REQUEST_ID = "checkout_teste_original_1234";
+
+function comandaServida() {
+  let comanda = {
+    id: COMANDA_ID, numero: 1, status: "enviada", abertaEm: "2026-12-07T09:00:00Z",
+    cliente: "Teste", itens: [],
+    rodadas: [
+      { id: "rodada-1", numero: 1, pedidoId: "pedido-1", status: "enviada", subtotal: 66 },
+      { id: "rodada-2", numero: 2, pedidoId: "pedido-2", status: "enviada", subtotal: 20 },
+    ],
+  } as unknown as Comanda;
+  vi.mocked(buscarComanda).mockImplementation(async (id) => id === COMANDA_ID ? comanda : null);
+  vi.mocked(listarComandas).mockImplementation(async () => [comanda]);
+  vi.mocked(fecharComanda).mockImplementation(async () => {
+    if (comanda.status === "fechada") return "ja_fechada";
+    comanda = { ...comanda, status: "fechada" };
+    return comanda;
+  });
+  vi.mocked(getMENUDinamico).mockResolvedValue({ payments: ["Cartão", "Dinheiro"] } as never);
+  vi.mocked(mutarPedidos).mockImplementation(async (fn) => {
+    const saida = await fn(store.get("pedidos") as never);
+    if (saida.persistir) store.set("pedidos", saida.pedidos);
+    return saida.resultado;
+  });
+  store.set("pedidos", [
+    { id: "pedido-1", total: 66, status: "entregue", troco: "troco anterior" },
+    { id: "pedido-2", total: 20, status: "cancelado" },
+  ]);
+  store.set(ESTADO_KEY, {
+    comandaId: COMANDA_ID, status: "conta_solicitada", atualizadoEm: "2026-12-07T09:00:00Z",
+  });
+}
+
+const pagamentoInicial = {
+  comandaId: COMANDA_ID, responsavel: "Operador original", requestId: REQUEST_ID,
+  pagamento: "Cartão", totalEsperadoCentavos: 6600,
+};
+
+describe("Salão — recuperação de pagamento registrado", () => {
+  beforeEach(() => comandaServida());
+
+  it("retoma após persistir a mesa fechada, sem mudar método, total, operador ou pedidos cancelados", async () => {
+    const setReal = redisMock.set.getMockImplementation()!;
+    let falha = true;
+    redisMock.set.mockImplementation(async (key, value, opts) => {
+      if (key === ESTADO_KEY && (value as { status?: string }).status === "fechada" && falha) {
+        falha = false;
+        throw new Error("simulação: queda antes do estado final");
+      }
+      return setReal(key, value, opts);
+    });
+    try {
+      await expect(fecharContaSalao(pagamentoInicial)).rejects.toThrow("queda");
+      const parcial = store.get(ESTADO_KEY) as { fechamentoIniciadoEm: string };
+      expect(await listarResumosOperacionais()).toMatchObject([{ comanda: { status: "fechada" }, conta: { status: "fechando" } }]);
+      expect(store.get(INDICE)).toEqual([COMANDA_ID]);
+      const final = await fecharContaSalao({
+        comandaId: COMANDA_ID, responsavel: "Outro operador", retomar: true,
+        requestId: "outra_tentativa_inofensiva", pagamento: "Dinheiro", totalEsperadoCentavos: 9999,
+      });
+      expect(final).toMatchObject({ ok: true, estado: { status: "fechada", fechamentoRequestId: REQUEST_ID, pagamento: "Cartão", totalFinalCentavos: 6600 } });
+      expect(store.get("pedidos")).toEqual([
+        { id: "pedido-1", total: 66, status: "entregue", pagamento: "Cartão", troco: undefined, salaoPagamentoConfirmadoPor: "Operador original", salaoPagamentoConfirmadoEm: parcial.fechamentoIniciadoEm },
+        { id: "pedido-2", total: 20, status: "cancelado" },
+      ]);
+      expect(await listarResumosOperacionais()).toEqual([]);
+      expect(store.get(INDICE)).toEqual([]);
+      expect(await fecharContaSalao({ comandaId: COMANDA_ID, responsavel: "Outro operador", retomar: true })).toMatchObject({ ok: true, deduplicado: true });
+      expect(mutarPedidos).toHaveBeenCalledTimes(2);
+    } finally {
+      redisMock.set.mockImplementation(setReal);
+    }
+  });
+
+  it("não registra pagamento novo ao pedir retomada sem tentativa anterior", async () => {
+    const res = await fecharContaSalao({ ...pagamentoInicial, retomar: true });
+    expect(res).toMatchObject({ ok: false, status: 409 });
+    expect(mutarPedidos).not.toHaveBeenCalled();
+    expect(redisMock.sadd).not.toHaveBeenCalled();
+  });
+
+  it("não grava em Preview, também ao retomar", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    try {
+      expect(await fecharContaSalao({ ...pagamentoInicial, retomar: true })).toMatchObject({ ok: false, status: 403 });
+      expect(mutarPedidos).not.toHaveBeenCalled();
+      expect(redisMock.set).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

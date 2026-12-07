@@ -12,6 +12,12 @@ const { store, redisMock } = vi.hoisted(() => {
     del: vi.fn(async (key: string) => { store.delete(key); return 1; }),
     incr: vi.fn(async () => 1),
     expire: vi.fn(async () => 1),
+    eval: vi.fn(async (_script: string, [key, target]: string[], [token, payload]: string[]) => {
+      if (store.get(key) !== token) return 0;
+      if (target === "salao:comandas") store.set(target, JSON.parse(payload));
+      else store.delete(key);
+      return 1;
+    }),
   };
   return { store, redisMock };
 });
@@ -57,6 +63,21 @@ describe("PATCH /api/salao/comandas/[id]/cliente", () => {
     expect(data.comanda.status).toBe("aberta");
   });
 
+  it("o prazo vencido não sobrescreve os dados nem libera o lock do sucessor", async () => {
+    const token = await criarTokenSalao();
+    const original = [{ id: "c1", numero: 1, cliente: "Ana", mesa: "5", itens: [], status: "aberta" }];
+    store.set("salao:comandas", original);
+    const executar = redisMock.eval.getMockImplementation()!;
+    redisMock.eval.mockImplementationOnce((script, keys, args) => {
+      store.set("salao:comandas:mutex", "sucessor");
+      return executar(script, keys, args);
+    });
+    const res = await PATCH(req({ cliente: "Outro" }, token), paramsFor("c1"));
+    expect(res.status).toBe(503);
+    expect(store.get("salao:comandas")).toEqual(original);
+    expect(store.get("salao:comandas:mutex")).toBe("sucessor");
+  });
+
   it("recusa nome vazio", async () => {
     const token = await criarTokenSalao();
     const res = await PATCH(req({ cliente: "   " }, token), paramsFor("c1"));
@@ -69,4 +90,26 @@ describe("PATCH /api/salao/comandas/[id]/cliente", () => {
     const res = await PATCH(req({ cliente: "Ana" }, token), paramsFor("c1"));
     expect(res.status).toBe(409);
   });
+  it("não duplica a mesa ocupada e mantém os itens para continuar sem mesa", async () => {
+    const token = await criarTokenSalao();
+    const dados = [{ id: "c1", numero: 1, mesa: "05", itens: [], status: "aberta" }, { id: "c2", numero: 2, itens: [{ name: "Pizza", qty: 1 }], status: "aberta" }];
+    store.set("salao:comandas", dados);
+    const conflito = await PATCH(req({ cliente: "Ana", mesa: "5" }, token), paramsFor("c2"));
+    expect(conflito.status).toBe(409);
+    expect(await conflito.json()).toMatchObject({ code: "mesa_ocupada" });
+    expect(dados[1]).not.toHaveProperty("cliente");
+    const semMesa = await PATCH(req({ cliente: "Ana", mesa: "", observacao: "Servir junto" }, token), paramsFor("c2"));
+    expect(semMesa.status).toBe(200);
+    const { comanda } = await semMesa.json();
+    expect(comanda).toMatchObject({ cliente: "Ana", observacao: "Servir junto", itens: dados[1].itens });
+    expect(comanda).not.toHaveProperty("mesa");
+  });
+
+  it("não muda a mesa de um pedido que já seguiu para a cozinha", async () => {
+    const token = await criarTokenSalao();
+    store.set("salao:comandas", [{ id: "c1", numero: 1, cliente: "Ana", mesa: "5", itens: [], status: "enviada" }]);
+    const res = await PATCH(req({ cliente: "Ana", mesa: "7" }, token), paramsFor("c1"));
+    expect(res.status).toBe(409);
+  });
+
 });

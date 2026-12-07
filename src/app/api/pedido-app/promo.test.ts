@@ -18,7 +18,13 @@ const { store, redisMock } = vi.hoisted(() => {
     }),
     // Dispatch por keys.length/args.length — mesmo padrão usado em
     // route.test.ts (GRAVAR_RESULTADO_E_TOKEN_SCRIPT / INVALIDAR_RESULTADO_SE_TOKEN_SCRIPT).
-    eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+    eval: vi.fn(async (_script: string, keys: string[], args: string[]): Promise<unknown> => {
+      if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+        if (store.get(keys[0]) !== args[0]) return 0;
+        await redisMock.set(keys[1], JSON.parse(String(args[1])));
+        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        return 1;
+      }
       if (keys.length === 2 && args.length === 3) {
         const [chaveResultado, chaveToken] = keys;
         const [registroJson, token] = args;

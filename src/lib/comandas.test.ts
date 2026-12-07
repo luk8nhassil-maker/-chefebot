@@ -9,6 +9,12 @@ const { store, redisMock } = vi.hoisted(() => {
       store.set(key, value);
       return "OK";
     }),
+    eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      if (store.get(keys[0]) !== args[0]) return 0;
+      if (keys[1] === "salao:comandas") store.set(keys[1], JSON.parse(args[1]));
+      else store.delete(keys[0]);
+      return 1;
+    }),
     del: vi.fn(async (key: string) => {
       store.delete(key);
       return 1;
@@ -37,6 +43,7 @@ const CARDAPIO_TESTE = {
 
 import {
   abrirComanda,
+  liberarMutexComandas,
   atualizarItensComanda,
   atualizarItensRodada,
   buscarComanda,
@@ -60,6 +67,24 @@ beforeEach(() => {
   store.clear();
   vi.clearAllMocks();
   store.set("cardapio", CARDAPIO_TESTE);
+});
+
+describe("fencing das comandas", () => {
+  it("não grava um snapshot obsoleto nem apaga o mutex do sucessor", async () => {
+    await abrirComandaOk("2");
+    const maisRecente = [...(store.get("salao:comandas") as Comanda[])];
+    const executar = redisMock.eval.getMockImplementation()!;
+    redisMock.eval.mockImplementationOnce((script, keys, args) => {
+      store.set("salao:comandas:mutex", "sucessor");
+      store.set("salao:comandas", maisRecente);
+      return executar(script, keys, args);
+    });
+    await expect(abrirComanda({ cliente: "Concorrente", mesa: "4" })).rejects.toThrow("mutex_comandas_indisponivel");
+    expect(store.get("salao:comandas")).toBe(maisRecente);
+    expect(store.get("salao:comandas:mutex")).toBe("sucessor");
+    await liberarMutexComandas("sucessor");
+    expect(store.has("salao:comandas:mutex")).toBe(false);
+  });
 });
 
 describe("abrirComanda", () => {

@@ -19,7 +19,7 @@ import { emPreviewVercel } from "./previewSafety";
 // passa por aqui: ela é uma ação explícita e autorizada da atendente, não o
 // disparo automático que este módulo protege.
 
-function chaveClaimImpressaoAutomatica(pedidoId: string): string {
+export function chaveClaimImpressaoAutomatica(pedidoId: string): string {
   return `pedido:auto-print-claim:${pedidoId}`;
 }
 

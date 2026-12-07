@@ -11,7 +11,13 @@ function defaultSetImpl(key: string, value: unknown, opts?: { nx?: boolean }) {
   redisStore.set(key, value);
   return Promise.resolve("OK");
 }
-function defaultEvalImpl(_script: string, keys: string[], args: unknown[]) {
+async function defaultEvalImpl(_script: string, keys: string[], args: unknown[]): Promise<unknown> {
+  if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+    if (redisStore.get(keys[0]) !== args[0]) return Promise.resolve(0);
+    await (await import("@/lib/redis")).redis.set(keys[1], JSON.parse(String(args[1])));
+    redisStore.set(keys[2], Number(redisStore.get(keys[2]) ?? 0) + 1);
+    return Promise.resolve(1);
+  }
   if (keys.length === 2 && args.length === 3) {
     // GRAVAR_RESULTADO_E_TOKEN_SCRIPT (Modo Sobrevivência)
     const [chaveResultado, chaveToken] = keys;

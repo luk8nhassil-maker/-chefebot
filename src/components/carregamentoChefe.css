@@ -1,0 +1,10 @@
+.chefe-carregando{display:grid;justify-items:center;align-content:center;gap:12px;padding:14px;text-align:center;font-size:14px;color:var(--foreground-secondary)}
+.chefe-carregando__selo{display:grid;place-items:center;width:73px;height:73px;position:relative;isolation:isolate}
+.chefe-carregando__selo img{border-radius:50%;box-shadow:0 5px 14px rgba(var(--overlay-rgb),.16)}
+.chefe-carregando__selo::before{content:"";position:absolute;inset:0;border:2px solid var(--primary-soft);border-top-color:var(--primary);border-radius:50%;z-index:-1}
+@media(prefers-reduced-motion:no-preference){
+ .chefe-carregando__selo::before{animation:chefe-carregando-giro 1.35s linear infinite}
+ .chefe-carregando__selo img{animation:chefe-carregando-logo 2.7s ease-in-out infinite}
+}
+@keyframes chefe-carregando-giro{to{transform:rotate(1turn)}}
+@keyframes chefe-carregando-logo{50%{transform:scale(.94)}}

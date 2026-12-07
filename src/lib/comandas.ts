@@ -86,6 +86,8 @@ export type Comanda = {
   observacao?: string;
   status: StatusComanda;
   abertaEm: string;
+  /** Chave opaca de repetição da abertura de um rascunho do Salão. */
+  aberturaRequestHash?: string;
   enviadaEm?: string;
   fechadaEm?: string;
   pedidoId?: string;
@@ -105,45 +107,58 @@ export async function listarComandas(): Promise<Comanda[]> {
   return (await redis.get<Comanda[]>(CHAVE_COMANDAS)) || [];
 }
 
-async function salvarComandas(lista: Comanda[]): Promise<void> {
-  await redis.set(CHAVE_COMANDAS, lista);
+const PERSISTIR_COMANDAS_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call("SET", KEYS[2], ARGV[2])
+return 1
+`;
+
+const LIBERAR_COMANDAS_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call("DEL", KEYS[1])
+`;
+
+export class MutexComandasIndisponivelError extends Error {
+  constructor() {
+    super("mutex_comandas_indisponivel");
+    this.name = "MutexComandasIndisponivelError";
+  }
+}
+
+export async function persistirComandasComMutex(lista: Comanda[], token: string): Promise<void> {
+  const gravou = await redis.eval(PERSISTIR_COMANDAS_LUA, [CHAVE_MUTEX_COMANDAS, CHAVE_COMANDAS], [token, JSON.stringify(lista)]);
+  if (gravou !== 1) throw new MutexComandasIndisponivelError();
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Mutex curto para toda escrita em `salao:comandas`: a lista inteira é lida,
- * alterada e regravada de uma vez (read-modify-write), então qualquer duas
- * escritas concorrentes sem proteção podem se sobrescrever (perder a abertura
- * de uma mesa, uma rodada nova, um fechamento). Mesmo padrão de
- * SET NX + TTL + retry já usado em `adquirirMutexEdicao`
- * (src/lib/pedidoEdicao.ts), aplicado à lista de comandas.
- */
-async function comMutexComandas<T>(fn: () => Promise<T>): Promise<T> {
-  const token = randomUUID();
-  let adquirido = false;
+/** Em operações conjuntas, adquirir o mutex global de pedidos ANTES deste. */
+export async function adquirirMutexComandas(): Promise<string> {
   for (let tentativa = 0; tentativa < MUTEX_RETRY_MAX; tentativa++) {
+    const token = randomUUID();
     const ok = await redis.set(CHAVE_MUTEX_COMANDAS, token, { nx: true, ex: MUTEX_TTL_SEGUNDOS });
-    if (ok) {
-      adquirido = true;
-      break;
-    }
+    if (ok) return token;
     await sleep(MUTEX_RETRY_DELAY_MS);
   }
-  if (!adquirido) {
-    throw new Error("mutex_comandas_indisponivel");
-  }
+  throw new MutexComandasIndisponivelError();
+}
+
+export async function liberarMutexComandas(token: string): Promise<void> {
   try {
-    return await fn();
+    await redis.eval(LIBERAR_COMANDAS_LUA, [CHAVE_MUTEX_COMANDAS], [token]);
+  } catch {
+    // Liberação best-effort: o TTL impede que um erro deixe o mutex preso.
+  }
+}
+
+async function comMutexComandas<T>(fn: (token: string) => Promise<T>): Promise<T> {
+  const token = await adquirirMutexComandas();
+  try {
+    return await fn(token);
   } finally {
-    try {
-      const atual = await redis.get<string>(CHAVE_MUTEX_COMANDAS);
-      if (atual === token) await redis.del(CHAVE_MUTEX_COMANDAS);
-    } catch {
-      // Liberação é best-effort — o TTL curto garante que o mutex não fica preso.
-    }
+    await liberarMutexComandas(token);
   }
 }
 
@@ -218,7 +233,12 @@ export type AbrirComandaOpcoes = {
   cliente?: string;
   mesa?: string;
   complemento?: string;
+  aberturaRequestHash?: string;
 };
+
+export function chaveMesaSalao(mesa: string | undefined): string {
+  return (mesa ?? "").trim().toLocaleLowerCase("pt-BR").replace(/^0+(?=\d+$)/, "");
+}
 
 /**
  * Abre uma comanda nova — para uma mesa, ou "Sem mesa" quando `mesa` vem
@@ -232,10 +252,14 @@ export type AbrirComandaOpcoes = {
 export async function abrirComanda(opcoes: AbrirComandaOpcoes): Promise<AbrirComandaResultado> {
   const mesaTrim = opcoes.mesa?.trim() || undefined;
   const clienteTrim = opcoes.cliente?.trim() || undefined;
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
+    if (opcoes.aberturaRequestHash) {
+      const existente = lista.find((c) => c.aberturaRequestHash === opcoes.aberturaRequestHash);
+      if (existente) return existente;
+    }
     if (mesaTrim) {
-      const jaOcupada = lista.some((c) => c.mesa === mesaTrim && c.status !== "fechada");
+      const jaOcupada = lista.some((c) => chaveMesaSalao(c.mesa) === chaveMesaSalao(mesaTrim) && c.status !== "fechada");
       if (jaOcupada) return "mesa_ocupada";
     }
 
@@ -245,12 +269,13 @@ export async function abrirComanda(opcoes: AbrirComandaOpcoes): Promise<AbrirCom
       numero,
       ...(clienteTrim ? { cliente: clienteTrim } : {}),
       ...(mesaTrim ? { mesa: mesaTrim } : {}),
+      ...(opcoes.aberturaRequestHash ? { aberturaRequestHash: opcoes.aberturaRequestHash } : {}),
       complemento: opcoes.complemento?.trim() || undefined,
       itens: [],
       status: "aberta",
       abertaEm: new Date().toISOString(),
     };
-    await salvarComandas([...lista, comanda]);
+    await persistirComandasComMutex([...lista, comanda], token);
     return comanda;
   });
 }
@@ -259,19 +284,21 @@ export type ResultadoValidacaoItens =
   | { ok: true; itens: ItemApp[]; total: number }
   | { ok: false; error: string };
 
-/** Preserva SÓ os 3 campos oficiais da seleção estruturada já validada —
+/** Preserva SÓ os campos oficiais da seleção estruturada já validada —
  *  nunca uma propriedade extra adulterada que possa ter chegado junto no
  *  mesmo objeto do cliente (mesmo padrão de `sanitizarSelecao` em
  *  src/lib/pedidoSnapshot.ts, mas local a este módulo). Só é chamada depois
  *  que `resolverItemComSelecaoEstruturada` já confirmou que sizeId/flavorIds/
  *  borderId correspondem a entradas reais do catálogo. */
 function sanitizarPizzaSelecaoValidada(
-  selecao: { sizeId: string; flavorIds: string[]; borderId?: string }
-): { sizeId: string; flavorIds: string[]; borderId?: string } {
+  selecao: NonNullable<ItemApp["pizzaSelection"]>
+): NonNullable<ItemApp["pizzaSelection"]> {
   return {
     sizeId: selecao.sizeId,
     flavorIds: [...selecao.flavorIds],
     ...(selecao.borderId !== undefined ? { borderId: selecao.borderId } : {}),
+    ...(selecao.borderIds !== undefined ? { borderIds: [...selecao.borderIds] } : {}),
+    ...(selecao.addOnIds !== undefined ? { addOnIds: [...selecao.addOnIds] } : {}),
   };
 }
 
@@ -380,12 +407,12 @@ export async function validarItensComanda(
 
     if (temSelecaoEstruturada(bruto)) {
       const catalogo = await catalogoPizzaOficial();
-      const resolvido = resolverItemComSelecaoEstruturada(item as ItemApp, catalogo);
+      const resolvido = resolverItemComSelecaoEstruturada(item as ItemApp, catalogo, { permitirMultiplasBordas: true });
       if (!resolvido.ok) {
         return { ok: false, error: resolvido.error };
       }
       // Ponto de resolução já provou que sizeId/flavorIds/borderId batem
-      // com o catálogo — seguro preservar só esses 3 campos no item validado.
+      // com o catálogo — seguro preservar só os campos oficiais.
       const pizzaSelection = sanitizarPizzaSelecaoValidada((item as ItemApp).pizzaSelection!);
       validados.push({ ...resolvido.item, pizzaSelection });
       total += resolvido.item.price * resolvido.item.qty;
@@ -433,18 +460,23 @@ export async function atualizarItensComanda(
   itens: ItemApp[],
   campos: { observacao?: string; complemento?: string } = {}
 ): Promise<AtualizarComandaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === id);
     if (idx < 0) return "nao_encontrada";
     if (lista[idx].status !== "aberta") return "nao_esta_aberta";
+    const anterior = lista[idx];
+    const observacao = campos.observacao !== undefined ? campos.observacao.trim() || undefined : anterior.observacao;
     lista[idx] = {
-      ...lista[idx],
+      ...anterior,
       itens,
-      ...(campos.observacao !== undefined ? { observacao: campos.observacao.trim() || undefined } : {}),
+      observacao,
       ...(campos.complemento !== undefined ? { complemento: campos.complemento.trim() || undefined } : {}),
+      ...(anterior.rodadas ? { rodadas: anterior.rodadas.map(r => r.numero === 1
+        ? { ...r, itens, observacao, subtotal: calcularSubtotal(itens), atualizadaEm: new Date().toISOString() }
+        : r) } : {}),
     };
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return lista[idx];
   });
 }
@@ -467,7 +499,7 @@ export async function criarRodadaEmRascunho(
   comandaId: string,
   clientRequestId?: string
 ): Promise<CriarRodadaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === comandaId);
     if (idx < 0) return { ok: false, motivo: "nao_encontrada" };
@@ -480,7 +512,7 @@ export async function criarRodadaEmRascunho(
       const existentePorRequestId = rodadas.find((r) => r.clientRequestId === clientRequestId);
       if (existentePorRequestId) {
         lista[idx] = comanda;
-        await salvarComandas(lista);
+        await persistirComandasComMutex(lista, token);
         return { ok: true, rodada: existentePorRequestId, comanda: lista[idx], criada: false };
       }
     }
@@ -491,7 +523,7 @@ export async function criarRodadaEmRascunho(
     const emAndamento = rodadas.find((r) => r.status !== "enviada");
     if (emAndamento) {
       lista[idx] = comanda;
-      await salvarComandas(lista);
+      await persistirComandasComMutex(lista, token);
       return { ok: true, rodada: emAndamento, comanda: lista[idx], criada: false };
     }
 
@@ -509,7 +541,7 @@ export async function criarRodadaEmRascunho(
     };
     const atualizada: Comanda = { ...comanda, rodadas: [...rodadas, novaRodada] };
     lista[idx] = atualizada;
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return { ok: true, rodada: novaRodada, comanda: atualizada, criada: true };
   });
 }
@@ -531,7 +563,7 @@ export async function atualizarItensRodada(
   itens: ItemApp[],
   campos: { observacao?: string } = {}
 ): Promise<AtualizarRodadaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === comandaId);
     if (idx < 0) return { ok: false, motivo: "nao_encontrada" };
@@ -540,7 +572,7 @@ export async function atualizarItensRodada(
     const comanda = comRodadasNormalizadas(lista[idx]);
     const rodadaIdx = comanda.rodadas!.findIndex((r) => r.id === rodadaId);
     if (rodadaIdx < 0) return { ok: false, motivo: "rodada_nao_encontrada" };
-    if (comanda.rodadas![rodadaIdx].status !== "rascunho") return { ok: false, motivo: "rodada_nao_e_rascunho" };
+    if (comanda.rodadas![rodadaIdx].numero === 1 || comanda.rodadas![rodadaIdx].status !== "rascunho") return { ok: false, motivo: "rodada_nao_e_rascunho" };
 
     const agora = new Date().toISOString();
     const novasRodadas = [...comanda.rodadas!];
@@ -553,7 +585,7 @@ export async function atualizarItensRodada(
     };
     const atualizada: Comanda = { ...comanda, rodadas: novasRodadas };
     lista[idx] = atualizada;
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return { ok: true, rodada: novasRodadas[rodadaIdx], comanda: atualizada };
   });
 }
@@ -591,7 +623,7 @@ export async function reivindicarEnvioRodada(
   rodadaId: string,
   clientRequestId: string
 ): Promise<ReivindicarEnvioRodadaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === comandaId);
     if (idx < 0) return { ok: false, motivo: "nao_encontrada" };
@@ -602,11 +634,15 @@ export async function reivindicarEnvioRodada(
     const rodadaIdx = rodadas.findIndex((r) => r.id === rodadaId);
     if (rodadaIdx < 0) return { ok: false, motivo: "rodada_nao_encontrada" };
     const rodada = rodadas[rodadaIdx];
+    // A rodada inicial só passa pelo fluxo próprio (claim e validação de
+    // nome). Nunca aceite reivindicar a mesma rodada por duas rotas.
+    if (rodada.numero === 1) return { ok: false, motivo: "conflito", statusAtual: rodada.status };
+
 
     if (rodada.status === "enviada") {
       if (rodada.clientRequestId && rodada.clientRequestId === clientRequestId) {
         lista[idx] = comanda;
-        await salvarComandas(lista);
+        await persistirComandasComMutex(lista, token);
         return { ok: true, retomada: true, rodada, comanda: lista[idx] };
       }
       return { ok: false, motivo: "conflito", statusAtual: "enviada" };
@@ -630,7 +666,7 @@ export async function reivindicarEnvioRodada(
     };
     const atualizada: Comanda = { ...comanda, rodadas: novasRodadas };
     lista[idx] = atualizada;
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return { ok: true, retomada: false, rodada: novasRodadas[rodadaIdx], comanda: atualizada };
   });
 }
@@ -647,7 +683,7 @@ export async function confirmarEnvioRodada(
   pedidoId: string,
   pedidoNumero: number | undefined
 ): Promise<ConfirmarEnvioRodadaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === comandaId);
     if (idx < 0) return "nao_encontrada";
@@ -668,7 +704,7 @@ export async function confirmarEnvioRodada(
     };
     const atualizada: Comanda = { ...comanda, rodadas: novasRodadas };
     lista[idx] = atualizada;
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return atualizada;
   });
 }
@@ -688,7 +724,7 @@ export async function falharEnvioRodada(
   clientRequestId: string,
   erro: string
 ): Promise<void> {
-  await comMutexComandas(async () => {
+  await comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === comandaId);
     if (idx < 0) return;
@@ -706,7 +742,7 @@ export async function falharEnvioRodada(
       atualizadaEm: new Date().toISOString(),
     };
     lista[idx] = { ...comanda, rodadas: novasRodadas };
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
   });
 }
 
@@ -717,19 +753,24 @@ export async function marcarComandaEnviada(
   pedidoId: string,
   pedidoNumero: number | undefined
 ): Promise<MarcarEnviadaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === id);
     if (idx < 0) return "nao_encontrada";
     if (lista[idx].status !== "aberta") return "nao_esta_aberta";
+    const anterior = lista[idx];
+    const enviadaEm = new Date().toISOString();
     lista[idx] = {
-      ...lista[idx],
+      ...anterior,
       status: "enviada",
-      enviadaEm: new Date().toISOString(),
+      enviadaEm,
       pedidoId,
       ...(pedidoNumero !== undefined ? { pedidoNumero } : {}),
+      rodadas: comRodadasNormalizadas(anterior).rodadas!.map(r => r.numero === 1
+        ? { ...r, status: "enviada", enviadaEm, atualizadaEm: enviadaEm, pedidoId, pedidoNumero }
+        : r),
     };
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return lista[idx];
   });
 }
@@ -737,14 +778,14 @@ export async function marcarComandaEnviada(
 export type FecharComandaResultado = Comanda | "nao_encontrada" | "ainda_aberta" | "ja_fechada";
 
 export async function fecharComanda(id: string): Promise<FecharComandaResultado> {
-  return comMutexComandas(async () => {
+  return comMutexComandas(async (token) => {
     const lista = await listarComandas();
     const idx = lista.findIndex((c) => c.id === id);
     if (idx < 0) return "nao_encontrada";
     if (lista[idx].status === "aberta") return "ainda_aberta";
     if (lista[idx].status === "fechada") return "ja_fechada";
     lista[idx] = { ...lista[idx], status: "fechada", fechadaEm: new Date().toISOString() };
-    await salvarComandas(lista);
+    await persistirComandasComMutex(lista, token);
     return lista[idx];
   });
 }

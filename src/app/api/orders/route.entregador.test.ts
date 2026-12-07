@@ -25,7 +25,7 @@ const {
       eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
         // Compare-and-delete atômico do lock GLOBAL de "pedidos" (ver
         // src/lib/pedidosConcorrencia.ts) — 1 chave + 1 arg (o token). Shape
-        // distinto de SALVAR_ATRIBUICAO_LUA (3 chaves), então despacha por
+        // distinto de SALVAR_ATRIBUICAO_LUA (5 chaves), então despacha por
         // formato em vez de assumir sempre o script do entregador.
         if (keys.length === 1 && args.length === 1) {
           const [chave] = keys;
@@ -36,6 +36,14 @@ const {
           }
           return 0;
         }
+        if (keys[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
+          if (store.get(keys[0]) !== args[0]) return 0;
+          store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+          store.set(keys[1], JSON.parse(args[1]));
+          return 1;
+        }
+        if (store.get(keys[4]) !== args[5]) return 0;
+        store.set(keys[3], Number(store.get(keys[3]) ?? 0) + 1);
         store.set(keys[0], JSON.parse(args[0]));
         const pedidoId = args[1];
         const pedidoEntregador = JSON.parse(args[2]);
@@ -120,11 +128,11 @@ function seed() {
   }]);
 }
 
-function request(entregador = { id: "ent-1", nome: "Falso", telefone: "11999999999", ativo: true }) {
+function request(entregador = { id: "ent-1", nome: "Falso", telefone: "11999999999", ativo: true }, extras: Record<string, unknown> = {}) {
   return new NextRequest("https://x.test/api/orders", {
     method: "PATCH",
     headers: { "Content-Type": "application/json", cookie: "auth-token=admin" },
-    body: JSON.stringify({ id: "ped-1", status: "saiu_entrega", entregador }),
+    body: JSON.stringify({ id: "ped-1", status: "saiu_entrega", entregador, ...extras }),
   });
 }
 
@@ -152,6 +160,92 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
     expect(pedidos[0].entregador).toEqual(entregadorCadastrado);
     const fila = store.get("entregador:pedidos:ent-1") as Array<{ entregadorTelefone: string }>;
     expect(fila[0].entregadorTelefone).toBe(entregadorCadastrado.telefone);
+  });
+
+  it("não sobrescreve pedidos, fila ou revisão se o mutex mudou antes da atribuição", async () => {
+    const maisRecente = [{ id: "mais-recente", status: "novo" }];
+    const executar = redisMock.eval.getMockImplementation()!;
+    redisMock.eval.mockImplementationOnce((script, keys, args) => {
+      store.set("pedidos:mutex:global", "sucessor");
+      store.set("pedidos", maisRecente);
+      store.set("pedidos:revision", 17);
+      return executar(script, keys, args);
+    });
+    const resp = await PATCH(request());
+    expect(resp.status).toBe(409);
+    expect(store.get("pedidos")).toBe(maisRecente);
+    expect(store.get("pedidos:revision")).toBe(17);
+    expect(store.get("pedidos:mutex:global")).toBe("sucessor");
+    expect(store.has("entregador:pedidos:ent-1")).toBe(false);
+    expect(enviarMock).not.toHaveBeenCalled();
+    expect(criarTicketMock).not.toHaveBeenCalled();
+  });
+
+  it("protege despacho concorrente usando o estado que o atendente viu", async () => {
+    const comando = { modo: "avancar", estadoVisto: { status: "em_preparo", atualizadoEm: null } };
+    expect((await PATCH(request(undefined, comando))).status).toBe(200);
+    const revisaoSalva = store.get("pedidos");
+    const retry = await PATCH(request(undefined, comando));
+    expect(retry.status).toBe(409);
+    expect(store.get("pedidos")).toEqual(revisaoSalva);
+    expect(criarTicketMock).toHaveBeenCalledTimes(1);
+    expect(enviarMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retirada não atribui entregador no avanço normal", async () => {
+    const [pedido] = store.get("pedidos") as Array<Record<string, unknown>>;
+    store.set("pedidos", [{ ...pedido, tipoEntrega: "retirada" }]);
+    const comando = { modo: "avancar", estadoVisto: { status: "em_preparo", atualizadoEm: null } };
+    expect((await PATCH(request(undefined, comando))).status).toBe(409);
+    expect(criarTicketMock).not.toHaveBeenCalled();
+    expect((await PATCH(request(undefined, { ...comando, entregador: undefined }))).status).toBe(200);
+    expect(criarTicketMock).not.toHaveBeenCalled();
+  });
+
+  it("retentativa legada da mesma atribuição não reenvia mensagens nem altera relógio", async () => {
+    expect((await PATCH(request())).status).toBe(200);
+    const [{ statusAtualizadoEm }] = store.get("pedidos") as Array<{ statusAtualizadoEm: string }>;
+    expect(statusAtualizadoEm).toBeTruthy();
+    expect((await PATCH(request())).status).toBe(200);
+    expect((store.get("pedidos") as Array<{statusAtualizadoEm:string}>)[0].statusAtualizadoEm).toBe(statusAtualizadoEm);
+    expect(criarTicketMock).toHaveBeenCalledTimes(1);
+    expect(enviarMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("preserva pagamento pendente do pedido novo, inclusive misto; não aciona dependências", async () => {
+    for (const pagamento of ["Pix", "Pix + Dinheiro"]) {
+      let [pedido] = store.get("pedidos") as Array<Record<string, unknown>>;
+      pedido = { ...pedido, status: "novo", pagamento, pixConfirmado: false };
+      store.set("pedidos", [pedido]);
+      const retorno = await PATCH(request(undefined, {
+        entregador: undefined, status: "em_preparo", modo: "avancar",
+        estadoVisto: { status: "novo", atualizadoEm: null },
+      }));
+      expect(retorno.status).toBe(409);
+      expect(store.get("pedidos")).toEqual([pedido]);
+    }
+    expect(criarTicketMock).not.toHaveBeenCalled();
+    expect(enviarMock).not.toHaveBeenCalled();
+  });
+
+  it("mantém o avanço do prêmio sem cobrança separado de Pix", async () => {
+    const [novo] = store.get("pedidos") as Array<Record<string, unknown>>;
+    store.set("pedidos", [{ ...novo, status: "novo", pagamento: "Prêmio sem cobrança", total: 0 }]);
+    const retorno = await PATCH(request(undefined, {
+      entregador: undefined, status: "em_preparo",
+      estadoVisto: { status: "novo", atualizadoEm: null }, modo: "avancar", silent: true,
+    }));
+    expect(retorno.status).toBe(200);
+    expect((await retorno.json()).status).toBe("em_preparo");
+    expect(enviarMock).not.toHaveBeenCalled();
+  });
+
+  it("rejeita atualização inválida antes de qualquer mudança de estado", async () => {
+    const original = store.get("pedidos");
+    const result = await PATCH(request(undefined, { estadoVisto: { status: "em_preparo" }, modo: "avancar" }));
+    expect(result.status).toBe(400);
+    expect(store.get("pedidos")).toEqual(original);
+    expect(enviarMock).not.toHaveBeenCalled();
   });
 
   it("falha do WhatsApp preserva atribuição e retorna aviso operacional claro", async () => {

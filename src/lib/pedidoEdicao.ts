@@ -56,7 +56,7 @@ export type PedidoComEdicao = {
   pix?: PixMetadata;
 };
 
-function mutexKey(pedidoId: string): string {
+export function chaveMutexEdicaoPedido(pedidoId: string): string {
   return `pedido:edit:mutex:${pedidoId}`;
 }
 
@@ -68,18 +68,22 @@ function sleep(ms: number): Promise<void> {
 export async function adquirirMutexEdicao(pedidoId: string): Promise<string | null> {
   const token = randomUUID();
   for (let tentativa = 0; tentativa < MUTEX_RETRY_MAX; tentativa++) {
-    const ok = await redis.set(mutexKey(pedidoId), token, { nx: true, ex: MUTEX_TTL_SEGUNDOS });
+    const ok = await redis.set(chaveMutexEdicaoPedido(pedidoId), token, { nx: true, ex: MUTEX_TTL_SEGUNDOS });
     if (ok) return token;
     await sleep(MUTEX_RETRY_DELAY_MS);
   }
   return null;
 }
 
-/** Libera o mutex só se o token ainda for o dono atual (compare-and-delete seguro). */
+const LIBERAR_MUTEX_EDICAO_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+return redis.call("DEL", KEYS[1])
+`;
+
+/** Libera o mutex só se o token ainda for o dono atual (compare-and-delete atômico). */
 export async function liberarMutexEdicao(pedidoId: string, token: string): Promise<void> {
   try {
-    const atual = await redis.get<string>(mutexKey(pedidoId));
-    if (atual === token) await redis.del(mutexKey(pedidoId));
+    await redis.eval(LIBERAR_MUTEX_EDICAO_LUA, [chaveMutexEdicaoPedido(pedidoId)], [token]);
   } catch {
     // Liberação é best-effort — o TTL curto garante que o mutex não fica preso.
   }

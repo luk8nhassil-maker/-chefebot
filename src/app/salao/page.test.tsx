@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("next/navigation", () => ({
@@ -19,7 +19,11 @@ const CARDAPIO_PIZZA_OPCIONAIS = {
   pizzaCatalog: {
     sizes: [{ id: "pizza-p", code: "P", label: "Pequena", fatias: 4 }],
     flavors: [{ id: "mussarela", name: "Mussarela", category: "tradicional", ingredients: "", available: true, pricesBySizeCode: { P: 3300 } }],
-    borders: [{ id: "borda-catupiry", label: "Catupiry", available: true, pricesBySizeCode: { P: 500, M: 500, G: 500, F: 500 } }],
+    borders: [
+      { id: "borda-catupiry", label: "Catupiry", available: true, pricesBySizeCode: { P: 500, M: 500, G: 500, F: 500 } },
+      { id: "borda-cheddar", label: "Cheddar", available: true, pricesBySizeCode: { P: 700, M: 700, G: 700, F: 700 } },
+      { id: "borda-chocolate", label: "Chocolate", available: true, pricesBySizeCode: { P: 800, M: 800, G: 800, F: 800 } },
+    ],
     addOns: [{ id: "add-bacon", label: "Bacon", available: true, pricesBySizeCode: { P: 700, M: 700, G: 700, F: 700 } }],
   },
 };
@@ -43,7 +47,7 @@ type RodadaMock = {
   itens: ItemMock[]; subtotal: number; criadaEm: string; atualizadaEm: string;
   enviadaEm?: string; pedidoId?: string; pedidoNumero?: number;
   pedidoStatus?: "novo" | "em_preparo" | "saiu_entrega" | "entregue" | "cancelado";
-  pedidoStatusAtualizadoEm?: string; erroUltimaTentativa?: string;
+  pedidoStatusAtualizadoEm?: string; erroUltimaTentativa?: string; edicaoOficialDisponivel?: boolean;
 };
 type ComandaMock = {
   id: string; numero: number; cliente?: string; mesa?: string; complemento?: string;
@@ -63,7 +67,11 @@ let comandas: ComandaMock[] = [];
 let falharProximoEnvio = false;
 let falharProximaListagem = false;
 let falharProximoSalvamentoItens = false;
+let segurarProximoSalvamentoItens: Promise<void> | null = null;
 let enviosCriados = 0;
+let perderRespostaEdicao = false;
+let confirmarEdicoes: Array<{ tokenEdicao: string; rodadaId: string; itens: ItemMock[] }> = [];
+let edicoesAplicadas = 0;
 let cardapioAtual: unknown = CARDAPIO_TESTE;
 
 function resetMock() {
@@ -72,7 +80,11 @@ function resetMock() {
   falharProximoEnvio = false;
   falharProximaListagem = false;
   falharProximoSalvamentoItens = false;
+  segurarProximoSalvamentoItens = null;
   enviosCriados = 0;
+  perderRespostaEdicao = false;
+  confirmarEdicoes = [];
+  edicoesAplicadas = 0;
   cardapioAtual = CARDAPIO_TESTE;
 }
 
@@ -111,12 +123,43 @@ async function mockFetch(url: string, opts?: RequestInit): Promise<Response> {
     return jsonRes(200, { ok: true, comanda: nova });
   }
 
+  const edicao = url.match(/^\/api\/salao\/comandas\/([^/]+)\/edicao$/);
+  if (edicao && method === "POST") {
+    const c = comandas.find((x) => x.id === edicao[1]);
+    if (!c) return jsonRes(404, { ok: false, error: "Comanda não encontrada" });
+    if (body.modo === "oficial") {
+      const rodada = c.rodadas.find((r) => r.id === body.rodadaId);
+      if (body.acao !== "liberar" && rodada?.pedidoStatus !== "novo") {
+        return jsonRes(409, { ok: false, error: "Esse pedido já está na cozinha." });
+      }
+      if (body.acao === "confirmar" && rodada) {
+        const repeticao = confirmarEdicoes.some((anterior) => anterior.tokenEdicao === body.tokenEdicao);
+        confirmarEdicoes.push(body);
+        if (!repeticao) {
+          rodada.itens = body.itens;
+          rodada.subtotal = subtotalDe(body.itens);
+          c.itens = body.itens;
+          edicoesAplicadas++;
+        }
+        if (perderRespostaEdicao) { perderRespostaEdicao = false; throw new Error("Resposta perdeu-se"); }
+      }
+    }
+    return jsonRes(200, { ok: true, comanda: structuredClone(c) });
+  }
+
   const patchCliente = url.match(/^\/api\/salao\/comandas\/([^/]+)\/cliente$/);
   if (patchCliente && method === "PATCH") {
     const c = comandas.find((x) => x.id === patchCliente[1]);
     if (!c) return jsonRes(404, { ok: false, error: "Comanda não encontrada" });
     const cliente = String(body.cliente || "").trim();
     if (!cliente) return jsonRes(400, { ok: false, error: "Informe o nome do cliente" });
+    if (typeof body.mesa === "string") {
+      const mesa = body.mesa.trim() || undefined;
+      if (mesa && comandas.some((outra) => outra.id !== c.id && outra.mesa === mesa && outra.status !== "fechada")) {
+        return jsonRes(409, { ok: false, code: "mesa_ocupada", error: "Esta mesa já possui uma comanda aberta." });
+      }
+      c.mesa = mesa;
+    }
     c.cliente = cliente;
     return jsonRes(200, { ok: true, comanda: c });
   }
@@ -125,6 +168,11 @@ async function mockFetch(url: string, opts?: RequestInit): Promise<Response> {
   if (patchComanda && method === "PATCH") {
     const c = comandas.find((x) => x.id === patchComanda[1]);
     if (!c) return jsonRes(404, { ok: false, error: "Comanda não encontrada" });
+    if (segurarProximoSalvamentoItens) {
+      const pendente = segurarProximoSalvamentoItens;
+      segurarProximoSalvamentoItens = null;
+      await pendente;
+    }
     if (falharProximoSalvamentoItens) {
       falharProximoSalvamentoItens = false;
       return jsonRes(503, { ok: false, error: "Falha simulada ao salvar itens" });
@@ -241,8 +289,6 @@ async function iniciarAtendimento(user: ReturnType<typeof userEvent.setup>) {
   render(<SalaoPage />);
   await user.click(await screen.findByRole("button", { name: "Começar novo atendimento" }));
   expect(screen.queryByLabelText("Nome do cliente")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Sem mesa" }));
-  await user.click(screen.getByRole("button", { name: "Escolher produtos" }));
   await screen.findByPlaceholderText("Buscar produto…");
 }
 
@@ -278,19 +324,25 @@ describe("/salao — pedido primeiro, nome no final", () => {
     const user = userEvent.setup();
     render(<SalaoPage />);
     await user.click(await screen.findByRole("button", { name: "Começar novo atendimento" }));
-    expect(screen.getByText("Monte o pedido primeiro. O nome do cliente fica para o final.")).toBeInTheDocument();
+    await screen.findByPlaceholderText("Buscar produto…");
     expect(screen.queryByLabelText("Nome do cliente")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Escolher produtos" })).toBeEnabled();
+    expect(screen.queryByLabelText("Mesa (opcional)")).not.toBeInTheDocument();
+    expect(comandas[0].mesa).toBeUndefined();
+    expect(enviosCriados).toBe(0);
   });
 
-  it("mesa continua opcional e Sem mesa desabilita o campo", async () => {
+  it("mesa fica no final e é opcional", async () => {
     const user = userEvent.setup();
-    render(<SalaoPage />);
-    await user.click(await screen.findByRole("button", { name: "Começar novo atendimento" }));
-    await user.click(screen.getByRole("button", { name: "Sem mesa" }));
-    expect(screen.getByPlaceholderText("Número da mesa")).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Escolher produtos" }));
-    expect(await screen.findByText("Nome pendente")).toBeInTheDocument();
+    await iniciarAtendimento(user);
+    await adicionarRefrigerante(user);
+    await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
+    expect(await screen.findByLabelText("Mesa (opcional)")).not.toBeRequired();
+    await user.type(screen.getByLabelText("Nome do cliente"), "Ana");
+    await user.click(screen.getByRole("button", { name: "Enviar para cozinha" }));
+    expect(await screen.findByText(/^Pedido registrado na comanda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pedidos abertos/, current: "page" })).toBeInTheDocument();
+    expect(comandas[0].mesa).toBeUndefined();
+    expect(enviosCriados).toBe(1);
   });
 
   it("nome aparece somente na revisão e bloqueia o envio até ser informado", async () => {
@@ -313,27 +365,38 @@ describe("/salao — pedido primeiro, nome no final", () => {
     await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
     await user.type(await screen.findByLabelText("Nome do cliente"), "Ana");
     await user.click(screen.getByRole("button", { name: "Enviar para cozinha" }));
-    expect(await screen.findByText("Pedido enviado para a cozinha")).toBeInTheDocument();
+    expect(await screen.findByText(/^Pedido registrado na comanda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pedidos abertos/, current: "page" })).toBeInTheDocument();
     expect(screen.getByText(/Ana/)).toBeInTheDocument();
     expect(comandas[0].cliente).toBe("Ana");
     expect(enviosCriados).toBe(1);
   });
 
-  it("mesa ocupada preserva as três saídas", async () => {
+  it("mesa ocupada preserva o pedido e permite continuar sem mesa", async () => {
     comandas.push({
       id: "c1", numero: 1, cliente: "Bia", mesa: "5", itens: [], status: "aberta", abertaEm: new Date().toISOString(),
       rodadas: [{ id: "r1", numero: 1, status: "rascunho", itens: [], subtotal: 0, criadaEm: "", atualizadaEm: "" }],
     });
     const user = userEvent.setup();
-    render(<SalaoPage />);
-    await user.click(await screen.findByRole("button", { name: "Começar novo atendimento" }));
-    await user.type(screen.getByPlaceholderText("Número da mesa"), "5");
-    await user.click(screen.getByRole("button", { name: "Escolher produtos" }));
-    expect(await screen.findByText("Esta mesa já possui uma comanda aberta.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Abrir comanda existente" })).toBeInTheDocument();
+    await iniciarAtendimento(user);
+    await adicionarRefrigerante(user);
+    await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
+    await user.type(await screen.findByLabelText("Nome do cliente"), "Ana");
+    await user.type(screen.getByLabelText("Mesa (opcional)"), "5");
+    await user.click(screen.getByRole("button", { name: "Enviar para cozinha" }));
+    expect(await screen.findByText(/Esta mesa já possui uma comanda aberta/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Escolher outra mesa" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continuar sem mesa" })).toBeInTheDocument();
+    expect(comandas[1].itens).toHaveLength(1);
+    expect(enviosCriados).toBe(0);
+    await user.click(screen.getByRole("button", { name: "Continuar sem mesa" }));
+    await user.click(screen.getByRole("button", { name: "Enviar para cozinha" }));
+    expect(await screen.findByText(/^Pedido registrado na comanda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pedidos abertos/, current: "page" })).toBeInTheDocument();
+    expect(enviosCriados).toBe(1);
+    expect(comandas[0].mesa).toBe("5");
+    expect(comandas[1].mesa).toBeUndefined();
   });
+
 });
 
 describe("/salao — montagem e revisão", () => {
@@ -373,6 +436,30 @@ describe("/salao — montagem e revisão", () => {
     expect(await screen.findByText("1 item(ns)")).toBeInTheDocument();
   });
 
+  it("duas bordas e adicional somam na montagem e sobrevivem à revisão", async () => {
+    const user = userEvent.setup();
+    cardapioAtual = CARDAPIO_PIZZA_OPCIONAIS;
+    await iniciarAtendimento(user);
+    fireEvent.click(await screen.findByRole("button", { name: /Pizza Pequena/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Mussarela/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continuar para borda" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sim" }));
+    fireEvent.click(screen.getByRole("button", { name: /Catupiry/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Cheddar/ }));
+    expect(screen.getByRole("button", { name: /Chocolate/ })).toBeDisabled();
+    expect(screen.getByLabelText("Valor do produto")).toHaveTextContent("R$ 45,00");
+    fireEvent.click(screen.getByRole("button", { name: "Continuar 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sim" }));
+    fireEvent.click(screen.getByRole("button", { name: /Bacon/ }));
+    expect(screen.getByLabelText("Valor do produto")).toHaveTextContent("R$ 52,00");
+    fireEvent.click(screen.getByRole("button", { name: "Continuar 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Revisar pedido" }));
+    expect(await screen.findByText("Catupiry + Cheddar")).toBeInTheDocument();
+    expect(screen.getByText("Bacon")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar Pizza P" }));
+    await waitFor(() => expect(screen.getAllByText("R$ 104,00").length).toBeGreaterThan(0));
+  }, 15000);
+
   it("produto com adicional opcional usa Sim/Não e soma adicional", async () => {
     const user = userEvent.setup();
     cardapioAtual = CARDAPIO_PRODUTO_ADICIONAL;
@@ -389,6 +476,27 @@ describe("/salao — montagem e revisão", () => {
     expect(screen.getAllByText("R$ 35,00").length).toBeGreaterThan(0);
   });
 
+  it("confirma a troca no catálogo preservando cliente, mesa e quantidade", async () => {
+    const user = userEvent.setup();
+    await iniciarAtendimento(user);
+    await adicionarRefrigerante(user);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar pedido" }));
+    const nome = await screen.findByLabelText("Nome do cliente");
+    fireEvent.change(nome, { target: { value: "Ana Souza" } });
+    fireEvent.change(screen.getByLabelText("Mesa (opcional)"), { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aumentar Refrigerante 2L" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Substituir Refrigerante 2L" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Substituir Refrigerante 2L" }));
+    expect(await screen.findByText("Substituir Refrigerante 2L")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Buscar produto" }), { target: { value: "Água" } });
+    fireEvent.click(screen.getByRole("button", { name: /Água com gás/ }));
+    expect(await screen.findByLabelText("Nome do cliente")).toHaveValue("Ana Souza");
+    expect(screen.getByLabelText("Mesa (opcional)")).toHaveValue("9");
+    expect(screen.getByRole("button", { name: "Substituir Água com gás" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Substituir Refrigerante 2L" })).not.toBeInTheDocument();
+    expect(comandas[0].itens).toMatchObject([{ name: "Água com gás", qty: 2 }]);
+  }, 10000);
+
   it("revisão altera quantidade e remove item", async () => {
     const user = userEvent.setup();
     await iniciarAtendimento(user);
@@ -398,6 +506,48 @@ describe("/salao — montagem e revisão", () => {
     await waitFor(() => expect(screen.getAllByText("R$ 24,00").length).toBeGreaterThan(0));
     await user.click(screen.getByRole("button", { name: "Remover Refrigerante 2L" }));
     expect(screen.getByRole("button", { name: "Enviar para cozinha" })).toBeDisabled();
+  });
+
+  it("aguarda a confirmação da última quantidade antes de enviar para a cozinha", async () => {
+    const user = userEvent.setup();
+    await iniciarAtendimento(user);
+    await adicionarRefrigerante(user);
+    await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
+    await user.type(screen.getByLabelText("Nome do cliente"), "Ana Teste");
+    let liberar!: () => void;
+    segurarProximoSalvamentoItens = new Promise((resolve) => { liberar = resolve; });
+    await user.click(screen.getByRole("button", { name: "Aumentar Refrigerante 2L" }));
+    const enviar = screen.getByRole("button", { name: "Enviar para cozinha" });
+    expect(enviar).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Aumentar Refrigerante 2L" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Adicionar mais itens" })).toBeDisabled();
+    await user.click(enviar);
+    expect(enviosCriados).toBe(0);
+    expect(comandas[0].itens[0].qty).toBe(1);
+    liberar();
+    await waitFor(() => expect(enviar).toBeEnabled());
+    expect(comandas[0].itens[0].qty).toBe(2);
+    await user.click(enviar);
+    expect(await screen.findByText(/^Pedido registrado na comanda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pedidos abertos/, current: "page" })).toBeInTheDocument();
+    expect(enviosCriados).toBe(1);
+  });
+
+  it("bloqueia o envio após erro de gravação até salvar os itens de novo", async () => {
+    const user = userEvent.setup();
+    await iniciarAtendimento(user);
+    await adicionarRefrigerante(user);
+    await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
+    await user.type(screen.getByLabelText("Nome do cliente"), "Ana Teste");
+    falharProximoSalvamentoItens = true;
+    await user.click(screen.getByRole("button", { name: "Aumentar Refrigerante 2L" }));
+    expect(await screen.findByText("Falha simulada ao salvar itens")).toBeInTheDocument();
+    const enviar = screen.getByRole("button", { name: "Enviar para cozinha" });
+    expect(enviar).toBeDisabled();
+    expect(comandas[0].itens[0].qty).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Tentar salvar alterações" }));
+    await waitFor(() => expect(enviar).toBeEnabled());
+    expect(comandas[0].itens[0].qty).toBe(2);
   });
 
   it("erro ao enviar preserva pedido e permite tentar novamente", async () => {
@@ -412,12 +562,72 @@ describe("/salao — montagem e revisão", () => {
     expect(screen.getByText("Refrigerante 2L")).toBeInTheDocument();
     expect(enviosCriados).toBe(0);
     await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
-    expect(await screen.findByText("Pedido enviado para a cozinha")).toBeInTheDocument();
+    expect(await screen.findByText(/^Pedido registrado na comanda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pedidos abertos/, current: "page" })).toBeInTheDocument();
     expect(enviosCriados).toBe(1);
   });
 });
 
 describe("/salao — pedidos abertos e continuidade", () => {
+  it("filtra comandas reais, sem contar rodadas como comandas nem presumir serviço", async () => {
+    const agora = new Date().toISOString();
+    const enviada = (id: string, pedidoStatus?: RodadaMock["pedidoStatus"], numero = 1): RodadaMock => ({
+      id, numero, status: "enviada", itens: [{ kind: "simple", name: "Refri", price: 12, qty: 1 }],
+      subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus,
+    });
+    const comanda = (numero: number, rodadas: RodadaMock[], status: ComandaMock["status"] = "enviada"): ComandaMock => ({
+      id: String(numero), numero, cliente: `Cliente ${numero}`, abertaEm: agora, itens: [], rodadas, status,
+    });
+    comandas.push(
+      comanda(1, [enviada("a", "em_preparo"), enviada("b", "novo", 2)]),
+      comanda(2, [enviada("c", "saiu_entrega"), enviada("d", "entregue", 2)]),
+      comanda(3, [enviada("e", "entregue")]),
+      comanda(4, [enviada("f")]),
+      comanda(5, [enviada("g", "cancelado")]),
+      comanda(6, [], "aberta"),
+      comanda(7, [enviada("h", "entregue")], "fechada"),
+    );
+    render(<SalaoPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Pedidos abertos/ }, { timeout: 4000 }));
+    const filtros = within(screen.getByRole("navigation", { name: "Filtrar comandas" }));
+    expect(filtros.getByRole("button", { name: "Todas, 6 comandas", pressed: true })).toBeInTheDocument();
+    for (const [nome, numero, estado, selo] of [
+      ["Aguardando", 1, "waiting", "Aguardando"], ["Na cozinha", 2, "kitchen", "Na cozinha"], ["Servidas", 3, "served", "Servida"],
+    ] as const) {
+      const botao = filtros.getByRole("button", { name: `${nome}, 1 comanda` });
+      fireEvent.click(botao);
+      expect(botao).toHaveAttribute("aria-pressed", "true");
+      expect(botao).toHaveAttribute("data-stage", estado);
+      const card = screen.getByText(`Comanda #${numero}`).closest("button")!;
+      expect(within(card).getByText(selo)).toHaveAttribute("data-stage", estado);
+      expect(screen.queryAllByText(/^Comanda #/)).toHaveLength(1);
+    }
+    fireEvent.click(filtros.getByRole("button", { name: "Todas, 6 comandas" }));
+    expect(screen.getByText("Rascunho")).toBeInTheDocument();
+    expect(screen.queryByText("Comanda #7")).not.toBeInTheDocument();
+  }, 12000);
+
+  it("busca nome sem acento, mesa com zero, e número exato de comanda", async () => {
+    const agora = new Date().toISOString();
+    comandas.push(...[
+      { id: "ana", numero: 12, cliente: "Ângela Silva", mesa: "004" },
+      { id: "bob", numero: 4, cliente: "Bruno", mesa: "40" },
+    ].map((c): ComandaMock => ({ ...c, itens: [], status: "enviada", rodadas: [], abertaEm: agora })));
+    render(<SalaoPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Pedidos abertos/ }));
+    const busca = screen.getByRole("searchbox", { name: "Buscar comanda" });
+    for (const [termo, nome, outro] of [
+      ["angela", "Ângela Silva", "Bruno"], ["mesa 4", "Ângela Silva", "Bruno"],
+      ["#04", "Bruno", "Ângela Silva"], ["comanda 12", "Ângela Silva", "Bruno"],
+    ]) {
+      fireEvent.change(busca, { target: { value: termo } });
+      expect(screen.getByText(nome)).toBeInTheDocument();
+      expect(screen.queryByText(outro)).not.toBeInTheDocument();
+    }
+    fireEvent.change(busca, { target: { value: "#99" } });
+    expect(screen.getByText("Nenhuma comanda encontrada.")).toBeInTheDocument();
+  });
+
   it("mostra comanda, cliente e estado humano da cozinha", async () => {
     const agora = new Date().toISOString();
     comandas.push({
@@ -463,20 +673,23 @@ describe("/salao — pedidos abertos e continuidade", () => {
     await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
     expect(screen.getByLabelText("Nome do cliente")).toHaveValue("Carlos");
     await user.click(screen.getByRole("button", { name: "Enviar para cozinha" }));
-    expect(await screen.findByText("Pedido enviado para a cozinha")).toBeInTheDocument();
+    expect(await screen.findByText(/^Pedido registrado na comanda/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pedidos abertos/, current: "page" })).toBeInTheDocument();
   });
 
-  it("Pedir conta mostra motivo quando ainda há pedido ativo", async () => {
+  it("oferece pagamento só depois de servido e explica quando a cozinha reabriu o pedido", async () => {
     const agora = new Date().toISOString();
     comandas.push({
       id: "conta", numero: 32, cliente: "Teste Conta", itens: [], status: "enviada", abertaEm: agora,
-      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus: "em_preparo" }],
+      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus: "entregue" }],
     });
     const user = userEvent.setup();
     render(<SalaoPage />);
     await user.click(await screen.findByRole("button", { name: /Pedidos abertos/ }));
     await user.click(await screen.findByText("Teste Conta"));
-    await user.click(screen.getByRole("button", { name: "Pedir conta" }));
+    const receber = screen.getByRole("button", { name: "Receber pagamento" });
+    comandas[0].rodadas[0].pedidoStatus = "em_preparo";
+    await user.click(receber);
     expect(await screen.findByRole("alert")).toHaveTextContent("Todos os pedidos ativos precisam estar servidos antes de pedir a conta.");
   });
 
@@ -508,5 +721,111 @@ describe("/salao — pedidos abertos e continuidade", () => {
     falharProximaListagem = true;
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(screen.queryByText("Em preparo")).not.toBeInTheDocument());
+  });
+});
+
+describe("edição oficial de um pedido aguardando", () => {
+  function incluirPedido(pedidoStatus: RodadaMock["pedidoStatus"] = "novo", disponivel = true) {
+    const agora = new Date().toISOString();
+    const itens: ItemMock[] = [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 2 }];
+    comandas.push({
+      id: "comanda-oficial", numero: 42, cliente: "Joana", mesa: "9", itens, status: "enviada", abertaEm: agora,
+      pedidoId: "pid-9", pedidoNumero: 123,
+      rodadas: [{
+        id: "rodada-oficial", numero: 1, status: "enviada", itens, subtotal: 24, criadaEm: agora, atualizadaEm: agora,
+        enviadaEm: agora, pedidoId: "pid-9", pedidoNumero: 123, pedidoStatus, edicaoOficialDisponivel: disponivel,
+      }],
+    });
+  }
+
+  async function abrirDetalhes(user: ReturnType<typeof userEvent.setup>) {
+    render(<SalaoPage />);
+    await user.click(await screen.findByRole("button", { name: /Pedidos abertos/ }));
+    await user.click(await screen.findByRole("button", { name: /Ver bilhete/ }));
+  }
+
+  it("substitui pelo catálogo oficial e só salva quando confirmado, sem novo pedido nem dados do cliente", async () => {
+    incluirPedido();
+    const user = userEvent.setup();
+    await abrirDetalhes(user);
+    await user.click(await screen.findByRole("button", { name: "Editar pedido" }));
+    expect(await screen.findByRole("heading", { name: "Editar pedido #123" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Nome do cliente")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Substituir Refrigerante 2L" }));
+    await user.type(await screen.findByPlaceholderText("Buscar produto…"), "Água");
+    await user.click(await screen.findByRole("button", { name: /Água com gás/ }));
+    expect(await screen.findByText("2× Água com gás")).toBeInTheDocument();
+    expect(confirmarEdicoes).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(await screen.findByText("Alterações salvas")).toBeInTheDocument();
+    expect(confirmarEdicoes).toHaveLength(1);
+    expect(confirmarEdicoes[0]).toMatchObject({ modo: "oficial", acao: "confirmar", rodadaId: "rodada-oficial", itens: [{ name: "Água com gás", qty: 2 }] });
+    expect(confirmarEdicoes[0]).not.toHaveProperty("cliente");
+    expect(confirmarEdicoes[0]).not.toHaveProperty("mesa");
+    expect(comandas[0]).toMatchObject({ cliente: "Joana", mesa: "9", pedidoId: "pid-9" });
+    expect(enviosCriados).toBe(0);
+  });
+
+  it("trava alterações depois de resposta perdida e repete a mesma sessão e o mesmo conteúdo", async () => {
+    incluirPedido();
+    perderRespostaEdicao = true;
+    const user = userEvent.setup();
+    await abrirDetalhes(user);
+    await user.click(await screen.findByRole("button", { name: "Editar pedido" }));
+    await user.click(await screen.findByRole("button", { name: "Adicionar itens" }));
+    await user.type(await screen.findByPlaceholderText("Buscar produto…"), "Água");
+    await user.click(await screen.findByRole("button", { name: /Água com gás/ }));
+    await user.click(await screen.findByRole("button", { name: "Revisar pedido" }));
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui confirmar se o pedido foi salvo");
+    expect(screen.getByRole("button", { name: "Remover Água com gás" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Adicionar itens" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Conferir resultado" }));
+    expect(await screen.findByText("Alterações salvas")).toBeInTheDocument();
+    expect(confirmarEdicoes).toHaveLength(2);
+    expect(confirmarEdicoes[0]).toEqual(confirmarEdicoes[1]);
+    expect(edicoesAplicadas).toBe(1);
+  });
+
+  it("retirar o último produto não apaga o pedido e cancelar devolve o bilhete intacto", async () => {
+    incluirPedido();
+    const user = userEvent.setup();
+    await abrirDetalhes(user);
+    await user.click(await screen.findByRole("button", { name: "Editar pedido" }));
+    await user.click(await screen.findByRole("button", { name: "Remover Refrigerante 2L" }));
+    expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /Cancelar edição/ }));
+    expect(await screen.findByText("2× Refrigerante 2L")).toBeInTheDocument();
+    expect(confirmarEdicoes).toHaveLength(0);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls).toEqual(expect.arrayContaining([
+      ["/api/salao/comandas/comanda-oficial/edicao", expect.objectContaining({
+        body: expect.stringContaining('"acao":"liberar"'),
+      })],
+    ])));
+  });
+
+  it("não oferece edição com a flag desligada", async () => {
+    incluirPedido("novo", false);
+    await abrirDetalhes(userEvent.setup());
+    expect(screen.queryByRole("button", { name: "Editar pedido" })).not.toBeInTheDocument();
+  });
+
+  it("quando já está na cozinha, oferece apenas adicionar itens, mesmo com flag antiga", async () => {
+    incluirPedido("em_preparo");
+    await abrirDetalhes(userEvent.setup());
+    expect(screen.queryByRole("button", { name: "Editar pedido" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Adicionar itens" })).toBeInTheDocument();
+  });
+
+  it("mostra retorno claro quando a cozinha venceu a corrida", async () => {
+    incluirPedido();
+    const user = userEvent.setup();
+    await abrirDetalhes(user);
+    comandas[0].rodadas[0].pedidoStatus = "em_preparo";
+    await user.click(await screen.findByRole("button", { name: "Editar pedido" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Esse pedido já está na cozinha.");
+    expect(screen.getByRole("button", { name: "Voltar ao bilhete" })).toBeInTheDocument();
+    expect(confirmarEdicoes).toHaveLength(0);
   });
 });

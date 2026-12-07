@@ -26,7 +26,7 @@ export type ItemApp = {
   // `addOnIds` (cardápio oficial 2026): adicionais de pizza por ID estável
   // (@/lib/catalog/officialMenu2026 PIZZA_ADDONS) — nunca presente quando
   // sizeId é MINI (ver @/lib/pricing/pizzaEngine).
-  pizzaSelection?: { sizeId: string; flavorIds: string[]; borderId?: string; addOnIds?: string[] };
+  pizzaSelection?: { sizeId: string; flavorIds: string[]; borderId?: string; borderIds?: string[]; addOnIds?: string[] };
   // Mesma ideia de pizzaSelection (Fase 6), para os demais produtos
   // configuráveis do cardápio (Calzone, Pastel de Forno, Pastel de Feira,
   // Macarronada, Hambúrguer, sucos) por ID estável do catálogo oficial

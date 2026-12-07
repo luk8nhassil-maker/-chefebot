@@ -1,4 +1,4 @@
-import { vi, describe, test, expect, beforeEach } from "vitest";
+import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 const redisStore = new Map<string, unknown>();
@@ -19,7 +19,19 @@ function defaultDelImpl(key: string) {
 }
 // Compare-and-delete atômico do lock GLOBAL de "pedidos" (ver
 // src/lib/pedidosConcorrencia.ts) — 1 chave + 1 arg (o token).
-function defaultEvalImpl(_script: string, keys: string[], args: string[]) {
+function defaultEvalImpl(_script: string, keys: string[], args: unknown[]) {
+  if (keys.length === 5 && keys[2] === "pedidos" && keys[4].startsWith("pedido:auto-print-claim:")) {
+    const [tokenGlobal, tokenEdicao, pedidoId, status, revisao, valorClaim, jsonPedidos] = args;
+    if (redisStore.get(keys[0]) !== tokenGlobal || redisStore.get(keys[1]) !== tokenEdicao) return Promise.resolve(0);
+    const pedidos = redisStore.get(keys[2]) as Array<{ id: string; status: string; revision: number }>;
+    const atual = pedidos.find(p => p.id === pedidoId);
+    if (!atual || atual.status !== status || String(atual.revision ?? 1) !== revisao) return Promise.resolve(0);
+    const concede = valorClaim !== "" && !redisStore.has(keys[4]);
+    redisStore.set(keys[2], JSON.parse(String(jsonPedidos)));
+    redisStore.set(keys[3], Number(redisStore.get(keys[3]) ?? 0) + 1);
+    if (concede) redisStore.set(keys[4], valorClaim);
+    return Promise.resolve(concede ? 2 : 1);
+  }
   const [chave] = keys;
   const [tokenEsperado] = args;
   if (redisStore.get(chave) === tokenEsperado) {
@@ -49,6 +61,7 @@ vi.mock("@/lib/auth", async () => {
 vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
 import { PATCH } from "./route";
+import { redis } from "@/lib/redis";
 
 function seedPedido(overrides: Record<string, unknown> = {}) {
   const pedido = {
@@ -80,6 +93,8 @@ beforeEach(() => {
   redisStore.clear();
   vi.clearAllMocks();
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("PATCH /api/orders — proteção contra impressão automática duplicada", () => {
   test("o aceite (novo -> em_preparo) concede podeImprimirAutomaticamente: true", async () => {
@@ -140,5 +155,96 @@ describe("PATCH /api/orders — proteção contra impressão automática duplica
     const pedidos = redisStore.get("pedidos") as Array<Record<string, unknown>>;
     expect(pedidos[0].pagamento).toBe("Pix");
     expect(pedidos[0].total).toBe(50);
+  });
+});
+
+
+describe("PATCH /api/orders — gravação cercada da cozinha do Salão", () => {
+  const seedSalao = () => seedPedido({ telefone: "", tipoEntrega: "dine_in", endereco: "Consumo no local", pagamento: "Comanda em aberto" });
+  const printKey = "pedido:auto-print-claim:ped_print_1";
+  const revisar = (id = "ped_print_1") => patchRequest({ id, status: "em_preparo", silent: true });
+  const persistidos = () => redisStore.get("pedidos") as Array<{ status: string; revision: number; itens: string[] }>;
+
+  test("edição oficial ligada bloqueia polling antigo, mas conserva aceite manual e impressão", async () => {
+    vi.stubEnv("CHEFEBOT_SALAO_EDICAO_OFICIAL", "1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    seedSalao();
+
+    const auto = await PATCH(revisar());
+    expect(auto.status).toBe(409);
+    expect(await auto.json()).toMatchObject({ code: "salao_aguarda_aceite" });
+    expect(persistidos()[0].status).toBe("novo");
+    expect(redisStore.has("pedidos:revision")).toBe(false);
+    expect(redisStore.has(printKey)).toBe(false);
+
+    const manual = patchRequest({ id: "ped_print_1", status: "em_preparo", modo: "avancar",
+      estadoVisto: { status: "novo", atualizadoEm: null }, silent: true });
+    const aceite = await PATCH(manual);
+    expect(aceite.status).toBe(200);
+    expect(await aceite.json()).toMatchObject({ podeImprimirAutomaticamente: true });
+    expect(persistidos()[0].status).toBe("em_preparo");
+    expect(redisStore.has(printKey)).toBe(true);
+  });
+
+  test("flag desligada conserva o início automático já existente", async () => {
+    vi.stubEnv("CHEFEBOT_SALAO_EDICAO_OFICIAL", "0");
+    vi.stubEnv("VERCEL_ENV", "production");
+    seedSalao();
+    const auto = await PATCH(revisar());
+    expect(auto.status).toBe(200);
+    expect(await auto.json()).toMatchObject({ podeImprimirAutomaticamente: true });
+    expect(persistidos()[0].status).toBe("em_preparo");
+  });
+
+  test("dois terminais aceitando: um status confirmado e um único direito de imprimir", async () => {
+    seedSalao();
+    const respostas = await Promise.all([PATCH(revisar()), PATCH(revisar())]);
+    expect(respostas.every(resp => resp.status === 200)).toBe(true);
+    const dados = await Promise.all(respostas.map(resp => resp.json()));
+    expect(dados.filter(d => d.podeImprimirAutomaticamente === true)).toHaveLength(1);
+    expect(persistidos()[0].status).toBe("em_preparo");
+    expect(redisStore.get("pedidos:revision")).toBe(1);
+    expect(redisStore.has(printKey)).toBe(true);
+  });
+
+  test.each(["pedidos:mutex:global", "pedido:edit:mutex:ped_print_1"])(
+    "recusa quando o lock %s venceu antes do commit", async chave => {
+      seedSalao();
+      vi.mocked(redis.eval).mockImplementationOnce((script: string, keys: string[], args: unknown[]) => {
+        redisStore.set(chave, "novo-dono");
+        return defaultEvalImpl(script, keys, args);
+      });
+      const resp = await PATCH(revisar());
+      expect(resp.status).toBe(409);
+      expect(persistidos()[0].status).toBe("novo");
+      expect(redisStore.has("pedidos:revision")).toBe(false);
+      expect(redisStore.has(printKey)).toBe(false);
+      expect(redisStore.get(chave)).toBe("novo-dono");
+    },
+  );
+
+  test("lease do editor ainda ativo bloqueia a cozinha sem reivindicar impressão", async () => {
+    seedSalao();
+    redisStore.set("pedidos", [{ ...persistidos()[0], editStatus: "editing", editExpiresAt: new Date(Date.now() + 20000).toISOString() }]);
+    const resp = await PATCH(revisar());
+    expect(resp.status).toBe(409);
+    expect(redisStore.has(printKey)).toBe(false);
+    expect(persistidos()[0].status).toBe("novo");
+  });
+
+  test("resposta do Redis perdida não repete impressão nem status ao tentar de novo", async () => {
+    seedSalao();
+    vi.mocked(redis.eval).mockImplementationOnce(async (script: string, keys: string[], args: unknown[]) => {
+      await defaultEvalImpl(script, keys, args);
+      throw new Error("resposta do Redis perdida");
+    });
+    const incerta = await PATCH(revisar());
+    expect(incerta.status).toBe(503);
+    expect(redisStore.has(printKey)).toBe(true);
+    expect(persistidos()[0].status).toBe("em_preparo");
+    const segunda = await PATCH(revisar());
+    expect(segunda.status).toBe(200);
+    expect(await segunda.json()).not.toHaveProperty("podeImprimirAutomaticamente");
+    expect(redisStore.get("pedidos:revision")).toBe(1);
   });
 });

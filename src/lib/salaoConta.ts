@@ -9,6 +9,7 @@ export type EstadoContaSalao = {
   contaSolicitadaPor?: string;
   fechamentoRequestId?: string;
   fechamentoIniciadoEm?: string;
+  fechamentoIniciadoPor?: string;
   fechadaEm?: string;
   fechadaPor?: string;
   totalFinalCentavos?: number;
