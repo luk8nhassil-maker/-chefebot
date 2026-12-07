@@ -1,3 +1,4 @@
+import { ocultarConviteSalao } from "./salaoConvite";
 import { redis } from "./redis";
 import type { AutorMensagem, MensagemRelevante } from "./bot";
 import { atualizarHistorico, atualizarHistoricoIdempotenteOutbox } from "./conversasHistorico";
@@ -21,6 +22,7 @@ export async function registrarMensagem(
   texto: string,
 ): Promise<void> {
   if (!phone || !texto) return;
+  texto = ocultarConviteSalao(texto);
   const ts = Date.now();
   try {
     const log = (await redis.get<MensagemRelevante[]>(chave(phone))) || [];
@@ -62,7 +64,7 @@ export async function registrarMensagemOutbox(
   jobId: string,
 ): Promise<boolean> {
   try {
-    const registrado = await atualizarHistoricoIdempotenteOutbox(phone, autor, texto, jobId);
+    const registrado = await atualizarHistoricoIdempotenteOutbox(phone, autor, ocultarConviteSalao(texto), jobId);
     if (registrado) await sincronizarCronometroInatividade(phone, autor);
     return registrado;
   } catch {

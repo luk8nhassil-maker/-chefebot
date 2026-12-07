@@ -7,7 +7,6 @@ import { formatarTelefoneExibicao, normalizarTelefoneBrasil } from "@/lib/telefo
 import css from "./acesso-salao.module.css";
 
 const API = "/api/pedidos/salao/acesso";
-const LINK = "https://chefedapizza.com.br/salao/login";
 
 export default function AcessoSalaoDialog({ onFechar }: { onFechar: () => void }) {
   const id = useId();
@@ -60,23 +59,13 @@ export default function AcessoSalaoDialog({ onFechar }: { onFechar: () => void }
       } else if (data.linkEnviado) {
         setAviso("Link enviado pelo WhatsApp.");
       } else {
-        setErro("O número continua salvo, mas o link não foi enviado. Tente de novo ou copie o link.");
+        setErro("O número continua salvo, mas o link não foi enviado. Tente de novo.");
       }
     } catch {
       setErro("Não consegui confirmar. Verifique a conexão antes de tentar de novo.");
     } finally {
       ocupado.current = false;
       setAcao(null);
-    }
-  }
-
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(LINK);
-      setErro("");
-      setAviso("Link copiado.");
-    } catch {
-      setErro("Não deu para copiar. Selecione o link abaixo e copie manualmente.");
     }
   }
 
@@ -90,7 +79,7 @@ export default function AcessoSalaoDialog({ onFechar }: { onFechar: () => void }
       {fase === "restrito" && <p role="alert">Entre com a conta da equipe para enviar o link do Salão.</p>}
       {fase === "erro" && <><p role="alert">Não foi possível carregar o número.</p><button type="button" className={css.secundario} onClick={() => { setFase("carregando"); setTentativa(tentativa + 1); }}>Tentar de novo</button></>}
       {fase === "pronto" && <>
-        <p>O número é só para receber o link. Para abrir o Salão, a pessoa entra com a conta da equipe.</p>
+        <p>Só este WhatsApp recebe o link para entrar sem senha. O link vale por 30 dias e só pode ser usado uma vez. Depois de abrir, o acesso fica ativo por 30 dias no celular.</p>
         <form onSubmit={(e) => { e.preventDefault(); if (!jaSalvo) void executar("salvar"); }}>
           <label htmlFor={id + "-tel"}>WhatsApp com DDD</label>
           <input id={id + "-tel"} type="tel" autoComplete="off" disabled={acao !== null} value={telefone} placeholder="(99) 90000-0000"
@@ -102,13 +91,11 @@ export default function AcessoSalaoDialog({ onFechar }: { onFechar: () => void }
           {aviso && <p className={css.sucesso} role="status">{aviso}</p>}
           {erro && <p className={css.erro} role="alert">{erro}</p>}
           <div className={css.acoes}>
-            <button type="button" className={css.secundario} onClick={() => void copiar()}>Copiar link</button>
             {jaSalvo
               ? <button type="button" disabled={acao !== null} className={css.primario} onClick={() => void executar("enviar")}>{acao === "enviar" ? "Enviando…" : "Enviar link"}</button>
               : <button type="submit" disabled={!numero || acao !== null} className={css.primario}>{acao === "salvar" ? "Salvando…" : "Salvar número"}</button>}
           </div>
         </form>
-        <a className={css.link} href={LINK} target="_blank" rel="noreferrer">{LINK}</a>
         <a className={`${css.link} ${css.caixaMobile}`} href="/pedidos/salao">Abrir caixa do Salão</a>
       </>}
     </div>

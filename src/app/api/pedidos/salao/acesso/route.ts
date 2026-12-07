@@ -1,30 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { redis } from "@/lib/redis";
 import { lerSessaoAdministrativa } from "@/lib/sessaoAdministrativa";
-import { obterConfigSalao } from "@/lib/salaoAuth";
+import { ACESSO_SALAO_DIAS, cadastroLinkSalao, criarConviteSalao, salvarCadastroLinkSalao } from "@/lib/salaoConvite";
 import { escritaSalaoBloqueadaNoPreview, ERRO_ESCRITA_SALAO_PREVIEW } from "@/lib/salaoAmbiente";
 import { normalizarTelefoneBrasil } from "@/lib/telefone";
-import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
+import { executarEnvioTexto } from "@/lib/whatsappMensagem";
 
 export const dynamic = "force-dynamic";
-const CHAVE = "salao:link:destino:v1";
-const LINK = "https://chefedapizza.com.br/salao/login";
 const headers = { "Cache-Control": "no-store" };
 
 function resposta(body: object, status = 200) {
   return NextResponse.json(body, { status, headers });
 }
 
-async function destinoAtual() {
-  const salvo = await redis.get<{ whatsappAtendimento: string }>(CHAVE);
-  if (typeof salvo?.whatsappAtendimento === "string" && salvo.whatsappAtendimento) return salvo.whatsappAtendimento;
-  return (await obterConfigSalao()).whatsappAtendimento ?? "";
-}
-
 export async function GET(req: NextRequest) {
   if (!await lerSessaoAdministrativa(req)) return resposta({ ok: false, error: "Entre com a conta da equipe." }, 401);
   try {
-    return resposta({ ok: true, whatsappAtendimento: await destinoAtual() });
+    return resposta({ ok: true, whatsappAtendimento: (await cadastroLinkSalao())?.numero ?? "" });
   } catch {
     return resposta({ ok: false, error: "Não foi possível carregar o número agora." }, 503);
   }
@@ -41,15 +32,26 @@ export async function POST(req: NextRequest) {
   try {
     if (acao === "salvar") {
       // Contato de envio do link, distinto do WhatsApp oficial do Salão.
-      const gravado = await redis.set(CHAVE, { whatsappAtendimento: numero.nacional });
-      if (gravado !== "OK") return resposta({ ok: false, error: "Não foi possível salvar o número agora." }, 503);
+      if (!await salvarCadastroLinkSalao(numero.nacional)) return resposta({ ok: false, error: "Não foi possível salvar o número agora." }, 503);
       return resposta({ ok: true, whatsappAtendimento: numero.nacional });
     }
-    if (await destinoAtual() !== numero.nacional) {
-      return resposta({ ok: false, error: "O número salvo mudou. Abra a janela de novo antes de enviar." }, 409);
+    const cadastro = await cadastroLinkSalao();
+    if (!cadastro || cadastro.numero !== numero.nacional) {
+      return resposta({ ok: false, error: "Salve o número autorizado antes de enviar o convite." }, 409);
     }
-    const envio = await enviarTextoWhatsApp(`55${numero.nacional}`, `Aqui está o link do Salão: ${LINK}\nEntre com sua conta da equipe para acessar.`);
-    return resposta({ ok: true, linkEnviado: envio.ok });
+    const convite = await criarConviteSalao(cadastro.vinculo);
+    let confirmado = false;
+    try {
+      // Não grave um link de acesso puro na outbox que guarda textos.
+      const envio = await executarEnvioTexto(
+        `55${cadastro.numero}`,
+        `Seu acesso ao Salão: ${convite.link}\nAbra no seu celular para entrar sem senha. Este link vale por ${ACESSO_SALAO_DIAS} dias e só abre em um celular. Não encaminhe. Depois de abrir, o acesso fica ativo por ${ACESSO_SALAO_DIAS} dias nesse celular.`,
+      );
+      confirmado = envio.ok;
+      return resposta({ ok: true, linkEnviado: confirmado });
+    } finally {
+      if (!confirmado) await convite.revogar();
+    }
   } catch {
     return resposta({ ok: false, error: "Não foi possível confirmar a ação agora. Tente de novo." }, 503);
   }

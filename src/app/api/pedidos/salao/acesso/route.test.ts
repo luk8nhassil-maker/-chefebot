@@ -4,13 +4,12 @@ const m = vi.hoisted(() => ({
   sessao: vi.fn(),
   get: vi.fn(),
   set: vi.fn(),
-  oficial: vi.fn(),
+  del: vi.fn(),
   enviar: vi.fn(),
 }));
 vi.mock("@/lib/sessaoAdministrativa", () => ({ lerSessaoAdministrativa: m.sessao }));
-vi.mock("@/lib/redis", () => ({ redis: { get: m.get, set: m.set } }));
-vi.mock("@/lib/salaoAuth", () => ({ obterConfigSalao: m.oficial }));
-vi.mock("@/lib/whatsappMensagem", () => ({ enviarTextoWhatsApp: m.enviar }));
+vi.mock("@/lib/redis", () => ({ redis: { get: m.get, set: m.set, del: m.del } }));
+vi.mock("@/lib/whatsappMensagem", () => ({ executarEnvioTexto: m.enviar }));
 
 import { GET, POST } from "./route";
 const endpoint = "https://loja.example/api/pedidos/salao/acesso";
@@ -22,17 +21,17 @@ beforeEach(() => {
   m.sessao.mockResolvedValue({ role:"atendente", username:"teste" });
   m.get.mockResolvedValue(null);
   m.set.mockResolvedValue("OK");
-  m.oficial.mockResolvedValue({ whatsappAtendimento:"99900000001" });
+  m.del.mockResolvedValue(1);
   m.enviar.mockResolvedValue({ ok:true });
 });
 afterEach(() => vi.unstubAllEnvs());
 
 it("permite à atendente ver e mudar só o destino do link, sem disparo automático", async () => {
   const inicial = await GET(new NextRequest(endpoint));
-  expect((await inicial.json()).whatsappAtendimento).toBe("99900000001");
+  expect((await inicial.json()).whatsappAtendimento).toBe("");
   expect(inicial.headers.get("Cache-Control")).toBe("no-store");
   expect((await POST(corpo("salvar"))).status).toBe(200);
-  expect(m.set).toHaveBeenCalledExactlyOnceWith("salao:link:destino:v1",{whatsappAtendimento:"99900000000"});
+  expect(m.set).toHaveBeenCalledExactlyOnceWith("salao:link:destino:v1",{whatsappAtendimento:"99900000000",versao:expect.any(String)});
   expect(m.enviar).not.toHaveBeenCalled();
 });
 
@@ -41,8 +40,9 @@ it("envia só quando acionado e só para o destino salvo", async () => {
   expect(m.enviar).not.toHaveBeenCalled();
   m.get.mockResolvedValue({whatsappAtendimento:"99900000000"});
   expect((await (await POST(corpo("enviar"))).json()).linkEnviado).toBe(true);
-  expect(m.enviar).toHaveBeenCalledExactlyOnceWith("5599900000000",expect.stringContaining("/salao/login"));
-  expect(m.set).not.toHaveBeenCalled();
+  expect(m.enviar).toHaveBeenCalledExactlyOnceWith("5599900000000",expect.stringContaining("/salao/login#convite="));
+  expect(m.set).toHaveBeenCalledTimes(1);
+  expect(m.set.mock.calls[0]?.[0]).toMatch(/^salao:convite:v1:[a-f0-9]{64}$/);
 });
 
 it("exige sessão da equipe para leitura ou envio", async () => {
@@ -59,4 +59,11 @@ it("não grava nem envia WhatsApp em Preview", async () => {
   expect((await POST(corpo("enviar"))).status).toBe(403);
   expect(m.set).not.toHaveBeenCalled();
   expect(m.enviar).not.toHaveBeenCalled();
+});
+
+it("revoga convite se WhatsApp não confirmar", async () => {
+  m.get.mockResolvedValue({whatsappAtendimento:"99900000000"});
+  m.enviar.mockResolvedValue({ok:false});
+  expect(await (await POST(corpo("enviar"))).json()).toEqual({ok:true,linkEnviado:false});
+  expect(m.del).toHaveBeenCalledExactlyOnceWith(m.set.mock.calls[0]?.[0]);
 });
