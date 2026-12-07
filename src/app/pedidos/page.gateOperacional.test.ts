@@ -17,7 +17,9 @@ describe("/pedidos — contrato do Salão para o gate operacional", () => {
 
   test("pedido de Salão/retirada nunca abre seleção de entregador ao ficar pronto", () => {
     expect(source).toContain('!isPedidoDineIn(pedido) && !isPedidoRetirada(pedido)');
-    expect(source).toContain('!isPedidoDineIn(alvoAcaoFamilia) && !isPedidoRetirada(alvoAcaoFamilia)');
+    expect(source).toContain('void acionarEtapaPrincipal(alvoAcaoFamilia)');
+    expect(source).toContain('void acionarEtapaPrincipal(pedido)');
+    expect(source).toContain('void acionarEtapaPrincipal(p, true)');
   });
 
   test("rótulos distinguem Pronto para servir de Servido", () => {

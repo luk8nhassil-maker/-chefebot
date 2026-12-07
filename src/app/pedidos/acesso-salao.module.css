@@ -1,0 +1,20 @@
+.atalho { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin: 0 0 8px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--foreground); font-size: 12px; font-weight: 800; cursor: pointer; }
+.fundo { position: fixed; z-index: 4000; inset: 0; background: rgba(0,0,0,.5); padding: 16px; display: grid; place-items: center; }
+.dialog { box-sizing: border-box; width: min(100%, 420px); max-height: calc(100dvh - 32px); overflow: auto; padding: 20px; border-radius: 20px; background: var(--background); color: var(--foreground); box-shadow: 0 18px 50px rgba(0,0,0,.28); outline: none; font-family: Archivo, sans-serif; }
+.topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.topo h2 { font-weight: 900; font-size: 20px; margin: 0; }
+.fechar { display: grid; place-items: center; width: 44px; height: 44px; background: transparent; color: var(--danger); border: 0; cursor: pointer; }
+.dialog p { font-size: 14px; margin: 4px 0 16px; color: var(--foreground-secondary); }
+.dialog label { font-size: 13px; font-weight: 800; display: block; margin: 0 0 6px; }
+.dialog input { width: 100%; box-sizing: border-box; min-height: 46px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--foreground); font-size: 16px; }
+.dialog p.sucesso, .dialog p.erro { margin: 10px 0 0; font-weight: 750; }
+.dialog p.sucesso { color: var(--success); }
+.dialog p.erro { color: var(--danger); }
+.acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.primario, .secundario { min-height: 44px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--border); font-weight: 800; font-size: 13px; cursor: pointer; }
+.primario { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.secundario { background: var(--surface); color: var(--foreground); }
+.dialog button:disabled { opacity: .58; cursor: default; }
+.link { display: block; margin-top: 12px; font-size: 12px; color: var(--foreground-secondary); overflow-wrap: anywhere; }
+
+@media(min-width:768px){.link.caixaMobile{display:none}}

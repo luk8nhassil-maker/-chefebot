@@ -187,8 +187,8 @@ describe("NovoPedidoManual — montadores no mesmo modal (nunca fullscreen)", ()
     expect(construtor).toContain('justifyContent: "center"');
   });
 
-  test("radio para escolha única (borda, tamanho, leite, sabor único); checkbox só para sabores de pizza (até 2)", () => {
-    expect(fonte).toContain('const tipoControleEtapa: "radio" | "checkbox" = etapaAtual?.tipo === "sabores" ? "checkbox" : "radio"');
+  test("radio para escolha única (borda, tamanho, leite, sabor único); checkbox para sabores de pizza e adicionais", () => {
+    expect(fonte).toContain('const tipoControleEtapa: "radio" | "checkbox" = (etapaAtual?.tipo === "sabores" || etapaAtual?.tipo === "adicionais") ? "checkbox" : "radio"');
     expect(fonte).toContain('type={tipoControleEtapa}');
     expect(fonte).toContain('name="pm-opcao-etapa"');
     expect(fonte).toContain("checked={sel}");

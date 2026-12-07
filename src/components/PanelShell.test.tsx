@@ -81,3 +81,27 @@ describe("PanelShell — item 'Acesso do salão' na sidebar", () => {
     expect(ocorrencias).toBe(1);
   });
 });
+
+describe("PanelShell — barra operacional aprovada", () => {
+  test.each(["/pedidos", "/conversas", "/cardapio"])("mantém cinco atalhos na barra de %s", pathname => {
+    pathnameRef.current = pathname;
+    const html = renderToStaticMarkup(<PanelShell>{null}</PanelShell>);
+    const barra = html.split('aria-label="Navegação do atendimento"')[1]?.split("</nav>")[0] ?? "";
+    for (const label of ["Pedidos", "Conversas", "Novo pedido", "Cardápio", "Salão"]) {
+      expect(barra).toContain(`aria-label="${label}"`);
+    }
+    for (const href of ["/pedidos", "/conversas", "/pedidos?abrir=novo", "/cardapio", "/pedidos?abrir=salao"]) {
+      expect(barra).toContain(`href="${href}"`);
+    }
+    expect(barra.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(barra.match(/class="ops-mobile-nav__label"/g)).toHaveLength(1);
+  });
+
+  test("modal do Salão deixa os cinco atalhos renderizados e destaca só seu botão", () => {
+    const html = renderToStaticMarkup(<PanelShell acaoAberta="salao" onNovoPedido={vi.fn()} onAcessoSalao={vi.fn()}>{null}</PanelShell>);
+    const barra = html.split('aria-label="Navegação do atendimento"')[1]?.split("</nav>")[0] ?? "";
+    expect(barra).toMatch(/aria-label="Salão" aria-haspopup="dialog" aria-expanded="true"/);
+    expect(barra.match(/class="ops-mobile-nav__tab"/g)).toHaveLength(5);
+    expect(barra.match(/class="ops-mobile-nav__label"/g)).toHaveLength(1);
+  });
+});
