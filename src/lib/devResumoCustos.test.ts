@@ -7,7 +7,9 @@ describe('resumo diário Dev',()=>{
   it('rejeita atraso, competências inválidas e moeda duplicada',()=>{
     expect(validarResumoCustos(v,new Date('2026-12-09'))).toBeNull()
     expect(validarResumoCustos({...v,upstash:{...v.upstash,fim:'2026-12-05T00:00:00Z'}},agora)?.upstash).toBeNull()
-    expect(validarResumoCustos({...v,vercel:{...v.vercel,totais:[...v.vercel.totais,...v.vercel.totais]}},agora)).toBeNull()
+    const parcial=validarResumoCustos({...v,vercel:{...v.vercel,totais:[...v.vercel.totais,...v.vercel.totais]}},agora)
+    expect(parcial?.vercel).toBeNull()
+    expect(parcial?.upstash?.centavosUsd).toBe(0)
   })
   it('não consulta sem configuração; envia leitura ao único destino permitido',async()=>{
     const rede=vi.fn(async()=>new Response(JSON.stringify(v)))

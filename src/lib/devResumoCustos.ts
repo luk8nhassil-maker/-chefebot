@@ -19,10 +19,10 @@ export function validarResumoCustos(v: unknown, agora = new Date()): Resumo|null
   if (janela(ve)&&data(ve.fim)<=t&&Array.isArray(ve.totais)&&ve.totais.length>0&&ve.totais.length<=3) {
     const totais: Valor[]=[]
     for(const x of ve.totais){
-      if(!obj(x)||!moeda(x.moeda)||!centavos(x.centavos)||totais.some(y=>y.moeda===x.moeda)) return null
+      if(!obj(x)||!moeda(x.moeda)||!centavos(x.centavos)||totais.some(y=>y.moeda===x.moeda)) break
       totais.push({moeda:x.moeda,centavos:x.centavos})
     }
-    vercel={inicio:ISO(ve.inicio),fim:ISO(ve.fim),totais}
+    if(totais.length===ve.totais.length) vercel={inicio:ISO(ve.inicio),fim:ISO(ve.fim),totais}
   }
   if (janela(up)&&centavos(up.centavosUsd)&&up.centavosUsd>=0) {
     const atualizado=data(up.atualizadoEm)
