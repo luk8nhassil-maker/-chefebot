@@ -46,12 +46,26 @@ it("só pede acesso no toque e entrega o ponto preciso sem enviar o formulário"
   expect(onBuscando.mock.calls).toEqual([[true], [false]]);
 });
 
-it.each([35.1, 0, Infinity])("não desloca o ponto quando a precisão é %s", (accuracy) => {
+it.each([1200.1, 0, Infinity])("não desloca o ponto quando a precisão é %s", (accuracy) => {
   const { getCurrentPosition, onPonto, onAviso } = montar();
   clicar();
   act(() => getCurrentPosition.mock.calls[0][0](posicao(accuracy)));
   expect(onPonto).not.toHaveBeenCalled();
-  expect(onAviso).toHaveBeenLastCalledWith("O GPS não foi preciso. Ajuste o ponto no mapa.");
+  expect(onAviso).toHaveBeenLastCalledWith("A localização não foi precisa. Ajuste o ponto no mapa.");
+});
+
+it("dá uma referência no mapa para uma localização aproximada, mas não passa ponto preciso falso", () => {
+  const { getCurrentPosition, onPonto } = montar();
+  clicar();
+  act(() => getCurrentPosition.mock.calls[0][0](posicao(320)));
+  expect(onPonto).toHaveBeenCalledExactlyOnceWith({lat:-4.21,lng:-44.45,aproximado:true});
+});
+
+it("não usa estimativa aproximada de fora da cidade", () => {
+  const { getCurrentPosition, onPonto } = montar();
+  clicar();
+  act(() => getCurrentPosition.mock.calls[0][0](posicao(120, -2.52, -44.30)));
+  expect(onPonto).not.toHaveBeenCalled();
 });
 
 it("permite continuar com o ponto manual quando GPS é negado ou indisponível", () => {

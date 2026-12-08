@@ -111,7 +111,7 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
         },
       },
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Participando" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Na disputa" }));
     expect(screen.getByText("Ana Maria")).toBeTruthy();
     expect(screen.queryByText("Chef Fantasma 42")).toBeNull();
     expect(screen.getByText(/Quem autoriza o nome aparece pelo nome/i)).toBeTruthy();
@@ -497,6 +497,7 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
         },
       },
     });
+    fireEvent.click(screen.getByRole("tab", { name: "Na disputa" }));
     expect(screen.getByTitle("Campeão")).toBeTruthy();
   });
 
@@ -527,17 +528,20 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
 
   test("pódio aparece primeiro e informações pessoais ficam em Minha posição", () => {
     montar({ onNovoPedido: () => undefined });
-    const podio = screen.getByRole("region", { name: "Melhores posições" });
+    expect(screen.queryByRole("region", { name: "Melhores posições" })).toBeNull();
     const status = screen.getByRole("region", { name: "Seu status atual" });
-    expect(podio.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(status.textContent).toContain("SUA POSIÇÃO#5");
-    expect(status.textContent).toContain("100 pontos no Ranking");
+    expect(status.textContent).toContain("Sua posição5º");
+    expect(status.textContent).toContain("Seus pontos100");
     expect(screen.getByText("Como subir")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Minha posição" }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.queryByRole("region", { name: "Lista de posições" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Participando" }));
+    const primeira = screen.getByRole("tab", { name: "Minha posição" });
+    expect(primeira.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(primeira, { key: "ArrowRight" });
     expect(screen.queryByRole("region", { name: "Seu status atual" })).toBeNull();
-    expect(screen.getByRole("region", { name: "Lista de posições" })).toBeTruthy();
+    expect(screen.getByRole("tabpanel", { name: "Na disputa" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Melhores posições" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Na disputa" }), { key: "End" });
+    expect(screen.getByRole("tabpanel", { name: "Lista geral" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Melhores posições" })).toBeNull();
     expect(screen.queryByText("Privacidade e participação")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Minha posição" }));
     expect(screen.getByText("Privacidade e participação")).toBeTruthy();
@@ -553,14 +557,22 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
         sozinho: false,
       },
     } } });
+    screen.getByText("Ver quem está perto de mim").parentElement!.setAttribute("open", "");
     const vizinhos = screen.getByRole("region", { name: "Pessoas próximas de você" });
     expect(vizinhos.textContent).toContain("Rafael");
     expect(vizinhos.textContent).toContain("Julia");
     expect(vizinhos.textContent).not.toContain("Você");
   });
 
+  test("Lista geral inclui os três primeiros sem repetir o pódio", () => {
+    montar({ ranking: { ...RANKING_BASE, lista: [1, 2, 3].map(posicao => ({ posicao, score: 100 - posicao, eVoce: false, participaCampanha: true, nomePublico: `Geral ${posicao}` })) } });
+    fireEvent.click(screen.getByRole("tab", { name: "Lista geral" }));
+    for (const posicao of [1, 2, 3]) expect(screen.getByText(`Geral ${posicao}`)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Melhores posições" })).toBeNull();
+  });
+
   test("bônus de competição não é apresentado como Estrelas reais", () => {
     montar({ gamificacao: { statusSocial: null, bonusCompeticao: 6, missaoSemanal: null, missaoIndicacao: null, nivelChef: null, movimentoRecente: null, coroaAmeacada: false } });
-    expect(screen.getByText("6 de bônus na competição; suas Estrelas de Fidelidade não mudam.")).toBeTruthy();
+    expect(screen.getByText("6 de bônus no Ranking. Suas Estrelas da fidelidade não mudam.")).toBeTruthy();
   });
 });

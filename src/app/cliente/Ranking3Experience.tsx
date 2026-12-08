@@ -10,8 +10,8 @@ export function Ranking3Experience({ painel, onClose, previewSeguro = false }: {
     <h1>Ranking do Chefe</h1>
     {painel.atualizando ? <p role="status">Atualizando o resultado da temporada. Suas Estrelas e seus prêmios estão preservados.</p> : <>
       <p aria-label="Sua liga">{painel.liga === 1 ? '⭐ Nível 1 · Ranking Normal' : painel.liga === 2 ? '🏅 Nível 2 · Liga Top 10' : '✦ Nível 3 · Conquista desbloqueada'}</p>
-      <h2>{painel.liga === 3 ? 'Seu avanço está registrado' : painel.posicao ? `Você está em ${painel.posicao}º lugar` : 'Sua próxima conquista começa aqui'}</h2>
-      <p>{painel.score} Estrelas nesta temporada</p>
+      <div className="cf-ranking3-metrics"><h2>{painel.liga === 3 ? 'Seu avanço está registrado' : painel.posicao ? `Você está em ${painel.posicao}º lugar` : 'Sua próxima conquista começa aqui'}</h2>
+      <p><strong>{painel.score}</strong> Estrelas nesta temporada</p></div>
       {painel.liga === 2 && painel.meta !== null && <><label htmlFor="progresso-liga">Meta para o Nível 3: {painel.meta} Estrelas</label><progress id="progresso-liga" max={Math.max(1, painel.meta)} value={Math.min(painel.score, Math.max(1, painel.meta))} /><p>{Math.max(0, painel.meta - painel.score)} Estrelas para atingir a meta.</p></>}
       {painel.liga === 1 && <p>Os 10 melhores elegíveis avançam na próxima temporada. O campeão ganha uma pizza Família.</p>}
       {painel.liga === 3 && <p>Você chegou ao Nível 3. As próximas regras serão anunciadas depois da aprovação — nenhum benefício extra está prometido.</p>}

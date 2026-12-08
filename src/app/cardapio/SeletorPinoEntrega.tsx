@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ChevronLeft, MapPin } from "lucide-react";
 import BotaoGpsAjusteEntrega from "./BotaoGpsAjusteEntrega";
+import type { PontoDispositivo } from "./localizacaoDispositivo";
 import rotulos from "./rotulos-alto-alegre.json";
 import { blocosSateliteVisiveis, ZOOM_DETALHE, type BlocoSatelite } from "./sateliteDetalhes";
 import "./seletorPinoEntrega.css";
@@ -33,18 +34,20 @@ function paraCentro(ponto?: Ponto | null): Centro {
   return limitar(197 + ((ponto?.lng ?? -44.451) + 44.451) * ESCALA, 385 - ((ponto?.lat ?? -4.211) + 4.211) * ESCALA);
 }
 
-export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, onUsar, onVoltar }: {
+export default function SeletorPinoEntrega({ inicial, inicialAproximado = false, ocupado, endereco, aviso, onUsar, onVoltar, onDigitar }: {
   inicial?: Ponto | null;
+  inicialAproximado?: boolean;
   ocupado: boolean;
   endereco?: string;
   aviso?: string;
   onUsar: (ponto: Ponto) => void;
   onVoltar: () => void;
+  onDigitar?: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
   const [proporcao, setProporcao] = useState(LARGURA / ALTURA);
   const [centro, setCentro] = useState(() => paraCentro(inicial));
-  const [escolheu, setEscolheu] = useState(Boolean(inicial));
+  const [escolheu, setEscolheu] = useState(Boolean(inicial) && !inicialAproximado);
   const [arrastando, setArrastando] = useState(false);
   const [satelite, setSatelite] = useState(false);
   const [falhaSatelite, setFalhaSatelite] = useState(false);
@@ -168,7 +171,7 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
     setEscolheu(true);
   }
 
-  function recentralizarGps(ponto: Ponto) {
+  function recentralizarGps(ponto: PontoDispositivo) {
     const x = 197 + (ponto.lng + 44.451) * ESCALA;
     const y = 385 - (ponto.lat + 4.211) * ESCALA;
     const alvo = limitar(x, y);
@@ -181,8 +184,8 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
     ponteiros.current.clear();
     setArrastando(false);
     setCentro(alvo);
-    setEscolheu(true);
-    setGpsAviso("Mapa centralizado. Confira o ponto antes de confirmar.");
+    setEscolheu(!ponto.aproximado);
+    setGpsAviso(ponto.aproximado ? "Localização aproximada. Mova o mapa até o endereço da entrega." : "Mapa centralizado. Confira o ponto antes de confirmar.");
   }
 
   const largura = LARGURA / zoom, altura = ALTURA / zoom;
@@ -269,6 +272,7 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
       <div className="checkout-pino-tela__acoes-mapa">
         <BotaoGpsAjusteEntrega ocupado={ocupado || arrastando} onPonto={recentralizarGps} onAviso={setGpsAviso} onBuscando={setGpsBuscando} />
       </div>
+      {onDigitar && !ocupado && <button type="button" className="checkout-pino-tela__digitar" onClick={onDigitar}>Digitar endereço</button>}
       <button type="button" className="checkout-pino-tela__acao" disabled={ocupado || !escolheu || arrastando || gpsBuscando} onClick={() => {
         setGpsAviso("");
         onUsar({ lng: (centro.x - 197) / ESCALA - 44.451, lat: (385 - centro.y) / ESCALA - 4.211 });

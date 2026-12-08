@@ -75,3 +75,9 @@
   stroke-linejoin: round; font-family: system-ui, sans-serif; font-weight: 600;
 }
 .checkout-pino-tela__rotulos text[data-nivel="0"] { fill: #ffefad; font-weight: 800; }
+
+.checkout-pino-tela__digitar {
+  pointer-events:auto;min-height:44px;padding:7px 14px;background:var(--surface,#fff);
+  color:var(--text-primary,#202020);border:1px solid var(--border,#ccc);border-radius:12px;
+  font:inherit;font-size:13px;font-weight:700;cursor:pointer;
+}

@@ -285,3 +285,18 @@ html[data-theme=dark] .pilot-ranking-client .cf-ranking-sheet-close{color:#ff9ca
 .pilot-ranking-client .pilot-rank-step.now small {font-weight:740;color:var(--rank-text)}
 section.ranking3-card>button:first-of-type{width:44px;font-size:26px;line-height:1;padding:5px;border-radius:12px;color:var(--rank-text)}
 section.ranking3-card label[for=progresso-liga]{font-size:14px;font-weight:740;color:var(--rank-text)}
+
+.cf-ranking-screen .cf-ranking-self { display:grid; gap:12px; padding:15px; border:1px solid var(--rank-line,#ded8cc); border-radius:17px; background:var(--rank-bg,var(--surface,#fff)); text-align:left; }
+.cf-ranking-self-metrics { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.cf-ranking-self-metrics > div+div { border-inline-start:1px solid var(--rank-line,#ded8cc); padding-inline-start:14px; }
+.cf-ranking-self-metrics div > span,.cf-ranking-self p > span {display:block;line-height:1.4;font-size:13px;color:var(--rank-muted,#514d46)}
+.cf-ranking-self-metrics div > strong {display:block;font-size:clamp(21px,6vw,32px);letter-spacing:-.035em;line-height:1.15}
+.cf-ranking-self-metrics .cf-ranking-score{font:inherit}
+.cf-ranking-self p {margin:0;border-top:1px solid var(--rank-line,#ded8cc);padding-top:10px}
+.cf-ranking-neighbors {padding:10px;border:1px solid var(--rank-line,#ded8cc);border-radius:12px}
+.cf-ranking-neighbors>summary {min-height:24px;cursor:pointer;font-weight:700}
+.cf-ranking-podium-title {font-size:17px;margin:4px 0 8px}
+
+.ranking3-card .cf-ranking3-metrics{padding:14px;border:1px solid var(--border,#ded8cc);border-radius:14px}
+.ranking3-card .cf-ranking3-metrics h2,.ranking3-card .cf-ranking3-metrics p{margin:0}
+.ranking3-card .cf-ranking3-metrics p{margin-top:4px;font-size:14px}

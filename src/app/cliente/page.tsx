@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import './perfilAprovado.css'
+import './rankingConviteAprovado.css'
+import { convitePizzaDoRanking } from './rankingConviteApresentacao'
 import '../cardapio/navegacaoAprovada.css'
 import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Pencil, Clock3, Gift, Info, List, Phone, MessageCircle, Receipt, ShieldCheck, Sparkles, Pizza, Trophy, Users, Star } from 'lucide-react'
@@ -549,6 +551,7 @@ type FidelidadeMobileScreenProps = {
   faltam: number
   progresso: number
   diasRestantes: number | null
+  convitePizza?: string | null
   ranking: PainelFidelidade['ranking']
   statusSocial: StatusTemporadaSocial
   aviso: string
@@ -569,7 +572,7 @@ type FidelidadeMobileScreenProps = {
  * O componente só recebe dados já calculados pelo servidor; não cria regra,
  * pontuação, recompensa ou posição localmente. */
 function FidelidadeMobileScreen({
-  nome, saldo, meta, faltam, progresso, diasRestantes, ranking, statusSocial, aviso,
+  nome, saldo, meta, faltam, progresso, diasRestantes, convitePizza, ranking, statusSocial, aviso,
   onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null, onEditarFoto,
 }: FidelidadeMobileScreenProps) {
   const primeiroNome = nome.split(' ')[0] || 'Cliente'
@@ -615,7 +618,16 @@ function FidelidadeMobileScreen({
         </div>
       </section>
 
-      <button type="button" className="cf-preview-ranking" onClick={onRanking} aria-label={ranking?.participaCampanha ? 'Abrir Ranking do Chefe' : 'Ativar Ranking do Chefe'}>
+      {!ranking?.participaCampanha ? (
+        <button className="cf-rank-invite" type="button" onClick={onRanking} aria-haspopup="dialog">
+          <span className="cf-rank-invite-top">
+            {convitePizza ? <Image src="/assets/ranking/pizza-3d.webp" alt="" width={52} height={52} unoptimized /> : <Trophy size={28} aria-hidden="true" />}
+            <span><small>Ranking do Chefe</small><strong>{convitePizza ? 'Concorra a uma pizza grátis' : 'Entre na disputa'}</strong></span>
+          </span>
+          <span className="cf-rank-invite-note">{convitePizza ?? 'Acompanhe sua posição.'}</span>
+          <span className="cf-rank-invite-action">Entrar no Ranking</span>
+        </button>
+      ) : <button type="button" className="cf-preview-ranking" onClick={onRanking} aria-label="Abrir Ranking do Chefe">
         <div className="cf-preview-ranking-top">
           <span className="cf-preview-trophy"><Trophy size={24} /></span>
           <span className="cf-preview-ranking-title"><small>RANKING DO CHEFE</small><strong>{ranking?.participaCampanha ? 'Sua posição' : 'Entre na disputa'}</strong>{ranking?.participaCampanha && <b>#{ranking.participantes.posicao ?? ranking.posicao}</b>}</span>
@@ -644,10 +656,7 @@ function FidelidadeMobileScreen({
           )}
           <ChevronRight size={21} className="cf-preview-ranking-chevron" />
         </div>
-        {!ranking?.participaCampanha && (
-          <div className="cf-preview-ranking-copy"><ShieldCheck size={20} /><span>Ative para ver sua disputa e o próximo passo.</span></div>
-        )}
-      </button>
+      </button>}
 
       <section className="cf-preview-referral">
         <div className="cf-preview-gift" aria-hidden="true">🎁</div>
@@ -716,6 +725,7 @@ function PrivacidadeRankingControls({ privacidade, carregando, salvando, erro, o
 }
 
 type RankingConsentModalProps = {
+  convitePizza?: string | null
   privacidade: PreferenciasPrivacidadeRanking | null
   carregando: boolean
   salvando: FinalidadePrivacidadeRanking | 'todas' | null
@@ -724,143 +734,42 @@ type RankingConsentModalProps = {
   onRecusar: () => void
 }
 
-function RankingConsentModal({ privacidade, carregando, salvando, erro, onAceitar, onRecusar }: RankingConsentModalProps) {
+function RankingConsentModal({ convitePizza, privacidade, carregando, salvando, erro, onAceitar, onRecusar }: RankingConsentModalProps) {
   const podeAceitar = !carregando && privacidade !== null && salvando === null
+  const dialogRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const anterior = document.activeElement
+    dialogRef.current?.focus()
+    return () => { if (anterior instanceof HTMLElement && anterior.isConnected) anterior.focus() }
+  }, [])
 
   return (
     <div className="cf-ranking-consent-backdrop" role="presentation">
-      <section className="cf-ranking-consent-modal" role="dialog" aria-modal="true" aria-labelledby="ranking-consent-title">
-        <div className="cf-ranking-consent-visual" aria-hidden="true">
-          <div className="cf-ranking-consent-icon-row">
-            <span className="cf-ranking-consent-spark cf-ranking-consent-spark-one">✦</span>
-            <img className="cf-ranking-consent-emoji" src="/assets/ranking/pizza-3d.webp" alt="" aria-hidden="true" />
-            <span className="cf-ranking-consent-spark cf-ranking-consent-spark-two">✦</span>
-            <img className="cf-ranking-consent-gift" src="/assets/ranking/presente-3d.webp" alt="" aria-hidden="true" />
-            <img className="cf-ranking-consent-burger" src="/assets/ranking/hamburguer-3d.webp" alt="" aria-hidden="true" />
-            <img className="cf-ranking-consent-soda" src="/assets/ranking/refrigerante-3d.webp" alt="" aria-hidden="true" />
-          </div>
-          <span className="cf-ranking-consent-people">
-            <i className="cf-ranking-consent-person person-one">👩🏻</i>
-            <i className="cf-ranking-consent-person person-two">🧑🏽</i>
-            <i className="cf-ranking-consent-person person-three">👨🏾</i>
-            <b>+8</b>
-          </span>
-          <div className="cf-ranking-consent-tour">
-            <div className="cf-ranking-consent-tour-step tour-step-one"><span>⭐</span><small>Acumule</small></div>
-            <i aria-hidden="true">→</i>
-            <div className="cf-ranking-consent-tour-step tour-step-two"><span>📈</span><small>Suba</small></div>
-            <i aria-hidden="true">→</i>
-            <div className="cf-ranking-consent-tour-step tour-step-three"><span>🏆</span><small>Dispute</small></div>
-          </div>
-          <h2 id="ranking-consent-title">Entre no Ranking do Chefe</h2>
+      <section ref={dialogRef} tabIndex={-1} className="cf-rank-join-dialog" role="dialog" aria-modal="true" aria-labelledby="ranking-consent-title" onKeyDown={event => {
+        if (event.key === 'Escape' && salvando === null) { event.preventDefault(); onRecusar() }
+        if (event.key !== 'Tab') return
+        const acoes = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+        if (!acoes.length) { event.preventDefault(); return }
+        if (document.activeElement === event.currentTarget || (event.shiftKey && document.activeElement === acoes[0]) || (!event.shiftKey && document.activeElement === acoes.at(-1))) {
+          event.preventDefault()
+          const proximo = event.shiftKey ? acoes.at(-1) : acoes[0]
+          proximo?.focus()
+        }
+      }}>
+        {convitePizza && <Image className="cf-rank-join-art" src="/assets/ranking/pizza-3d.webp" alt="" width={100} height={100} unoptimized />}
+        <h2 id="ranking-consent-title">{convitePizza ? 'Concorra a uma pizza grátis' : 'Entre no Ranking do Chefe'}</h2>
+        <p>{convitePizza ?? 'Acompanhe sua posição e veja como subir.'}</p>
+        <div className="cf-rank-join-privacy">
+          <strong>Você entra com um apelido</strong>
+          <p>No fim, seu primeiro nome e sua foto, se tiver, ficam visíveis por 30 dias. Você pode sair quando quiser e retirar seu perfil da disputa.</p>
         </div>
-        <div className="cf-ranking-consent-info-card">
-          <p className="cf-ranking-consent-lead"><strong>Ative para disputar posições.</strong> Veja quem está acima, quanto falta para subir e as missões disponíveis. Bônus do Ranking não alteram suas Estrelas da fidelidade.</p>
-          <div className="cf-ranking-consent-privacy"><span className="cf-ranking-consent-privacy-icon" aria-hidden="true">🎭</span><span className="cf-ranking-consent-privacy-copy"><strong>Jogo secreto durante a temporada.</strong><span> Você aparece com um codinome. No encerramento, seu primeiro nome e sua foto de perfil (se cadastrada) ficam visíveis no Ranking por 30 dias para manter sua colocação pública.</span></span></div>
-          <div className="cf-ranking-consent-privacy"><span className="cf-ranking-consent-privacy-icon" aria-hidden="true">✓</span><span className="cf-ranking-consent-privacy-copy"><strong>Você continua no controle.</strong><span> Pode sair do Ranking a qualquer momento; ao sair, o perfil deixa de ser revelado e a colocação não é mantida publicamente.</span></span></div>
-        </div>
-        {carregando && <p>Carregando sua autorização…</p>}
-        {!carregando && privacidade === null && (
-          <p>Não foi possível carregar o Ranking agora. Tente novamente pela página de Fidelidade.</p>
-        )}
+        {carregando && <p role="status">Carregando sua autorização…</p>}
+        {!carregando && privacidade === null && !erro && <p role="alert">Não foi possível carregar o Ranking agora. Feche e tente novamente.</p>}
         {erro && <p className="cf-ranking-consent-error" role="alert">{erro}</p>}
-        {privacidade !== null && (
-          <button
-            type="button"
-            className="cf-ranking-consent-primary"
-            disabled={!podeAceitar}
-            onClick={onAceitar}
-          >
-            {salvando ? 'Ativando…' : <span>Aceitar regra e entrar no Ranking</span>}
-          </button>
-        )}
-        <button type="button" className="cf-ranking-consent-secondary" onClick={onRecusar} disabled={salvando !== null}>Talvez depois</button>
-        <small>Ao entrar, você aceita a regra oficial do jogo secreto e da revelação final por 30 dias.</small>
-        <style>{`.cf-ranking-consent-info-card{margin:12px 0 10px;padding:11px 12px 10px;border:1px solid #e7eefb;border-radius:14px;background:#f7faff}.cf-ranking-consent-lead{margin:0!important}.cf-ranking-consent-lead strong{color:#2d4262;font-weight:800}.cf-ranking-consent-info-card .cf-ranking-consent-privacy{margin:9px 0 0;padding:9px 0 0;border-top:1px solid #e5edf9;background:transparent}.cf-ranking-consent-people{position:absolute;left:0;bottom:0;display:flex;align-items:center;gap:2px;padding:3px 5px 3px 3px;border-radius:20px;background:rgba(255,255,255,.9);box-shadow:0 4px 12px rgba(47,67,98,.12);animation:cf-ranking-consent-people-float 2.8s ease-in-out infinite}.cf-ranking-consent-person{display:flex;width:23px;height:23px;align-items:center;justify-content:center;border:2px solid #fff;border-radius:50%;background:#f8d8d5;font-size:13px;font-style:normal;line-height:1}.cf-ranking-consent-person+.cf-ranking-consent-person{margin-left:-7px}.cf-ranking-consent-people b{display:flex;width:23px;height:23px;align-items:center;justify-content:center;border-radius:50%;background:#4f86ed;color:#fff;font-size:9px}.person-two{background:#f8e5bd}.person-three{background:#d6e7f7}.person-two{animation:cf-ranking-consent-person-bob 2s ease-in-out .2s infinite}.person-three{animation:cf-ranking-consent-person-bob 2s ease-in-out .45s infinite}@keyframes cf-ranking-consent-people-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}@keyframes cf-ranking-consent-person-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}@media (prefers-reduced-motion:reduce){.cf-ranking-consent-people,.cf-ranking-consent-person{animation:none}}`}</style>
-        <style>{`.cf-ranking-consent-modal{padding:30px 22px 24px}.cf-ranking-consent-visual{width:200px;height:122px;margin:0 auto 8px;border-radius:30px;background:radial-gradient(circle at 50% 25%,rgba(255,247,219,.9),rgba(255,255,255,0) 56%),linear-gradient(145deg,#fff6f3,#f6f9ff);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 24px rgba(62,84,119,.1)}.cf-ranking-consent-emoji{left:78px;top:18px;font-size:45px;filter:drop-shadow(0 7px 6px rgba(205,135,48,.22));animation:cf-ranking-consent-bob-premium 1.8s ease-in-out infinite}.cf-ranking-consent-gift{right:31px;bottom:47px;font-size:29px;filter:drop-shadow(0 5px 5px rgba(211,151,35,.3));animation:cf-ranking-consent-gift-premium 2.1s ease-in-out .2s infinite}.cf-ranking-consent-spark{font-size:22px;text-shadow:0 0 10px rgba(246,185,25,.4)}.cf-ranking-consent-spark-one{left:33px;top:23px}.cf-ranking-consent-spark-two{right:55px;top:12px;font-size:15px}.cf-ranking-consent-people{left:50%;bottom:10px;transform:translateX(-50%);gap:4px;padding:5px 8px 5px 5px;border:1px solid rgba(255,255,255,.95);border-radius:24px;background:rgba(255,255,255,.92);box-shadow:0 7px 18px rgba(47,67,98,.16);animation:cf-ranking-consent-people-premium 2.8s ease-in-out infinite}.cf-ranking-consent-person{width:31px;height:31px;border-width:2px;font-size:18px;box-shadow:0 2px 6px rgba(36,53,79,.12)}.cf-ranking-consent-person+.cf-ranking-consent-person{margin-left:-9px}.cf-ranking-consent-people b{width:31px;height:31px;font-size:11px;box-shadow:0 3px 8px rgba(79,134,237,.25)}.cf-ranking-consent-eyebrow{margin-bottom:9px!important}.cf-ranking-consent-modal h2{font-size:25px}.cf-ranking-consent-info-card{margin-top:16px;padding:14px 14px 12px}.cf-ranking-consent-lead{font-size:13.5px;line-height:1.55}.cf-ranking-consent-privacy{margin-top:11px!important;padding-top:10px!important}@keyframes cf-ranking-consent-bob-premium{0%,100%{transform:translateY(0) rotate(-3deg) scale(1)}50%{transform:translateY(-8px) rotate(3deg) scale(1.06)}}@keyframes cf-ranking-consent-gift-premium{0%,100%{transform:translateY(0) rotate(0) scale(1)}50%{transform:translateY(-7px) rotate(-7deg) scale(1.08)}}@keyframes cf-ranking-consent-people-premium{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-5px)}}@media (prefers-reduced-motion:reduce){.cf-ranking-consent-emoji,.cf-ranking-consent-gift,.cf-ranking-consent-people{animation:none}}`}</style>
-        <style>{`.cf-ranking-consent-visual{height:auto;min-height:142px;padding:14px 0 12px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:space-between}.cf-ranking-consent-icon-row{display:flex;align-items:center;justify-content:center;gap:20px;width:100%;height:78px}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji,.cf-ranking-consent-icon-row .cf-ranking-consent-gift,.cf-ranking-consent-icon-row .cf-ranking-consent-spark{position:static}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{font-size:48px}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{font-size:31px}.cf-ranking-consent-icon-row .cf-ranking-consent-spark-one{font-size:22px}.cf-ranking-consent-icon-row .cf-ranking-consent-spark-two{font-size:16px}.cf-ranking-consent-people{position:static;transform:none;margin:0 auto;animation-name:cf-ranking-consent-people-static-float}@keyframes cf-ranking-consent-people-static-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}`}</style>
-        <style>{`.cf-ranking-consent-info-card{text-align:center}.cf-ranking-consent-info-card .cf-ranking-consent-privacy{justify-content:center}.cf-ranking-consent-visual{width:100%}.cf-ranking-consent-people{align-self:center;margin-left:auto;margin-right:auto}`}</style>
-        <style>{`.cf-ranking-consent-icon-row{gap:15px}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{position:static;font-size:29px;line-height:1;filter:drop-shadow(0 5px 5px rgba(176,106,38,.22));animation:cf-ranking-consent-burger-premium 2.4s ease-in-out .35s infinite}@keyframes cf-ranking-consent-burger-premium{0%,100%{transform:translateY(0) rotate(0) scale(1)}50%{transform:translateY(-7px) rotate(6deg) scale(1.08)}}@media (prefers-reduced-motion:reduce){.cf-ranking-consent-burger{animation:none}}`}</style>
-        <style>{`.cf-ranking-consent-primary{position:relative;display:flex;align-items:center;justify-content:center}.cf-ranking-consent-badge{position:absolute;top:-9px;right:12px;display:inline-flex;align-items:center;padding:4px 7px;border:2px solid #fff;border-radius:999px;background:#f5b719;color:#5b4100;font-size:8px;font-weight:800;letter-spacing:.05em;line-height:1;box-shadow:0 4px 9px rgba(185,132,18,.25)}`}</style>
-        <style>{`.cf-ranking-consent-modal{padding-top:72px}.cf-ranking-consent-visual{min-height:340px;padding:44px 0 38px;margin-bottom:28px;justify-content:flex-start}.cf-ranking-consent-icon-row{height:130px}.cf-ranking-consent-people{margin-top:10px}`}</style>
-        <style>{`.cf-ranking-consent-modal h2{font-weight:800;letter-spacing:-.035em;color:#233452;text-wrap:balance}`}</style>
-        <style>{`.cf-ranking-consent-visual{min-height:190px;padding:20px 0 15px;margin-bottom:17px;border-radius:28px;background:radial-gradient(circle at 50% 42%,rgba(255,239,186,.9) 0,rgba(255,247,222,.52) 28%,rgba(247,250,255,0) 69%),linear-gradient(145deg,#fffaf7,#f7faff);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 8px 22px rgba(62,84,119,.07)}.cf-ranking-consent-icon-row{height:92px;align-items:flex-start;padding-top:4px}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{transform:translateY(8px)}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{transform:translateY(13px)}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{transform:translateY(17px)}.cf-ranking-consent-people{margin-top:0}`}</style>
-        <style>{`.cf-ranking-consent-tour{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:13px;padding:6px 10px;border:1px solid rgba(255,255,255,.9);border-radius:18px;background:rgba(255,255,255,.7);box-shadow:0 4px 12px rgba(67,86,116,.08)}.cf-ranking-consent-tour-step{display:flex;align-items:center;gap:4px;color:#53647a;font-size:9px;font-weight:700;animation:cf-ranking-consent-tour-pulse 3.6s ease-in-out infinite}.cf-ranking-consent-tour-step span{font-size:15px;line-height:1}.cf-ranking-consent-tour-step small{font-size:9px}.cf-ranking-consent-tour>i{color:#9aa9bc;font-size:13px;font-style:normal;animation:cf-ranking-consent-tour-arrow 3.6s ease-in-out infinite}.tour-step-two{animation-delay:1.2s}.tour-step-three{animation-delay:2.4s}.cf-ranking-consent-tour>i:nth-of-type(2){animation-delay:1.8s}@keyframes cf-ranking-consent-tour-pulse{0%,100%{opacity:.45;transform:translateY(0) scale(.95)}14%,30%{opacity:1;transform:translateY(-3px) scale(1.06)}45%{opacity:.45;transform:translateY(0) scale(.95)}}@keyframes cf-ranking-consent-tour-arrow{0%,100%{opacity:.35}20%,45%{opacity:1;transform:translateX(2px)}}@media (prefers-reduced-motion:reduce){.cf-ranking-consent-tour-step,.cf-ranking-consent-tour>i{animation:none}}`}</style>
-        <style>{`.cf-ranking-consent-visual{perspective:none;transform:none;transform-style:flat}.cf-ranking-consent-icon-row{perspective:none;transform:none;transform-style:flat}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{animation:cf-ranking-consent-bob-premium 1.8s ease-in-out infinite}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{animation:cf-ranking-consent-gift-premium 2.1s ease-in-out .2s infinite}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{animation:cf-ranking-consent-burger-premium 2.4s ease-in-out .35s infinite}.cf-ranking-consent-icon-row .cf-ranking-consent-spark{animation:cf-ranking-consent-twinkle 1.4s ease-in-out infinite}.cf-ranking-consent-people{transform-style:flat;animation:cf-ranking-consent-people-static-float 2.8s ease-in-out infinite}.cf-ranking-consent-tour{transform:none;transform-style:flat}`}</style>
-        <style>{`.cf-ranking-consent-icon-row img{display:block;object-fit:contain}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{width:62px;height:62px}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{width:53px;height:53px}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{width:56px;height:56px}`}</style>
-        <style>{`.cf-ranking-consent-icon-row{gap:22px}.cf-ranking-consent-icon-row img{will-change:transform;animation-timing-function:ease-in-out!important}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{width:82px;height:82px;animation-duration:4.8s!important}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{width:104px;height:104px;animation-duration:5.6s!important}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{width:76px;height:76px;animation-duration:5.1s!important}`}</style>
-        <style>{`.cf-ranking-consent-icon-row{gap:7px}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{width:140px;height:140px}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{width:132px;height:132px}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{width:128px;height:128px}.cf-ranking-consent-icon-row .cf-ranking-consent-soda{width:124px;height:124px;object-fit:contain;filter:drop-shadow(0 8px 7px rgba(112,39,22,.22));animation:cf-ranking-consent-soda-float 5.4s ease-in-out .5s infinite}@keyframes cf-ranking-consent-soda-float{0%,100%{transform:translateY(12px) rotate(-3deg)}50%{transform:translateY(-3px) rotate(4deg) scale(1.04)}}`}</style>
-        <style>{`.cf-ranking-consent-visual{width:100%!important;min-height:248px!important;height:auto!important;padding:10px 0 16px;margin-bottom:24px;overflow:visible}.cf-ranking-consent-icon-row{position:relative;display:block;width:100%!important;height:164px;overflow:visible}.cf-ranking-consent-icon-row .cf-ranking-consent-spark{position:absolute}.cf-ranking-consent-icon-row img{position:absolute!important;display:block}.cf-ranking-consent-icon-row .cf-ranking-consent-spark-one{left:7%;top:57px}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{left:4%;top:20px}.cf-ranking-consent-icon-row .cf-ranking-consent-spark-two{left:47%;right:auto;top:13px}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{left:35%;top:-90px}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{right:2%;top:2px}.cf-ranking-consent-icon-row .cf-ranking-consent-soda{right:28%;top:74px}.cf-ranking-consent-people{margin-top:0}.cf-ranking-consent-tour{margin-top:15px}`}</style>
-        <style>{`.cf-ranking-consent-visual{padding-top:12px;padding-bottom:14px;margin-bottom:26px}.cf-ranking-consent-people{margin-top:4px}.cf-ranking-consent-tour{margin-top:18px}.cf-ranking-consent-modal h2{margin-bottom:18px}.cf-ranking-consent-info-card{margin-top:0;padding:16px 16px 14px}.cf-ranking-consent-info-card .cf-ranking-consent-lead{margin-top:0!important;margin-bottom:0!important}.cf-ranking-consent-info-card .cf-ranking-consent-privacy{margin-top:14px!important;margin-bottom:0}.cf-ranking-consent-primary{margin-top:4px}.cf-ranking-consent-secondary{margin-top:10px}`}</style>
-        <style>{`.cf-ranking-consent-modal{--consent-space-1:8px;--consent-space-2:12px;--consent-space-3:16px;--consent-space-4:24px}.cf-ranking-consent-icon-row{margin-bottom:var(--consent-space-1)}.cf-ranking-consent-people{margin-top:var(--consent-space-1)}.cf-ranking-consent-tour{margin-top:var(--consent-space-3)}.cf-ranking-consent-visual{margin-bottom:var(--consent-space-4)!important}.cf-ranking-consent-modal h2{margin:0 0 var(--consent-space-3)!important}.cf-ranking-consent-info-card{margin:0 0 var(--consent-space-3)!important;padding:var(--consent-space-3) var(--consent-space-3) var(--consent-space-2)!important}.cf-ranking-consent-info-card .cf-ranking-consent-lead{margin:0!important}.cf-ranking-consent-info-card .cf-ranking-consent-privacy{margin:var(--consent-space-2) 0 0!important}.cf-ranking-consent-primary{margin-top:0!important}.cf-ranking-consent-secondary{margin-top:var(--consent-space-2)!important}.cf-ranking-consent-modal>small{margin-top:var(--consent-space-2)!important}`}</style>
-        <style>{`.cf-ranking-consent-backdrop{padding:10px!important}.cf-ranking-consent-modal{width:min(calc(100vw - 20px),420px)!important}`}</style>
-        <style>{`@media(max-width:420px){.cf-ranking-consent-privacy{white-space:normal!important;align-items:flex-start!important;text-align:left!important}.cf-ranking-consent-privacy-copy{white-space:normal!important;flex-direction:column;align-items:flex-start;line-height:1.25!important}.cf-ranking-consent-privacy-copy>span{margin-top:2px}}`}</style>
-        <style>{`.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{filter:drop-shadow(0 17px 12px rgba(92,55,20,.3))}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{filter:drop-shadow(0 19px 14px rgba(173,112,19,.34))}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{filter:drop-shadow(0 18px 13px rgba(72,39,18,.31))}.cf-ranking-consent-icon-row .cf-ranking-consent-soda{filter:drop-shadow(0 18px 14px rgba(74,28,20,.33))}`}</style>
-        <style>{`.cf-ranking-consent-modal{background:linear-gradient(145deg,rgba(255,253,248,.98) 0%,rgba(249,251,255,.98) 54%,rgba(238,246,255,.98) 100%)!important;border:1px solid rgba(255,255,255,.92)!important;box-shadow:0 28px 80px rgba(24,43,76,.32),0 8px 24px rgba(79,134,237,.1),inset 0 1px 0 rgba(255,255,255,.95)!important;backdrop-filter:blur(14px)}.cf-ranking-consent-visual{background:radial-gradient(circle at 50% 44%,rgba(255,226,126,.2),rgba(255,255,255,0) 58%),linear-gradient(145deg,rgba(255,250,244,.78),rgba(242,248,255,.72))!important;border:1px solid rgba(255,255,255,.86);box-shadow:inset 0 1px 0 rgba(255,255,255,.98),0 12px 28px rgba(62,84,119,.11)!important}.cf-ranking-consent-info-card{background:rgba(246,250,255,.78)!important;border:1px solid rgba(199,216,244,.7)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.85)}`}</style>
-        <style>{`.cf-ranking-consent-info-card{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}.cf-ranking-consent-modal h2{font-size:27px!important;font-weight:800!important;letter-spacing:-.035em;color:#172945;line-height:1.08!important}.cf-ranking-consent-lead{max-width:310px;margin-left:auto!important;margin-right:auto!important;color:#536781!important;font-size:14px!important;line-height:1.55!important}.cf-ranking-consent-lead strong{color:#20395e;font-weight:800}.cf-ranking-consent-privacy{background:rgba(255,255,255,.55)!important;border-color:rgba(191,208,235,.7)!important;color:#61738b!important}`}</style>
-        <style>{`.cf-ranking-consent-info-card{width:100%;text-align:center!important}.cf-ranking-consent-lead{display:block;width:100%;max-width:none!important;text-align:center!important}`}</style>
-        <style>{`.cf-ranking-consent-privacy{display:flex!important;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:7px 12px!important;text-align:left;white-space:nowrap}.cf-ranking-consent-privacy-icon{font-size:16px;line-height:1}.cf-ranking-consent-privacy-copy{display:inline-flex;align-items:center;gap:0;line-height:1;white-space:nowrap}.cf-ranking-consent-privacy-copy strong{color:#415a7c;font-size:11px;font-weight:800}.cf-ranking-consent-privacy-copy>span{color:#718199;font-size:10px}`}</style>
-        <style>{`.cf-ranking-consent-privacy-copy strong{font-size:11.5px}.cf-ranking-consent-privacy-copy>span{font-size:10.5px}.cf-ranking-consent-badge{top:-7px!important;right:10px!important;padding:3px 6px!important;font-size:7px!important;box-shadow:0 3px 7px rgba(185,132,18,.2)!important}.cf-ranking-consent-icon-row .cf-ranking-consent-emoji{animation-duration:5.8s!important}.cf-ranking-consent-icon-row .cf-ranking-consent-gift{animation-duration:6.6s!important}.cf-ranking-consent-icon-row .cf-ranking-consent-burger{animation-duration:6.2s!important}.cf-ranking-consent-icon-row .cf-ranking-consent-soda{animation-duration:6.5s!important}`}</style>
-        <style>{`.cf-ranking-consent-privacy{min-height:0!important;margin-top:12px!important;padding:6px 0!important;border:0!important;background:transparent!important;box-shadow:none!important}.cf-ranking-consent-privacy-icon{font-size:14px}.cf-ranking-consent-privacy-copy strong{font-size:11.5px}.cf-ranking-consent-privacy-copy>span{font-size:10.5px}`}</style>
-        <style>{`.cf-ranking-consent-visual{margin-bottom:24px!important}.cf-ranking-consent-info-card{margin-bottom:20px!important}.cf-ranking-consent-privacy{margin-top:16px!important;margin-bottom:0!important;padding-top:12px!important;border-top:1px solid rgba(176,196,226,.58)!important;border-radius:0!important}.cf-ranking-consent-primary{margin-top:0!important}`}</style>
-        <style>{`.cf-ranking-consent-info-card{margin-bottom:24px!important}.cf-ranking-consent-privacy{position:relative;width:100%!important;margin-left:0!important;margin-right:0!important;justify-content:center!important;align-items:center!important;gap:8px!important;flex-wrap:nowrap;border-top:0!important;padding-top:16px!important;white-space:nowrap;text-align:center}.cf-ranking-consent-privacy::before{content:"";position:absolute;top:0;left:11%;right:11%;height:1px;background:rgba(176,196,226,.58)}.cf-ranking-consent-privacy-icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 23px;width:23px;height:23px;border:1px solid rgba(79,134,237,.24);border-radius:50%;background:#e9f1ff;color:#3972d7;font-size:13px;font-weight:900;line-height:1;box-shadow:0 2px 5px rgba(67,107,169,.12)}.cf-ranking-consent-privacy-copy{display:inline-flex;align-items:center;white-space:nowrap;line-height:1.2}.cf-ranking-consent-privacy-copy strong{font-size:11.5px;color:#304d77}.cf-ranking-consent-privacy-copy>span{font-size:10.5px;color:#718199}`}</style>
-              <style>{`
-          @media(max-width:560px){
-            .cf-ranking-consent-backdrop{align-items:center!important;padding:8px!important;overflow:auto!important}
-            .cf-ranking-consent-modal{
-              width:min(calc(100vw - 16px),390px)!important;
-              max-height:calc(100dvh - 16px)!important;
-              overflow-y:auto!important;
-              overflow-x:hidden!important;
-              box-sizing:border-box!important;
-              padding:18px 16px 16px!important;
-              border-radius:22px!important;
-              overscroll-behavior:contain;
-            }
-            .cf-ranking-consent-visual{
-              min-height:178px!important;
-              height:auto!important;
-              margin:0 0 12px!important;
-              padding:6px 0 10px!important;
-              overflow:hidden!important;
-              border-radius:24px!important;
-            }
-            .cf-ranking-consent-icon-row{height:112px!important;overflow:hidden!important}
-            .cf-ranking-consent-icon-row .cf-ranking-consent-emoji{width:92px!important;height:92px!important;left:2%!important;top:17px!important}
-            .cf-ranking-consent-icon-row .cf-ranking-consent-gift{width:88px!important;height:88px!important;left:37%!important;top:-34px!important}
-            .cf-ranking-consent-icon-row .cf-ranking-consent-burger{width:86px!important;height:86px!important;right:1%!important;top:13px!important}
-            .cf-ranking-consent-icon-row .cf-ranking-consent-soda{width:75px!important;height:75px!important;right:31%!important;top:61px!important}
-            .cf-ranking-consent-people{bottom:6px!important}
-            .cf-ranking-consent-tour{margin-top:8px!important;padding:5px 8px!important}
-            .cf-ranking-consent-modal h2{font-size:23px!important;line-height:1.12!important;margin-bottom:12px!important}
-            .cf-ranking-consent-info-card{width:100%!important;margin-bottom:14px!important}
-            .cf-ranking-consent-lead{font-size:12.5px!important;line-height:1.45!important;text-align:left!important}
-            .cf-ranking-consent-privacy{
-              width:100%!important;
-              display:flex!important;
-              align-items:flex-start!important;
-              justify-content:flex-start!important;
-              white-space:normal!important;
-              text-align:left!important;
-              gap:8px!important;
-              margin-top:10px!important;
-              padding:10px 0 0!important;
-            }
-            .cf-ranking-consent-privacy::before{left:0!important;right:0!important}
-            .cf-ranking-consent-privacy-copy{
-              min-width:0!important;
-              display:block!important;
-              white-space:normal!important;
-              line-height:1.35!important;
-              overflow-wrap:anywhere!important;
-            }
-            .cf-ranking-consent-privacy-copy strong{display:block!important;font-size:11px!important;line-height:1.3!important}
-            .cf-ranking-consent-privacy-copy>span{display:block!important;margin-top:2px!important;font-size:10px!important;line-height:1.35!important}
-            .cf-ranking-consent-primary,.cf-ranking-consent-secondary{min-height:44px!important}
-            .cf-ranking-consent-modal>small{font-size:9.5px!important;line-height:1.35!important;overflow-wrap:anywhere}
-          }
-        `}</style>
-</section>
+        <button type="button" className="cf-rank-invite-action" disabled={!podeAceitar} onClick={onAceitar}>{salvando ? 'Entrando…' : 'Entrar no Ranking'}</button>
+        <button type="button" className="cf-rank-join-later" onClick={onRecusar} disabled={salvando !== null}>Agora não</button>
+        <small>Ao entrar, você aceita a regra de exibição por 30 dias.</small>
+      </section>
     </div>
   )
 }
@@ -881,6 +790,7 @@ export default function ClientePage() {
   const [fidelidade, setFidelidade] = useState<Fidelidade | null>(null)
   const [jornada, setJornada] = useState<Jornada | null>(null)
   const [painel, setPainel] = useState<PainelFidelidade | null>(null)
+  const convitePizza = convitePizzaDoRanking(painel?.temporada, Boolean(painel?.ranking3))
   const [resultadoRankingAnterior, setResultadoRankingAnterior] = useState<ResultadoRankingRevelado | null>(null)
   const [privacidadeRanking, setPrivacidadeRanking] = useState<PreferenciasPrivacidadeRanking | null>(null)
   const [privacidadeCarregando, setPrivacidadeCarregando] = useState(false)
@@ -2085,6 +1995,7 @@ export default function ClientePage() {
                   faltam={fidelidade.pontosFaltantes}
                   progresso={fidelidade.progressoPercentual}
                   diasRestantes={painel?.temporada?.diasRestantes ?? null}
+                  convitePizza={convitePizza}
                   ranking={painel?.ranking ?? null}
                   statusSocial={painel?.ranking?.participaCampanha ? (painel?.gamificacao?.statusSocial ?? null) : null}
                   aviso={previewAviso}
@@ -2106,6 +2017,7 @@ export default function ClientePage() {
             {rankingConsentModal && (
               <RankingConsentModal
                 privacidade={privacidadeRanking}
+                convitePizza={convitePizza}
                 carregando={privacidadeCarregando}
                 salvando={privacidadeSalvando}
                 erro={privacidadeErro}
