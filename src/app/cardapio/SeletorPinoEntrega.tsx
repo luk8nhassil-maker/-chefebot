@@ -41,6 +41,7 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   onVoltar: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
+  const [proporcao, setProporcao] = useState(LARGURA / ALTURA);
   const [centro, setCentro] = useState(() => paraCentro(inicial));
   const [escolheu, setEscolheu] = useState(Boolean(inicial));
   const [arrastando, setArrastando] = useState(false);
@@ -69,6 +70,17 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
     el.addEventListener("wheel", rodinha, { passive: false });
     return () => el.removeEventListener("wheel", rodinha);
   }, [ocupado, gpsBuscando]);
+
+  useEffect(() => {
+    const el = mapa.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) setProporcao(width / height);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const modal = dialogo.current;
@@ -175,13 +187,22 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   // Labels have a constant visual size, with local street details at closer zoom.
   const visiveis: { nome: string; x: number; y: number; nivel: number; raio: number }[] = [];
   if (mostrarSatelite) {
-    for (const [nome, x, y, nivel] of rotulos as [string, number, number, number][]) {
-      if ((nivel === 2 && zoom < 1.6) || (nivel === 3 && zoom < 5) ||
-          Math.abs(x - centro.x) > largura / 2 || Math.abs(y - centro.y) > altura / 2) continue;
-      const raio = (nome.length * 3.2 + 7) / zoom;
+    const meiaLargura = Math.min(largura, altura * proporcao) / 2;
+    const meiaAltura = Math.min(altura, largura / proporcao) / 2;
+    const relevantes = (rotulos as [string, number, number, number][]).filter(([nome, x, y, nivel]) => {
+      if ((nivel === 2 && zoom < 1.6) || (nivel === 3 && zoom < 5)) return false;
+      const dx = Math.abs(x - centro.x);
+      const dy = Math.abs(y - centro.y);
+      const raio = (nome.length * 3.8 + 7) / zoom;
+      return dx + raio <= meiaLargura && dy + 10 / zoom <= meiaAltura &&
+        !(dx < raio + 14 / zoom && dy < 25 / zoom);
+    }).sort((a,b) => a[3]-b[3] ||
+      Math.hypot(a[1]-centro.x,a[2]-centro.y)-Math.hypot(b[1]-centro.x,b[2]-centro.y));
+    for (const [nome, x, y, nivel] of relevantes) {
+      const raio = (nome.length * 3.8 + 7) / zoom;
       if (visiveis.some(v =>
-        (nome === v.nome && Math.hypot(v.x - x, v.y - y) < 155 / zoom) ||
-        (Math.abs(v.y - y) < 15 / zoom && Math.abs(v.x - x) < v.raio + raio))) continue;
+        (nivel !== 3 && nome === v.nome) ||
+        (Math.abs(v.y - y) < 17 / zoom && Math.abs(v.x - x) < v.raio + raio))) continue;
       visiveis.push({ nome, x, y, nivel, raio });
     }
   }

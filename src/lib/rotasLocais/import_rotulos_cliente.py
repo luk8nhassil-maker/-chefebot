@@ -18,7 +18,7 @@ for e in ET.parse(base_svg).getroot():
         result.append([e.text, float(e.get("x")), float(e.get("y")), 0])
 for w in root.findall("way"):
     t = tags(w)
-    name = t.get("name") or (t.get("ref") if t.get("highway") in {"trunk", "primary"} else "")
+    name = t.get("name") or (t.get("ref", "").replace(";", " / ") if t.get("highway") in {"trunk", "primary"} else "")
     if not t.get("highway") or not name:
         continue
     refs = [nodes.get(n.attrib["ref"]) for n in w.findall("nd")]
