@@ -1385,6 +1385,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [bairroGpsConfirmado, setBairroGpsConfirmado] = useState(false);
   const [mapaConfirmado, setMapaConfirmado] = useState<string | null>(null);
   const [marcandoPinoEntrega, setMarcandoPinoEntrega] = useState(false);
+  const [centroPinoManual, setCentroPinoManual] = useState<{ lat: number; lng: number } | null>(null);
   const pontoGpsEntrega = useRef<PinoCheckout | null>(null);
   const pinoConfirmadoCheckout = useRef<PinoConfirmadoCheckout | null>(null);
   const [comprovanteMapa, setComprovanteMapa] = useState<string | null>(null);
@@ -3426,7 +3427,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     {marcandoPinoEntrega ? <>
                       <h2>Marcar no mapa</h2>
                       {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
-                      <SeletorPinoEntrega inicial={pontoGpsEntrega.current} ocupado={gpsEmBusca} onUsar={usarPontoDoMapa}
+                      <SeletorPinoEntrega inicial={centroPinoManual} ocupado={gpsEmBusca} onUsar={usarPontoDoMapa}
                         onVoltar={() => { setMarcandoPinoEntrega(false); setGpsNota(""); }} />
                     </> : <>
                     {mapaConfirmado && (
@@ -3442,6 +3443,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     <h2>Endereço de entrega</h2>
                     {gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" onClick={() => {
                       setGpsNota("");
+                      const ponto = pontoGpsEntrega.current;
+                      setCentroPinoManual(ponto ? { lat: ponto.lat, lng: ponto.lng } : null);
                       setMarcandoPinoEntrega(true);
                     }}><MapPin size={17} aria-hidden="true" />{mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
