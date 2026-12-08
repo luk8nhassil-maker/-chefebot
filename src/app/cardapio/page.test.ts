@@ -1318,38 +1318,8 @@ describe("/cardapio (PublicCardapio) — acessibilidade por teclado dos cartões
 });
 
 describe("AdminCardapio (painel de esgotados) — cobre TODAS as categorias do cardápio oficial 2026, nunca só os campos legados", () => {
-  test("com o catálogo oficial presente, a lista 'todos' inclui as 3 categorias reais de sabor de pizza (Tradicionais/Especiais/Doces), bordas e adicionais", () => {
-    const bloco = fonte.slice(fonte.indexOf("const todos: Produto[] = (menu.pizzaCatalog"), fonte.indexOf("const CATS = ["));
-    expect(bloco).toContain('categoria: f.category === "tradicional" ? "Tradicionais" : f.category === "especial" ? "Especiais" : "Doces"');
-    expect(bloco).toContain('categoria: "Bordas"');
-    expect(bloco).toContain('categoria: "Adicionais"');
-  });
-
-  test("inclui Calzone/Pastel de Forno/Pastel de Feira por sabor/recheio individual (nunca só o produto agregado)", () => {
-    const bloco = fonte.slice(fonte.indexOf("const todos: Produto[] = (menu.pizzaCatalog"), fonte.indexOf("const CATS = ["));
-    expect(bloco).toContain('categoria: "Calzone"');
-    expect(bloco).toContain('categoria: "Pastel de Forno"');
-    // Pastel de Feira é um item de menu.catalog.lanches com .flavors — a
-    // categoria vem do próprio nome do produto (l.name), sem precisar
-    // hard-codar "Pastel de Feira" separadamente.
-    expect(bloco).toContain("l.flavors && l.flavors.length > 0");
-    expect(bloco).toContain("l.flavors.map(f => ({ id: f.id, nome: f.name, categoria: l.name }))");
-  });
-
-  test("inclui Hambúrguer, Macarronada (+ o grupo Bacon/Ovos extraído 1x só, nunca duplicado por produto), Sucos, Vitaminas, Bebidas", () => {
-    const bloco = fonte.slice(fonte.indexOf("const todos: Produto[] = (menu.pizzaCatalog"), fonte.indexOf("const CATS = ["));
-    expect(bloco).toContain('categoria: "Hambúrguer"');
-    expect(bloco).toContain('categoria: "Macarronada"');
-    expect(bloco).toContain("menu.catalog?.macarronadas?.[0]?.addOnGroup?.options");
-    expect(bloco).toContain('categoria: "Sucos"');
-    expect(bloco).toContain('categoria: "Vitaminas"');
-    expect(bloco).toContain('categoria: "Bebidas"');
-  });
-
-  test("sem o catálogo oficial (resposta antiga em cache), cai pra lista legada de sempre — comportamento inalterado", () => {
-    const bloco = fonte.slice(fonte.indexOf("const todos: Produto[] = (menu.pizzaCatalog"), fonte.indexOf("const CATS = ["));
-    expect(bloco).toContain('categoria: "Salgados"');
-    expect(bloco).toContain("(menu.saltyFlavors || []).map(f => ({ nome: f, categoria: \"Salgados\" }))");
+  test("o painel usa a mesma fonte pública, sem uma lista estática paralela", () => {
+    expect(fonte).toContain("const todos = listarEstoqueDoCardapio(menu)")
   });
 
   test("CATS/CAT_ICON cobrem todas as categorias novas (só aparecem no filtro quando têm produtos, via .filter)", () => {

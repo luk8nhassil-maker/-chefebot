@@ -1,6 +1,6 @@
+import { listarBebidasComerciais } from "./bebidasComerciais";
 import type { Menu } from "@/lib/menu";
 import {
-  BEBIDAS,
   CALZONE_FLAVORS,
   HAMBURGUERES,
   LANCHES_FIXOS,
@@ -113,7 +113,7 @@ export function buildBotMenu2026(operationalMenu: Menu): BotMenu {
     calzoneFlavors,
     miniPizzaFlavors: PIZZA_FLAVORS.filter((flavor) => flavor.pricesBySizeCode.MINI !== undefined).map((flavor) => flavor.name),
     lanches,
-    bebidas: BEBIDAS.map((produto) => ({ name: produto.name, price: reais(produto.priceCents) })),
+    bebidas: listarBebidasComerciais(operationalMenu.bebidasComerciais).filter(produto => !produto.arquivada).map((produto) => ({ name: produto.name, price: reais(produto.priceCents) })),
     sucos: [
       ...SUCOS.map((produto) => ({ name: produto.name, price: reais(produto.priceCents), acceptsMilk: true })),
       ...VITAMINAS.map((produto) => ({ name: produto.name, price: reais(produto.priceCents), acceptsMilk: false })),

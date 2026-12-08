@@ -1,0 +1,43 @@
+/* Cardápio interno. Prefixo exclusivo: não altera o link de pedidos. */
+.cb-header,.cb-main { width:min(100%,1200px); margin-inline:auto; padding-inline:clamp(16px,3vw,32px); }
+.cb-header { padding-block:20px 14px; }
+.cbTitleRow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:12px; }
+.cbTitleRow h1 { flex:1; margin:0; font-size:clamp(22px,3vw,28px); letter-spacing:-.035em; }
+.cbStockSearch { display:flex; align-items:center; gap:8px; min-height:46px; margin:12px 0; padding-inline:12px; border-radius:14px; background:var(--background); color:var(--text-secondary); box-shadow:0 3px 12px #0002,0 -1px 4px #0001; }
+.cbStockSearch input { min-width:0; flex:1; min-height:46px; border:0; outline:0; background:transparent; color:var(--text-primary); font:inherit; }
+.cbStockSearch input::placeholder { color:var(--text-secondary); }
+.cbStockSearch input::-webkit-search-cancel-button { display:none; }
+.cbStockSearch button { min-width:44px; min-height:44px; background:transparent; color:inherit; font-size:22px; }
+.cbStatusFilters,.cbCategories { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.cbStatusFilters { margin-bottom:10px; }
+@media(max-width:640px) {
+  .cbCategories { flex-wrap:nowrap; overflow-x:auto; padding:2px 2px 6px; scrollbar-width:thin; }
+  .cbCategories button { flex:none; white-space:nowrap; }
+}
+.cbStatusFilters button,.cbCategories button { min-height:44px; border-radius:10px; padding:4px 9px; color:var(--text-secondary); background:var(--surface); font-size:12px; font-weight:750; }
+.cbStatusFilters button { display:inline-flex; align-items:center; gap:4px; justify-content:center; flex:1; min-width:0; }
+.cbStatusFilters [aria-pressed=true],.cbCategories [aria-pressed=true] { color:var(--text-primary); background:var(--primary-soft); box-shadow:inset 0 -2px var(--primary); }
+.cbStatusFilters [data-filter=disponivel] span { color:var(--success-text); }
+.cbStatusFilters [data-filter=esgotado] span { color:var(--danger-text); }
+.cb-main { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr)); gap:12px; padding-block:6px 34px; }
+.cbGridFull { grid-column:1/-1; min-width:0; }
+.cbItem { min-width:0; display:flex; flex-direction:column; justify-content:space-between; gap:12px; padding:14px; border-radius:14px; background:var(--surface); box-shadow:0 3px 12px #0002; }
+.cbItem[data-selected] { outline:2px solid var(--primary); }
+.cbItemInfo { display:flex; min-width:0; align-items:flex-start; gap:12px; }
+.cbItemInfo input { flex:none; width:24px; height:24px; accent-color:var(--primary); }
+.cbItemArt { width:56px; height:56px; flex:none; display:grid; place-items:center; color:var(--text-secondary); border-radius:12px; background:var(--background); }
+.cbItemArt img { display:block; object-fit:contain; }
+.cbItemText { min-width:0; overflow-wrap:anywhere; }
+.cbItemText h2,.cbItemText p { margin:0; }
+.cbItemText h2 { font-size:15px; line-height:1.25; }
+.cbItemCategory,.cbItemPrice { font-size:12px; color:var(--text-secondary); }
+.cbItemStatus { display:inline-block; margin-top:6px; padding:3px 7px; border-radius:8px; background:var(--success-surface); color:var(--success-text); font-size:11px; font-weight:750; }
+.cbItemStatus[data-sold=true] { background:var(--danger-surface); color:var(--danger-text); }
+.cbItemActions { display:flex; gap:8px; }
+.cbStockAction,.cbStockEdit { min-height:44px; display:grid; place-items:center; border-radius:10px; font-size:12px; font-weight:800; }
+.cbStockAction { flex:1; color:var(--danger-text); background:var(--danger-surface); }
+.cbStockAction[data-sold=true] { color:var(--success-text); background:var(--success-surface); }
+.cbStockAction:disabled { opacity:.6; cursor:wait; }
+.cbStockEdit { flex:none; width:44px; border:1px solid var(--border); color:var(--text-primary); }
+.cbStockSearch:focus-within,.cb-header button:focus-visible,.cbStockAction:focus-visible,.cbStockEdit:focus-visible { outline:2px solid var(--brand-text); outline-offset:2px; }
+@media(max-width:380px) { .cbStatusFilters button { flex:1 1 auto; } }

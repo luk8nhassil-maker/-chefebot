@@ -24,6 +24,7 @@
 import { redis } from "./redis";
 import { norm } from "./pedidoAppItens";
 import { buildCatalog } from "./catalog/adapter";
+import { nomesBebidasComerciaisArquivadas } from "./catalog/bebidasComerciais";
 import { buildPizzaCatalog } from "./catalog/pizzas";
 import { buildSimpleCatalog, todosOsProdutos } from "./catalog/simpleProducts";
 import type { Menu } from "./menu";
@@ -87,6 +88,9 @@ export function resolverIdsPorNome(menu: Menu, nome: string): string[] {
     for (const flavor of produto.flavors ?? []) {
       if (norm(flavor.name) === alvo) ids.push(flavor.id);
     }
+    for (const extra of produto.addOnGroup?.options ?? []) {
+      if (norm(extra.label) === alvo) ids.push(extra.id);
+    }
   }
   for (const border of pizzaCatalog.borders) {
     if (norm(border.label) === alvo) ids.push(border.id);
@@ -124,6 +128,7 @@ function nomeAtualParaId(menu: Menu): Map<string, string> {
   for (const produto of todosOsProdutos(simpleCatalog)) {
     mapa.set(produto.id, produto.name);
     for (const flavor of produto.flavors ?? []) mapa.set(flavor.id, flavor.name);
+    for (const extra of produto.addOnGroup?.options ?? []) mapa.set(extra.id, extra.label);
   }
   for (const border of pizzaCatalog.borders) mapa.set(border.id, border.label);
   for (const addOn of pizzaCatalog.addOns) mapa.set(addOn.id, addOn.label);
@@ -142,11 +147,12 @@ function nomeAtualParaId(menu: Menu): Map<string, string> {
 export async function obterEsgotadosEfetivos(menu?: Menu): Promise<string[]> {
   const [legado, estoque] = await Promise.all([obterEsgotadosLegado(), obterEstoqueItens()]);
   const itensEsgotados = Object.entries(estoque).filter(([, item]) => item.esgotado);
-  if (itensEsgotados.length === 0) return legado;
+  const arquivadas = nomesBebidasComerciaisArquivadas(menu?.bebidasComerciais);
+  if (itensEsgotados.length === 0 && arquivadas.length === 0) return legado;
 
-  const idParaNomeAtual = menu ? nomeAtualParaId(menu) : null;
+  const idParaNomeAtual = menu && itensEsgotados.length > 0 ? nomeAtualParaId(menu) : null;
   const nomesDoEstoque = itensEsgotados.map(([id, item]) => idParaNomeAtual?.get(id) ?? item.nome);
-  return Array.from(new Set([...legado, ...nomesDoEstoque]));
+  return Array.from(new Set([...legado, ...nomesDoEstoque, ...arquivadas]));
 }
 
 export async function obterEsgotadosMetadataEfetiva(): Promise<EsgMetadata> {
@@ -182,10 +188,23 @@ export async function definirDisponibilidade(params: {
   // uma categoria. Não toca na lista legada por nome, pois nomes como
   // "Calabresa" coexistem em Pizza, Calzone e Pastel de Forno.
   if (id) {
-    const nomeOficial = nomeAtualParaId(menu).get(id);
+    const nomes = nomeAtualParaId(menu);
+    const nomeOficial = nomes.get(id);
     if (!nomeOficial) throw new Error("ID de catálogo inválido");
     const estoque = await obterEstoqueItens();
     const agora = hoje();
+    // Um bloqueio antigo por nome também impede a venda. Ao repor este
+    // ID, converta esse bloqueio apenas para os outros itens homônimos.
+    // Grave as proteções dos outros itens antes de retirar o nome legado.
+    const bloqueiosLegados = esgotado ? [] : lista.filter(n => norm(n) === norm(nomeOficial));
+    if (bloqueiosLegados.length) {
+      const anterior = bloqueiosLegados.map(n => metadata[n]).find(Boolean);
+      for (const [outroId, outroNome] of nomes) {
+        if (outroId !== id && norm(outroNome) === norm(nomeOficial) && !estoque[outroId]?.esgotado) {
+          estoque[outroId] = { id: outroId, nome: outroNome, esgotado: true, desde: anterior?.desde ?? agora, ultimaRevisao: anterior?.ultimaRevisao };
+        }
+      }
+    }
     if (esgotado) {
       const existente = estoque[id];
       estoque[id] = { id, nome: nomeOficial, esgotado: true, desde: existente?.desde ?? agora, ultimaRevisao: agora };
@@ -193,9 +212,15 @@ export async function definirDisponibilidade(params: {
       delete estoque[id];
     }
     await redis.set(CHAVE_ESTOQUE_ITENS, estoque);
+    const nomesLegadosRestantes = lista.filter(n => !bloqueiosLegados.includes(n));
+    if (bloqueiosLegados.length) {
+      for (const n of bloqueiosLegados) delete metadata[n];
+      await redis.set(CHAVE_ESGOTADOS_METADATA, metadata);
+      await redis.set(CHAVE_ESGOTADOS, nomesLegadosRestantes);
+    }
     return {
-      esgotados: lista,
-      esgotadosMetadata: metadata,
+      esgotados: nomesLegadosRestantes,
+      esgotadosMetadata: await obterEsgotadosMetadataEfetiva(),
       esgotadosIds: Object.values(estoque).filter((item) => item.esgotado).map((item) => item.id),
     };
   }
@@ -235,9 +260,9 @@ export async function definirDisponibilidade(params: {
 }
 
 /** Marca "revisado hoje" nas duas fontes — não muda disponibilidade, só a data de revisão. */
-export async function marcarRevisaoHoje(nome: string): Promise<EsgMetadata> {
+export async function marcarRevisaoHoje(nome: string, id?: string): Promise<EsgMetadata> {
   const metadata = await obterEsgotadosMetadataLegado();
-  if (metadata[nome]) {
+  if (!id && metadata[nome]) {
     metadata[nome] = { ...metadata[nome], ultimaRevisao: hoje() };
     await redis.set(CHAVE_ESGOTADOS_METADATA, metadata);
   }
@@ -245,14 +270,14 @@ export async function marcarRevisaoHoje(nome: string): Promise<EsgMetadata> {
   const estoque = await obterEstoqueItens();
   let mudou = false;
   for (const item of Object.values(estoque)) {
-    if (item.nome === nome && item.esgotado) {
+    if ((id ? item.id === id : item.nome === nome) && item.esgotado) {
       item.ultimaRevisao = hoje();
       mudou = true;
     }
   }
   if (mudou) await redis.set(CHAVE_ESTOQUE_ITENS, estoque);
 
-  return metadata;
+  return obterEsgotadosMetadataEfetiva();
 }
 
 // ---------------------------------------------------------------------------

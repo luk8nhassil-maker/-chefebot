@@ -1,0 +1,22 @@
+.cb-bebidas-comercial{box-sizing:border-box;max-width:1080px;margin-inline:auto;padding:16px;min-height:100svh;background:var(--background);color:var(--foreground)}
+.cb-bebidas-comercial>header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0}
+.cb-bebidas-comercial h1{margin:20px 0 4px;font:900 24px/1.12 Archivo,system-ui,sans-serif}
+.cb-bebidas-comercial p{margin:0 0 10px;color:var(--foreground-secondary)}
+.cb-bebidas-comercial-lista{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;padding:0;margin:14px 0;list-style:none}
+.cb-bebidas-comercial-acoes{display:flex;align-items:center;gap:4px}
+.cb-bebidas-comercial .cb-estoque-link{gap:6px}
+.cb-bebidas-comercial input{box-sizing:border-box;min-height:44px;width:100%;background:var(--surface);color:var(--foreground);border:1px solid var(--border);border-radius:10px;padding:8px;font:inherit;font-size:16px}
+.cb-bebidas-comercial .cb-estoque-link,.cb-bebidas-comercial .cb-estoque-acao,.cb-bebidas-comercial .cb-estoque-editar,.cb-bebidas-comercial .cb-estoque-fechar{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;border:0;border-radius:11px;text-decoration:none;background:var(--surface-secondary);color:var(--foreground);font-weight:750;cursor:pointer}
+.cb-bebidas-comercial [data-tom=primario]{background:var(--primary);color:var(--primary-foreground)}
+.cb-bebidas-comercial [data-tom=erro]{color:var(--danger)}
+.cb-bebidas-comercial .cb-estoque-card{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;border-radius:14px;background:var(--surface);box-shadow:0 4px 18px #0001;padding:12px}
+.cb-bebidas-comercial .cb-estoque-name{font-size:1rem;margin:0;overflow-wrap:anywhere}
+.cb-bebidas-comercial .cb-estoque-meta{font-size:.85rem;margin:3px 0 0}
+.cb-bebidas-comercial .cb-estoque-selo{color:var(--foreground-secondary);font-size:.8rem}
+.cb-bebidas-comercial .cb-estoque-modal-fundo{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:#0006;padding:16px}
+.cb-bebidas-comercial .cb-estoque-modal{width:min(460px,100%);max-height:85dvh;overflow:auto;padding:17px;border-radius:16px;background:var(--background)}
+.cb-bebidas-comercial .cb-estoque-modal-topo,.cb-bebidas-comercial form footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cb-bebidas-comercial .cb-estoque-modal-topo h2{margin:0;font-size:1.15rem}
+.cb-bebidas-comercial form{display:grid;gap:8px;margin-top:10px}
+.cb-bebidas-comercial form footer{justify-content:flex-end}
+.cb-bebidas-comercial .cb-estoque-erro{color:var(--danger)}

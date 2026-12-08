@@ -2,6 +2,8 @@ import "server-only";
 
 import { MENU, type Menu } from "./menu";
 import { redis } from "./redis";
+import { bebidasComerciaisAtivas, lerBebidasComerciais } from "./catalog/bebidasComerciais.server";
+import { projetarBebidasLegadas } from "./catalog/bebidasComerciais";
 
 export class CardapioIndisponivelError extends Error {
   readonly originalError: unknown;
@@ -13,12 +15,12 @@ export class CardapioIndisponivelError extends Error {
   }
 }
 
-function secaoPersistida<K extends keyof Menu>(
-  cardapio: Partial<Menu>,
+function secaoPersistida<K extends keyof typeof MENU>(
+  cardapio: Partial<typeof MENU>,
   chave: K,
-): Menu[K] {
+): (typeof MENU)[K] {
   const valor = cardapio[chave];
-  return Array.isArray(valor) && valor.length > 0 ? (valor as Menu[K]) : MENU[chave];
+  return Array.isArray(valor) && valor.length > 0 ? (valor as (typeof MENU)[K]) : MENU[chave];
 }
 
 /**
@@ -28,15 +30,22 @@ function secaoPersistida<K extends keyof Menu>(
  * o catálogo-base do próprio ChefeBot. Uma falha de Redis é diferente: ela
  * precisa chegar ao chamador para impedir venda com preço possivelmente antigo.
  */
-export async function getMENUDinamico(): Promise<Menu> {
-  let cardapio: Partial<Menu> | null;
-
+export async function getMENUDinamico(opts?: { somenteLegado?: boolean }): Promise<Menu> {
   try {
-    cardapio = await redis.get<Partial<Menu>>("cardapio");
+    const [cardapio, bebidasComerciais] = await Promise.all([
+      redis.get<Partial<Menu>>("cardapio"),
+      !opts?.somenteLegado && bebidasComerciaisAtivas() ? lerBebidasComerciais() : Promise.resolve(undefined),
+    ]);
+    const menu = normalizarMenuLegado(cardapio);
+    return bebidasComerciais
+      ? { ...menu, bebidas: projetarBebidasLegadas(menu.bebidas, bebidasComerciais), bebidasComerciais }
+      : menu;
   } catch (error) {
     throw new CardapioIndisponivelError(error);
   }
+}
 
+function normalizarMenuLegado(cardapio: Partial<Menu> | null): Menu {
   if (!cardapio) return MENU;
 
   return {

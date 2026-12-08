@@ -13,6 +13,9 @@
 // (@/lib/estoque, já por ID estável), bairros/taxa de entrega e formas de
 // pagamento — nada que decida um preço de produto.
 //
+// Uma exceção experimental, desativada por padrão, permite gerir bebidas
+// via chave Redis SEPARADA e versionada. Quando ativada, todas as projeções
+// de bebidas leem a mesma decisão, sem reabrir preço legado ou preço da pizza.
 // Fonte: CARDAPIO_CHEFE.pdf (cardápio impresso oficial, ago/2026),
 // extraído e conferido texto + imagem, todas as 12 páginas. Nenhum valor
 // aqui foi herdado do cardápio antigo (@/lib/menu) — cada preço/produto/
