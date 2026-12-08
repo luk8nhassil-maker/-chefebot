@@ -2654,6 +2654,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       delType === "delivery" ? pontoGpsEntrega.current : null,
       { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia },
       agoraEmMs(),
+      gpsObrigatorio,
     );
     if (delType === "delivery" && gpsObrigatorio && !pinoConfirmadoCheckout.current) {
       const ponto = pontoGpsEntrega.current;
@@ -2835,7 +2836,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     if (delType === "delivery" && !delOk) { setEnderecoAberto(true); setErroEntrega(getEnderecoErro()); go("sc-delivery"); return; }
     if (delType === "delivery" && gpsObrigatorio) {
       const confirmado = criarConfirmacaoPinoCheckout(pontoGpsEntrega.current,
-        { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia }, agoraEmMs());
+        { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia }, agoraEmMs(), true);
       if (!gpsPermitido || !confirmado) {
         go("sc-delivery");
         if (gpsPermitido) {
