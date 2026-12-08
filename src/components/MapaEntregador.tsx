@@ -11,13 +11,22 @@ interface Props {
   modo?: 'entrega' | 'pino'
   onMapaVisivel?: () => void
   rotaTracejada?: boolean
+  onConfirmarDestino?: (ponto: PontoEntrega) => void
 }
 
-export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVisivel, rotaTracejada = false }: Props) {
+export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVisivel, rotaTracejada = false, onConfirmarDestino }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const renderizar = useRef<((p: LocalizacaoPublica) => void) | null>(null)
   const ultimo = useRef(localizacao)
   const [descricao, setDescricao] = useState('')
+  const [marcando, setMarcando] = useState(false)
+  const [pinoRascunho, setPinoRascunho] = useState<PontoEntrega | null>(null)
+  const [mapaPronto, setMapaPronto] = useState(false)
+  const modoMarcar = Boolean(onConfirmarDestino) && marcando
+  const escolherCentro = useRef<(() => void) | null>(null)
+  const desenharRascunho = useRef<((p: PontoEntrega | null) => void) | null>(null)
+
+  useEffect(() => { desenharRascunho.current?.(pinoRascunho) }, [pinoRascunho])
 
   useEffect(() => {
     ultimo.current = localizacao
@@ -28,6 +37,7 @@ export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVi
     const container = containerRef.current
     if (!container) return
     let ativo = true, mapa: Map | undefined, marker: Marker | undefined, destinoMarker: CircleMarker | undefined, linha: Polyline | undefined
+    let rascunhoMarker: CircleMarker | undefined
     let consulta = 0, calculado: { origem: PontoEntrega; destino: PontoEntrega; em: number } | undefined
 
     import('leaflet').then(L => {
@@ -44,6 +54,22 @@ export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVi
       const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', opcoesMapa)
       if (modo === 'pino' && onMapaVisivel) ruas.once('tileload', () => { if (ativo) onMapaVisivel() })
       ruas.addTo(mapa)
+      setMapaPronto(true)
+      if (modoMarcar) {
+        mapa.on('click', (evento) => setPinoRascunho({ lat: evento.latlng.lat, lng: evento.latlng.lng }))
+        escolherCentro.current = () => {
+          const centro = mapa?.getCenter()
+          if (centro) setPinoRascunho({ lat: centro.lat, lng: centro.lng })
+        }
+        desenharRascunho.current = p => {
+          if (!mapa) return
+          if (!p) { rascunhoMarker?.remove(); rascunhoMarker = undefined; return }
+          if (!rascunhoMarker) rascunhoMarker = L.circleMarker([p.lat, p.lng], {
+            color: '#211600', fillColor: '#ffcf33', fillOpacity: 1, radius: 9,
+          }).addTo(mapa)
+          else rascunhoMarker.setLatLng([p.lat, p.lng])
+        }
+      }
       const icone = L.divIcon({
         html: modo === 'pino' ? '<div style="font-size:27px;line-height:1;">📍</div>' : '<div style="font-size:27px;line-height:1;">🛵</div>',
         className: '',
@@ -61,7 +87,7 @@ export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVi
           calculado = undefined
           linha?.remove(); linha = undefined
           destinoMarker?.remove(); destinoMarker = undefined
-          if (modo === 'entrega') { mapa.panTo([p.lat,p.lng]); setDescricao('') }
+          if (modo === 'entrega' && !modoMarcar) { mapa.panTo([p.lat,p.lng]); setDescricao('') }
           return
         }
         if (!destinoMarker) destinoMarker = L.circleMarker([d.lat,d.lng], { color: '#192330', fillColor: '#ffcf33', fillOpacity: 1, radius: 7 }).addTo(mapa)
@@ -87,12 +113,25 @@ export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVi
     return () => {
       ativo = false
       renderizar.current = null
+      escolherCentro.current = null
+      desenharRascunho.current = null
       mapa?.remove()
     }
-  }, [modo, onMapaVisivel, rotaTracejada])
+  }, [modo, onMapaVisivel, rotaTracejada, modoMarcar])
 
   return (
     <>
+      {onConfirmarDestino && <div style={{ margin: '8px 0', display: 'grid', gap: 8 }}>
+        {!marcando ? <button type="button" onClick={() => { setMapaPronto(false); setMarcando(true) }}
+          style={{ minHeight: 44, border: '1px solid var(--border)', borderRadius: 10, background: 'var(--primary)', color: 'var(--primary-foreground)', fontWeight: 700 }}>Marcar destino no mapa</button>
+          : <><p style={{ margin: 0 }}>Com a moto parada, toque no ponto da entrega no mapa. Confirme só se souber onde fica.</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <button type="button" disabled={!mapaPronto} onClick={() => escolherCentro.current?.()}>Usar centro do mapa</button>
+              <button type="button" disabled={!pinoRascunho} onClick={() => { if (pinoRascunho) onConfirmarDestino(pinoRascunho) }}>Confirmar destino</button>
+              <button type="button" onClick={() => { setPinoRascunho(null); setMarcando(false) }}>Cancelar</button>
+            </div>
+          </>}
+      </div>}
       <div ref={containerRef} aria-label={modo === 'pino' ? 'Prévia do ponto de entrega' : 'Mapa da entrega'} style={{ height: modo === 'pino' ? '210px' : '45vh', width: '100%', borderRadius: modo === 'pino' ? 12 : 0 }} />
       {descricao && <p role="status" style={{ margin: '6px 12px 12px', color: 'var(--foreground-secondary)', fontSize: 12 }}>{descricao}</p>}
     </>

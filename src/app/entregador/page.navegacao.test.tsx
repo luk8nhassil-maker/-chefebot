@@ -7,7 +7,7 @@ import Page from './page'
 
 const n=vi.hoisted(()=>({replace:vi.fn()}))
 vi.mock('next/navigation',()=>({useRouter:()=>n}))
-vi.mock('next/dynamic',()=>({default:()=>({localizacao}:{localizacao:PosicaoNavegacao})=><div data-testid="mapa-local">{localizacao.pedidoId} {localizacao.lat}</div>}))
+vi.mock('next/dynamic',()=>({default:()=>({localizacao,onConfirmarDestino}:{localizacao:PosicaoNavegacao,onConfirmarDestino?:(p:{lat:number;lng:number})=>void})=><div data-testid="mapa-local">{localizacao.pedidoId} {localizacao.lat}{localizacao.destino&&<span>Destino: {localizacao.destino.lat}</span>}{onConfirmarDestino&&!localizacao.destino&&<button onClick={()=>onConfirmarDestino({lat:-4.208,lng:-44.448})}>Confirmar destino de teste</button>}</div>}))
 afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks()})
 
 it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem antecipar envio ao cliente',async()=>{
@@ -76,6 +76,14 @@ it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',asy
  expect(await screen.findByTestId('mapa-local')).toHaveTextContent('a -4.211')
  expect(screen.getByText(/Aguardando confirmação do envio/)).toBeInTheDocument()
  expect(screen.queryByText(/Localização enviada/)).toBeNull()
+ expect(screen.queryByText(/Destino:/)).toBeNull()
+ fireEvent.click(screen.getByRole('button',{name:'Confirmar destino de teste'}))
+ expect(screen.getByText('Destino: -4.208')).toBeInTheDocument()
+ const chamadaGps=vi.mocked(fetch).mock.calls.find(([path])=>path==='/api/localizacao')
+ expect(JSON.parse(String(chamadaGps?.[1]?.body))).not.toHaveProperty('destino')
+ fireEvent.click(screen.getByRole('button',{name:'Alterar destino marcado'}))
+ expect(screen.queryByText(/Destino:/)).toBeNull()
+
 })
 
 it('pede confirmação para desfazer e mostra o botão de iniciar só após resposta positiva', async()=>{
