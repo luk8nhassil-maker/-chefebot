@@ -738,8 +738,8 @@ try {
     console.log("Cenários com falha:");
     for (const f of falhas) console.log(`  ${f.numero}. ${f.descricao} — ${f.detalhe}`);
   }
-  if (total !== 24) {
-    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 24.`);
+  if (total !== 25) {
+    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 25.`);
     process.exitCode = 1;
   }
   if (falhas.length > 0 || !limpezaOk || falhaFatal) {
