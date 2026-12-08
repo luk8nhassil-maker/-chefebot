@@ -102,6 +102,7 @@ export default function RastrearPage({ params }: PageProps) {
   // inclui (ex: confirmação de pedido do site). Sem ele o status básico
   // continua visível; o GPS exige a sessão do cliente ou o link privado.
   const [statusToken, setStatusToken] = useState<string | null>(null)
+  const [modoMapa, setModoMapa] = useState({ telaCheia: false, doBilhete: false, resumo: false, voltarAoResumo: '', abrirMapa: '' })
   const [edicao, setEdicao] = useState<EdicaoStatus | null>(null)
   const [whatsappPizzaria, setWhatsappPizzaria] = useState<string | undefined>(undefined)
 
@@ -117,6 +118,16 @@ export default function RastrearPage({ params }: PageProps) {
       try {
         const sp = new URLSearchParams(window.location.search)
         setStatusToken(sp.get('token'))
+        const rota = new URLSearchParams(window.location.hash.slice(1)).get('rota')
+        const mapa = sp.get('mapa')
+        const telaCheia = mapa === '1' || (mapa === null && Boolean(rota && /^\d{10}\.[A-Za-z0-9_-]{43}$/.test(rota)))
+        const doBilhete = mapa === '1' && sp.get('origem') === 'bilhetes'
+        const resumo = new URL(window.location.href)
+        resumo.searchParams.set('mapa', '0')
+        resumo.searchParams.delete('origem')
+        const reabrir = new URL(resumo)
+        reabrir.searchParams.set('mapa', '1')
+        setModoMapa({ telaCheia, doBilhete, resumo: mapa === '0', voltarAoResumo: resumo.pathname + resumo.search + resumo.hash, abrirMapa: reabrir.pathname + reabrir.search + reabrir.hash })
       } catch {}
     })
   }, [params])
@@ -237,6 +248,23 @@ export default function RastrearPage({ params }: PageProps) {
   const idxAtual = pedidoStatus ? Math.max(0, ORDEM_STATUS.indexOf(pedidoStatus.status)) : 0
   const mostrarTimeline = !carregando && !!pedidoStatus && pedidoStatus.status !== 'cancelado'
 
+  if (modoMapa.telaCheia) {
+    const volta = modoMapa.doBilhete && pedidoId
+      ? `/cliente/pedidos?bilhete=${encodeURIComponent(pedidoId)}`
+      : modoMapa.voltarAoResumo || '/cliente/pedidos'
+    return <main className="chefe-track-mapa-cheio">
+      <div className="chefe-track-mapa-area">{mostrarMapa && localizacao && <MapaEntregador localizacao={localizacao} />}</div>
+      <header className="chefe-track-mapa-topo">
+        <a href={volta} aria-label="Voltar"><ChevronLeft size={27} aria-hidden="true" /></a>
+        <div className="chefe-track-mapa-info">
+          <h1>Acompanhar pedido</h1>
+          <p role="status" data-em-rota={Boolean(mostrarMapa)}>{info.label}</p>
+        </div>
+      </header>
+      {!carregando && emRota && !mostrarMapa && <p className="chefe-track-mapa-espera" role="status">Aguardando a localização do entregador.</p>}
+    </main>
+  }
+
   return (
     <div className="chefe-track wrap-cliente-visual" style={{ background: 'var(--background)', minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: 'var(--foreground)', display: 'flex', flexDirection: 'column' }}>
       <header className="chefe-track-head">
@@ -245,7 +273,7 @@ export default function RastrearPage({ params }: PageProps) {
       </header>
 
       {/* Área do mapa — só para delivery em rota */}
-      {mostrarMapa && localizacao && (
+      {!modoMapa.resumo && mostrarMapa && localizacao && (
         <div style={{ flex: 1, minHeight: '50vh', position: 'relative' }}>
           <MapaEntregador localizacao={localizacao} />
         </div>
@@ -321,6 +349,8 @@ export default function RastrearPage({ params }: PageProps) {
             Seu pedido já foi aceito pela loja. Para solicitar alguma mudança, fale diretamente com a loja.
           </p>
         )}
+
+        {modoMapa.resumo && mostrarMapa && <a className="chefe-track-reabrir" href={modoMapa.abrirMapa}>Acompanhar em tempo real</a>}
 
         {/* Botão novo pedido */}
         <a

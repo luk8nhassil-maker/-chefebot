@@ -87,3 +87,32 @@
 @media (prefers-reduced-motion:reduce){.bilhetes-art{animation:none}}
 .pilot-bilhetes > .bilhetes-head{width:min(calc(100% - 40px),500px);margin-inline:auto}
 .pilot-bilhetes .bilhetes-shell{margin:0 auto;}
+
+.bilhete-acao-lista{display:inline-flex;align-items:center;justify-content:center;gap:11px;min-height:44px;min-width:0;padding:4px 10px;border:0;border-radius:10px;color:var(--text-secondary);background:transparent;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.bilhete-acao-lista:hover{background:var(--surface-secondary)}
+.bilhete-live-dot{position:relative;display:inline-block;width:11px;height:11px;flex:none;border-radius:50%;background:var(--danger,#bd1329)}
+.bilhete-live-dot::after{content:"";position:absolute;inset:-3px;border:1.5px solid var(--danger,#bd1329);border-radius:50%;animation:bilhete-live-wave 1.65s ease-out infinite}
+@keyframes bilhete-live-wave{0%{opacity:.88;transform:scale(.82)}75%,100%{opacity:0;transform:scale(1.35)}}
+@media(prefers-reduced-motion:reduce){.bilhete-live-dot::after{animation:none;opacity:.75}}
+.bilhete-aberto:not([open]){display:none}
+.bilhete-aberto{width:min(calc(100% - 24px),434px);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;margin:auto;padding:0;border:0;border-radius:18px;background:var(--surface);color:var(--text-primary);box-shadow:0 12px 50px #17252240}
+.bilhete-aberto::backdrop{background:#18243468;backdrop-filter:blur(3px)}
+.bilhete-aberto-papel{--bilhete-espaco:clamp(14px,4.4vw,20px);background:var(--surface)}
+.bilhete-aberto-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:13px var(--bilhete-espaco);border-bottom:1px solid var(--border)}
+.bilhete-aberto-topo p{margin:0;color:var(--text-secondary);font-size:12px;overflow-wrap:anywhere}
+.bilhete-aberto-topo h2{margin:3px 0 0;font-size:20px;font-weight:800;line-height:1.15}
+.bilhete-aberto-topo button{display:grid;place-items:center;width:44px;height:44px;flex:none;border:0;border-radius:11px;background:transparent;color:var(--danger);cursor:pointer}
+.bilhete-aberto-selo{display:inline-block;margin-top:8px;padding:3px 8px;border-radius:20px;background:var(--surface-secondary);font-size:12px;font-weight:750}
+.bilhete-aberto-selo[data-estado=saiu_entrega]{background:var(--info-surface);color:var(--info-text)}
+.bilhete-aberto-selo[data-estado=entregue]{background:var(--success-surface);color:var(--success-text)}
+.bilhete-aberto-itens{padding:0 var(--bilhete-espaco);margin:0;list-style:none}
+.bilhete-aberto-itens li{padding:11px 0;font-size:14px;overflow-wrap:anywhere}
+.bilhete-aberto-itens li+li{border-top:1px solid var(--border)}
+.bilhete-aberto-pagamento{margin:0;padding:0 var(--bilhete-espaco) 10px;font-size:13px;color:var(--text-secondary)}
+.bilhete-aberto-rodape{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px var(--bilhete-espaco) 15px;border-top:1px dashed var(--border);background:var(--surface)}
+.bilhete-aberto-total{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--text-secondary);font-size:14px}
+.bilhete-aberto-total strong{color:var(--text-primary);font-size:19px;white-space:nowrap}
+.bilhete-aberto-etapa,.bilhete-aberto-acompanhar{display:flex;align-items:center;justify-content:center;gap:11px;min-height:46px;border-radius:12px;padding:5px 9px;font-size:14px;font-weight:800;text-align:center}
+.bilhete-aberto-etapa{background:var(--surface-secondary);color:var(--text-secondary)}
+.bilhete-aberto-etapa[data-estado=em_preparo]{background:color-mix(in srgb,var(--primary) 19%,var(--surface));color:var(--brand-text)}
+.bilhete-aberto-acompanhar{background:var(--primary);color:var(--primary-foreground);text-decoration:none}

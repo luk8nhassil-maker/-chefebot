@@ -1,0 +1,59 @@
+'use client'
+
+import { useEffect, useRef } from 'react'
+import Link from 'next/link'
+import { X } from 'lucide-react'
+import { statusVisualPedido, type PedidoClienteResumo } from '@/lib/clientePedidos'
+
+export function pedidoComRotaAoVivo(p: PedidoClienteResumo) {
+  return p.rotaAoVivo === true && p.tipoEntrega === 'delivery' && p.status === 'saiu_entrega' && !p.isArchived
+}
+
+export function PontoAoVivoBilhete() {
+  return <i className="bilhete-live-dot" aria-hidden="true" />
+}
+
+const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+
+export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedido: PedidoClienteResumo; fechar: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (!dialog) return
+    const anterior = document.activeElement
+    if (typeof dialog.showModal === 'function') dialog.showModal()
+    else dialog.setAttribute('open', '')
+    return () => {
+      if (dialog.open && typeof dialog.close === 'function') dialog.close()
+      if (anterior instanceof HTMLElement && anterior.isConnected) anterior.focus({ preventScroll: true })
+    }
+  }, [])
+  const aoVivo = pedidoComRotaAoVivo(pedido)
+  const visual = statusVisualPedido(pedido.status, pedido.tipoEntrega)
+  const aguardandoRota = !pedido.isArchived && pedido.status === 'saiu_entrega' && pedido.tipoEntrega === 'delivery' && !aoVivo
+  const status = aguardandoRota ? 'Aguardando localização da entrega' : visual.label
+  const faixa = !pedido.isArchived && (pedido.status === 'novo' || pedido.status === 'em_preparo' || aguardandoRota)
+  const numero = pedido.numero ?? pedido.id
+  return <dialog ref={ref} className="bilhete-aberto" aria-labelledby="bilhete-aberto-titulo" onCancel={e => { e.preventDefault(); fechar() }}
+    onClick={e => { if (e.target === e.currentTarget) fechar() }}>
+    <article className="bilhete-aberto-papel">
+      <header className="bilhete-aberto-topo">
+        <div>
+          <p>Pedido #{numero}{pedido.data ? ' · ' + pedido.data : ''}{pedido.horario ? ' · ' + pedido.horario : ''}</p>
+          <h2 id="bilhete-aberto-titulo">Bilhete do pedido</h2>
+          {!faixa && <span className="bilhete-aberto-selo" role="status" data-estado={pedido.status}>{aoVivo ? 'Saiu para entrega' : status}</span>}
+        </div>
+        <button type="button" onClick={fechar} aria-label="Fechar bilhete"><X size={24} aria-hidden="true" /></button>
+      </header>
+      <ul className="bilhete-aberto-itens" aria-label="Itens do pedido">
+        {(pedido.itens ?? []).map((item, i) => <li key={i}>{item}</li>)}
+      </ul>
+      {pedido.pagamento && <p className="bilhete-aberto-pagamento">{pedido.pagamento}</p>}
+      <footer className="bilhete-aberto-rodape" aria-label="Total e acompanhamento">
+        <div className="bilhete-aberto-total"><span>Total</span><strong>{moeda.format(pedido.total)}</strong></div>
+        {faixa && <span className="bilhete-aberto-etapa" role="status" data-estado={pedido.status}>{status}</span>}
+        {aoVivo && <Link className="bilhete-aberto-acompanhar" prefetch={false} href={`/rastrear/${encodeURIComponent(pedido.id)}?mapa=1&origem=bilhetes`}><PontoAoVivoBilhete />Acompanhar em tempo real</Link>}
+      </footer>
+    </article>
+  </dialog>
+}

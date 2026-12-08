@@ -23,6 +23,8 @@ export type PedidoClienteFonte = {
   pagamento?: string;
   bairro?: string;
   isArchived?: boolean;
+  entregador?: { id: string };
+  endereco?: string;
 };
 
 // Resumo público retornado pela API — nunca inclui telefone, clienteId,
@@ -40,6 +42,7 @@ export type PedidoClienteResumo = {
   pagamento?: string;
   bairro?: string;
   isArchived?: boolean;
+  rotaAoVivo?: true;
 };
 
 // ==================== Telefone brasileiro canônico ====================
