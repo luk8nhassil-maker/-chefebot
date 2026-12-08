@@ -4,13 +4,14 @@
 .vazio{display:grid;place-items:center;align-content:center;min-height:clamp(212px,42dvh,360px);gap:6px;text-align:center}
 .vazio img{width:clamp(135px,46vw,188px);height:auto;object-fit:contain}
 .numeros,.itens{list-style:none;padding:0}
-.numeros{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:10px;margin:12px 0 16px}
+.numeros{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:12px 0 16px}
+.numeros li{flex:0 0 clamp(74px,21%,86px);min-width:0;text-align:center}
 .numeros button{width:100%;min-height:64px;border:1px solid #e8d6a5;border-radius:16px;background:linear-gradient(152deg,#fffdf5,#fff3d2);box-shadow:0 3px 0 #e4cc91;color:#33280f;font-size:18px;font-weight:780;animation:chegada .32s ease-out both}
 @keyframes chegada{from{opacity:.2;transform:translateY(6px) scale(.93)}to{opacity:1;transform:none}}
 .primario,.secundario{display:block;width:100%;min-height:44px;border:0;border-radius:10px;font:inherit;font-weight:750;color:var(--primary-foreground);background:var(--primary);cursor:pointer}
 .primario:disabled,.secundario:disabled{background:var(--surface-secondary);color:var(--foreground-secondary);cursor:default}
 .secundario{background:transparent;color:var(--foreground-secondary);margin-top:4px}
-.dialog{width:min(calc(100% - 24px),440px);max-height:calc(100dvh - 28px);border:0;border-radius:16px;padding:0;background:var(--surface);color:var(--foreground);filter:drop-shadow(0 8px 15px #181f2a32)}
+.dialog{inset:0;margin:auto;width:min(calc(100% - 24px),440px);max-height:calc(100dvh - 28px);border:0;border-radius:16px;padding:0;background:var(--surface);color:var(--foreground);filter:drop-shadow(0 8px 15px #181f2a32)}
 .dialog::backdrop{background:#19223085}
 .papel,.acoes{padding:14px 17px}
 .acoes{border-top:1px dashed var(--surface-secondary)}
@@ -36,4 +37,4 @@
 .numeros .pinoPendente{display:grid;place-content:center;gap:3px;min-height:64px;line-height:1.1;padding:5px 3px;border-color:var(--surface-secondary);background:var(--surface-elevated);color:var(--foreground-secondary);box-shadow:none;cursor:pointer}
 .pinoPendente span{font-size:10px;font-weight:750;white-space:normal;line-height:1.08}
 
-.topoSemPino{display:flex;align-items:center;justify-content:space-between}.topoSemPino button{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:10px;background:var(--surface-secondary);color:var(--foreground);font-size:1.35rem}
+.pinoAviso{margin:8px 0;color:var(--foreground-secondary);font-size:13px}
