@@ -3,8 +3,7 @@ import { toleranciaPontoEntrega } from "@/lib/toleranciaPontoEntrega";
 import { inferAddress } from "@/lib/delivery-local-fixtures/geo.mjs";
 import mapa from "@/lib/delivery-local-fixtures/mapa-teste.json";
 
-const bairroCanonico = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+import { aceitaBairroDeclaradoSemContorno, normalizarBairroDoPino as bairroCanonico } from "@/lib/bairroPinoDeclarado";
 
 export function bairrosSemAreaDePino(bairros: readonly string[]): string[] {
   const comArea = new Set(mapa.areas.filter(area => area.points.length >= 3)
@@ -23,6 +22,10 @@ export function validarPinoAntesDoPix(entrada: unknown, bairro: string) {
   if (precisao === null) return null;
   const achado = inferAddress({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao },
     mapa, mapa.areas, (nome: string) => bairroCanonico(nome) === normalizado);
-  return achado?.zone === true && !achado.edge &&
-    bairroCanonico(achado.district ?? "") === normalizado ? ponto : null;
+  if (achado?.zone === true && !achado.edge) {
+    return bairroCanonico(achado.district ?? "") === normalizado ? ponto : null;
+  }
+  // Mantém coordenadas medidas/marcadas no recorte, sem fingir conhecer a divisa.
+  // Um bairro com contorno confirmado diferente continua sendo rejeitado acima.
+  return aceitaBairroDeclaradoSemContorno(bairro) ? ponto : null;
 }
