@@ -25,7 +25,6 @@ import { avaliarEvidenciaPix, type ResultadoEvidenciaPix } from "@/lib/pixCompro
 import { encontrarPedidoPixPendentePorTelefone } from "@/lib/pixPedidoMatching";
 import { telefonesCorrespondem } from "@/lib/telefone";
 import { itensJornadaDoCarrinhoWhatsApp } from "@/lib/jornadaChef";
-import { processarEfeitosPedidoEntregue } from "@/lib/fidelidadeEfeitos";
 import { buildCatalog } from "@/lib/catalog/adapter";
 import { norm, type ItemApp } from "@/lib/pedidoAppItens";
 import type { Menu } from "@/lib/menu";
@@ -44,7 +43,6 @@ import {
 import { marcarInboundRecebido, marcarOutboundConfirmado, marcarUpsertDescartado, marcarWebhookRecebido } from "@/lib/whatsappDiag";
 import { sanitizeErrorMessage } from "@/lib/sanitizeLog";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
-import { registrarContatoPesquisaConfirmado } from "@/lib/pesquisaPreferenciaContatosRedis";
 import { consumirRespostaPesquisaPendente } from "@/lib/pesquisaPreferenciaRespostaRedis";
 import { consumirOptOutConviteRankingWhatsapp } from "@/lib/rankingConviteWhatsapp";
 import {
@@ -1447,92 +1445,8 @@ export async function POST(req: NextRequest) {
     if (!messageText) return NextResponse.json({ ok: true });
     await redis.set(`ultima_msg:${phone}`, messageText.slice(0, 200), { ex: 1800 });
 
-    // Verifica se é entregador confirmando entrega
-    const pedidoEntregadorId = await redis.get<string>(`entregador_aguardando:${phone}`)
-    if (pedidoEntregadorId) {
-      const msgNormalizada = messageText.trim()
-      if (msgNormalizada === '1') {
-        // Lock GLOBAL só ao redor da leitura fresca + validação de
-        // pré-condição (status ainda "saiu_entrega") + mutação + persistência
-        // — nunca durante os efeitos externos depois (WhatsApp, fidelidade,
-        // Jornada), que continuam fora do lock como sempre.
-        const resultadoEntrega = await mutarPedidos<Pedido, { pedido: Pedido; pedidosAtualizados: Pedido[] } | null>((pedidosFrescos) => {
-          const index = pedidosFrescos.findIndex(p => p.id === pedidoEntregadorId)
-          if (index === -1 || pedidosFrescos[index].status !== 'saiu_entrega') {
-            return { persistir: false, resultado: null }
-          }
-          const atualizados = [...pedidosFrescos]
-          atualizados[index] = { ...atualizados[index], status: 'entregue', ...(atualizados[index].premioRankingId ? { premioRankingEntregueEm: new Date().toISOString() } : {}) }
-          return { persistir: true, pedidos: atualizados, resultado: { pedido: atualizados[index], pedidosAtualizados: atualizados } }
-        })
-        if (resultadoEntrega) {
-          const { pedido, pedidosAtualizados: pedidos } = resultadoEntrega
-
-          // Todos os efeitos de fidelidade passam pela autoridade única. A
-          // entrega já foi persistida; falha aqui fica pendente para retry.
-          try {
-            await processarEfeitosPedidoEntregue(pedido)
-          } catch (err) {
-            console.error('[ChefeBot] Efeitos de fidelidade pendentes após entrega (retry necessário):', err instanceof Error ? err.name : "erro_desconhecido")
-          }
-
-          await redis.del(`entregador_aguardando:${phone}`)
-          const firstName = pedido.cliente.split(' ')[0]
-          await enviarMensagem(pedido.telefone, `*${firstName}*, pedido entregue! 😊\n\nEsperamos que tenha curtido muito. Volte sempre que quiser — estamos aqui! 🍕`)
-          const chaveAvaliacao = `avaliacao_enviada:${pedido.id}`
-          const jaEnviou = await redis.get(chaveAvaliacao)
-          // Entrega e aviso ao cliente permanecem; só a pesquisa proativa
-          // respeita a pausa global, sem consumir sua reserva.
-          const botPausadoParaPesquisa = await redis.get<boolean>("bot_ativo").catch(() => false) === false
-          if (!botPausadoParaPesquisa && !jaEnviou) {
-            await redis.set(chaveAvaliacao, true, { ex: 86400 })
-            await redis.set(`avaliacao:${pedido.telefone}`, true, { ex: 3600 })
-            const avaliacaoEnviada = await enviarMensagem(pedido.telefone, `*${firstName}*, como foi sua experiência hoje? 😊\n\nAvalia nossa pizza de 1 a 5:\n\n  ⭐ 1 — Ruim\n  ⭐⭐ 2 — Regular\n  ⭐⭐⭐ 3 — Bom\n  ⭐⭐⭐⭐ 4 — Muito bom\n  ⭐⭐⭐⭐⭐ 5 — Excelente\n\nÉ só digitar o número! 😄`)
-            if (avaliacaoEnviada) {
-              try {
-                await registrarContatoPesquisaConfirmado({
-                  telefone: pedido.telefone,
-                  origem: "avaliacao_pos_entrega",
-                  eventId: pedido.id,
-                })
-              } catch (err) {
-                console.error("[ChefeBot] Avaliação enviada, mas orçamento de pesquisa não foi registrado:", err instanceof Error ? err.name : "erro_desconhecido")
-              }
-            }
-          }
-          const maisEntregas = pedidos.filter((p) => p.status === 'saiu_entrega' && p.entregador?.telefone?.replace(/\D/g, '') === phone.replace(/\D/g, ''))
-          if (maisEntregas.length > 0) {
-            const lista = maisEntregas.map((p, i) => `${i + 1}. *${p.cliente}* — ${p.endereco}\n💰 R$ ${p.total.toFixed(2).replace('.', ',')}`).join('\n\n')
-            await enviarMensagem(phone, `✅ Entrega confirmada!\n\nVocê ainda tem *${maisEntregas.length}* entrega${maisEntregas.length > 1 ? 's' : ''} pendente${maisEntregas.length > 1 ? 's' : ''}:\n\n${lista}\n\nQual vai primeiro? Responda o número.`)
-            await redis.set(`entregador_aguardando:${phone}`, maisEntregas[0].id, { ex: 3 * 60 * 60 })
-            await redis.set(`entregador_escolhendo:${phone}`, JSON.stringify(maisEntregas.map((p) => p.id)), { ex: 3 * 60 * 60 })
-          } else {
-            await enviarMensagem(phone, `✅ Entrega confirmada!\n\n🎉 Todas as entregas concluídas! Pode voltar para a pizzaria. 🍕`)
-          }
-        }
-        return NextResponse.json({ ok: true })
-      }
-      const escolhendoStr = await redis.get<string>(`entregador_escolhendo:${phone}`)
-      if (escolhendoStr) {
-        const idsBrutos: unknown = JSON.parse(escolhendoStr)
-        const ids = Array.isArray(idsBrutos) ? idsBrutos.filter((id): id is string => typeof id === 'string') : []
-        const num = parseInt(messageText.trim()) - 1
-        if (num >= 0 && num < ids.length) {
-          await redis.set(`entregador_aguardando:${phone}`, ids[num], { ex: 3 * 60 * 60 })
-          await redis.del(`entregador_escolhendo:${phone}`)
-          const pedidos = await redis.get<Pedido[]>('pedidos') || []
-          const pedido = pedidos.find((p) => p.id === ids[num])
-          if (pedido) {
-            const troco = pedido.troco && pedido.troco !== 'Sem troco' ? `\n💵 ${pedido.troco}` : ''
-            await enviarMensagem(phone, `👍 Próxima entrega:\n\n📍 *${pedido.cliente}* — ${pedido.endereco}\n💰 R$ ${pedido.total.toFixed(2).replace('.', ',')}${troco}\n\nResponda *1* quando entregar.`)
-            const firstName = pedido.cliente.split(' ')[0]
-            await enviarMensagem(pedido.telefone, `🛵 *${firstName}*, boa notícia!\n\nSeu pedido é o próximo da fila. Já já chega! 🍕`)
-          }
-        }
-        return NextResponse.json({ ok: true })
-      }
-    }
-
+    // Uma mensagem numérica não confirma entrega. O status é alterado só
+    // pelas ações autenticadas da lista do entregador ou do painel.
     // Salva a mensagem do cliente antes de qualquer early-return de modo pausado/manual.
     // Garante que o painel Tempo Real veja a mensagem independentemente do estado do bot.
     await registrarMensagem(phone, "cliente", messageText);

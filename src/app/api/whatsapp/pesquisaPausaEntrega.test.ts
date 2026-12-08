@@ -47,8 +47,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({}) }));
 });
 
-describe("entrega confirmada por entregador com bot pausado", () => {
-  test("salva entrega e avisos operacionais, mas não envia pesquisa", async () => {
+describe("resposta numérica do entregador não confirma pedido", () => {
+  test("uma chave antiga não faz o número 1 concluir a entrega nem avisar o cliente", async () => {
     h.store.set("bot_ativo", false);
     h.store.set(`entregador_aguardando:${PHONE_ENTREGADOR}`, "pedido-1");
     h.store.set("pedidos", [{
@@ -72,11 +72,11 @@ describe("entrega confirmada por entregador com bot pausado", () => {
     }) } as never);
 
     expect(res.status).toBe(200);
-    expect(h.store.get("pedidos")).toEqual(expect.arrayContaining([expect.objectContaining({ status: "entregue" })]));
+    expect(h.store.get("pedidos")).toEqual(expect.arrayContaining([expect.objectContaining({ status: "saiu_entrega" })]));
     const textos = vi.mocked(fetch).mock.calls
       .filter(([url]) => String(url).includes("/message/sendText/"))
       .map(([, init]) => JSON.parse(String(init?.body)).text as string);
-    expect(textos.some((texto) => texto.includes("pedido entregue"))).toBe(true);
+    expect(textos.some((texto) => texto.includes("pedido entregue"))).toBe(false);
     expect(textos.some((texto) => texto.includes("Avalia nossa pizza"))).toBe(false);
     expect(h.store.has("avaliacao_enviada:pedido-1")).toBe(false);
   });

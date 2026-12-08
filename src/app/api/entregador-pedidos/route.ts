@@ -28,31 +28,42 @@ type PedidoMain = PedidoDestinoFonte & {
   recompensaJornadaId?: string;
   premioRankingId?: string;
   premioRankingEntregueEm?: string;
+  statusAtualizadoEm?: string;
+  entregaDesfeitaEm?: string;
 };
 
-const ACAO_PATTERN = /^(iniciar|entregar)$/;
+const ACAO_PATTERN = /^(iniciar|entregar|desfazer)$/;
 
-const CONCLUIR_ENTREGA_LUA = `redis.call("SET", KEYS[1], ARGV[1]); redis.call("INCR", KEYS[3]); redis.call("SET", KEYS[2], ARGV[2], "EX", 86400); return 1`;
+const GRAVAR_ENTREGA_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call("SET", KEYS[2], ARGV[2])
+redis.call("SET", KEYS[3], ARGV[3], "EX", 86400)
+redis.call("INCR", KEYS[4])
+return 1
+`;
+
+async function gravarEntrega(token: string, filaKey: string, pedidos: PedidoMain[], fila: PedidoEntregador[]) {
+  const gravou = await redis.eval(GRAVAR_ENTREGA_LUA,
+    [CHAVE_MUTEX_PEDIDOS, "pedidos", filaKey, CHAVE_REVISAO_PEDIDOS],
+    [token, JSON.stringify(pedidos), JSON.stringify(fila)]);
+  if (gravou !== 1) throw new Error("A entrega não pôde ser salva");
+}
 
 type ResultadoConcluirEntrega =
   | { tipo: "nao_encontrado" }
   | { tipo: "nao_autorizado" }
   | { tipo: "ja_entregue"; pedidoFila: PedidoEntregador }
   | { tipo: "transicao_invalida" }
+  | { tipo: "desfazer_bloqueado" }
+  | { tipo: "desfeita"; pedidoFila: PedidoEntregador }
   | { tipo: "ok"; pedidoMain: PedidoMain; pedidoFila: PedidoEntregador };
 
-// Protegido pelo lock GLOBAL de "pedidos" (ver src/lib/pedidosConcorrencia.ts):
-// releitura fresca de "pedidos" (e da fila do entregador) DENTRO do lock,
-// nunca sobre o snapshot lido no início do POST (que só serve para o
-// gate de autorização/404 anterior a esta seção crítica — tolerável ficar
-// levemente desatualizado, já que esta função revalida tudo do zero). A
-// escrita de "pedidos" + fila do entregador continua atômica na MESMA
-// operação Lua já existente — nunca passa para ela um array obtido antes
-// de adquirir o lock.
 async function concluirEntregaAtomico(
   pedidoId: string,
   entregadorId: string,
-  filaKey: string
+  filaKey: string,
+  acao: "entregar" | "desfazer",
+  sessaoGpsId: unknown,
 ): Promise<ResultadoConcluirEntrega> {
   const globalToken = await adquirirMutexPedidos();
   try {
@@ -77,25 +88,44 @@ async function concluirEntregaAtomico(
     }
 
     const pedidoFila = fila[indexFila];
-    if (pedidoFila.status === "entregue" && pedidoMain.status === "entregue") {
-      return { tipo: "ja_entregue", pedidoFila };
-    }
-    if (pedidoFila.status !== "em_rota" || pedidoMain.status !== "saiu_entrega") {
+    const agora = new Date().toISOString();
+    if (pedidoMain.isArchived || (pedidoMain.tipoEntrega && pedidoMain.tipoEntrega !== "delivery"))
       return { tipo: "transicao_invalida" };
+
+    if (acao === "desfazer") {
+      // A fila nem sempre foi encerrada junto com o pedido no sistema antigo.
+      // Atribuição canônica e estado principal prevalecem, e o uso é salvo no pedido.
+      if (pedidoMain.status !== "entregue" || pedidoMain.entregaDesfeitaEm)
+        return { tipo: "desfazer_bloqueado" };
+      const reaberto: PedidoEntregador = {
+        ...pedidoFila, status: "pendente", podeDesfazerEntrega: false,
+        // Se a rota já foi iniciada, não mande o link outra vez.
+        avisarAoIniciarRota: pedidoFila.status === "pendente" && pedidoFila.avisarAoIniciarRota === true,
+      };
+      const filaAtualizada = fila.map((p, i) => i === indexFila ? reaberto : p);
+      const principaisAtualizados = principais.map((p, i) => i === indexMain
+        ? { ...p, status: "saiu_entrega", statusAtualizadoEm: agora, entregaDesfeitaEm: agora } : p);
+      await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada);
+      return { tipo: "desfeita", pedidoFila: reaberto };
     }
 
-    const filaAtualizada = [...fila];
-    filaAtualizada[indexFila] = { ...pedidoFila, status: "entregue" };
-    const principaisAtualizados = [...principais];
-    principaisAtualizados[indexMain] = { ...pedidoMain, status: "entregue", ...(pedidoMain.premioRankingId ? { premioRankingEntregueEm: new Date().toISOString() } : {}) };
+    if (pedidoMain.status === "entregue")
+      return { tipo: "ja_entregue", pedidoFila: { ...pedidoFila, status: "entregue", podeDesfazerEntrega: !pedidoMain.entregaDesfeitaEm } };
+    if (pedidoFila.status !== "em_rota" || pedidoMain.status !== "saiu_entrega")
+      return { tipo: "transicao_invalida" };
 
-    // As duas representações do pedido mudam no mesmo comando Redis: nunca
-    // fica fila entregue com pedido principal ainda em rota (ou vice-versa).
-    await redis.eval(
-      CONCLUIR_ENTREGA_LUA,
-      ["pedidos", filaKey, CHAVE_REVISAO_PEDIDOS],
-      [JSON.stringify(principaisAtualizados), JSON.stringify(filaAtualizada)]
-    );
+    // Depois de desfazer, uma confirmação atrasada da sessão antiga não
+    // pode encerrar de novo. Vale apenas a sessão de GPS iniciada depois.
+    if (pedidoMain.entregaDesfeitaEm || typeof sessaoGpsId === "string") {
+      const ativa = await redis.get<{ pedidoId: string; sessaoId: string }>(chaveRotaGpsAtiva(entregadorId));
+      if (typeof sessaoGpsId !== "string" || ativa?.pedidoId !== pedidoId || ativa.sessaoId !== sessaoGpsId)
+        return { tipo: "transicao_invalida" };
+    }
+    const filaAtualizada = fila.map((p, i) => i === indexFila ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !pedidoMain.entregaDesfeitaEm } : p);
+    const principaisAtualizados = principais.map((p, i) => i === indexMain
+      ? { ...p, status: "entregue", statusAtualizadoEm: agora,
+          ...(p.premioRankingId && !p.premioRankingEntregueEm ? { premioRankingEntregueEm: agora } : {}) } : p);
+    await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada);
 
     return { tipo: "ok", pedidoMain: principaisAtualizados[indexMain], pedidoFila: filaAtualizada[indexFila] };
   } finally {
@@ -188,12 +218,14 @@ export async function GET(req: NextRequest) {
     ]);
     const statusAtribuidos = new Map((principais ?? [])
       .filter(p => p.entregador?.id === auth.entregador.id && ["saiu_entrega", "entregue"].includes(p.status))
-      .map(p => [p.id, p.status]));
+      .map(p => [p.id, p]));
     const autorizados = (pedidos ?? []).flatMap(p => {
-      const status = statusAtribuidos.get(p.pedidoId);
-      if (!status) return [];
+      const principal = statusAtribuidos.get(p.pedidoId);
+      if (!principal) return [];
       // Confirmação pelo painel também libera a próxima rota no celular.
-      return [status === "entregue" ? { ...p, status: "entregue" as const } : p];
+      return [principal.status === "entregue"
+        ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !principal.isArchived && !principal.entregaDesfeitaEm && (!principal.tipoEntrega || principal.tipoEntrega === "delivery") }
+        : p];
     });
     return NextResponse.json(autorizados);
   } catch {
@@ -237,7 +269,7 @@ export async function POST(req: NextRequest) {
       }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const resultado = await concluirEntregaAtomico(pedidoId, auth.entregador.id, filaKey);
+    const resultado = await concluirEntregaAtomico(pedidoId, auth.entregador.id, filaKey, acao as "entregar" | "desfazer", body?.sessaoGpsId);
     if (resultado.tipo === "nao_encontrado") {
       return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });
     }
@@ -247,6 +279,10 @@ export async function POST(req: NextRequest) {
     if (resultado.tipo === "transicao_invalida") {
       return NextResponse.json({ ok: false, error: "Transição inválida" }, { status: 409 });
     }
+    if (resultado.tipo === "desfazer_bloqueado")
+      return NextResponse.json({ ok: false, error: "Só é possível desfazer uma vez por pedido." }, { status: 409 });
+    if (resultado.tipo === "desfeita")
+      return NextResponse.json({ ok: true, pedido: resultado.pedidoFila }, { headers: { "Cache-Control": "no-store" } });
     if (resultado.tipo === "ja_entregue") {
       return NextResponse.json({ ok: true, pedido: resultado.pedidoFila });
     }
