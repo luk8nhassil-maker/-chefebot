@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { toleranciaPontoEntrega } from "@/lib/toleranciaPontoEntrega";
 import { CLIENTE_COOKIE, lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { pedidoPertenceAoCliente } from "@/lib/clientePedidos";
@@ -78,7 +79,8 @@ export async function POST(req: NextRequest) {
     // mantendo uma taxa calculada para o bairro do endereço escrito.
     const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
     const bairro = normalizar(antes.bairro ?? "");
-    const precisao = Number((corpo as { precisao: number }).precisao);
+    const precisao = toleranciaPontoEntrega(corpo as object, 45);
+    if (precisao === null) return resposta({ ok: false }, 422);
     const area = inferAddress({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao }, mapa, mapa.areas, (name: string) => normalizar(name) === bairro);
     if (!bairro || !area || area.edge || normalizar(area.district ?? "") !== bairro) {
       return resposta({ ok: false, erro: "Não consegui confirmar o ponto no bairro do pedido. Seu endereço digitado continua valendo." }, 422);

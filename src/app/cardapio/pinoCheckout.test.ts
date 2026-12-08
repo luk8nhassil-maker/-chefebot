@@ -21,3 +21,16 @@ it("salva só no pedido aprovado e sem reaproveitar endereço alterado", async (
   expect(await salvarPinoDoCheckout(pino, endereco, {id:"ped-1", token:"token-ficticio"}, agora)).toBe(true);
   expect(f).toHaveBeenCalledWith("/api/destino-entrega?pedidoId=ped-1",expect.objectContaining({method:"POST", headers:expect.objectContaining({"X-Chefe-Pedido":"token-ficticio"}), body:JSON.stringify({lat:-4.211,lng:-44.45,precisao:15,confirmado:true})}));
 });
+
+it("a seleção manual explícita usa a localização indicada, sem fingir precisão do GPS", async () => {
+  const { precisao: _precisao, ...pontoSemGps } = ponto;
+  const f = vi.fn(async () => Response.json({ confirmado: true }));
+  vi.stubGlobal("fetch", f);
+  const marcado = criarConfirmacaoPinoCheckout({ ...pontoSemGps, origem: "mapa" }, endereco, agora)!;
+  expect(marcado).not.toBeNull();
+  expect(criarConfirmacaoPinoCheckout({ ...pontoSemGps, origem: "mapa" }, { ...endereco, bairro: "Outro" }, agora)).toBeNull();
+  expect(await salvarPinoDoCheckout(marcado, endereco, { id: "ped-local", token: "ficticio" }, agora)).toBe(true);
+  expect(f).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    body: JSON.stringify({ lat: ponto.lat, lng: ponto.lng, origem: "mapa", confirmado: true }),
+  }));
+});

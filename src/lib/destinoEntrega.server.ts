@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { toleranciaPontoEntrega } from "./toleranciaPontoEntrega";
 import { redis } from "@/lib/redis";
 import { pontoNoRecorte, type PontoEntrega } from "@/lib/trajetoEntrega";
 
@@ -42,9 +43,9 @@ function marcaEndereco(pedido: PedidoDestinoFonte): string {
 
 export function lerPontoConfirmado(body: unknown): PontoEntrega | null {
   if (!body || typeof body !== "object") return null;
-  const { lat, lng, precisao, confirmado } = body as Record<string, unknown>;
+  const { lat, lng, confirmado } = body as Record<string, unknown>;
   if (confirmado !== true || typeof lat !== "number" || typeof lng !== "number" ||
-      typeof precisao !== "number" || !Number.isFinite(precisao) || precisao <= 0 || precisao > 45) return null;
+      toleranciaPontoEntrega(body, 45) === null) return null;
   const ponto = { lat, lng };
   return pontoNoRecorte(ponto) ? ponto : null;
 }

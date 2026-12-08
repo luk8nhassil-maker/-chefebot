@@ -1540,7 +1540,7 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
     const escolha = fonte.split('{!enderecoAberto ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
     expect(escolha.match(/<button /g)).toHaveLength(1);
-    expect(escolha).toContain('Permitir localização');
+    expect(escolha).toContain('Usar minha localização na entrega');
     expect(escolha).not.toContain('Digitar endereço');
     expect(escolha).toContain('>© OpenStreetMap</a>');
     expect(escolha).not.toContain('Mapa: © OpenStreetMap');
@@ -1551,10 +1551,12 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('max-width:none;margin:0;border:0;border-radius:0;min-height:0;align-content:end');
     expect(fonte).toContain('max(14px,env(safe-area-inset-bottom,0px))');
     expect(fonte).toContain('filter:blur(3px);pointer-events:none');
-    expect(escolha).toContain('Seu celular pode pedir permissão para encontrar seu endereço.');
+    expect(escolha).toContain('Esse ponto será enviado ao entregador.');
     expect(fonte).toContain('prefers-reduced-motion:reduce');
     expect(fonte).toContain('viewBoxLocalizacaoEntrega(coords.latitude, coords.longitude)');
-    expect(fonte).toContain('bairroGpsConfirmado && mapaConfirmado');
+    expect(fonte).toContain('delType === "delivery" ? pontoGpsEntrega.current : null');
+    expect(fonte).toContain('Marcar no mapa');
+    expect(fonte).not.toContain('Confirmo este pino para o entregador');
     expect(fonte).toContain('padding:17px 18px 15px;border:1px solid #ffffff38');
     expect(escolha).not.toContain('Buscar bairro');
     expect(escolha).not.toContain('Continuar para pagamento');

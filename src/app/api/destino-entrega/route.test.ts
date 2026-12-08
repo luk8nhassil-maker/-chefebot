@@ -58,6 +58,16 @@ describe("pino opcional, separado da venda e da telemetria", () => {
     expect(mocks.dados.get("pedidos")).toEqual([pedido]);
     expect(await (await ler()).json()).toEqual({ ok: true, confirmado: true });
   });
+  it("aceita mapa marcado sem precisão de GPS e ainda valida bairro e autorização", async () => {
+    const manual = { lat: body.lat, lng: body.lng, origem: "mapa", confirmado: true };
+    expect((await POST(req({ ...manual, lat: -4.22 }))).status).toBe(422);
+    expect((await POST(req(manual, { "x-chefe-pedido": "outro" }))).status).toBe(404);
+    expect((await POST(req({ ...manual, precisao: 10 }))).status).toBe(422);
+    expect(mocks.redis.set).not.toHaveBeenCalled();
+    expect((await POST(req(manual))).status).toBe(200);
+    expect(await lerDestinoConfirmado({ ...pedido, status: "saiu_entrega" })).toEqual({ lat: body.lat, lng: body.lng });
+    expect(mocks.dados.get("pedidos")).toEqual([pedido]);
+  });
   it("sessão de cliente diferente não salva o ponto", async () => {
     mocks.sessao.mockResolvedValue({ clienteId: "outro" });
     mocks.cliente.mockResolvedValue({ clienteId: "outro", telefone: "98999999999" });
