@@ -9,9 +9,9 @@ const recente = (p: PinoCheckout, agora: number) => Number.isFinite(p.medidoEm) 
 export function criarConfirmacaoPinoCheckout(pino: PinoCheckout | null, endereco: Endereco, agora: number, aceitarCorrecaoRua = false): PinoConfirmadoCheckout | null {
   if (!pino || !recente(pino, agora) || ![pino.lat, pino.lng].every(Number.isFinite) ||
       (pino.origem !== "mapa" && (!Number.isFinite(pino.precisao) || pino.precisao <= 0 || pino.precisao > 35)) ||
-      pino.bairro !== endereco.bairro.trim() ||
+      (!endereco.bairro.trim() || (pino.bairro !== endereco.bairro.trim() && !(aceitarCorrecaoRua && !pino.bairro))) ||
       (!aceitarCorrecaoRua && pino.origem !== "mapa" && pino.ruaSugerida && pino.ruaSugerida !== endereco.rua.trim())) return null;
-  return { ...pino, endereco: chaveEndereco(endereco) };
+  return { ...pino, bairro: endereco.bairro.trim(), endereco: chaveEndereco(endereco) };
 }
 
 export async function salvarPinoDoCheckout(pino: PinoConfirmadoCheckout, endereco: Endereco, pedido: { id: unknown; token: unknown }, agora: number): Promise<boolean> {
