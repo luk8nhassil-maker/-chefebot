@@ -141,7 +141,7 @@ async function iniciarEntregaAtomico(pedidoId: string, entregadorId: string, fil
     const pedidoFila: PedidoEntregador = { ...atual, status: "em_rota" };
     const sessaoGpsId = randomUUID();
     const filaAtualizada = primeira ? fila.map((p, pos) => pos === index ? pedidoFila : p) : null;
-    const gravou = await redis.eval<number>(
+    const gravou = await redis.eval(
       INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId)],
       [token, filaAtualizada ? JSON.stringify(filaAtualizada) : "",
         JSON.stringify({ pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId })],
