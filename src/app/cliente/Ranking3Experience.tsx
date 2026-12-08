@@ -1,6 +1,8 @@
 'use client'
 import type { painelRanking3 } from '@/lib/ranking3/server'
 import RankingPodio from './RankingPodio'
+import { Star } from 'lucide-react'
+import RankingLinha from './RankingLinha'
 import './rankingAprovado.css'
 export type PainelRanking3 = NonNullable<Awaited<ReturnType<typeof painelRanking3>>>
 
@@ -26,7 +28,26 @@ export function Ranking3Experience({ painel, onClose, previewSeguro = false }: {
         nome: e.eVoce ? 'Você' : `Participante ${e.posicao}`,
         pontos: String(e.score),
       }))} />}
-      {!disponiveis.length && painel.liga !== 3 && <details><summary>Classificação da sua liga</summary><ol>{painel.lista.map((e) => <li key={e.posicao}>{e.eVoce ? 'Você' : `Participante ${e.posicao}`} · {e.score} Estrelas</li>)}</ol></details>}
+      {!disponiveis.length && painel.liga !== 3 && (
+        <details className="cf-ranking-roster-disclosure" open>
+          <summary>Ver quem está na sua liga</summary>
+          {painel.lista.length > 0 ? (
+            <ol className="cf-ranking-roster" aria-label="Classificação da sua liga" role="list">
+              {painel.lista.map((entrada) => (
+                <RankingLinha
+                  key={entrada.posicao}
+                  posicao={entrada.posicao}
+                  eVoce={entrada.eVoce}
+                  nome={entrada.eVoce ? 'Você' : `Participante ${entrada.posicao}`}
+                  avatar={entrada.eVoce ? 'V' : undefined}
+                  pontos={<><Star size={13} fill="currentColor" aria-hidden="true" />{entrada.score}</>}
+                  pontuacaoAcessivel={`${entrada.score} ${entrada.score === 1 ? 'estrela' : 'estrelas'}`}
+                />
+              ))}
+            </ol>
+          ) : <p className="cf-ranking-empty">Ainda não há participantes nesta liga.</p>}
+        </details>
+      )}
     </>}
     {disponiveis.length > 0 && <><h2>🎁 Sua pizza Família está disponível</h2><p>Seu prêmio não vence. Retirada grátis ou entrega com a taxa normal. Extras são opcionais e pagos.</p>{previewSeguro ? <button disabled>Prévia — sem pedido real</button> : <a className="cf-mobile-button" href="/cliente/premios">Escolher sabores e resgatar</a>}</>}
   </section>
