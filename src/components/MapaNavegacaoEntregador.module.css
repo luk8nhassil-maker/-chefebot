@@ -14,7 +14,7 @@
 .pino,.seta{position:absolute;top:0;left:0;pointer-events:none;line-height:0;transform:translate(-100%,-100%)}
 .pino{display:grid;place-items:center;border-radius:50%;border:2px solid #fff;width:20px;height:20px;background:#ffd34c;color:#916600;font-size:10px}
 .seta{filter:drop-shadow(0 0 5px #59ddffb0)}
-.credito{position:absolute;right:0;bottom:0;background:#101a29;padding:1px 4px;color:#d7eaff;font-size:10px}
+.credito{position:absolute;right:0;bottom:0;background:#ffffffea;padding:1px 4px;color:#34436a;font-size:10px}
 .centro,.falha{position:absolute;right:8px;bottom:22px}.falha{right:auto;left:8px}
 .rodape{margin:0;padding:7px 10px;color:#455166;font-size:13px}
 

@@ -20,15 +20,6 @@
   filter: hue-rotate(65deg) saturate(1.35) brightness(.88);
 }
 
-.superficie.raster :global(.leaflet-control-attribution) {
-  color: #e9f2ff;
-  background: #101a29;
-}
-
-.superficie.raster :global(.leaflet-control-attribution) a {
-  color: #c3e7ff;
-}
-
 .raster :global([data-seta-rastreio]) {
   color: #081c31;
   background: var(--mapa-noite-rota);

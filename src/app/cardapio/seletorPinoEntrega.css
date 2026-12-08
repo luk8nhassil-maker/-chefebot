@@ -81,19 +81,3 @@
   color:var(--text-primary,#202020);border:1px solid var(--border,#ccc);border-radius:12px;
   font:inherit;font-size:13px;font-weight:700;cursor:pointer;
 }
-
-
-/* Mantém o satélite sem filtros e o ponto exatamente no centro do mapa. */
-.checkout-pino-tela[data-camada="mapa"] .checkout-pino-tela__pin {
-  filter: drop-shadow(0 2px 2px #09131f) drop-shadow(0 0 7px #ffcf3366);
-}
-.checkout-pino-tela[data-camada="mapa"] .checkout-pino-tela__rodape {
-  background: linear-gradient(0deg, #0c1522 4%, transparent);
-}
-.checkout-pino-tela[data-camada="mapa"] .checkout-pino-tela__rodape small {
-  background: #101a29;
-  color: #e9f2ff;
-}
-.checkout-pino-tela[data-camada="mapa"] .checkout-pino-tela__mapa:focus-visible {
-  outline-color: #ffda5c;
-}

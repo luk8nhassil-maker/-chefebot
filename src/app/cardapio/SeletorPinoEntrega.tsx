@@ -233,9 +233,9 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       visiveis.push({ nome, x, y, nivel, raio });
     }
   }
-  return <dialog ref={dialogo} className={`checkout-pino-tela ${noite.superficie} ${noite.fundo}`} data-camada={mostrarSatelite ? "satelite" : "mapa"} aria-labelledby="pino-titulo"
+  return <dialog ref={dialogo} className="checkout-pino-tela" data-camada={mostrarSatelite ? "satelite" : "mapa"} aria-labelledby="pino-titulo"
     onCancel={e => { e.preventDefault(); if (!ocupado) onVoltar(); }}>
-    <svg ref={mapa} className="checkout-pino-tela__mapa" data-arrastando={arrastando} tabIndex={0}
+    <svg ref={mapa} className={`checkout-pino-tela__mapa ${noite.superficie} ${noite.fundo}`} data-arrastando={arrastando} tabIndex={0}
       aria-label="Mapa ajustável" aria-describedby="pino-instrucao" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Plus Minus"
       viewBox={`${centro.x - largura / 2} ${centro.y - altura / 2} ${largura} ${altura}`} preserveAspectRatio="xMidYMid slice"
       onPointerDown={comecar} onPointerMove={arrastar} onPointerUp={soltar} onPointerCancel={soltar} onLostPointerCapture={soltar} onKeyDown={moverComTeclado}>
