@@ -98,7 +98,7 @@ export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado,
     <div className={css.mapa}>{children}</div>
     <button className={css.voltar} type="button" aria-label="Voltar aos pedidos" onClick={voltar}><Icone tipo="voltar" /></button>
     <div className={css.base}>
-      {previa ?? <>
+      {previa ? <div className={css.previa}>{previa}</div> : <>
       {erro && <p className={css.alerta} role="status">{erro}</p>}
       <div className={css.gpsStatus}><p role="status">{estadoGps}</p>{retomarGps && <button type="button" onClick={retomarGps} disabled={ocupado}>Retomar GPS</button>}</div>
       <div className={css.hud}>
