@@ -20,6 +20,7 @@ export default function EntregadorPage() {
   const entregadorIdLegado = entregadorIdLegadoRef.current
   const [pedidos, setPedidos] = useState<PedidoEntregador[]>([])
   const [loading, setLoading] = useState(false)
+  const [rotaSemPino, setRotaSemPino] = useState(false)
   const [reenviando, setReenviando] = useState(false)
   const [mensagemReenvio, setMensagemReenvio] = useState('')
   const [rastreando, setRastreando] = useState<string | null>(null)
@@ -27,7 +28,7 @@ export default function EntregadorPage() {
   const [avisoRastreio, setAvisoRastreio] = useState('')
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
   const acaoRef = useRef(false)
-  const temEntregaEmRota = pedidos.some(p => p.status === 'em_rota')
+  const temEntregaEmRota = rotaSemPino || pedidos.some(p => p.status === 'em_rota')
   const [gpsConfirmado, setGpsConfirmado] = useState(false)
   const [rotaComPino, setRotaComPino] = useState(false)
   const [destinoManual, setDestinoManual] = useState<{ pedidoId: string; lat: number; lng: number } | null>(null)
@@ -48,7 +49,9 @@ export default function EntregadorPage() {
         return
       }
       if (!res.ok) throw new Error('falha')
-      setPedidos(await res.json())
+      const lista = await res.json()
+      setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
+      setPedidos(lista)
     } catch {
       setErro('Erro ao carregar pedidos. Tente novamente.')
     } finally {
@@ -364,8 +367,9 @@ export default function EntregadorPage() {
       <div style={{ padding: '20px' }}>
         {erro && <div style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', color: 'var(--danger)', fontSize: '14px' }}>{erro}</div>}
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
+        {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>Há uma entrega em andamento sem pino confirmado. Peça à atendente para resolver no painel antes de iniciar outra e depois toque em Atualizar.</div>}
         {loading && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
-        {!loading && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido atribuído ainda.</div></div>}
+        {!loading && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido com pino confirmado.</div></div>}
 
         {pedidos.map(pedido => (
           <div key={pedido.pedidoId} style={{ background: 'var(--surface)', border: `1px solid ${pedido.status === 'entregue' ? 'var(--success-border)' : pedido.status === 'em_rota' ? 'var(--primary)' : 'var(--attention-border)'}`, borderRadius: '14px', padding: '18px', marginBottom: '16px' }}>

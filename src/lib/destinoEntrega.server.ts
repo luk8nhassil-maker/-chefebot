@@ -53,9 +53,20 @@ export async function gravarDestinoConfirmado(pedido: PedidoDestinoFonte, ponto:
   await redis.set(KEY(pedido.id), { lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido) }, { ex: 21600 });
 }
 
-export async function lerDestinoConfirmado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
-  if (!elegivelParaDestino(pedido) || !["novo", "em_preparo", "saiu_entrega"].includes(pedido.status ?? "")) return null;
+async function lerPinoVinculado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
+  if (!elegivelParaDestino(pedido)) return null;
   const salvo = await redis.get<DestinoGuardado>(KEY(pedido.id));
   if (!salvo || salvo.vinculo !== marcaEndereco(pedido) || !pontoNoRecorte(salvo)) return null;
   return { lat: salvo.lat, lng: salvo.lng };
+}
+
+export async function lerDestinoConfirmado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
+  if (!["novo", "em_preparo", "saiu_entrega"].includes(pedido.status ?? "")) return null;
+  return lerPinoVinculado(pedido);
+}
+
+// A lista do entregador também exibe entregas recém-concluídas para permitir desfazer.
+export async function temPinoConfirmadoNaFila(pedido: PedidoDestinoFonte): Promise<boolean> {
+  if (pedido.status !== "saiu_entrega" && pedido.status !== "entregue") return false;
+  return (await lerPinoVinculado(pedido)) !== null;
 }

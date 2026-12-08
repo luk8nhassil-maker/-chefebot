@@ -62,9 +62,13 @@ vi.mock("@/lib/jornadaChef", async (importOriginal) => {
 });
 
 import { validarAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
+import { gravarDestinoConfirmado } from "@/lib/destinoEntrega.server";
 import { GET, POST } from "./route";
 
 const entregadorA = { id: "ent-a", nome: "A", telefone: "86999990000", ativo: true };
+async function gravarPino(pedido: Parameters<typeof gravarDestinoConfirmado>[0]) {
+  await gravarDestinoConfirmado(pedido, { lat: -4.211, lng: -44.45 });
+}
 const authA = {
   entregador: entregadorA,
   sessao: { entregadorId: "ent-a", nome: "A", tipo: "entregador", issuedAt: 1, expiresAt: 2 },
@@ -99,7 +103,7 @@ function pedidoFila(status: "pendente" | "em_rota" | "entregue" = "pendente") {
 }
 
 function pedidoMain(entregadorId = "ent-a", status = "saiu_entrega") {
-  return { id: "ped-1", status, entregador: { id: entregadorId, nome: entregadorId, telefone: "86999990000" }, total: 50 };
+  return { id: "ped-1", status, tipoEntrega: "delivery", endereco: "Rua 1", entregador: { id: entregadorId, nome: entregadorId, telefone: "86999990000" }, total: 50 };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -121,6 +125,7 @@ describe("GET /api/entregador-pedidos", () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila()]);
     store.set("entregador:pedidos:ent-b", [{ ...pedidoFila(), pedidoId: "ped-b", entregadorId: "ent-b" }]);
     store.set("pedidos", [pedidoMain("ent-a")]);
+    await gravarPino(pedidoMain("ent-a"));
     const res = await GET(getRequest("?entregadorId=ent-b"));
     const data = await res.json();
     expect(data).toHaveLength(1);
@@ -130,7 +135,36 @@ describe("GET /api/entregador-pedidos", () => {
   it("reconhece confirmação pelo painel e ignora fila de pedido cancelado", async () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila("em_rota"), pedidoId: "cancelado" }]);
     store.set("pedidos", [pedidoMain("ent-a", "entregue"), { ...pedidoMain("ent-a", "cancelado"), id: "cancelado" }]);
+    await gravarPino(pedidoMain());
     expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue", podeDesfazerEntrega: true }]);
+  });
+
+  it("filtra toda a fila pelo pino vinculado e não altera nenhum pedido", async () => {
+    const principal = pedidoMain();
+    const sem = { ...principal, id: "sem-pino" };
+    const alterado = { ...principal, id: "alterado" };
+    const fila = [pedidoFila(), { ...pedidoFila("em_rota"), pedidoId: sem.id }, { ...pedidoFila(), pedidoId: alterado.id }];
+    const principais = [principal, sem, { ...alterado, endereco: "Outro endereço" }];
+    store.set("pedidos", principais);
+    store.set("entregador:pedidos:ent-a", fila);
+    await gravarPino(principal);
+    await gravarPino(alterado);
+    redisMock.set.mockClear();
+    const resposta = await GET(getRequest());
+    expect(resposta.headers.get("Cache-Control")).toContain("no-store");
+    expect(resposta.headers.get("X-Chefe-Rota-Sem-Pino")).toBe("1");
+    expect(await resposta.json()).toEqual([pedidoFila()]);
+    expect(store.get("pedidos")).toEqual(principais);
+    expect(store.get("entregador:pedidos:ent-a")).toEqual(fila);
+    expect(redisMock.set).not.toHaveBeenCalled();
+    expect(enviarMock).not.toHaveBeenCalled();
+  });
+
+  it("retorna erro temporário se não conseguir conferir os pinos", async () => {
+    store.set("pedidos", [pedidoMain()]);
+    store.set("entregador:pedidos:ent-a", [pedidoFila()]);
+    redisMock.get.mockRejectedValueOnce(new Error("Indisponível"));
+    expect((await GET(getRequest())).status).toBe(503);
   });
 
   it("filtra defensivamente dados que sobraram na fila após reatribuição", async () => {
