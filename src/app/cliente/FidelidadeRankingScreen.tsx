@@ -340,7 +340,7 @@ function FidelidadeRankingLegado({
   const podioTemporada = <RankingPodio lugares={podium.map(entrada => ({
     posicao: entrada.posicao,
     nome: nomeSeguro(entrada),
-    pontos: String(scoreSeguro(entrada.score)),
+    pontos: scoreSeguro(entrada.score),
     avatar: avatarSeguro(entrada),
     selo: seloSocialCompacto(entrada.statusSocial),
   }))} />

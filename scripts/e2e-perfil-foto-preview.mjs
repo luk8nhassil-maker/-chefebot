@@ -56,6 +56,7 @@ try {
   await page.getByText("Ranking do Chefe", { exact: true }).first().waitFor({ state: "visible" });
   const podioNaAbertura = page.getByRole("region", { name: "Pódio da temporada" });
   await podioNaAbertura.waitFor({ state: "visible" });
+  if ((await podioNaAbertura.innerText()).includes("[object Object]")) falhar("Pódio exibiu uma pontuação em formato inválido");
   for (const posicao of [1, 2, 3]) {
     await podioNaAbertura.getByRole("listitem", { name: posicao + "º lugar" }).waitFor({ state: "visible" });
   }

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Star } from 'lucide-react'
 
-type Lugar = { posicao: number; nome: string; pontos: string; avatar?: ReactNode; selo?: ReactNode }
+type Lugar = { posicao: number; nome: string; pontos: ReactNode; avatar?: ReactNode; selo?: ReactNode }
 
 /** Recebe apenas as posições já autorizadas pelo servidor, sem renumerar a lista. */
 export default function RankingPodio({ lugares }: { lugares: Lugar[] }) {

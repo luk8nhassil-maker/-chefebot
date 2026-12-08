@@ -530,6 +530,7 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
     montar({ onNovoPedido: () => undefined });
     expect(screen.getByRole("region", { name: "Pódio da temporada" })).toBeVisible();
     for (const posicao of [1, 2, 3]) expect(screen.getByRole("listitem", { name: `${posicao}º lugar` })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Pódio da temporada" })).not.toHaveTextContent("[object Object]");
     const status = screen.getByRole("region", { name: "Seu status atual" });
     expect(status.textContent).toContain("Sua posição5º");
     expect(status.textContent).toContain("Seus pontos100");
