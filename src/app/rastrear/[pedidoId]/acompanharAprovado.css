@@ -6,3 +6,19 @@
 .chefe-track .chefe-track-status{width:min(100%,440px);margin:0 auto 18px;text-align:start}
 .chefe-track .chefe-track-status-icon{display:grid;place-items:center;width:44px;height:44px;margin:0 0 9px;font-size:24px;
   border-radius:14px;background:var(--surface-secondary)}
+
+.chefe-track-mapa-cheio{position:fixed;inset:0;height:100dvh;background:var(--surface-secondary);color:var(--foreground);overflow:hidden}
+.chefe-track-mapa-area{position:absolute;inset:0;isolation:isolate}
+.chefe-track-mapa-area .leaflet-container{height:100%!important}
+.chefe-track-mapa-area .leaflet-control-zoom,.chefe-track-mapa-area>p[role=status]{display:none}
+.chefe-track-mapa-area .leaflet-bottom{bottom:env(safe-area-inset-bottom)}
+.chefe-track-mapa-topo{position:absolute;z-index:2;inset:max(10px,env(safe-area-inset-top)) 0 auto;max-width:496px;margin-inline:auto;padding-inline:12px;display:flex;align-items:center;gap:8px;pointer-events:none}
+.chefe-track-mapa-topo>a,.chefe-track-mapa-info{pointer-events:auto;background:color-mix(in srgb,var(--surface) 95%,transparent);box-shadow:0 2px 14px rgba(var(--overlay-rgb),.16);backdrop-filter:blur(12px)}
+.chefe-track-mapa-topo>a{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:50%;color:inherit}
+.chefe-track-mapa-info{min-width:0;border-radius:14px;padding:7px 12px}
+.chefe-track-mapa-info h1{font-size:16px;font-weight:800;line-height:1.15;margin:0}
+.chefe-track-mapa-info p{margin:4px 0 0;color:var(--text-secondary);font-size:13px;font-weight:650;line-height:1.15}
+.chefe-track-mapa-info p[data-em-rota=true]{color:var(--info-text)}
+.chefe-track-mapa-espera{position:absolute;z-index:1;top:50%;left:50%;transform:translate(-50%,-50%);width:min(calc(100% - 42px),272px);margin:0;padding:8px 12px;text-align:center;background:var(--surface);border-radius:14px;color:var(--text-secondary);font-size:14px}
+
+.chefe-track-reabrir{display:grid;place-items:center;min-height:46px;margin-bottom:10px;border-radius:12px;background:var(--primary);color:var(--primary-foreground);text-decoration:none;font-size:15px;font-weight:800}

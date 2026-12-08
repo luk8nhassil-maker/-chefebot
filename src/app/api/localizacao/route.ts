@@ -4,7 +4,8 @@ import { lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntr
 import { CLIENTE_COOKIE, lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { pedidoPertenceAoCliente, type PedidoClienteFonte } from "@/lib/clientePedidos";
-import { compararAcessosGps, validarAcessoGpsPedido, chaveRotaGpsAtiva, IDADE_MAXIMA_GPS_MS, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
+import { compararAcessosGps, validarAcessoGpsPedido, chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
+import { coordenadaValida, gpsPodeSerExibido, rotaCorresponde } from "@/lib/rotaGpsVisivel.server";
 import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
 import type {
   LocalizacaoEntregador,
@@ -23,14 +24,6 @@ function emEntrega(pedido: PedidoMain): boolean {
   return pedido.status === "saiu_entrega" && !pedido.isArchived &&
     (pedido.tipoEntrega === "delivery" || !pedido.tipoEntrega) &&
     pedido.endereco !== "Retirada na loja" && pedido.endereco !== "Consumo no local";
-}
-
-function rotaCorresponde(rota: RotaGpsAtiva | null, pedidoId: string): rota is RotaGpsAtiva {
-  return rota?.pedidoId === pedidoId && Number.isFinite(rota.iniciouEm) && !!rota.sessaoId;
-}
-
-function coordenadaValida(value: unknown, min: number, max: number): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
 
 export async function POST(req: NextRequest) {
@@ -126,12 +119,8 @@ export async function GET(req: NextRequest) {
       lerDestinoConfirmado(pedido).catch(() => null),
     ]);
     const agora = Date.now();
-    if (!fila?.some(p => p.pedidoId === pedidoId && p.status === "em_rota") ||
-        !rotaCorresponde(ativa, pedidoId) ||
-        !localizacao || localizacao.entregadorId !== entregadorId || localizacao.pedidoId !== pedidoId ||
-        !coordenadaValida(localizacao.lat, -90, 90) || !coordenadaValida(localizacao.lng, -180, 180) ||
-        !Number.isFinite(localizacao.timestamp) || localizacao.timestamp < ativa.iniciouEm || localizacao.sessaoGpsId !== ativa.sessaoId ||
-        localizacao.timestamp > agora || agora - localizacao.timestamp >= IDADE_MAXIMA_GPS_MS) return mapaIndisponivel();
+    if (!gpsPodeSerExibido(fila, ativa, localizacao, pedidoId, entregadorId, agora) ||
+        !rotaCorresponde(ativa, pedidoId)) return mapaIndisponivel();
 
     // Revalida o estado após as leituras paralelas antes de entregar a amostra.
     // Não deixe a leitura de uma rota antiga sobreviver à troca de corrida.

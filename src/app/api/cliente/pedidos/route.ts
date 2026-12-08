@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { redis } from "@/lib/redis";
+import { chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
+import { gpsPodeSerExibido } from "@/lib/rotaGpsVisivel.server";
+import type { LocalizacaoEntregador, PedidoEntregador } from "@/types/entregador";
 import {
   filtrarPedidosDoCliente,
   ordenarPedidosMaisNovoPrimeiro,
@@ -39,7 +42,38 @@ export async function GET(req: NextRequest) {
   // arquivados: sem corte arbitrário (.slice), o histórico é completo.
   const doCliente = filtrarPedidosDoCliente(pedidos, cliente.clienteId, cliente.telefone);
   const ordenados = ordenarPedidosMaisNovoPrimeiro(doCliente);
-  const resumos = ordenados.map(paraResumoPublico);
+  // Só consulta as rotas dos pedidos já filtrados pela sessão. O histórico
+  // continua disponível mesmo quando a leitura opcional do GPS falha.
+  const ativos = ordenados.filter(p => p.status === "saiu_entrega" && p.tipoEntrega === "delivery" &&
+    !p.isArchived && p.endereco !== "Retirada na loja" && p.endereco !== "Consumo no local" && p.entregador?.id);
+  const rotasVisiveis = new Set<string>();
+  try {
+    if (ativos.length) {
+      const chaves = ativos.flatMap(p => {
+        const id = p.entregador!.id;
+        return [`entregador:pedidos:${id}`, chaveRotaGpsAtiva(id), `loc:${p.id}`];
+      });
+      const semRepeticao = [...new Set(chaves)];
+      const dados = await redis.mget<Array<PedidoEntregador[] | RotaGpsAtiva | LocalizacaoEntregador | null>>(...semRepeticao);
+      const porChave = new Map(semRepeticao.map((chave, i) => [chave, dados[i]]));
+      const agora = Date.now();
+      for (const p of ativos) {
+        const id = p.entregador!.id;
+        if (gpsPodeSerExibido(
+          (porChave.get(`entregador:pedidos:${id}`) ?? null) as PedidoEntregador[] | null,
+          (porChave.get(chaveRotaGpsAtiva(id)) ?? null) as RotaGpsAtiva | null,
+          (porChave.get(`loc:${p.id}`) ?? null) as LocalizacaoEntregador | null,
+          p.id, id, agora,
+        )) rotasVisiveis.add(p.id);
+      }
+    }
+  } catch {
+    // Sem indicar "ao vivo" se o GPS não pôde ser comprovado.
+  }
+  const resumos = ordenados.map(p => ({
+    ...paraResumoPublico(p),
+    ...(rotasVisiveis.has(p.id) ? { rotaAoVivo: true } : {}),
+  }));
 
   return new NextResponse(JSON.stringify({ pedidos: resumos }), {
     status: 200,

@@ -132,10 +132,11 @@ const PEDIDOS_FIXTURE = [
 ];
 
 vi.mock("@/lib/redis", () => ({
-  redis: { get: vi.fn(async () => PEDIDOS_FIXTURE) },
+  redis: { get: vi.fn(async () => PEDIDOS_FIXTURE), mget: vi.fn() },
 }));
 
 import { GET } from "./route";
+import { redis } from "@/lib/redis";
 
 function requestComCookie(token?: string, query = "") {
   const url = `http://localhost/api/cliente/pedidos${query}`;
@@ -282,5 +283,43 @@ describe("GET /api/cliente/pedidos — sanitização (nunca vaza dado sensível)
   test("responde com Cache-Control: no-store", async () => {
     const res = await GET(requestComCookie("token-cliente-a"));
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("Selo de entrega em rota", () => {
+  test("usa a fila e o GPS da rota ativa do próprio cliente, sem expor coordenadas ou sessão", async () => {
+    const agora = Date.now();
+    const id = PEDIDOS_FIXTURE[0].id;
+    const terceiro = PEDIDOS_FIXTURE[1].id;
+    vi.mocked(redis.get).mockResolvedValueOnce([
+      { ...PEDIDOS_FIXTURE[0], status: "saiu_entrega", entregador: { id: "motoboy-a" } },
+      { ...PEDIDOS_FIXTURE[1], status: "saiu_entrega", tipoEntrega: "delivery", entregador: { id: "motoboy-b" } }
+    ]);
+    vi.mocked(redis.mget).mockResolvedValueOnce([
+      [{ pedidoId: id, status: "em_rota" }],
+      { pedidoId: id, iniciouEm: agora - 10000, sessaoId: "sessao-gps" },
+      { pedidoId: id, entregadorId: "motoboy-a", lat: -4.21, lng: -44.45, timestamp: agora - 1000, sessaoGpsId: "sessao-gps" },
+    ]);
+    const data = await (await GET(requestComCookie("token-cliente-a"))).json();
+    expect(data.pedidos).toHaveLength(1);
+    expect(data.pedidos[0]).toMatchObject({ id, rotaAoVivo: true });
+    expect(vi.mocked(redis.mget)).toHaveBeenLastCalledWith("entregador:pedidos:motoboy-a", "entregador:rota-gps-ativa:motoboy-a", "loc:" + id);
+    const texto = JSON.stringify(data);
+    for (const interno of ["lat", "entregadorId", "sessao-gps", terceiro]) expect(texto).not.toContain(interno);
+  });
+
+  test.each(["atribuido", "velho", "sessao-diferente", "falha"])("não mostra selo quando o GPS está %s", async (motivo) => {
+    const agora = Date.now();
+    const id = PEDIDOS_FIXTURE[0].id;
+    vi.mocked(redis.get).mockResolvedValueOnce([{ ...PEDIDOS_FIXTURE[0], status: "saiu_entrega", entregador: { id: "motoboy-a" } }]);
+    if (motivo === "falha") vi.mocked(redis.mget).mockRejectedValueOnce(new Error("redis indisponível"));
+    else vi.mocked(redis.mget).mockResolvedValueOnce([
+      [{ pedidoId: id, status: motivo === "atribuido" ? "pendente" : "em_rota" }],
+      { pedidoId: id, iniciouEm: agora - 80000, sessaoId: "sessao-gps" },
+      { pedidoId: id, entregadorId: "motoboy-a", lat: -4.21, lng: -44.45, timestamp: agora - (motivo === "velho" ? 45000 : 1000), sessaoGpsId: motivo === "sessao-diferente" ? "outra" : "sessao-gps" },
+    ]);
+    const res = await GET(requestComCookie("token-cliente-a"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).pedidos[0]).not.toHaveProperty("rotaAoVivo");
   });
 });

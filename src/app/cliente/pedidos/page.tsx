@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import './bilhetesAprovados.css'
-import { ChevronLeft, ChevronRight, Clock, ChefHat, CheckCircle2, Check, X as XIcon } from 'lucide-react'
+import { ChevronLeft, Clock, ChefHat, CheckCircle2, Check, X as XIcon } from 'lucide-react'
 import ClientBottomNav from '@/components/ClientBottomNav'
+import BilheteAcompanhamentoCliente, { PontoAoVivoBilhete, pedidoComRotaAoVivo } from '@/components/BilheteAcompanhamentoCliente'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
 import { fetchCliente } from '@/lib/clienteSessaoFront'
@@ -50,7 +51,8 @@ function money(v: number) {
   return `R$ ${v.toFixed(2).replace('.', ',')}`
 }
 
-function CardPedido({ p }: { p: PedidoClienteResumo }) {
+function CardPedido({ p, abrir }: { p: PedidoClienteResumo; abrir: () => void }) {
+  const aoVivo = pedidoComRotaAoVivo(p)
   const visual = statusVisualPedido(p.status, p.tipoEntrega)
   const Icone = ICONE_POR_COR[visual.cor]
   const tokens = TOKENS_POR_COR[visual.cor]
@@ -58,9 +60,7 @@ function CardPedido({ p }: { p: PedidoClienteResumo }) {
   const preview = itens.slice(0, 3).join(', ') + (itens.length > 3 ? '...' : '')
 
   return (
-    <Link
-      href={`/rastrear/${p.id}`}
-      onClick={() => trackBehavior('screen_view', { source: 'orders', screen: 'pedido_detalhe', target: 'tracking' })}
+    <article
       style={{
         display: 'block',
         background: cores.cardBg,
@@ -99,8 +99,8 @@ function CardPedido({ p }: { p: PedidoClienteResumo }) {
           </div>
 
           <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: tokens.fg }}>{visual.label}</span>
-            {visual.descricao && (
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: tokens.fg }}>{aoVivo ? "Saiu para entrega" : p.status === "saiu_entrega" && p.tipoEntrega === "delivery" ? "Aguardando localização da entrega" : visual.label}</span>
+            {visual.descricao && !(p.status === "saiu_entrega" && p.tipoEntrega === "delivery" && !aoVivo) && (
               <span style={{ fontSize: 12, color: cores.textoTerciario }}>· {visual.descricao}</span>
             )}
           </div>
@@ -115,9 +115,13 @@ function CardPedido({ p }: { p: PedidoClienteResumo }) {
           </div>
         </div>
 
-        <ChevronRight size={20} color="var(--foreground-muted)" style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
       </div>
-    </Link>
+      <div style={{display:'flex',justifyContent:'flex-end',marginTop:6}}>
+        <button type="button" className="bilhete-acao-lista" onClick={abrir} aria-haspopup="dialog" aria-label={aoVivo ? 'Ver bilhete, entrega em rota' : undefined}>
+          {aoVivo && <PontoAoVivoBilhete />}Ver bilhete
+        </button>
+      </div>
+    </article>
   )
 }
 
@@ -126,6 +130,24 @@ export default function ClientePedidosPage() {
   const { pendente: pixPendente } = usePixPendente()
   const [pedidos, setPedidos] = useState<PedidoClienteResumo[]>([])
   const [busca, setBusca] = useState('')
+  const [bilheteId, setBilheteId] = useState<string | null>(null)
+  const bilhete = pedidos.find(p => p.id === bilheteId)
+
+  useEffect(() => {
+    const ler = () => setBilheteId(new URLSearchParams(window.location.search).get('bilhete'))
+    queueMicrotask(ler)
+    window.addEventListener('popstate', ler)
+    return () => window.removeEventListener('popstate', ler)
+  }, [])
+
+  function selecionarBilhete(id: string | null) {
+    const url = new URL(window.location.href)
+    if (id) url.searchParams.set('bilhete', id)
+    else url.searchParams.delete('bilhete')
+    window.history.replaceState(window.history.state, '', url)
+    setBilheteId(id)
+    if (id) trackBehavior('screen_view', { source: 'orders', screen: 'pedido_detalhe', target: 'tracking' })
+  }
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
@@ -321,7 +343,7 @@ export default function ClientePedidosPage() {
           <>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {filtrados.map((p) => (
-                <CardPedido key={p.id} p={p} />
+                <CardPedido key={p.id} p={p} abrir={() => selecionarBilhete(p.id)} />
               ))}
             </div>
             <p style={{ margin: '4px 0 0', fontSize: 12, color: cores.textoTerciario, textAlign: 'center' }}>
@@ -331,6 +353,7 @@ export default function ClientePedidosPage() {
         )}
       </div>
 
+      {tela === "ok" && bilhete && <BilheteAcompanhamentoCliente key={bilhete.id} pedido={bilhete} fechar={() => selecionarBilhete(null)} />}
       <PixPendenteBar pendente={pixPendente} />
       <ClientBottomNav active="pedido" onSacolaClick={abrirSacola} pixPendente={!!pixPendente} />
     </div>

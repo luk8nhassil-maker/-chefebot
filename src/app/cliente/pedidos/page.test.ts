@@ -30,9 +30,11 @@ describe("/cliente/pedidos — Meus pedidos", () => {
     expect(fonte).toMatch(/onSacolaClick=\{abrirSacola\}/);
   });
 
-  test("cada card aponta para /rastrear/[id] usando Link", () => {
+  test("cada card abre o próprio bilhete, sem abrir o mapa antes da ação", () => {
     expect(fonte).toContain("import Link from 'next/link'");
-    expect(fonte).toMatch(/href=\{`\/rastrear\/\$\{p\.id\}`\}/);
+    expect(fonte).toContain("selecionarBilhete(p.id)");
+    expect(fonte).toContain("Ver bilhete");
+    expect(fonte).toContain("BilheteAcompanhamentoCliente");
   });
 
   test("estado sem pedidos tem CTA para /pedido", () => {
