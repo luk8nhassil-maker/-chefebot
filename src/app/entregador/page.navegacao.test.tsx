@@ -51,7 +51,7 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
  await waitFor(()=>expect(watch).toHaveBeenCalledTimes(2))
  const acoes=fetch.mock.calls.filter(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST').map(([,o])=>JSON.parse(String(o?.body)))
- expect(acoes).toEqual([{pedidoId:'b',acao:'iniciar'},{pedidoId:'b',acao:'entregar'},{pedidoId:'a',acao:'iniciar'}])
+ expect(acoes).toEqual([{pedidoId:'b',acao:'iniciar'},{pedidoId:'b',acao:'entregar',sessaoGpsId:'gps-b'},{pedidoId:'a',acao:'iniciar'}])
 
 })
 
@@ -76,4 +76,27 @@ it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',asy
  expect(await screen.findByTestId('mapa-local')).toHaveTextContent('a -4.211')
  expect(screen.getByText(/Aguardando confirmação do envio/)).toBeInTheDocument()
  expect(screen.queryByText(/Localização enviada/)).toBeNull()
+})
+
+it('pede confirmação para desfazer e mostra o botão de iniciar só após resposta positiva', async()=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ const confirmar=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+ const parecer={pedidoId:'a',clienteNome:'Cliente teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'entregue',podeDesfazerEntrega:true}
+ const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST')return Response.json({pedido:{...parecer,status:'pendente',podeDesfazerEntrega:false}})
+   if(path==='/api/entregador-pedidos')return Response.json([parecer])
+   return Response.json({}, {status:404})
+ })
+ vi.stubGlobal('fetch',fetch)
+ render(<Page/>)
+ const desfazer=await screen.findByRole('button',{name:'Desfazer entrega'})
+ fireEvent.click(desfazer)
+ expect(confirmar).toHaveBeenCalledTimes(1)
+ expect(fetch.mock.calls.filter(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST')).toHaveLength(0)
+ fireEvent.click(desfazer)
+ expect(await screen.findByRole('button',{name:/Iniciar Entrega/})).toBeInTheDocument()
+ expect(screen.queryByRole('button',{name:'Desfazer entrega'})).toBeNull()
+ const envio=fetch.mock.calls.find(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST')
+ expect(JSON.parse(String(envio?.[1]?.body))).toEqual({pedidoId:'a',acao:'desfazer'})
 })

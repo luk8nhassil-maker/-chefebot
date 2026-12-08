@@ -18,6 +18,7 @@ export interface PedidoEntregador {
   status: "pendente" | "em_rota" | "entregue"
   /** Atribuições anteriores à mudança já tentaram avisar na saída. */
   avisarAoIniciarRota?: boolean
+  podeDesfazerEntrega?: boolean
   horarioSaida: string
 }
 

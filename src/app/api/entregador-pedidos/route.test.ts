@@ -13,7 +13,7 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
         return "OK";
       }),
       // Dispatch por keys.length: 1 chave = compare-and-delete atômico do
-      // lock GLOBAL de "pedidos" (ver src/lib/pedidosConcorrencia.ts); 3
+      // lock GLOBAL de "pedidos" (ver src/lib/pedidosConcorrencia.ts); 4
       // chaves = conclusão de entrega (pedidos + fila + revisão), tudo
       // atômico na mesma chamada Lua.
       eval: vi.fn(async (script: string, keys: string[], args: string[]) => {
@@ -30,9 +30,10 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
           store.set(keys[2], JSON.parse(args[2]));
           return 1;
         }
-        store.set(keys[0], JSON.parse(args[0]));
-        store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
+        if (store.get(keys[0]) !== args[0]) return 0;
         store.set(keys[1], JSON.parse(args[1]));
+        store.set(keys[2], JSON.parse(args[2]));
+        store.set(keys[3], Number(store.get(keys[3]) ?? 0) + 1);
         return 1;
       }),
     },
@@ -51,6 +52,7 @@ vi.mock("@/lib/entregadorAuth", async (importOriginal) => {
   return { ...actual, autenticarEntregador: authMock };
 });
 vi.mock("@/lib/fidelidade", () => ({
+  derivarClienteIdPorTelefone: () => null,
   creditarFidelidadePedido: legadoMock,
   creditarPontosPedidoEntregue: pontosMock,
 }));
@@ -128,7 +130,7 @@ describe("GET /api/entregador-pedidos", () => {
   it("reconhece confirmação pelo painel e ignora fila de pedido cancelado", async () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila("em_rota"), pedidoId: "cancelado" }]);
     store.set("pedidos", [pedidoMain("ent-a", "entregue"), { ...pedidoMain("ent-a", "cancelado"), id: "cancelado" }]);
-    expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue" }]);
+    expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue", podeDesfazerEntrega: true }]);
   });
 
   it("filtra defensivamente dados que sobraram na fila após reatribuição", async () => {
@@ -178,7 +180,7 @@ describe("POST /api/entregador-pedidos", () => {
     expect((await POST(postRequest({ pedidoId: "ped-1", acao: "entregar" }))).status).toBe(409);
     // O único EVAL possível aqui é a liberação (best-effort) do lock GLOBAL
     // de "pedidos" (1 chave) — a operação atômica de conclusão de entrega
-    // (3 chaves) nunca chega a ser chamada para uma transição inválida.
+    // (4 chaves) nunca chega a ser chamada para uma transição inválida.
     expect(redisMock.eval.mock.calls.every(([, keys]) => keys.length === 1)).toBe(true);
     expect((store.get("pedidos") as Array<{ status: string }>)[0].status).toBe("saiu_entrega");
     expect((store.get("entregador:pedidos:ent-a") as Array<{ status: string }>)[0].status).toBe("pendente");
@@ -188,7 +190,7 @@ describe("POST /api/entregador-pedidos", () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota")]);
     store.set("pedidos", [pedidoMain()]);
     const chamadasDeConclusao = () =>
-      redisMock.eval.mock.calls.filter(([, keys]) => keys.length === 3);
+      redisMock.eval.mock.calls.filter(([, keys]) => keys.length === 4);
 
     const res = await POST(postRequest({ pedidoId: "ped-1", acao: "entregar" }));
     expect(res.status).toBe(200);
@@ -265,5 +267,36 @@ describe("rastreio após a escolha do entregador", () => {
     store.set("pedidos", [{ ...pedidoMain(), telefone: "86988880000" }]);
     expect((await acao("ped-1")).status).toBe(200);
     expect(enviarMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("desfazer uma entrega", () => {
+  const k = "entregador:pedidos:ent-a";
+  const request = (acao: string, sessaoGpsId?: string) => POST(postRequest({ pedidoId: "ped-1", acao, sessaoGpsId }));
+  it("recupera conclusão do painel, só uma vez, preservando pagamento e sem reaviso", async () => {
+    const valores = { total: 50, pagamento: "Pix", pixConfirmado: true, premioRankingEntregueEm: "preservar" };
+    store.set(k, [{ ...pedidoFila("em_rota"), avisarAoIniciarRota: true }]);
+    store.set("pedidos", [{ ...pedidoMain("ent-a", "entregue"), ...valores, telefone: "86988880000" }]);
+    const anteriores = await Promise.all([request("desfazer"),request("desfazer")]);
+    expect(anteriores.map(r => r.status).sort()).toEqual([200,409]);
+    expect(store.get("pedidos")).toEqual([expect.objectContaining({ ...valores, status: "saiu_entrega", entregaDesfeitaEm: expect.any(String) })]);
+    expect(store.get(k)).toEqual([expect.objectContaining({ status: "pendente", avisarAoIniciarRota: false })]);
+    expect(pontosMock).not.toHaveBeenCalled();
+    const inicio = await request("iniciar");
+    expect(inicio.status).toBe(200);
+    const { sessaoGpsId } = await inicio.json();
+    expect((await request("entregar","antiga")).status).toBe(409);
+    expect((await request("entregar",sessaoGpsId)).status).toBe(200);
+    expect((await request("desfazer")).status).toBe(409);
+    expect(enviarMock).not.toHaveBeenCalled();
+    expect(store.get("pedidos:revision")).toBe(2);
+  });
+  it("não reabre pedido de outro entregador, arquivado ou cancelado", async () => {
+    store.set(k, [pedidoFila("entregue")]);
+    for (const entry of [pedidoMain("ent-b","entregue"),{...pedidoMain("ent-a","entregue"),isArchived:true},pedidoMain("ent-a","cancelado")]) {
+      store.set("pedidos", [entry]);
+      expect([403,409]).toContain((await request("desfazer")).status);
+      expect(store.get("pedidos")).toEqual([entry]);
+    }
   });
 });

@@ -852,16 +852,6 @@ export async function PATCH(req: NextRequest) {
       })
     }
 
-    if (acessoEntregadorEnviado) {
-      try {
-        await redis.set(`entregador_aguardando:${phoneFormatado}`, pedido.id, { ex: 3 * 60 * 60 })
-      } catch {
-        console.error('[ChefeBot] Acesso enviado, mas confirmação auxiliar do entregador não foi registrada.', {
-          pedidoId: pedido.id,
-          entregadorId: entregadorCanonico.id,
-        })
-      }
-    }
   }
 
   if (status === 'entregue') {

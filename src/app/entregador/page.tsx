@@ -154,11 +154,11 @@ export default function EntregadorPage() {
     setRastreando(null)
   }
 
-  async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar') {
+  async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar' | 'desfazer') {
     const res = await fetch('/api/entregador-pedidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pedidoId, acao }),
+      body: JSON.stringify({ pedidoId, acao, ...(acao === 'entregar' && sessaoGpsRef.current ? { sessaoGpsId: sessaoGpsRef.current } : {}) }),
     })
     const data = await res.json().catch(() => null)
     if (res.status === 401) {
@@ -255,12 +255,30 @@ export default function EntregadorPage() {
     setAcaoEmAndamento(true)
     setErro('')
     try {
-      await executarAcao(pedidoId, 'entregar')
+      const resultado = await executarAcao(pedidoId, 'entregar')
       setAvisoRastreio('')
       liberarRastreamento()
-      setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'entregue' } : p))
+      setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'entregue', podeDesfazerEntrega: resultado?.pedido?.podeDesfazerEntrega === true } : p))
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
+    } finally {
+      acaoRef.current = false
+      setAcaoEmAndamento(false)
+    }
+  }
+
+  async function desfazerEntrega(pedidoId: string) {
+    if (acaoRef.current || !window.confirm('Voltar este pedido para pendente? Só é possível desfazer uma vez.')) return
+    acaoRef.current = true
+    setAcaoEmAndamento(true)
+    setErro('')
+    try {
+      const resultado = await executarAcao(pedidoId, 'desfazer')
+      if (resultado?.pedido?.status !== 'pendente') throw new Error('Não consegui confirmar o retorno do pedido.')
+      setPedidos(prev => prev.map(p => p.pedidoId === pedidoId
+        ? { ...p, status: 'pendente', podeDesfazerEntrega: false } : p))
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Não foi possível desfazer a entrega.')
     } finally {
       acaoRef.current = false
       setAcaoEmAndamento(false)
@@ -357,6 +375,7 @@ export default function EntregadorPage() {
             <div style={{ marginBottom: '8px' }}><div style={{ fontSize: '17px', fontWeight: 700, marginBottom: '2px' }}>{pedido.clienteNome}</div><div style={{ color: 'var(--foreground-secondary)', fontSize: '13px' }}>📞 {pedido.clienteTelefone}</div></div>
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
+            {pedido.status === 'entregue' && pedido.podeDesfazerEntrega && <button type="button" disabled={acaoEmAndamento} onClick={() => desfazerEntrega(pedido.pedidoId)} style={{ width: '100%', minHeight: '44px', padding: '10px', borderRadius: '10px', border: '1px solid var(--surface-secondary)', background: 'var(--surface)', color: 'var(--foreground)', fontWeight: 700 }}>Desfazer entrega</button>}
             {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>🛵 Iniciar Entrega</button>)}
             {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{gpsConfirmado ? '📡 Localização enviada' : posicaoRota ? '📡 Aguardando confirmação do envio' : '📡 Aguardando localização do GPS'}</div>{!rotaComPino && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado. O mapa mostra sua posição; siga pelo endereço do pedido.</p>}{posicaoRota?.pedidoId === pedido.pedidoId && <MapaNavegacaoEntregador key={posicaoRota.pedidoId} localizacao={posicaoRota} />}<button disabled={acaoEmAndamento} onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button></div>}
             {pedido.status === 'em_rota' && rastreando !== pedido.pedidoId && <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Retomar GPS</button>}
