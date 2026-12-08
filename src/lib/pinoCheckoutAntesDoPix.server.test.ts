@@ -1,3 +1,4 @@
+import mapa from "@/lib/delivery-local-fixtures/mapa-teste.json";
 import { describe, expect, it, vi } from "vitest";
 const redis = vi.hoisted(() => ({ set: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/redis", () => ({ redis }));
@@ -38,4 +39,19 @@ it("preserva o ponto real nos dois bairros atendidos sem contorno, sem aceitar c
     expect(validarPinoAntesDoPix({ ...foraDosPoligonos, lat: -5 }, bairro)).toBeNull();
   }
   expect(validarPinoAntesDoPix(foraDosPoligonos, "Bairro não atendido")).toBeNull();
+});
+
+it("valida pontos internos de todos os bairros mapeados, inclusive fora do mapa de navegação central", () => {
+  const encontrados: string[] = [];
+  for (const area of mapa.areas) {
+    const latitudes = area.points.map(p => p.lat), longitudes = area.points.map(p => p.lon);
+    const a = Math.min(...latitudes), b = Math.max(...latitudes);
+    const x = Math.min(...longitudes), y = Math.max(...longitudes);
+    let aceitou = false;
+    for (let i = 1; i < 28 && !aceitou; i++) for (let j = 1; j < 28 && !aceitou; j++) {
+      aceitou = !!validarPinoAntesDoPix({ lat: a + (b-a)*i/28, lng: x + (y-x)*j/28, origem: "mapa", confirmado: true }, area.bairro);
+    }
+    if (aceitou) encontrados.push(area.bairro);
+  }
+  expect(encontrados).toEqual(mapa.areas.map(area => area.bairro));
 });
