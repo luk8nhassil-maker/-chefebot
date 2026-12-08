@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 import { lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
-import { chaveRotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
-import { CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
-import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
+import { chaveRotaGpsAtiva, emitirAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
+import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
+import { autenticarEntregador, normalizarTelefoneEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
+import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
 import type { PedidoEntregador } from "@/types/entregador";
 import { processarEfeitosPedidoEntregue } from "@/lib/fidelidadeEfeitos";
 import type { ItemApp } from "@/lib/pedidoAppItens";
@@ -102,6 +103,76 @@ async function concluirEntregaAtomico(
   }
 }
 
+// A primeira transição reivindica o aviso junto com a rota. Retomar, toque
+// duplo ou resposta perdida não reservam outro aviso. Não seguramos o lock
+// nas chamadas externas e não repetimos um envio de resultado incerto.
+const INICIAR_ENTREGA_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+if ARGV[2] ~= "" then redis.call("SET", KEYS[2], ARGV[2], "EX", 86400) end
+redis.call("SET", KEYS[3], ARGV[3], "EX", 21600)
+return 1
+`;
+
+async function iniciarEntregaAtomico(pedidoId: string, entregadorId: string, filaKey: string) {
+  const token = await adquirirMutexPedidos();
+  try {
+    const [filaBruta, principaisBrutos] = await Promise.all([
+      redis.get<PedidoEntregador[]>(filaKey),
+      redis.get<PedidoMain[]>("pedidos"),
+    ]);
+    const fila = filaBruta ?? [];
+    const principais = principaisBrutos ?? [];
+    const pedidoMain = principais.find(p => p.id === pedidoId);
+    if (pedidoMain?.entregador?.id && pedidoMain.entregador.id !== entregadorId)
+      return { tipo: "nao_autorizado" } as const;
+    const index = fila.findIndex(p => p.pedidoId === pedidoId);
+    if (!pedidoMain || index < 0) return { tipo: "nao_encontrado" } as const;
+    if (pedidoMain.entregador?.id !== entregadorId) return { tipo: "nao_autorizado" } as const;
+    const atual = fila[index];
+    if (!["pendente", "em_rota"].includes(atual.status) || pedidoMain.status !== "saiu_entrega" ||
+        (pedidoMain.tipoEntrega && pedidoMain.tipoEntrega !== "delivery"))
+      return { tipo: "transicao_invalida" } as const;
+
+    const primeira = atual.status === "pendente";
+    if (primeira && fila.some(p => p.status === "em_rota" && p.pedidoId !== pedidoId &&
+        principais.some(m => m.id === p.pedidoId && m.status === "saiu_entrega" && m.entregador?.id === entregadorId)))
+      return { tipo: "outra_em_rota" } as const;
+
+    const pedidoFila: PedidoEntregador = { ...atual, status: "em_rota" };
+    const sessaoGpsId = randomUUID();
+    const filaAtualizada = primeira ? fila.map((p, pos) => pos === index ? pedidoFila : p) : null;
+    const gravou = await redis.eval<number>(
+      INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId)],
+      [token, filaAtualizada ? JSON.stringify(filaAtualizada) : "",
+        JSON.stringify({ pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId })],
+    );
+    if (gravou !== 1) throw new Error("Não consegui salvar a rota");
+    return { tipo: "ok", pedidoMain, pedidoFila, sessaoGpsId, avisar: primeira && atual.avisarAoIniciarRota === true } as const;
+  } finally {
+    await liberarMutexPedidos(token);
+  }
+}
+
+async function avisarClienteDaRota(pedido: PedidoMain, entregadorId: string) {
+  const digitos = String(pedido.telefone ?? "").replace(/\D/g, "");
+  if (digitos.length < 10) return "Rota iniciada. O pedido não tem WhatsApp válido para receber o rastreio.";
+  const telefone = normalizarTelefoneEntregador(digitos);
+  const acesso = emitirAcessoGpsPedido(pedido.id, entregadorId);
+  if (!acesso) return "Rota iniciada. Não foi possível gerar o link do cliente.";
+  const link = `https://chefedapizza.com.br/rastrear/${encodeURIComponent(pedido.id)}#rota=${encodeURIComponent(acesso)}`;
+  try {
+    const envio = await enviarTextoWhatsApp(
+      telefone, `Seu pedido está a caminho! 🛵\nEntregador: *${pedido.entregador?.nome ?? "Entregador"}*\nAcompanhe: ${link}`,
+      { idempotencyKey: `rastreio-inicio:${pedido.id}:${entregadorId}` },
+    );
+    if (envio.ok) return undefined;
+    console.warn("[ChefeBot] WhatsApp do rastreio não confirmado na saída.", { pedidoId: pedido.id, motivo: envio.motivo });
+  } catch {
+    console.warn("[ChefeBot] Falha ao enviar rastreio na saída.", { pedidoId: pedido.id });
+  }
+  return "Rota iniciada. O envio do link ao cliente ainda não foi confirmado.";
+}
+
 export async function GET(req: NextRequest) {
   try {
     const auth = await autenticarEntregador(req);
@@ -115,14 +186,15 @@ export async function GET(req: NextRequest) {
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${auth.entregador.id}`),
       redis.get<PedidoMain[]>("pedidos"),
     ]);
-    const atribuidosAtualmente = new Set(
-      (principais ?? [])
-        .filter((pedido) => pedido.entregador?.id === auth.entregador.id)
-        .map((pedido) => pedido.id)
-    );
-    const autorizados = (pedidos ?? []).filter((pedido) =>
-      atribuidosAtualmente.has(pedido.pedidoId)
-    );
+    const statusAtribuidos = new Map((principais ?? [])
+      .filter(p => p.entregador?.id === auth.entregador.id && ["saiu_entrega", "entregue"].includes(p.status))
+      .map(p => [p.id, p.status]));
+    const autorizados = (pedidos ?? []).flatMap(p => {
+      const status = statusAtribuidos.get(p.pedidoId);
+      if (!status) return [];
+      // Confirmação pelo painel também libera a próxima rota no celular.
+      return [status === "entregue" ? { ...p, status: "entregue" as const } : p];
+    });
     return NextResponse.json(autorizados);
   } catch {
     return NextResponse.json({ ok: false, error: "Não foi possível carregar os pedidos" }, { status: 503 });
@@ -144,52 +216,27 @@ export async function POST(req: NextRequest) {
     }
 
     const filaKey = `entregador:pedidos:${auth.entregador.id}`;
-    const [pedidos, todosPedidos] = await Promise.all([
-      redis.get<PedidoEntregador[]>(filaKey),
-      redis.get<PedidoMain[]>("pedidos"),
-    ]);
-    const fila = pedidos ?? [];
-    const principais = todosPedidos ?? [];
-    const indexFila = fila.findIndex((pedido) => pedido.pedidoId === pedidoId);
-    const indexMain = principais.findIndex((pedido) => pedido.id === pedidoId);
-    const pedidoMain = indexMain >= 0 ? principais[indexMain] : null;
-
-    if (pedidoMain?.entregador?.id && pedidoMain.entregador.id !== auth.entregador.id) {
-      return NextResponse.json({ ok: false, error: "Pedido não autorizado" }, { status: 403 });
-    }
-    if (indexMain === -1 || indexFila === -1) {
-      return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });
-    }
-    if (pedidoMain?.entregador?.id !== auth.entregador.id) {
-      return NextResponse.json({ ok: false, error: "Pedido não autorizado" }, { status: 403 });
-    }
-
-    const pedidoFila = fila[indexFila];
     if (acao === "iniciar") {
-      if (!["pendente", "em_rota"].includes(pedidoFila.status) || pedidoMain.status !== "saiu_entrega" ||
-          (pedidoMain.tipoEntrega && pedidoMain.tipoEntrega !== "delivery")) {
+      const resultado = await iniciarEntregaAtomico(pedidoId, auth.entregador.id, filaKey);
+      if (resultado.tipo === "nao_encontrado")
+        return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });
+      if (resultado.tipo === "nao_autorizado")
+        return NextResponse.json({ ok: false, error: "Pedido não autorizado" }, { status: 403 });
+      if (resultado.tipo === "outra_em_rota")
+        return NextResponse.json({ ok: false, error: "Confirme a entrega atual antes de iniciar outra." }, { status: 409 });
+      if (resultado.tipo === "transicao_invalida")
         return NextResponse.json({ ok: false, error: "Transição inválida" }, { status: 409 });
-      }
-      let iniciada = pedidoFila;
-      if (pedidoFila.status === "pendente") {
-        const atualizados = [...fila];
-        iniciada = { ...pedidoFila, status: "em_rota" };
-        atualizados[indexFila] = iniciada;
-        await redis.set(filaKey, atualizados, { ex: 86400 });
-      }
-      // Cada toque em Iniciar/Retomar escolhe uma única entrega de GPS.
-      // A amostra anterior fica inválida até chegar a primeira nova posição.
-      const sessaoGpsId = randomUUID();
-      await redis.set(chaveRotaGpsAtiva(auth.entregador.id), { pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId }, { ex: 21600 });
-      // Pino opcional somente no início/retomada, não um GET para cada ping.
-      const destino = await lerDestinoConfirmado(pedidoMain).catch(() => null);
-      return NextResponse.json({ ok: true, pedido: iniciada, sessaoGpsId, ...(destino ? { destino } : {}) }, { headers: { "Cache-Control": "no-store" } });
+
+      const [destino, aviso] = await Promise.all([
+        lerDestinoConfirmado(resultado.pedidoMain).catch(() => null),
+        resultado.avisar ? avisarClienteDaRota(resultado.pedidoMain, auth.entregador.id) : undefined,
+      ]);
+      return NextResponse.json({
+        ok: true, pedido: resultado.pedidoFila, sessaoGpsId: resultado.sessaoGpsId,
+        ...(destino ? { destino } : {}), ...(aviso ? { aviso } : {}),
+      }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    // acao === "entregar": toda a validação de estado e a escrita
-    // pedidos+fila acontecem DENTRO do lock global, sobre dados frescos —
-    // as variáveis `pedidoFila`/`pedidoMain` lidas acima só serviram para o
-    // gate de autorização/404 anterior, nunca para decidir esta transição.
     const resultado = await concluirEntregaAtomico(pedidoId, auth.entregador.id, filaKey);
     if (resultado.tipo === "nao_encontrado") {
       return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });

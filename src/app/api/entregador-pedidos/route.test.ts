@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock } = vi.hoisted(() => {
+const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarMock } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
   return {
     store,
@@ -16,13 +16,19 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock } = vi.h
       // lock GLOBAL de "pedidos" (ver src/lib/pedidosConcorrencia.ts); 3
       // chaves = conclusão de entrega (pedidos + fila + revisão), tudo
       // atômico na mesma chamada Lua.
-      eval: vi.fn(async (_script: string, keys: string[], args: string[]) => {
+      eval: vi.fn(async (script: string, keys: string[], args: string[]) => {
         if (keys.length === 1) {
           if (store.get(keys[0]) === args[0]) {
             store.delete(keys[0]);
             return 1;
           }
           return 0;
+        }
+        if (script.includes('ARGV[2] ~= ""')) {
+          if (store.get(keys[0]) !== args[0]) return 0;
+          if (args[1]) store.set(keys[1], JSON.parse(args[1]));
+          store.set(keys[2], JSON.parse(args[2]));
+          return 1;
         }
         store.set(keys[0], JSON.parse(args[0]));
         store.set(keys[2], Number(store.get(keys[2]) ?? 0) + 1);
@@ -34,9 +40,11 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock } = vi.h
     pontosMock: vi.fn(async () => undefined),
     legadoMock: vi.fn(async () => undefined),
     jornadaMock: vi.fn(async () => null),
+    enviarMock: vi.fn(async (..._args: unknown[]) => ({ ok: true, motivo: "ok" })),
   };
 });
 
+vi.mock("@/lib/whatsappMensagem", () => ({ enviarTextoWhatsApp: enviarMock }));
 vi.mock("@/lib/redis", () => ({ redis: redisMock }));
 vi.mock("@/lib/entregadorAuth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/entregadorAuth")>();
@@ -51,6 +59,7 @@ vi.mock("@/lib/jornadaChef", async (importOriginal) => {
   return { ...actual, processarConclusaoPedidoJornada: jornadaMock };
 });
 
+import { validarAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
 import { GET, POST } from "./route";
 
 const entregadorA = { id: "ent-a", nome: "A", telefone: "86999990000", ativo: true };
@@ -91,10 +100,13 @@ function pedidoMain(entregadorId = "ent-a", status = "saiu_entrega") {
   return { id: "ped-1", status, entregador: { id: entregadorId, nome: entregadorId, telefone: "86999990000" }, total: 50 };
 }
 
+afterEach(() => vi.unstubAllEnvs());
 beforeEach(() => {
+  vi.stubEnv("AUTH_SECRET", "segredo-ficticio-apenas-teste-de-rastreio");
   store.clear();
   vi.clearAllMocks();
   authMock.mockResolvedValue(authA);
+  enviarMock.mockResolvedValue({ ok: true, motivo: "ok" });
 });
 
 describe("GET /api/entregador-pedidos", () => {
@@ -111,6 +123,12 @@ describe("GET /api/entregador-pedidos", () => {
     const data = await res.json();
     expect(data).toHaveLength(1);
     expect(data[0].pedidoId).toBe("ped-1");
+  });
+
+  it("reconhece confirmação pelo painel e ignora fila de pedido cancelado", async () => {
+    store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila("em_rota"), pedidoId: "cancelado" }]);
+    store.set("pedidos", [pedidoMain("ent-a", "entregue"), { ...pedidoMain("ent-a", "cancelado"), id: "cancelado" }]);
+    expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue" }]);
   });
 
   it("filtra defensivamente dados que sobraram na fila após reatribuição", async () => {
@@ -143,8 +161,9 @@ describe("POST /api/entregador-pedidos", () => {
     store.set("pedidos", [pedidoMain("ent-b")]);
     const res = await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar" }));
     expect(res.status).toBe(403);
-    expect(redisMock.set).not.toHaveBeenCalled();
-    expect(redisMock.eval).not.toHaveBeenCalled();
+    expect(redisMock.set.mock.calls.every(([key]) => key === "pedidos:mutex:global")).toBe(true);
+    expect(redisMock.eval.mock.calls.every(([, keys]) => keys.length === 1)).toBe(true);
+    expect(enviarMock).not.toHaveBeenCalled();
   });
 
   it("ação desconhecida é rejeitada antes de qualquer escrita", async () => {
@@ -185,5 +204,66 @@ describe("POST /api/entregador-pedidos", () => {
     // operação atômica de conclusão — só adquire/libera o lock global à toa.
     expect(chamadasDeConclusao()).toHaveLength(1);
     expect(store.get("pedidos:revision")).toBe(1);
+  });
+});
+
+describe("rastreio após a escolha do entregador", () => {
+  function doisPedidos() {
+    const filaKey = "entregador:pedidos:ent-a";
+    store.set(filaKey, [
+      { ...pedidoFila(), avisarAoIniciarRota: true },
+      { ...pedidoFila(), pedidoId: "ped-2", clienteTelefone: "86977770000", avisarAoIniciarRota: true },
+    ]);
+    store.set("pedidos", [
+      { ...pedidoMain(), telefone: "86988880000", tipoEntrega: "delivery" },
+      { ...pedidoMain(), id: "ped-2", telefone: "86977770000", tipoEntrega: "delivery" },
+    ]);
+    return filaKey;
+  }
+  const acao = (pedidoId: string, comando = "iniciar") => POST(postRequest({ pedidoId, acao: comando, telefone: "5500000000000" }));
+
+  it("avisa só o escolhido, bloqueia a próxima até concluir e não repete ao retomar", async () => {
+    doisPedidos();
+    expect(enviarMock).not.toHaveBeenCalled();
+    expect((await acao("ped-2")).status).toBe(200);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
+    expect(enviarMock.mock.calls[0][0]).toBe("5586977770000");
+    expect(enviarMock.mock.calls[0][1]).toMatch(/\/rastrear\/ped-2#rota=/);
+    const link = String(enviarMock.mock.calls[0][1]).split("Acompanhe: ")[1];
+    const token = new URLSearchParams(new URL(link).hash.slice(1)).get("rota");
+    expect(validarAcessoGpsPedido(token, "ped-2", "ent-a")).toBe(true);
+    expect(validarAcessoGpsPedido(token, "ped-1", "ent-a")).toBe(false);
+    expect((await acao("ped-1")).status).toBe(409);
+    expect((await acao("ped-2")).status).toBe(200);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
+    expect((await acao("ped-2", "entregar")).status).toBe(200);
+    expect((await acao("ped-1")).status).toBe(200);
+    expect(enviarMock).toHaveBeenCalledTimes(2);
+    expect(enviarMock.mock.calls[1][0]).toBe("5586988880000");
+    expect(enviarMock.mock.calls[1][1]).toMatch(/\/rastrear\/ped-1#rota=/);
+  });
+
+  it("dois inícios concorrentes não avisam dois clientes", async () => {
+    doisPedidos();
+    const respostas = await Promise.all([acao("ped-1"), acao("ped-2")]);
+    expect(respostas.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falha de envio não cancela o GPS nem duplica num segundo toque", async () => {
+    doisPedidos();
+    enviarMock.mockResolvedValueOnce({ ok: false, motivo: "timeout" });
+    const r = await acao("ped-1");
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ sessaoGpsId: expect.any(String), aviso: expect.stringContaining("não foi confirmado") });
+    expect((await acao("ped-1")).status).toBe(200);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("não avisa novamente pedidos que já estavam atribuídos na versão anterior", async () => {
+    store.set("entregador:pedidos:ent-a", [pedidoFila()]);
+    store.set("pedidos", [{ ...pedidoMain(), telefone: "86988880000" }]);
+    expect((await acao("ped-1")).status).toBe(200);
+    expect(enviarMock).not.toHaveBeenCalled();
   });
 });

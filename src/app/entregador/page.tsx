@@ -24,6 +24,10 @@ export default function EntregadorPage() {
   const [mensagemReenvio, setMensagemReenvio] = useState('')
   const [rastreando, setRastreando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
+  const [avisoRastreio, setAvisoRastreio] = useState('')
+  const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
+  const acaoRef = useRef(false)
+  const temEntregaEmRota = pedidos.some(p => p.status === 'em_rota')
   const [posicaoRota, setPosicaoRota] = useState<PosicaoNavegacao | null>(null)
   const watchRef = useRef<number | null>(null)
   const sessaoGpsRef = useRef<string | null>(null)
@@ -167,13 +171,18 @@ export default function EntregadorPage() {
   }
 
   async function iniciarRastreamento(pedidoId: string) {
+    if (acaoRef.current) return
     if (!navigator.geolocation) {
       setErro('GPS não disponível neste dispositivo.')
       return
     }
+    acaoRef.current = true
+    setAcaoEmAndamento(true)
     setErro('')
+    setAvisoRastreio('')
     try {
       const resultado = await executarAcao(pedidoId, 'iniciar')
+      if (typeof resultado?.aviso === 'string') setAvisoRastreio(resultado.aviso)
       const sessaoGpsId = resultado?.sessaoGpsId
       const destino = resultado?.destino
       if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new Error('Não consegui confirmar a rota. Atualize a página e tente de novo.')
@@ -229,17 +238,27 @@ export default function EntregadorPage() {
       )
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Não foi possível iniciar a entrega.')
+    } finally {
+      acaoRef.current = false
+      setAcaoEmAndamento(false)
     }
   }
 
   async function confirmarEntrega(pedidoId: string) {
+    if (acaoRef.current) return
+    acaoRef.current = true
+    setAcaoEmAndamento(true)
     setErro('')
     try {
       await executarAcao(pedidoId, 'entregar')
+      setAvisoRastreio('')
       liberarRastreamento()
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'entregue' } : p))
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
+    } finally {
+      acaoRef.current = false
+      setAcaoEmAndamento(false)
     }
   }
 
@@ -318,6 +337,7 @@ export default function EntregadorPage() {
 
       <div style={{ padding: '20px' }}>
         {erro && <div style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', color: 'var(--danger)', fontSize: '14px' }}>{erro}</div>}
+        {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
         {loading && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
         {!loading && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido atribuído ainda.</div></div>}
 
@@ -332,9 +352,9 @@ export default function EntregadorPage() {
             <div style={{ marginBottom: '8px' }}><div style={{ fontSize: '17px', fontWeight: 700, marginBottom: '2px' }}>{pedido.clienteNome}</div><div style={{ color: 'var(--foreground-secondary)', fontSize: '13px' }}>📞 {pedido.clienteTelefone}</div></div>
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
-            {pedido.status === 'pendente' && <button onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>🛵 Iniciar Entrega</button>}
-            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>📡 GPS ativo — transmitindo localização</div>{posicaoRota?.pedidoId === pedido.pedidoId && posicaoRota.destino && <MapaNavegacaoEntregador key={posicaoRota.pedidoId} localizacao={posicaoRota} />}<button onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button></div>}
-            {pedido.status === 'em_rota' && rastreando !== pedido.pedidoId && <button onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Retomar GPS</button>}
+            {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>🛵 Iniciar Entrega</button>)}
+            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>📡 GPS ativo — transmitindo localização</div>{posicaoRota?.pedidoId === pedido.pedidoId && posicaoRota.destino && <MapaNavegacaoEntregador key={posicaoRota.pedidoId} localizacao={posicaoRota} />}<button disabled={acaoEmAndamento} onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button></div>}
+            {pedido.status === 'em_rota' && rastreando !== pedido.pedidoId && <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Retomar GPS</button>}
           </div>
         ))}
       </div>

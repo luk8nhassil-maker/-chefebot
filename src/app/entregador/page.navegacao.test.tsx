@@ -19,7 +19,10 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
-  if(path==='/api/entregador-pedidos'&&opts?.method==='POST')return Response.json({sessaoGpsId:'gps-b',destino:{lat:-4.209,lng:-44.45}})
+  if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+   const body=JSON.parse(String(opts.body))
+   return Response.json(body.acao==='entregar' ? {ok:true} : {sessaoGpsId:'gps-'+body.pedidoId,destino:{lat:-4.209,lng:-44.45}})
+  }
   if(path==='/api/entregador-pedidos')return Response.json(fila)
   if(path==='/api/localizacao')return Response.json({ok:true})
   return Response.json({}, {status:404})
@@ -42,4 +45,12 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  const gps=fetch.mock.calls.filter(([p])=>p==='/api/localizacao')
  expect(gps).toHaveLength(1)
  expect(JSON.parse(String(gps[0][1]?.body))).toEqual({pedidoId:'b',sessaoGpsId:'gps-b',lat:-4.211,lng:-44.45})
+ expect(screen.queryByRole('button',{name:/Iniciar Entrega/})).toBeNull()
+ expect(screen.getByText('Disponível após confirmar a entrega atual.')).toBeInTheDocument()
+ fireEvent.click(screen.getByRole('button',{name:/Confirmar Entrega/}))
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ await waitFor(()=>expect(watch).toHaveBeenCalledTimes(2))
+ const acoes=fetch.mock.calls.filter(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST').map(([,o])=>JSON.parse(String(o?.body)))
+ expect(acoes).toEqual([{pedidoId:'b',acao:'iniciar'},{pedidoId:'b',acao:'entregar'},{pedidoId:'a',acao:'iniciar'}])
+
 })

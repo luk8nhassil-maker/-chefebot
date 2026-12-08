@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/auth'
-import { emitirAcessoGpsPedido } from '@/lib/acessoGpsPedido.server'
 import { redis } from '@/lib/redis'
 import { gerarIdPedidoUnico, proximoNumeroPedido } from '@/lib/numeracao'
 import { criarPixMetadata, sanitizarPedidoPixResposta, type PixMetadata } from '@/lib/pix'
@@ -46,8 +45,6 @@ import { lerComRetry } from '@/lib/datastoreRetry'
 import { chaveExpedienteOperacional, chaveExpedienteDoPedido } from '@/lib/expedienteOperacional'
 import { registrarContatoPesquisaConfirmado } from '@/lib/pesquisaPreferenciaContatosRedis'
 import { confirmarConviteRankingWhatsapp, prepararConviteRankingWhatsapp } from '@/lib/rankingConviteWhatsapp'
-
-const APP_BASE_URL = 'https://chefedapizza.com.br'
 
 type Status = 'novo' | 'em_preparo' | 'saiu_entrega' | 'entregue' | 'cancelado'
 type Pedido = PedidoComEdicao & {
@@ -501,6 +498,7 @@ async function aplicarMudancaDeStatus(
   avancar: boolean,
   tokenEdicao: string,
   inicioAutomaticoLegado: boolean,
+  avisarAoIniciarRota: boolean,
 ): Promise<ResultadoAplicarStatus> {
   const globalToken = await adquirirMutexPedidos()
   try {
@@ -695,6 +693,7 @@ async function aplicarMudancaDeStatus(
         total: pedido.total,
         itens: pedido.itens,
         status: 'pendente',
+        avisarAoIniciarRota,
         horarioSaida: agora,
       }
       // Snapshot FRESCO (lido dentro deste mesmo lock, nunca um array obtido
@@ -784,15 +783,14 @@ export async function PATCH(req: NextRequest) {
       modo === 'avancar',
       mutexToken,
       status === 'em_preparo' && silent === true && estado === null,
+      silent !== true,
     )
     if (resultado.tipo === 'erro') return resultado.resposta
     if (resultado.tipo === 'inalterado') return NextResponse.json(sanitizarPedidoPixResposta(resultado.pedido))
 
     const { pedidos, index, statusAnterior, entregadorCanonico, podeImprimirAutomaticamente } = resultado
 
-  // Com entregador atribuído, o bloco logo abaixo já envia ao cliente uma
-  // mensagem mais completa (nome + rastreamento). Não mande também a copy
-  // genérica de saída, evitando duas mensagens para o mesmo evento.
+  // Com entregador atribuído, o cliente só é avisado quando a rota dele começar.
   const pedidoAtual = pedidos[index]
   if (!silent && !(status === 'saiu_entrega' && entregadorCanonico)) {
     const notificacao = await notificarCliente(
@@ -819,8 +817,7 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  // O acesso do entregador e o rastreamento do cliente são efeitos separados:
-  // uma falha posterior do cliente nunca invalida um ticket já entregue.
+  // Na atribuição, só o entregador recebe o acesso à sua lista.
   if (!silent && status === 'saiu_entrega' && entregadorCanonico?.telefone) {
     const pedido = pedidos[index]
     const phoneFormatado = normalizarTelefoneEntregador(entregadorCanonico.telefone)
@@ -864,29 +861,6 @@ export async function PATCH(req: NextRequest) {
           entregadorId: entregadorCanonico.id,
         })
       }
-    }
-
-    try {
-      const acessoGps = emitirAcessoGpsPedido(pedido.id, entregadorCanonico.id)
-      const linkRastreio = `${APP_BASE_URL}/rastrear/${encodeURIComponent(pedido.id)}${acessoGps ? `#rota=${encodeURIComponent(acessoGps)}` : ''}`
-      const resultadoCliente = await enviarTextoWhatsApp(
-        sanitizePhone(pedido.telefone),
-        `Seu pedido saiu! 🛵\nEntregador: *${entregadorCanonico.nome}*\nAcompanhe: ${linkRastreio}`
-      )
-      if (!resultadoCliente.ok) {
-        avisosOperacionais.push('Acesso do entregador mantido, mas o aviso de rastreamento ao cliente não foi enviado.')
-        console.error('[ChefeBot] Falha ao enviar rastreamento ao cliente; acesso do entregador preservado.', {
-          pedidoId: pedido.id,
-          entregadorId: entregadorCanonico.id,
-          motivo: resultadoCliente.motivo,
-        })
-      }
-    } catch {
-      avisosOperacionais.push('Acesso do entregador mantido, mas o aviso de rastreamento ao cliente não foi enviado.')
-      console.error('[ChefeBot] Falha ao enviar rastreamento ao cliente; acesso do entregador preservado.', {
-        pedidoId: pedido.id,
-        entregadorId: entregadorCanonico.id,
-      })
     }
   }
 
