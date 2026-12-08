@@ -45,3 +45,24 @@
 .checkout-pino-tela__rodape a { color: inherit; }
 .checkout-pino-tela :focus-visible { outline: 2px solid var(--brand-text, #735400); outline-offset: 2px; }
 .checkout-pino-tela__mapa:focus-visible { outline-offset: -3px; }
+
+.checkout-pino-tela__camadas {
+  display: inline-flex; gap: 3px; margin-top: 4px; padding: 3px; border-radius: 11px;
+  background: var(--background, #f4f4f4);
+}
+.checkout-pino-tela__camadas button {
+  min-height: 38px; padding: 0 11px; border: 0; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--text-primary, #222); font: inherit; font-size: 13px;
+  white-space: nowrap;
+}
+.checkout-pino-tela__camadas button[aria-pressed=true] { background: #ffcf33; color: #161616; font-weight: 750; }
+
+.checkout-pino-tela__acoes-mapa {
+  width: min(100%, 550px); display: flex; justify-content: flex-end; margin-bottom: 2px;
+}
+.checkout-pino-tela__gps {
+  pointer-events: auto; display: grid; place-items: center; width: 46px; height: 46px;
+  cursor: pointer; border: 1px solid var(--border, #d8d8d8); border-radius: 14px;
+  color: var(--text-primary, #222); background: var(--surface, #fff); box-shadow: 0 3px 12px #0003;
+}
+.checkout-pino-tela__gps:disabled { cursor: default; opacity: .7; }
