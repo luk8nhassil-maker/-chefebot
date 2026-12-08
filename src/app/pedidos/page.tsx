@@ -548,15 +548,16 @@ export default function PedidosPage() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [showInstallBanner, setShowInstallBanner] = useState(false)
   const [flashId, setFlashId] = useState<string | null>(null)
-  const [entregadores, setEntregadores] = useState<{id: string; nome: string; telefone: string; ativo: boolean}[]>([])
+  const [entregadores, setEntregadores] = useState<{ estado: "carregando" | "pronto" | "erro"; lista: Entregador[] }>({ estado: "carregando", lista: [] })
+  const consultaEntregadores = useRef(0)
   const [reconciliandoPix, setReconciliandoPix] = useState(false)
   const reconciliandoPixRef = useRef(false)
   const [ultimaVerificacaoPix, setUltimaVerificacaoPix] = useState("")
-  const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto; limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] }} | null>(null)
+  const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto; modo?: "avancar"; limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] }} | null>(null)
   // ESC/armadilha de foco: selecionar entregador é uma lista de escolha
   // única, então o foco inicial no 1º nome (padrão do hook) já é o
   // comportamento certo — o atendente pode confirmar com Enter direto.
-  const modalEntregaRef = useDialogA11y(!!modalEntrega, () => setModalEntrega(null))
+  const modalEntregaRef = useDialogA11y(!!modalEntrega, () => fecharEscolhaEntregador(), { focoNoContainer: true })
   const [muteado, setMuteado] = useState(false)
   const [busca, setBusca] = useState("")
   // Montagem manual de pedido. O cardápio é buscado sob demanda, só quando
@@ -855,7 +856,6 @@ export default function PedidosPage() {
       } catch {}
     };
     inscreverPush();
-    fetch("/api/entregadores").then(r => r.json()).then(d => setEntregadores(Array.isArray(d) ? (d as Entregador[]).filter((e) => e.ativo) : [])).catch(() => {})
     try { screen.orientation && (screen.orientation as ScreenOrientationCompat).lock?.("portrait").catch(() => {}) } catch {}
     const handleInstall = (event: Event) => { const e = event as BeforeInstallPromptEvent; e.preventDefault(); setInstallPrompt(e); const jaInstalou = window.matchMedia("(display-mode: standalone)").matches; if (!jaInstalou) setShowInstallBanner(true); };
     window.addEventListener("beforeinstallprompt", handleInstall);
@@ -1281,7 +1281,7 @@ export default function PedidosPage() {
   const avancarStatus = async (
     id: string,
     novoStatus: Status,
-    entregador?: {id: string; nome: string; telefone: string},
+    entregador?: { id: string },
     limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] },
     opcoes?: { modo?: "avancar"; silent?: boolean; estadoVisto?: PedidoEstadoVisto },
   ) => {
@@ -1340,14 +1340,47 @@ export default function PedidosPage() {
     }
   }
 
+  function fecharEscolhaEntregador() {
+    if (modalEntrega && atualizandoRef.current.has(modalEntrega.pedidoId)) return
+    consultaEntregadores.current++
+    setModalEntrega(null)
+  }
+
+  async function carregarEntregadores() {
+    const consulta = ++consultaEntregadores.current
+    setEntregadores({ estado: "carregando", lista: [] })
+    try {
+      const resposta = await fetch("/api/entregadores", { cache: "no-store" })
+      if (!resposta.ok) throw new Error("Lista indisponível")
+      const lista: unknown = await resposta.json()
+      if (!Array.isArray(lista) || !lista.every(e => e && typeof e.id === "string" && typeof e.nome === "string" && typeof e.telefone === "string" && typeof e.ativo === "boolean")) throw new Error("Lista inválida")
+      if (consulta === consultaEntregadores.current) setEntregadores({ estado: "pronto", lista: lista.filter((e: Entregador) => e.ativo) })
+    } catch {
+      if (consulta === consultaEntregadores.current) setEntregadores({ estado: "erro", lista: [] })
+    }
+  }
+
+  function abrirEscolhaEntregador(pedidoId: string, estadoVisto: PedidoEstadoVisto, modo?: "avancar", limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] }) {
+    setDetailId(null)
+    setModalAlterarStatus(null)
+    setModalEntrega({ pedidoId, proxStatus: "saiu_entrega", estadoVisto, limpeza, modo })
+    void carregarEntregadores()
+  }
+
+  function confirmarEscolhaEntregador(entregador?: Entregador) {
+    if (!modalEntrega || entregadores.estado !== "pronto" || atualizandoRef.current.has(modalEntrega.pedidoId)) return
+    if (entregador && !entregadores.lista.some(e => e.id === entregador.id)) return
+    // A API confere o cadastro ativo, define o destinatário e gera o link no servidor.
+    void avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, entregador ? { id: entregador.id } : undefined, modalEntrega.limpeza, { modo: modalEntrega.modo, estadoVisto: modalEntrega.estadoVisto })
+  }
+
   // Fila, comanda e detalhe usam a mesma entrada para o avanço normal.
   const acionarEtapaPrincipal = async (pedido: Pedido, fecharDetalhe = false) => {
     const destino = NEXT_STATUS[pedido.status]
     if (!destino || pedidoEmEdicao(pedido) || pixPendenteParaAceite(pedido) || atualizandoRef.current.has(pedido.id)) return
     const estadoVisto = estadoVistoDoPedido(pedido)
-    if (destino === "saiu_entrega" && entregadores.length > 0 && !isPedidoDineIn(pedido) && !isPedidoRetirada(pedido)) {
-      if (fecharDetalhe) setDetailId(aberto => aberto === pedido.id ? null : aberto)
-      setModalEntrega({ pedidoId: pedido.id, proxStatus: destino, estadoVisto })
+    if (destino === "saiu_entrega" && !isPedidoDineIn(pedido) && !isPedidoRetirada(pedido)) {
+      abrirEscolhaEntregador(pedido.id, estadoVisto, "avancar")
       return
     }
     const atualizado = await avancarStatus(pedido.id, destino, undefined, undefined, { modo: "avancar", estadoVisto })
@@ -1374,8 +1407,8 @@ export default function PedidosPage() {
       throw new Error("pedido mudou")
     }
     const estadoVisto = estadoVistoDoPedido(pedido)
-    if (opcao.acao === "avancou" && opcao.status === "saiu_entrega" && pendencia.modalidade === "delivery" && entregadores.some(e => e.ativo)) {
-      setModalEntrega({ pedidoId: pedido.id, proxStatus: "saiu_entrega", estadoVisto, limpeza })
+    if (opcao.acao === "avancou" && opcao.status === "saiu_entrega" && pendencia.modalidade === "delivery") {
+      abrirEscolhaEntregador(pedido.id, estadoVisto, "avancar", limpeza)
       return false // abrir a escolha não resolve nem esconde a pendência
     }
     const ok = await avancarStatus(pedido.id, opcao.status as Status, undefined, limpeza,
@@ -1931,7 +1964,11 @@ export default function PedidosPage() {
               <div style={{ background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 14, overflow: "hidden" }}>
                 <div style={{ padding: "10px 14px", fontSize: 11, fontWeight: 900, color: "var(--foreground-muted)", textTransform: "uppercase", letterSpacing: ".8px" }}>Alterar status</div>
                 {STATUS_OPTS.map(opt => (
-                  <button key={opt.value} onClick={() => avancarStatus(p.id, opt.value)} disabled={p.status === opt.value} style={{ width: "100%", padding: "12px 14px", background: p.status === opt.value ? STATUS_COLOR[opt.value].accentBg : "transparent", border: "none", borderTop: "1px solid var(--surface-secondary)", color: p.status === opt.value ? STATUS_COLOR[opt.value].accent : "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, textAlign: "left", cursor: p.status === opt.value ? "default" : "pointer" }}>
+                  <button key={opt.value} onClick={() => {
+                    if (opt.value === "saiu_entrega" && !isPedidoDineIn(p) && !isPedidoRetirada(p)) {
+                      abrirEscolhaEntregador(p.id, estadoVistoDoPedido(p))
+                    } else void avancarStatus(p.id, opt.value)
+                  }} disabled={p.status === opt.value} style={{ width: "100%", padding: "12px 14px", background: p.status === opt.value ? STATUS_COLOR[opt.value].accentBg : "transparent", border: "none", borderTop: "1px solid var(--surface-secondary)", color: p.status === opt.value ? STATUS_COLOR[opt.value].accent : "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, textAlign: "left", cursor: p.status === opt.value ? "default" : "pointer" }}>
                     {opt.label} {p.status === opt.value && "· atual"}
                   </button>
                 ))}
@@ -2856,15 +2893,26 @@ export default function PedidosPage() {
           </div>
         )}
 
-        {/* Modal entregador */}
+        {/* A lista é atualizada ao abrir; erro nunca significa lista vazia. */}
         {modalEntrega && (
           <>
-            <div onClick={() => setModalEntrega(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 60, animation: "cbFadeIn .2s ease both" }} />
-            <div ref={modalEntregaRef} role="dialog" aria-modal="true" aria-labelledby="entrega-modal-titulo" style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 375, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "20px 20px 36px", display: "flex", flexDirection: "column", gap: 14 }}>
-              <div style={{ width: 44, height: 5, borderRadius: 3, background: "var(--surface-elevated)", margin: "0 auto 6px" }} />
-              <p id="entrega-modal-titulo" style={{ margin: 0, fontSize: 18, fontWeight: 900, letterSpacing: "-0.3px" }}>Selecionar entregador</p>
-              {entregadores.filter(e => e.ativo).map(e => (<button key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, e, modalEntrega.limpeza, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 56, border: "1px solid var(--surface-secondary)", borderRadius: 16, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 16px" }}>{e.nome}</button>))}
-              <button disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, undefined, modalEntrega.limpeza, { modo: "avancar", estadoVisto: modalEntrega.estadoVisto })} style={{ height: 48, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800 }}>Sem entregador</button>
+            <div onClick={fecharEscolhaEntregador} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 60, animation: "cbFadeIn .2s ease both" }} />
+            <div ref={modalEntregaRef} role="dialog" aria-modal="true" aria-labelledby="entrega-modal-titulo" tabIndex={-1} style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 420, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "16px 18px max(16px, env(safe-area-inset-bottom))", maxHeight: "84dvh", overflowY: "auto", display: "flex", flexDirection: "column", gap: 9 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <h2 id="entrega-modal-titulo" style={{ margin: 0, fontSize: 19, fontWeight: 900 }}>Selecionar entregador</h2>
+                <button type="button" disabled={atualizando.has(modalEntrega.pedidoId)} onClick={fecharEscolhaEntregador} aria-label="Cancelar seleção de entregador" style={{ minWidth: 44, minHeight: 44, borderRadius: 12, border: "1px solid var(--border)", background: "transparent", color: "var(--foreground)" }}><X size={21} aria-hidden="true" /></button>
+              </div>
+              <p style={{ margin: "0 0 3px", fontSize: 13, color: "var(--foreground-secondary)" }}>O link da entrega vai para o WhatsApp cadastrado da pessoa que você escolher.</p>
+              {entregadores.estado === "carregando" && <p role="status">Buscando entregadores ativos…</p>}
+              {entregadores.estado === "erro" && <div role="alert" style={{ display: "grid", gap: 8 }}>
+                <p style={{ margin: 0, color: "var(--danger-text)" }}>Não consegui carregar os entregadores. O pedido não mudou.</p>
+                <button type="button" onClick={() => void carregarEntregadores()} style={{ minHeight: 44, borderRadius: 11, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--foreground)", fontWeight: 800 }}>Tentar novamente</button>
+              </div>}
+              {entregadores.estado === "pronto" && <>
+                {entregadores.lista.length === 0 && <p role="status" style={{ margin: 0, color: "var(--foreground-secondary)" }}>Nenhum entregador ativo. Confira os cadastros da loja.</p>}
+                {entregadores.lista.map(e => <button type="button" key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador(e)} style={{ minHeight: 51, border: "1px solid var(--surface-secondary)", borderRadius: 13, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 13px" }}>{e.nome}</button>)}
+                <button type="button" disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador()} style={{ minHeight: 44, border: 0, borderRadius: 10, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 750 }}>Sair sem enviar link</button>
+              </>}
             </div>
           </>
         )}

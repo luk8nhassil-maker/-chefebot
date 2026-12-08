@@ -19,9 +19,9 @@ export async function GET(req: NextRequest) {
   if (negado) return negado
   try {
     const entregadores = await redis.get<Entregador[]>('entregadores') || []
-    return NextResponse.json(entregadores)
+    return NextResponse.json(entregadores, { headers: { "Cache-Control": "no-store" } })
   } catch {
-    return NextResponse.json([])
+    return NextResponse.json({ error: "Não foi possível carregar os entregadores." }, { status: 503, headers: { "Cache-Control": "no-store" } })
   }
 }
 
