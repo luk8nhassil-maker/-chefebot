@@ -37,3 +37,5 @@
 .nomeDestino{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:114px;padding:2px 5px;background:#172533;color:#fff;border-radius:5px;font-size:11px}
 .pino[data-fora=true] .destinoQuadrado{opacity:.72}
 .nav[data-tela-cheia] :global(.chefe-camada-jogo-seletor){top:calc(max(8px,env(safe-area-inset-top)) + 72px);left:auto;right:max(12px,calc(50% - 245px))}
+.mapa:has(:global(.chefe-camada-jogo[data-mapa-visivel=true])) .falha{display:none}
+.nomeDestino{line-height:1.2}
