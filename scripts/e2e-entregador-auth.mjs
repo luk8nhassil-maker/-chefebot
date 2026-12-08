@@ -610,6 +610,48 @@ async function executarCenarios() {
     assert(fim.status === 200, "entrega de teste não encerrou");
     assert((await req(caminho, { headers: cabecalho })).status === 404, "destino ficou visível após concluir");
   });
+
+  await cenario(24, "Bilhete da cozinha aparece em duas sessões e só uma pode reservar e partir", async () => {
+    const id = "e2e-pedido-222-cozinha";
+    const pedido = { ...pedidoMainObj(id, ENTREGADOR_A, "E2E A"), entregador: undefined,
+      status: "em_preparo", numero: 104, bairro: "Centro", taxaEntrega: 4, telefone: "" };
+    const atuais = await redis.get("pedidos");
+    await redis.set("pedidos", [...atuais, pedido]);
+    const pino = await req(`/api/destino-entrega?pedidoId=${id}`, { method: "POST",
+      headers: { "X-Chefe-Pedido": pedido.statusToken, Origin: BASE_URL },
+      body: { lat: -4.211, lng: -44.450, precisao: 10, confirmado: true } });
+    assert(pino.status === 200, "não confirmou o pino fictício");
+
+    const url = "/api/entregador-pedidos";
+    const sessoes = [state.cookieSessaoA, state.cookieSessaoB];
+    const listas = await Promise.all(sessoes.map(cookie => req(`${url}?cozinha=1`, { cookie })));
+    assert(listas.every(r => r.status === 200 && r.json?.bilhetes?.some(b =>
+      b.pedidoId === id && b.numeroPedido === 104 && Object.keys(b).length === 2)),
+      "bilhete não chegou às duas sessões com resumo mínimo");
+    const detalhe = await req(`${url}?cozinha=1&pedidoId=${id}`, { cookie: sessoes[0] });
+    assert(detalhe.status === 200 && detalhe.json.bilhete?.taxaEntrega === 4 &&
+      !("clienteTelefone" in detalhe.json.bilhete) && !("destino" in detalhe.json.bilhete), "detalhe vazou dados ou perdeu taxa");
+
+    const acao = (cookie, acao, extra = {}) => req(url, { method: "POST", cookie, body: { pedidoId: id, acao, ...extra } });
+    const reservas = await Promise.all(sessoes.map(cookie => acao(cookie, "reservar")));
+    assert(reservas.map(r => r.status).sort().join(",") === "200,409", "duas sessões não disputaram a reserva atomicamente");
+    const vencedor = reservas.findIndex(r => r.status === 200);
+    const ler = async () => (await redis.get("pedidos")).find(p => p.id === id);
+    assert((await ler())?.status === "em_preparo", "reservar avançou etapa cedo");
+    assert((await req(`${url}?cozinha=1&pedidoId=${id}`, { cookie: sessoes[1 - vencedor] })).status === 404,
+      "o bilhete continuou visível à sessão perdedora");
+    assert((await acao(sessoes[1 - vencedor], "iniciar")).status === 403, "a sessão perdedora abriu a rota");
+    const painel = await req("/api/orders", { method: "PATCH", cookie: await loginAdmin(),
+      body: { id, status: "saiu_entrega", silent: true } });
+    assert(painel.status === 409 && painel.json?.code === "reserva_entregador", "painel adiantou a saída da reserva");
+    const inicio = await acao(sessoes[vencedor], "iniciar");
+    assert(inicio.status === 200 && inicio.json?.sessaoGpsId &&
+      inicio.json?.destino?.lat === -4.211 && (await ler())?.status === "saiu_entrega",
+      "a saída não atualizou tela, GPS e estado do pedido");
+    const fim = await acao(sessoes[vencedor], "entregar", { sessaoGpsId: inicio.json.sessaoGpsId });
+    assert(fim.status === 200 && (await ler())?.status === "entregue" && !!fim.json?.pedido?.entregueEm,
+      "a conclusão não gravou o status e o horário da entrega");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -634,8 +676,8 @@ try {
     console.log("Cenários com falha:");
     for (const f of falhas) console.log(`  ${f.numero}. ${f.descricao} — ${f.detalhe}`);
   }
-  if (total !== 23) {
-    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 23.`);
+  if (total !== 24) {
+    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 24.`);
     process.exitCode = 1;
   }
   if (falhas.length > 0 || !limpezaOk || falhaFatal) {

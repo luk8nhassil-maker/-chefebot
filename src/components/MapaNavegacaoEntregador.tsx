@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Image from 'next/image'
 import type { LocalizacaoPublica } from '@/types/entregador'
 import { metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type PontoEntrega, type RotaEntrega } from '@/lib/trajetoEntrega'
 import { mapaDestino, routeForwardBearing, rumoDeNavegacao, type Coordenada } from '@/lib/navegacao/mapa.mjs'
@@ -17,22 +18,24 @@ export type PosicaoNavegacao = LocalizacaoPublica & {
 const ponto = ({ lat, lng }: { lat: number; lng: number }): Coordenada => ({ lat, lon: lng })
 const semManobra = (title: string): Manobra => ({ title, detail: '' })
 
-export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestino, telaCheia, onProgresso }: {
+export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestino, telaCheia, onProgresso, nomeDestino }: {
   localizacao: PosicaoNavegacao
   onConfirmarDestino?: (ponto: PontoEntrega) => void
   telaCheia?: boolean
   onProgresso?: (progresso: ProgressoRotaEntregador) => void
+  nomeDestino?: string
 }) {
   if (!localizacao.destino || !pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
     return <MapaEntregador localizacao={localizacao} rotaTracejada onConfirmarDestino={!localizacao.destino ? onConfirmarDestino : undefined} />
   }
-  return <MapaNaRota localizacao={localizacao} telaCheia={telaCheia} onProgresso={onProgresso} />
+  return <MapaNaRota localizacao={localizacao} telaCheia={telaCheia} onProgresso={onProgresso} nomeDestino={nomeDestino} />
 }
 
-function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: PosicaoNavegacao; telaCheia?: boolean; onProgresso?: (progresso: ProgressoRotaEntregador) => void }) {
+function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { localizacao: PosicaoNavegacao; telaCheia?: boolean; onProgresso?: (progresso: ProgressoRotaEntregador) => void; nomeDestino?: string }) {
   const surface = useRef<HTMLDivElement>(null)
   const tiles = useRef<HTMLDivElement>(null)
   const arrow = useRef<HTMLSpanElement>(null)
+  const moto = useRef<HTMLSpanElement>(null)
   const target = useRef<HTMLSpanElement>(null)
   const line = useRef<SVGPolylineElement>(null)
   const casing = useRef<SVGPolylineElement>(null)
@@ -64,8 +67,33 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
       onCoverage(ok, settled) { if (ok || settled) setProblema(!ok) },
       onDraw(project, pos) {
         if (pos) at(arrow.current, project(pos))
-        if (usedPosition?.destino) at(target.current, project(ponto(usedPosition.destino)))
-        const points = shape.map(p => { const q = project(p); return q.x.toFixed(1) + ',' + q.y.toFixed(1) }).join(' ')
+        if (usedPosition?.destino) {
+          const alvo=project(ponto(usedPosition.destino))
+          const host=surface.current
+          if(host&&host.clientWidth>=104&&host.clientHeight>=72){
+           const px=Math.max(52,Math.min(host.clientWidth-52,alvo.x)),py=Math.max(36,Math.min(host.clientHeight-36,alvo.y))
+           at(target.current,{x:px,y:py})
+           if (target.current) target.current.dataset.fora=String(px!==alvo.x||py!==alvo.y)
+          }else at(target.current,alvo)
+        }
+        const trilha = shape.map(project)
+        let inicio=0
+        if(pos&&trilha.length>1){
+         const p=project(pos)
+         let melhor=Infinity
+         for(let i=0;i<trilha.length-1;i++){
+          const a=trilha[i],b=trilha[i+1],dx=b.x-a.x,dy=b.y-a.y
+          const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)))
+          const dist=(p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2
+          if(dist<melhor){melhor=dist;inicio=i}
+         }
+         if(melhor<=100){
+          const a=trilha[inicio],b=trilha[inicio+1]
+          moto.current?.style.setProperty('transform',`rotate(${Math.atan2(b.x-a.x,a.y-b.y)*180/Math.PI}deg)`)
+         }else inicio=-1
+        }
+        const restantes=pos&&inicio>=0&&trilha.length>1?[project(pos),...trilha.slice(inicio+1)]:trilha
+        const points = restantes.map(q=>q.x.toFixed(1)+','+q.y.toFixed(1)).join(' ')
         line.current?.setAttribute('points', points)
         casing.current?.setAttribute('points', points)
       },
@@ -164,8 +192,8 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
     <div ref={surface} className={style.mapa} tabIndex={0} role="region" aria-label="Mapa da entrega">
       <div className={style.tiles} ref={tiles} aria-hidden="true" />
       <svg className={style.linha} aria-hidden="true"><polyline ref={casing} stroke="white" strokeWidth="10" strokeDasharray="14 11"/><polyline ref={line} stroke="#165bd7" strokeWidth="6" strokeDasharray="14 11"/></svg>
-      <span className={style.pino} ref={target} aria-hidden="true">●</span>
-      <span className={style.seta} ref={arrow} aria-hidden="true"><svg viewBox="0 0 32 32" width="31" height="31"><path d="M16 3 27 26l-11-5-11 5L16 3Z" fill="#1258d3" stroke="#fff" strokeWidth="2.3" strokeLinejoin="round"/></svg></span>
+      <span className={style.pino} ref={target} aria-hidden="true"><span className={style.destinoQuadrado} />{nomeDestino&&<small className={style.nomeDestino}>{nomeDestino}</small>}</span>
+      <span className={style.seta} ref={arrow} aria-hidden="true"><span ref={moto} className={style.motoOrientada}><Image src="/mapa-entregas/moto.svg" width={52} height={52} alt="" unoptimized /></span></span>
       <a className={style.credito} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
       {solto && <button className={style.centro} type="button" aria-label="Recentralizar na rota" onClick={() => driver.current?.centralizar()}>{telaCheia ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m12 7 4 9-4-2-4 2Z" /></svg> : "Centralizar"}</button>}
       {problema && <button className={style.falha} type="button" onClick={() => driver.current?.tentar()}>Recarregar mapa</button>}

@@ -100,10 +100,11 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
         }
       }
       const icone = L.divIcon({
-        html: modo === 'pino' ? '<div style="font-size:27px;line-height:1;">📍</div>' : movimento ? '<div data-seta-rastreio style="display:grid;place-items:center;width:32px;height:32px;background:#236be8;border:2px solid white;border-radius:50%;box-shadow:0 2px 7px #17253c66" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24"><path fill="white" d="M12 3l8 17-8-4-8 4z"/></svg></div>' : '<div style="font-size:27px;line-height:1;">🛵</div>',
+        html: modo === 'pino' ? '<div style="font-size:27px;line-height:1;">📍</div>'
+          : '<div data-seta-rastreio aria-hidden="true" style="width:46px;height:46px;transform-origin:center;filter:drop-shadow(0 2px 3px #18243466)"><img src="/mapa-entregas/moto.svg" alt="" width="46" height="46"></div>',
         className: '',
-        iconSize: [32, 32],
-        iconAnchor: modo === 'pino' ? [16, 28] : [16, 16],
+        iconSize: modo === 'pino' ? [32,32] : [46,46],
+        iconAnchor: modo === 'pino' ? [16,28] : [23,23],
       })
       marker = L.marker([inicial.lat, inicial.lng], { icon: icone }).addTo(mapa)
 

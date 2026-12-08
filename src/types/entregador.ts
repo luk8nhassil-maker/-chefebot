@@ -18,6 +18,11 @@ export interface PedidoEntregador {
   referenciaEntrega?: string
   horarioPedido?: string
   numeroPedido?: number
+  /** Taxa paga pelo cliente, não é repasse ao entregador. */
+  taxaEntrega?: number
+  entregueEm?: string
+  destino?: { lat: number; lng: number }
+  reservaCozinha?: boolean
   total: number
   itens: string[]
   status: "pendente" | "em_rota" | "entregue"

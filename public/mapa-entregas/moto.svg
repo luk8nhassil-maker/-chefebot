@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+ <ellipse cx="50" cy="81" rx="21" ry="5" fill="#090e14" opacity=".42"/>
+ <g class="rig-minimal">
+  <g id="rumo-roda-frente">
+   <rect x="45" y="13" width="10" height="26" rx="5" fill="#22262f" stroke="#676d7c" stroke-width="2"/>
+   <path class="moto-banda" d="M50 16v19" stroke="#8a92a0" stroke-width="1.5" stroke-dasharray="2 3"/>
+  </g>
+  <g id="rumo-roda-traseira">
+   <rect x="43" y="65" width="14" height="21" rx="6" fill="#1d2128" stroke="#676d7c" stroke-width="2"/>
+   <path class="moto-banda" d="M47 69v13m6-13v13" stroke="#8a92a0" stroke-width="1.5" stroke-dasharray="2 3"/>
+  </g>
+  <path d="M43 23h14l4 8-4 14H43l-4-14Z" fill="#ffcf33" stroke="#171b22" stroke-width="2.3" stroke-linejoin="round"/>
+  <path d="M45 25h10l2 4H43Z" fill="#fff1a5"/>
+  <path d="M34 35h32" stroke="#202630" stroke-width="5.4" stroke-linecap="round"/>
+  <path d="M35 37v25l6 11h18l6-11V37l-9-4H44Z" fill="#b88913" stroke="#202630" stroke-width="2.6"/>
+  <path d="M35 37v22l7 11h16l7-11V37l-8-4H43Z" fill="#ffcf33"/>
+  <path d="M43 60h14v11H43Z" fill="#30343f"/>
+  <path d="M46 70h8" stroke="#ffe4a0" stroke-width="3.3" stroke-linecap="round"/>
+  <g class="avatar-minimal">
+   <path d="m41 37-5 1-4 8m27-9 5 1 4 8" fill="none" stroke="#292e39" stroke-width="6.6" stroke-linecap="round"/>
+   <path d="M39 38q1-7 11-8 10 1 11 8v18c-2 5-20 5-22 0Z" fill="#454c59"/>
+   <path d="M40 34c0-6 4-11 10-11s10 5 10 11l-2 6H42Z" fill="#252a35" stroke="#171b23" stroke-width="2"/>
+   <path d="M42 29q8-8 16 0l-3 3H45Z" fill="#6b7280"/>
+   <path d="M41 42q9-5 18 0l1 15-4 6H44l-4-6Z" fill="#262c36" stroke="#171b23" stroke-width="2.3"/>
+   <path d="M43 43q7-3 14 0l1 5H42Z" fill="#525966"/>
+   <path d="M44 57h12" stroke="#ffcf33" stroke-width="2.9" stroke-linecap="round"/>
+  </g>
+ </g>
+</svg>

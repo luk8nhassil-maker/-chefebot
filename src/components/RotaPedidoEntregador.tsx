@@ -78,7 +78,7 @@ export function BilhetePedidoEntregador({ pedido, fechar }: { pedido: PedidoEntr
 
 export type ProgressoRotaEntregador = { perto: boolean; km: number | null }
 
-export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado, estadoGps, retomarGps, voltar, abrirBilhete, confirmar }: {
+export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado, estadoGps, retomarGps, voltar, abrirBilhete, confirmar, previa }: {
   pedido: PedidoEntregador
   children: ReactNode
   progresso: ProgressoRotaEntregador
@@ -89,6 +89,7 @@ export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado,
   voltar: () => void
   abrirBilhete: () => void
   confirmar: () => void
+  previa?: ReactNode
 }) {
   const estimativa = progresso.km !== null ? Math.max(1, Math.ceil(progresso.km * 3)) : null
   const iniciais = pedido.clienteNome.trim().split(/\s+/).slice(0, 2).map(parte => parte.charAt(0)).join('').toLocaleUpperCase('pt-BR')
@@ -97,6 +98,7 @@ export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado,
     <div className={css.mapa}>{children}</div>
     <button className={css.voltar} type="button" aria-label="Voltar aos pedidos" onClick={voltar}><Icone tipo="voltar" /></button>
     <div className={css.base}>
+      {previa ?? <>
       {erro && <p className={css.alerta} role="status">{erro}</p>}
       <div className={css.gpsStatus}><p role="status">{estadoGps}</p>{retomarGps && <button type="button" onClick={retomarGps} disabled={ocupado}>Retomar GPS</button>}</div>
       <div className={css.hud}>
@@ -112,6 +114,7 @@ export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado,
         <AtalhosPedidoEntregador pedido={pedido} abrir={abrirBilhete} />
       </section>
       {progresso.perto && <button type="button" className={css.concluir} disabled={ocupado} onClick={confirmar}>Confirmar entrega</button>}
+      </>}
     </div>
   </Modal>
 }

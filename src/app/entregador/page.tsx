@@ -7,6 +7,8 @@ import { enviarAmostraGps, type AmostraGps } from '@/lib/trajetoEntrega'
 import { AtalhosPedidoEntregador, BilhetePedidoEntregador, TelaRotaEntregador, type ProgressoRotaEntregador } from '@/components/RotaPedidoEntregador'
 import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
 import type { PedidoEntregador } from '@/types/entregador'
+import CozinhaEntregas, {type BilheteCozinha,type LinhaCozinha} from './CozinhaEntregas'
+import ResumoCorridas, {MenuInferiorEntregas} from './ResumoCorridas'
 
 const MapaNavegacaoEntregador = dynamic(() => import('@/components/MapaNavegacaoEntregador'), { ssr: false, loading: () => <p role="status">Carregando mapa…</p> })
 
@@ -56,6 +58,19 @@ export default function EntregadorPage() {
   const entregadorIdLegado = entregadorIdLegadoRef.current
   const [pedidos, setPedidos] = useState<PedidoEntregador[]>([])
   const [loading, setLoading] = useState(false)
+  const [cozinhaHabilitada,setCozinhaHabilitada] = useState(false)
+  const [abaEntregas,setAbaEntregas] = useState<'pedidos'|'resumo'>('pedidos')
+  const [cozinhaBilhetes,setCozinhaBilhetes] = useState<LinhaCozinha[]>([])
+  const [cozinhaFalhou,setCozinhaFalhou] = useState(false)
+  const [previaId,setPreviaId] = useState<string|null>(null)
+  const [previaGps,setPreviaGps] = useState<GeolocationPosition|null>(null)
+  const [previaErro,setPreviaErro] = useState('')
+  const [visaoFila,setVisaoFila] = useState<'pegar'|'reservados'|'entregues'>('pegar')
+  const visaoFilaRef=useRef<'pegar'|'reservados'|'entregues'>('pegar')
+  function trocarFila(v:'pegar'|'reservados'|'entregues') {
+    visaoFilaRef.current=v
+    setVisaoFila(v)
+  }
   const [rotaSemPino, setRotaSemPino] = useState(false)
   const [reenviando, setReenviando] = useState(false)
   const [mensagemReenvio, setMensagemReenvio] = useState('')
@@ -65,6 +80,14 @@ export default function EntregadorPage() {
   const [bilheteId, setBilheteId] = useState<string | null>(null)
   const [progressoRota, setProgressoRota] = useState<ProgressoRotaEntregador>({ perto: false, km: null })
   const pedidoMapa = mapaAberto ? pedidos.find(p => p.pedidoId === rastreando && p.status === 'em_rota') : undefined
+  const paraSair = cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&p.reservaCozinha&&p.destino) : []
+  const pedidoPrevia = !pedidoMapa && paraSair.find(p=>p.pedidoId===previaId)
+  const pedidoTela = pedidoMapa || pedidoPrevia
+  const coordenadaPrevia = pedidoPrevia && previaGps && pedidoPrevia.destino ? {
+    pedidoId:pedidoPrevia.pedidoId,lat:previaGps.coords.latitude,lng:previaGps.coords.longitude,
+    accuracy:previaGps.coords.accuracy,timestamp:previaGps.timestamp,
+    destino:pedidoPrevia.destino,
+  } : null
   const pedidoBilhete = pedidos.find(p => p.pedidoId === bilheteId)
   const [avisoRastreio, setAvisoRastreio] = useState('')
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
@@ -158,7 +181,22 @@ export default function EntregadorPage() {
       }
       setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
       setPedidos([...new Map(lista.map(p => [p.pedidoId, p])).values()])
+      const habilitada=res.headers.get('X-Chefe-Cozinha-Reserva')==='1'
+      setCozinhaHabilitada(habilitada)
       setErroLista('')
+      if(!habilitada) {setCozinhaBilhetes([]);setCozinhaFalhou(false)}
+      else if(visaoFilaRef.current==='pegar'){
+        try{
+          const cozinha=await fetch('/api/entregador-pedidos?cozinha=1',{cache:'no-store',signal:controller.signal})
+          if(!cozinha.ok)throw Error('lista da cozinha')
+          const body=await cozinha.json()
+          if(!body?.ok||!Array.isArray(body.bilhetes))throw Error('lista inválida')
+          if(respostaAtual()&&!controller.signal.aborted&&!acaoRef.current){
+           setCozinhaBilhetes(body.bilhetes.filter((p: LinhaCozinha)=>typeof p?.pedidoId==='string'&&Number.isSafeInteger(p.numeroPedido)))
+           setCozinhaFalhou(false)
+          }
+        }catch{if(respostaAtual()&&ABA_VISIVEL())setCozinhaFalhou(true)}
+      }
     } catch {
       if (respostaAtual() && ABA_VISIVEL()) setErroLista('Não consegui atualizar os pedidos. Mantive a última lista carregada.')
     } finally {
@@ -303,7 +341,7 @@ export default function EntregadorPage() {
     }
   }, [estado, buscarPedidos, ativarWakeLock, liberarWakeLock])
 
-  async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar' | 'desfazer') {
+  async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar' | 'desfazer' | 'reservar') {
     const res = await fetch('/api/entregador-pedidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -323,6 +361,40 @@ export default function EntregadorPage() {
       throw new Error(data?.error || 'Não foi possível atualizar o pedido')
     }
     return data
+  }
+
+  const carregarBilheteCozinha=useCallback(async (id:string,signal:AbortSignal):Promise<BilheteCozinha>=>{
+    const res=await fetch('/api/entregador-pedidos?cozinha=1&pedidoId='+encodeURIComponent(id),{cache:'no-store',signal:AbortSignal.any([signal,AbortSignal.timeout(MS_ENVIO)])})
+    const body=await res.json().catch(()=>null)
+    if(!res.ok||body?.ok!==true||body.bilhete?.pedidoId!==id||!Array.isArray(body.bilhete.itens))throw Error('Bilhete indisponível.')
+    return body.bilhete
+  },[])
+  async function reservarDaCozinha(id:string){
+    if(!cozinhaHabilitada||acaoRef.current)throw Error('Aguarde a atualização da fila.')
+    acaoRef.current=true;++versaoLista.current
+    setAcaoEmAndamento(true)
+    try{
+      const body=await executarAcao(id,'reservar')
+      if(body?.pedido?.pedidoId!==id||body.pedido.status!=='pendente')throw Error('Não consegui confirmar a reserva. Confira a fila.')
+      setPedidos(lista=>[...lista.filter(p=>p.pedidoId!==id),body.pedido])
+      setCozinhaBilhetes(lista=>lista.filter(p=>p.pedidoId!==id))
+    }finally{
+      acaoRef.current=false
+      setAcaoEmAndamento(false)
+      if(!listaRef.current)void buscarPedidos()
+    }
+  }
+
+  async function abrirPreviaEntrega(pedidoId:string){
+    if(!paraSair.some(p=>p.pedidoId===pedidoId)||acaoRef.current||temEntregaEmRota)return
+    setPreviaId(pedidoId);setPreviaGps(null);setPreviaErro('')
+    if(!navigator.geolocation?.getCurrentPosition){setPreviaErro('GPS indisponível. Confira a permissão.');return}
+    try{setPreviaGps(await confirmarGpsDisponivel())}
+    catch(e){setPreviaErro(e instanceof Error?e.message:'Não consegui obter a localização.')}
+  }
+  function concluirSelecaoCozinha(){
+    trocarFila('reservados')
+    if(paraSair[0]&&!temEntregaEmRota)void abrirPreviaEntrega(paraSair[0].pedidoId)
   }
 
   async function iniciarRastreamento(pedidoId: string) {
@@ -367,6 +439,7 @@ export default function EntregadorPage() {
       setRastreando(pedidoId)
       setProgressoRota({ perto: false, km: null })
       setMapaAberto(Boolean(destino))
+      setPreviaId(null);setPreviaGps(null)
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota' } : p))
 
       if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current)
@@ -555,7 +628,7 @@ export default function EntregadorPage() {
   }
 
   return (
-    <div style={{ background: 'var(--background)', minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: 'var(--foreground)', paddingBottom: '32px' }}>
+    <div style={{ background: 'var(--background)', minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: 'var(--foreground)', paddingBottom: cozinhaHabilitada?'calc(92px + env(safe-area-inset-bottom))':'32px' }}>
       <div style={{ background: 'var(--surface)', borderBottom: '1px solid var(--surface-secondary)', padding: '16px 20px', display: 'flex', alignItems: 'center', gap: '12px', position: 'sticky', top: 0, zIndex: 10 }}>
         <span style={{ fontSize: '24px' }}>🛵</span>
         <div>
@@ -566,17 +639,27 @@ export default function EntregadorPage() {
         <button onClick={sair} style={{ background: 'transparent', border: '1px solid var(--surface-secondary)', color: 'var(--foreground-secondary)', padding: '8px 12px', borderRadius: '8px', fontSize: '13px', cursor: 'pointer' }}>Sair</button>
       </div>
 
-      <div style={{ padding: '20px' }}>
+      {cozinhaHabilitada&&<MenuInferiorEntregas aba={abaEntregas} mudar={setAbaEntregas}/>}
+      {cozinhaHabilitada&&abaEntregas==='resumo'&&<div style={{padding:20}}><ResumoCorridas pedidos={pedidos}/></div>}
+      <div hidden={cozinhaHabilitada&&abaEntregas!=='pedidos'} style={{ padding: '20px' }}>
         {erro && <div role="alert" style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', color: 'var(--danger)', fontSize: '14px' }}>{erro}</div>}
         {inicioEntrega && <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{textoInicio}</span>}
         {erroLista && <p role="status">{erroLista}</p>}
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
         {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}
         {loading && <div role="status" style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
-        {!loading && !erroLista && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido com pino confirmado.</div></div>}
+        {cozinhaHabilitada&&<nav className="flex flex-wrap gap-2 pb-2" aria-label="Minhas entregas">
+          <button className="min-h-11 px-3" type="button" aria-pressed={visaoFila!=='entregues'} onClick={()=>{trocarFila('pegar');void buscarPedidos()}}>Para pegar</button>
+          <button className="min-h-11 px-3" type="button" aria-pressed={visaoFila==='entregues'} onClick={()=>trocarFila('entregues')}>Entregues</button>
+        </nav>}
+        {cozinhaHabilitada&&visaoFila==='pegar'&&<CozinhaEntregas bilhetes={cozinhaBilhetes}
+          reservados={pedidos.filter(x=>x.status!=='entregue').length} indisponivel={cozinhaFalhou}
+          carregar={carregarBilheteCozinha} reservar={reservarDaCozinha} concluir={concluirSelecaoCozinha} />}
+        {cozinhaHabilitada&&visaoFila==='entregues'&&!pedidos.some(p=>p.status==='entregue')&&<p>Nenhuma entrega concluída ainda.</p>}
+        {(!cozinhaHabilitada||visaoFila==='reservados')&&!loading && !erroLista && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido com pino confirmado.</div></div>}
 
-        {!loading && pedidos.length > 0 && pedidos.every(p => p.status === 'entregue') && <p>Não há mais entregas pendentes.</p>}
-        {pedidos.filter(p => p.status !== 'entregue').map(pedido => (
+        {(!cozinhaHabilitada||visaoFila==='reservados')&&!loading && pedidos.length > 0 && pedidos.every(p => p.status === 'entregue') && <p>Não há mais entregas pendentes.</p>}
+        {(!cozinhaHabilitada||visaoFila==='reservados'||temEntregaEmRota&&visaoFila==='pegar')&&pedidos.filter(p => p.status !== 'entregue').map(pedido => (
           <div key={pedido.pedidoId} style={{ background: 'var(--surface)', border: `1px solid ${pedido.status === 'entregue' ? 'var(--success-border)' : pedido.status === 'em_rota' ? 'var(--primary)' : 'var(--attention-border)'}`, borderRadius: '14px', padding: '18px', marginBottom: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '20px', background: pedido.status === 'entregue' ? 'var(--success-surface)' : pedido.status === 'em_rota' ? 'var(--primary-soft)' : 'var(--attention-surface)', color: pedido.status === 'entregue' ? 'var(--success-text)' : pedido.status === 'em_rota' ? 'var(--brand-text)' : 'var(--attention-text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
@@ -587,7 +670,7 @@ export default function EntregadorPage() {
             <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginBottom:8}}><div><div style={{ fontSize: '17px', fontWeight: 700, marginBottom: '2px' }}>{pedido.clienteNome}</div><div style={{ color: 'var(--foreground-secondary)', fontSize: '13px' }}>📞 {pedido.clienteTelefone}</div></div><AtalhosPedidoEntregador pedido={pedido} abrir={() => setBilheteId(pedido.pedidoId)} /></div>
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
-            {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : '🛵 Iniciar Entrega'}</button>)}
+            {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => cozinhaHabilitada&&pedido.reservaCozinha&&pedido.destino?void abrirPreviaEntrega(pedido.pedidoId):void iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : cozinhaHabilitada&&pedido.reservaCozinha&&pedido.destino?'Ver rota':'🛵 Iniciar Entrega'}</button>)}
             {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{TEXTO_GPS[estadoGps]}{estadoGps === 'sem_gps' && <button type="button" disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : 'Retomar GPS'}</button>}</div>{!rotaComPino && destinoManual?.pedidoId !== pedido.pedidoId && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado pelo cliente. Marque o destino se conhecer o endereço.</p>}{rotaComPino && !pedidoMapa && <button type="button" onClick={() => { setProgressoRota({ perto: false, km: null }); setMapaAberto(true) }}>Abrir mapa da entrega</button>}{!rotaComPino && posicaoRota?.pedidoId === pedido.pedidoId && <><MapaNavegacaoEntregador
               key={posicaoRota.pedidoId}
               localizacao={destinoManual?.pedidoId === pedido.pedidoId && !posicaoRota.destino
@@ -597,7 +680,7 @@ export default function EntregadorPage() {
             {pedido.status === 'em_rota' && rastreando !== pedido.pedidoId && <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : 'Retomar GPS'}</button>}
           </div>
         ))}
-        {pedidos.some(p => p.status === 'entregue') && <details style={{ marginTop: 18 }}>
+        {(!cozinhaHabilitada||visaoFila==='entregues')&&pedidos.some(p => p.status === 'entregue') && <details open={cozinhaHabilitada||undefined} style={{ marginTop: 18 }}>
           <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Entregues ({pedidos.filter(p => p.status === 'entregue').length})</summary>
           {pedidos.filter(p => p.status === 'entregue').map(p => (
             <div key={p.pedidoId} style={{ padding: '8px 0', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -608,12 +691,25 @@ export default function EntregadorPage() {
           ))}
         </details>}
       </div>
-      {pedidoMapa && <TelaRotaEntregador pedido={pedidoMapa} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
-        estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
-        voltar={() => setMapaAberto(false)} abrirBilhete={() => setBilheteId(pedidoMapa.pedidoId)} confirmar={() => confirmarEntrega(pedidoMapa.pedidoId)}>
-        {posicaoRota?.pedidoId === pedidoMapa.pedidoId
-          ? <MapaNavegacaoEntregador key={pedidoMapa.pedidoId} localizacao={posicaoRota} telaCheia onProgresso={setProgressoRota} />
-          : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>Aguardando posição no mapa</p>}
+      {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
+        estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' && pedidoMapa ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
+        voltar={() => {setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
+        previa={pedidoPrevia?<div className="grid gap-2 rounded-xl bg-(--surface) p-3">
+          <h2 className="font-bold">Qual é a próxima entrega?</h2>
+          <div className="grid max-h-[26dvh] gap-1 overflow-auto" role="group" aria-label="Entregas reservadas">
+            {paraSair.map(p=><button className="min-h-11 rounded-md border px-2 text-left" type="button" aria-pressed={p.pedidoId===pedidoTela.pedidoId}
+              disabled={acaoEmAndamento} key={p.pedidoId} onClick={()=>setPreviaId(p.pedidoId)}>
+              <strong>{p.clienteNome}</strong> · {p.ruaEntrega||p.endereco}
+              {typeof p.taxaEntrega==='number'&&Number.isFinite(p.taxaEntrega)&&<small className="block">Taxa de entrega: {p.taxaEntrega.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</small>}
+            </button>)}
+          </div>
+          {previaErro&&<p role="status">{previaErro}</p>}
+          <button className="min-h-11 rounded-lg bg-(--primary) px-3 font-bold" type="button" disabled={acaoEmAndamento||!previaGps}
+           onClick={()=>void iniciarRastreamento(pedidoTela.pedidoId)}>{inicioEntrega?.pedidoId===pedidoTela.pedidoId?textoInicio:'Confirmar saída'}</button>
+        </div>:undefined}>
+          {(pedidoMapa&&posicaoRota?.pedidoId===pedidoTela.pedidoId?posicaoRota:coordenadaPrevia)
+            ? <MapaNavegacaoEntregador key={cozinhaHabilitada?'rota':pedidoTela.pedidoId} localizacao={(pedidoMapa?posicaoRota:coordenadaPrevia)!} telaCheia onProgresso={setProgressoRota} nomeDestino={pedidoTela.clienteNome} />
+            : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>{previaErro||'Aguardando posição no mapa'}</p>}
       </TelaRotaEntregador>}
       {pedidoBilhete && <BilhetePedidoEntregador pedido={pedidoBilhete} fechar={() => setBilheteId(null)} />}
     </div>
