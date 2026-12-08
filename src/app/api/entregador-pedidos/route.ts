@@ -192,7 +192,7 @@ async function avisarClienteDaRota(pedido: PedidoMain, entregadorId: string) {
   const link = `https://chefedapizza.com.br/rastrear/${encodeURIComponent(pedido.id)}#rota=${encodeURIComponent(acesso)}`;
   try {
     const envio = await enviarTextoWhatsApp(
-      telefone, `Seu pedido está a caminho! 🛵\nEntregador: *${pedido.entregador?.nome ?? "Entregador"}*\nAcompanhe: ${link}`,
+      telefone, `Seu pedido está a caminho! 🛵\nAcompanhe: ${link}`,
       { idempotencyKey: `rastreio-inicio:${pedido.id}:${entregadorId}` },
     );
     if (envio.ok) return undefined;

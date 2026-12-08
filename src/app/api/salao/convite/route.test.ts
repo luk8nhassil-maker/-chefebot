@@ -32,6 +32,7 @@ async function emitir() {
   return new URLSearchParams(new URL(link).hash.slice(1)).get("convite")!;
 }
 beforeEach(async () => {
+  vi.stubEnv("VERCEL_ENV", "development");
   state.records.clear();
   await salvarCadastroLinkSalao("99900000000");
 });
@@ -53,7 +54,7 @@ it("sem link, expirado, acesso externo ou Preview não ganha sessão", async () 
   expect((await POST(submit(ticket, "https://outra.example"))).status).toBe(403);
   vi.stubEnv("VERCEL_ENV","preview");
   expect((await POST(submit(ticket))).status).toBe(403);
-  vi.unstubAllEnvs();
+  vi.stubEnv("VERCEL_ENV", "development");
   const registro = [...state.records.entries()].find(([k])=>k.startsWith("salao:convite:v1:"))!;
   state.records.set(registro[0],JSON.stringify({...JSON.parse(registro[1] as string),expiraEm:0}));
   expect((await POST(submit(ticket))).status).toBe(401);

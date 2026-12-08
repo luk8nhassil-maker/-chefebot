@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/auth'
 import { redis } from '@/lib/redis'
+import { lerDestinoConfirmado } from '@/lib/destinoEntrega.server'
 import { gerarIdPedidoUnico, proximoNumeroPedido } from '@/lib/numeracao'
 import { criarPixMetadata, sanitizarPedidoPixResposta, type PixMetadata } from '@/lib/pix'
 import type { EntregadorCadastro, PedidoEntregador } from '@/types/entregador'
@@ -576,6 +577,12 @@ async function aplicarMudancaDeStatus(
         && !limpezaResolvida && (!entregadorCanonico || entregadorCanonico.id === entregadorAnteriorId)) {
       if (limpeza.mudou && !await gravarLimpeza()) return respostaBloqueio()
       return { tipo: 'inalterado', pedido: pedidos[index] }
+    }
+
+    if (entregadorCanonico && status === 'saiu_entrega' && !await lerDestinoConfirmado(pedidos[index])) {
+      return { tipo: 'erro', resposta: NextResponse.json(
+        { error: 'O cliente precisa confirmar o pino no mapa antes de escolher um entregador.' }, { status: 409 }
+      ) }
     }
 
     const agoraMs = Date.now()

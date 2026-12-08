@@ -25,6 +25,7 @@ import PixPendenteBar, { usePixPendente, PIX_PENDENTE_BAR_HEIGHT_PX } from "@/co
 import PixPagamentoCard from "./PixPagamentoCard";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
+import { criarConfirmacaoPinoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
 import { PREMIO_CARRINHO, validarReferenciaPremio, type ReferenciaPremio } from "@/lib/ranking3/cart";
 import { lerReferenciaRecompensa, limparReferenciaRecompensa, migrarReferenciaLegada } from "@/lib/recompensaJornadaCarrinho";
 import { extrairPagamentoComposto, montarPagamentoComposto, parseValorMonetario } from "@/lib/pagamentoComposto";
@@ -1382,6 +1383,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [gpsEmBusca, setGpsEmBusca] = useState(false);
   const [bairroGpsConfirmado, setBairroGpsConfirmado] = useState(false);
   const [mapaConfirmado, setMapaConfirmado] = useState<string | null>(null);
+  const [compartilharPinoEntrega, setCompartilharPinoEntrega] = useState(false);
+  const pontoGpsEntrega = useRef<PinoCheckout | null>(null);
+  const pinoConfirmadoCheckout = useRef<PinoConfirmadoCheckout | null>(null);
   const [comprovanteMapa, setComprovanteMapa] = useState<string | null>(null);
   const [cooperarComMapa, setCooperarComMapa] = useState(false);
   const [enderecoAberto, setEnderecoAberto] = useState(false);
@@ -2470,6 +2474,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setGpsNota("");
     setBairroGpsConfirmado(false);
     setMapaConfirmado(null);
+    setCompartilharPinoEntrega(false);
+    pontoGpsEntrega.current = null;
+    pinoConfirmadoCheckout.current = null;
     setComprovanteMapa(null);
     setCooperarComMapa(false);
     setBairroDropdownOpen(false);
@@ -2482,11 +2489,14 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   function buscarLocalizacao() {
     if (gpsEmBusca || delType !== "delivery") return;
     const tentativa = ++gpsPedido.current.id;
-    const iniciou = performance.now();
+    const iniciou = agoraEmMs();
     medirLocalizacao("tentou");
     setGpsEmBusca(true);
     setBairroGpsConfirmado(false);
     setMapaConfirmado(null);
+    setCompartilharPinoEntrega(false);
+    pontoGpsEntrega.current = null;
+    pinoConfirmadoCheckout.current = null;
     setComprovanteMapa(null);
     setCooperarComMapa(false);
     gpsSugestaoAplicada.current = null;
@@ -2508,7 +2518,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         abrirManual("gps_impreciso", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
         return;
       }
-      medirLocalizacao(performance.now() - iniciou <= 3000 ? "gps_ate_3s" : "gps_acima_3s");
+      medirLocalizacao(agoraEmMs() - iniciou <= 3000 ? "gps_ate_3s" : "gps_acima_3s");
       try {
         const r = await fetch("/api/localizacao-endereco", {
           method: "POST", credentials: "omit", headers: {"Content-Type":"application/json"},
@@ -2528,6 +2538,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         setBairroDropdownOpen(false);
         setBairroGpsConfirmado(true);
         setMapaConfirmado(viewBoxLocalizacaoEntrega(coords.latitude, coords.longitude));
+        pontoGpsEntrega.current = { lat: coords.latitude, lng: coords.longitude, precisao: coords.accuracy, bairro: ajuste.sugestao.bairro, ruaSugerida: ajuste.sugestao.rua, medidoEm: agoraEmMs() };
         setComprovanteMapa(typeof q?.mapaColaborativo === "string" ? q.mapaColaborativo : null);
         if (ajuste.preencherRua) setRua(ajuste.preencherRua);
         setEnderecoAberto(true);
@@ -2592,6 +2603,11 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       return;
     }
     setErroEntrega("");
+    pinoConfirmadoCheckout.current = criarConfirmacaoPinoCheckout(
+      delType === "delivery" && compartilharPinoEntrega ? pontoGpsEntrega.current : null,
+      { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia },
+      agoraEmMs(),
+    );
     if (delType === "delivery") {
       const sugestao = gpsSugestaoAplicada.current;
       if (sugestao && (sugestao.bairro !== bairroSelecionado?.name || (sugestao.rua && sugestao.rua !== rua.trim()))) {
@@ -2825,7 +2841,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       const r = await (itemPremioRanking ? fetchCliente : fetch)("/api/pedido-app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payloadFinal) });
       const data = await r.json();
       if (data.ok && itemPremioRanking) localStorage.removeItem(PREMIO_CARRINHO);
-      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
+      const confirmarPino = delType === "delivery" ? pinoConfirmadoCheckout.current : null;
+      const salvouPino = !confirmarPino || !data.ok || await salvarPinoDoCheckout(
+        confirmarPino, { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia },
+        { id: data.pedidoId, token: data.statusToken }, agoraEmMs(),
+      );
+      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido recebido. Se quiser, confirme o pino na tela de acompanhamento."); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" }); showToast("Sem conexão. Tente de novo."); } finally { envioEmCurso.current = false; setSending(false); }
   }
   function resetAll() { conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
@@ -3366,6 +3387,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                         <MapPin className="checkout-mapa-confirmado__ponto" aria-hidden="true" size={36} />
                         <small className="checkout-localizacao__creditos"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                       </div>
+                    )}
+                    {bairroGpsConfirmado && mapaConfirmado && (
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0 14px", minHeight: 44 }}>
+                        <input type="checkbox" checked={compartilharPinoEntrega} onChange={e => setCompartilharPinoEntrega(e.target.checked)} />
+                        Confirmo este pino para o entregador
+                      </label>
                     )}
                     <h2>Endereço de entrega</h2>
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}

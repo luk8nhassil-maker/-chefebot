@@ -230,6 +230,7 @@ describe("rastreio após a escolha do entregador", () => {
     expect((await acao("ped-2")).status).toBe(200);
     expect(enviarMock).toHaveBeenCalledTimes(1);
     expect(enviarMock.mock.calls[0][0]).toBe("5586977770000");
+    expect(enviarMock.mock.calls[0][1]).not.toContain("Entregador:");
     expect(enviarMock.mock.calls[0][1]).toMatch(/\/rastrear\/ped-2#rota=/);
     const link = String(enviarMock.mock.calls[0][1]).split("Acompanhe: ")[1];
     const token = new URLSearchParams(new URL(link).hash.slice(1)).get("rota");

@@ -106,6 +106,7 @@ vi.mock("@/lib/entregadorAuth", () => ({
 vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
 import { PATCH } from "./route";
+import { gravarDestinoConfirmado } from "@/lib/destinoEntrega.server";
 
 const entregadorCadastrado = {
   id: "ent-1",
@@ -114,18 +115,21 @@ const entregadorCadastrado = {
   ativo: true,
 };
 
-function seed() {
+async function seed() {
   store.set("entregadores", [entregadorCadastrado]);
-  store.set("pedidos", [{
+  const pedido = {
     id: "ped-1",
     cliente: "Cliente",
     telefone: "86988880000",
     itens: ["Pizza"],
     total: 50,
     status: "em_preparo",
+    tipoEntrega: "delivery",
     horario: "12:00",
     endereco: "Rua 1",
-  }]);
+  };
+  store.set("pedidos", [pedido]);
+  await gravarDestinoConfirmado(pedido, { lat: -4.211, lng: -44.45 });
 }
 
 function request(entregador = { id: "ent-1", nome: "Falso", telefone: "11999999999", ativo: true }, extras: Record<string, unknown> = {}) {
@@ -136,11 +140,11 @@ function request(entregador = { id: "ent-1", nome: "Falso", telefone: "119999999
   });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   store.clear();
   vi.clearAllMocks();
   enviarMock.mockResolvedValue({ ok: true });
-  seed();
+  await seed();
 });
 
 describe("PATCH /api/orders — acesso seguro do entregador", () => {
@@ -278,17 +282,20 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
       ativo: true,
     };
     store.set("entregadores", [entregadorCadastrado, entregadorB]);
-    store.set("pedidos", [{
+    const saida = {
       id: "ped-1",
       cliente: "Cliente",
       telefone: "86988880000",
       itens: ["Pizza"],
       total: 50,
       status: "saiu_entrega",
+      tipoEntrega: "delivery",
       horario: "12:00",
       endereco: "Rua 1",
       entregador: entregadorCadastrado,
-    }]);
+    };
+    store.set("pedidos", [saida]);
+    await gravarDestinoConfirmado(saida, { lat: -4.211, lng: -44.45 });
     store.set("entregador:pedidos:ent-1", [{
       pedidoId: "ped-1",
       entregadorId: "ent-1",
@@ -317,6 +324,14 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
     expect((await PATCH(request(entregadorB))).status).toBe(200);
     expect((store.get("entregador:pedidos:ent-2") as Array<{ pedidoId: string }>))
       .toHaveLength(1);
+  });
+
+  it("bloqueia atribuir por id sem pino e não envia nada", async () => {
+    store.delete("destino-gps:pedido:ped-1");
+    const r = await PATCH(request());
+    expect(r.status).toBe(409);
+    expect((await r.json()).error).toContain("pino");
+    expect(enviarMock).not.toHaveBeenCalled();
   });
 
   it("entregador inativo é rejeitado antes de salvar a atribuição", async () => {
