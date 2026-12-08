@@ -4,7 +4,8 @@ import { ranking3, ranking3Ativo } from "@/lib/ranking3/server";
 import { materializarPizza } from "@/lib/ranking3/domain";
 import { redis } from "@/lib/redis";
 import { gravarDestinoAntesDoPix, lerPontoConfirmado } from "@/lib/destinoEntrega.server";
-import { bairrosSemAreaDePino, validarPinoAntesDoPix } from "@/lib/pinoCheckoutAntesDoPix.server";
+import { validarPinoAntesDoPix } from "@/lib/pinoCheckoutAntesDoPix.server";
+import { normalizarBairroDoPino } from "@/lib/bairroPinoDeclarado";
 import { obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
@@ -1209,9 +1210,9 @@ async function processarPedidoApp(
       // Criação genuinamente NOVA — avaliação sempre FRESCA do estado
       // mutável (cardápio, promoções, esgotados, resgate, recompensa).
       const menu = await getMENUDinamico();
-      if (pinoObrigatorio && bairrosSemAreaDePino(menu.neighborhoods.map(n => n.name)).length) {
-        return NextResponse.json({ ok: false,
-          error: "O mapa de entrega ainda não está pronto. Nenhuma cobrança foi gerada." }, { status: 503 });
+      if (pinoDoNovoPedido && !menu.neighborhoods.some(n => Number.isFinite(n.fee) && n.fee >= 0 &&
+          normalizarBairroDoPino(n.name) === normalizarBairroDoPino(body.bairro ?? ""))) {
+        return NextResponse.json({ ok: false, error: "Bairro não atendido. Nenhuma cobrança foi gerada." }, { status: 422 });
       }
 
       // Itens promocionais: o preço NUNCA vem do cliente — é recalculado a
