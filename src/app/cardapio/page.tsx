@@ -164,18 +164,20 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
   const [conversasBadge, setConversasBadge] = useState(0)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const gravacaoEstoque = useRef(0)
-  const ultimaGravacaoEstoque = useRef(0)
+  const refrescoEstoqueTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
     // Atualizações de outro terminal chegam pelo mesmo polling do cliente.
     // Não sobrescreva a resposta de uma gravação com uma leitura iniciada antes.
-    if (gravacaoEstoque.current > 0 || Date.now() < ultimaGravacaoEstoque.current + 3000) return
+    if (gravacaoEstoque.current > 0 || refrescoEstoqueTimer.current !== null) return
     queueMicrotask(() => {
       setEsgotados(menu.esgotadosLegado ?? menu.esgotados ?? [])
       setEsgotadosIds(menu.esgotadosIds ?? [])
       setEsgotadosMetadata(menu.esgotadosMetadata ?? {})
     })
   }, [menu])
-
+  useEffect(() => () => {
+    if (refrescoEstoqueTimer.current !== null) clearTimeout(refrescoEstoqueTimer.current)
+  }, [])
 
   const hojeStr = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
 
@@ -244,7 +246,8 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
       })
       const d = await r.json()
       if (!r.ok || !d.ok) throw new Error("Falha ao atualizar estoque")
-      ultimaGravacaoEstoque.current = Date.now()
+      if (refrescoEstoqueTimer.current !== null) clearTimeout(refrescoEstoqueTimer.current)
+      refrescoEstoqueTimer.current = setTimeout(() => { refrescoEstoqueTimer.current = null }, 3000)
       {
         setEsgotados(d.esgotados || [])
         setEsgotadosIds(d.esgotadosIds || [])
