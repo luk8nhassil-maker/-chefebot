@@ -1,0 +1,33 @@
+.lista {
+  --linha: 49px;
+  --espaco: 6px;
+  display: grid;
+  gap: var(--espaco);
+  max-block-size: calc(3.5 * var(--linha) + 3 * var(--espaco));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.opcao {
+  display: grid;
+  align-content: center;
+  min-inline-size: 0;
+  block-size: var(--linha);
+  padding-inline: .625rem;
+  border: 0;
+  border-radius: 8px;
+  text-align: start;
+  color: var(--foreground);
+  background: var(--surface-elevated, #242424);
+}
+.opcao[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+}
+.opcao:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.detalhes {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

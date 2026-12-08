@@ -25,10 +25,22 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
           }
           return 0;
         }
+        if (script.includes('EXISTS", KEYS[6]')) {
+          if (store.get(keys[0]) !== args[0] || store.get(keys[1]) !== args[1] || !store.has(keys[5])) return 0;
+          store.set(keys[2], JSON.parse(args[2]));
+          store.set(keys[3], JSON.parse(args[3]));
+          store.set(keys[4], Number(store.get(keys[4]) || 0) + 1);
+          return 1;
+        }
         if (script.includes('ARGV[2] ~= ""')) {
           if (store.get(keys[0]) !== args[0]) return 0;
           if (keys[3] && !store.has(keys[3])) return -1;
+          if (keys[6] && store.get(keys[6]) !== args[4]) return 0;
           if (args[1]) store.set(keys[1], JSON.parse(args[1]));
+          if (args[3]) {
+            store.set(keys[4], JSON.parse(args[3]));
+            store.set(keys[5], Number(store.get(keys[5]) || 0) + 1);
+          }
           store.set(keys[2], JSON.parse(args[2]));
           return 1;
         }
@@ -243,7 +255,7 @@ describe("POST /api/entregador-pedidos", () => {
     store.set("pedidos", [pedidoMain("ent-b")]);
     const res = await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar" }));
     expect(res.status).toBe(403);
-    expect(redisMock.set.mock.calls.every(([key]) => key === "pedidos:mutex:global")).toBe(true);
+    expect(redisMock.set.mock.calls.every(([key]) => key === "pedidos:mutex:global" || key === "pedido:edit:mutex:ped-1")).toBe(true);
     expect(redisMock.eval.mock.calls.every(([, keys]) => keys.length === 1)).toBe(true);
     expect(enviarMock).not.toHaveBeenCalled();
   });
@@ -466,5 +478,69 @@ describe("fidelidade da confirmação reversível", () => {
     await efetivarEntregaPendente("ped-1");
     expect(pontosMock).not.toHaveBeenCalled();
     expect(store.get(filaEfeitos)).toEqual({});
+  });
+});
+
+describe("reserva da cozinha com duas sessões fictícias", () => {
+  const authB = { ...authA, entregador: { ...entregadorA, id: "ent-b" } };
+  async function cozinha() {
+    const pedido = { ...pedidoMain("ent-a", "em_preparo"), entregador: undefined, numero: 102,
+      cliente: "Cliente de Teste", telefone: "86988880000", itens: ["Pizza"], taxaEntrega: 4 };
+    const salao = { ...pedido, id: "ped-salao", numero: 103, tipoEntrega: "dine_in" };
+    const semPino = { ...pedido, id: "ped-sem-pino", numero: 104 };
+    const pixPendente = { ...pedido, id: "ped-pix", numero: 105, pagamento: "Pix" };
+    store.set("pedidos", [pedido, salao, semPino, pixPendente]);
+    await gravarPino(pedido);
+    await gravarPino(pixPendente);
+    return pedido;
+  }
+
+  it("bloqueia desabilitados e sessões fora da lista, e limita metadados antes de pegar", async () => {
+    await cozinha();
+    expect((await GET(getRequest("?cozinha=1"))).status).toBe(404);
+    vi.stubEnv("CHEFE_COZINHA_RESERVA", "1");
+    vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-b");
+    expect((await GET(getRequest("?cozinha=1"))).status).toBe(404);
+    vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-a, ent-b");
+    expect((await GET(getRequest())).headers.get("X-Chefe-Cozinha-Reserva")).toBe("1");
+    const lista = await GET(getRequest("?cozinha=1"));
+    expect(lista.headers.get("cache-control")).toContain("no-store");
+    expect(await lista.json()).toEqual({ ok: true, bilhetes: [{ pedidoId: "ped-1", numeroPedido: 102 }] });
+    const detalhe = await (await GET(getRequest("?cozinha=1&pedidoId=ped-1"))).json();
+    expect(detalhe.bilhete).toMatchObject({ clienteNome: "Cliente de Teste", endereco: "Rua 1", itens: ["Pizza"] });
+    expect(detalhe.bilhete).not.toHaveProperty("clienteTelefone");
+    expect(detalhe.bilhete).not.toHaveProperty("destino");
+    expect((await GET(getRequest("?cozinha=1&pedidoId=ped-salao"))).status).toBe(404);
+  });
+
+  it("só uma sessão reserva, a cozinha mantém o status e só a partida dispara o aviso", async () => {
+    const original = await cozinha();
+    vi.stubEnv("CHEFE_COZINHA_RESERVA", "1");
+    vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-a,ent-b");
+    authMock.mockResolvedValueOnce(authA).mockResolvedValueOnce(authB);
+    const post = (acao: string) => POST(postRequest({ acao, pedidoId: original.id }));
+    const respostas = await Promise.all([post("reservar"), post("reservar")]);
+    expect(respostas.map(r => r.status).sort()).toEqual([200, 409]);
+    const aceito = await respostas.find(r => r.status === 200)!.json();
+    const vencedor = aceito.pedido.entregadorId === "ent-a" ? authA : authB;
+    const perdedor = vencedor === authA ? authB : authA;
+    expect(store.get("pedidos")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: original.id, status: "em_preparo", entregador: vencedor.entregador }),
+    ]));
+    expect(enviarMock).not.toHaveBeenCalled();
+    authMock.mockResolvedValueOnce(perdedor);
+    expect((await GET(getRequest("?cozinha=1&pedidoId=ped-1"))).status).toBe(404);
+    authMock.mockResolvedValueOnce(perdedor);
+    expect((await post("iniciar")).status).toBe(403);
+    authMock.mockResolvedValueOnce(vencedor);
+    expect(await (await GET(getRequest())).json()).toMatchObject([{ reservaCozinha: true, destino: { lat: -4.211, lng: -44.45 } }]);
+    authMock.mockResolvedValue(vencedor);
+    expect((await post("iniciar")).status).toBe(200);
+    expect(store.get("pedidos")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: original.id, status: "saiu_entrega" }),
+    ]));
+    expect(enviarMock).toHaveBeenCalledTimes(1);
+    expect((await post("iniciar")).status).toBe(200);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
   });
 });

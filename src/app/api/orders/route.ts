@@ -73,6 +73,8 @@ type Pedido = PedidoComEdicao & {
    * que continua existindo para compatibilidade visual com pedidos antigos. */
   preparoIniciadoEm?: string
   preparoConcluidoEm?: string
+  reservaCozinhaEm?: string
+  entregueEm?: string
   clienteId?: string
   whatsappVinculado?: boolean
   pizzasCount?: number
@@ -564,6 +566,12 @@ async function aplicarMudancaDeStatus(
 
     const statusAnterior = pedidos[index].status
     const entregadorAnteriorId = pedidos[index].entregador?.id
+    if (original.reservaCozinhaEm && statusAnterior === 'em_preparo' && status === 'saiu_entrega' && !entregadorCanonico) {
+      return { tipo: 'erro', resposta: NextResponse.json(
+        { error: 'O motoboy já pegou esse pedido. Confirme a saída pelo painel dele ou reatribua o pedido.', code: 'reserva_entregador' },
+        { status: 409 }
+      ) }
+    }
     const conflito = conflitoNaAcaoAtendente(pedidos[index], status, estadoVisto, avancar)
     if (conflito) {
       if (limpeza.mudou && !await gravarLimpeza()) return respostaBloqueio()
@@ -670,6 +678,9 @@ async function aplicarMudancaDeStatus(
       ...pedidos[index],
       status,
       statusAtualizadoEm: agoraIso,
+      ...(status === 'entregue' ? { entregueEm: statusAnterior === 'entregue'
+        ? (pedidos[index].entregueEm ?? pedidos[index].statusAtualizadoEm ?? agoraIso) : agoraIso }
+        : { entregueEm: undefined }),
       ...(pedidos[index].premioRankingId && (status === 'entregue' || (statusAnterior === 'entregue' && pedidos[index].entregaEfetivarDepoisDe === undefined)) ? { premioRankingEntregueEm: pedidos[index].premioRankingEntregueEm ?? agoraIso } : {}),
       ...(status === 'cancelado' ? { cancelamentoSolicitado: false } : {}),
       ...(status === 'em_preparo' && !pedidos[index].horarioInicio ? { horarioInicio: agora } : {}),
@@ -692,7 +703,7 @@ async function aplicarMudancaDeStatus(
 
     // Salva entregador no pedido se informado
     if (entregadorCanonico) {
-      pedidos[index] = { ...pedidos[index], entregador: entregadorCanonico }
+      pedidos[index] = { ...pedidos[index], entregador: entregadorCanonico, reservaCozinhaEm: undefined }
     }
     if (entregadorCanonico && status === 'saiu_entrega') {
       const pedido = pedidos[index]

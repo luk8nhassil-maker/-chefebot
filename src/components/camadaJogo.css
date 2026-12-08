@@ -1,0 +1,14 @@
+.chefe-camada-jogo { position:absolute; inset:0; overflow:hidden; pointer-events:none; visibility:hidden }
+.chefe-camada-jogo[data-mapa-visivel=true] { visibility:visible }
+.chefe-camada-jogo-seletor { position:absolute; z-index:550; top:.5rem; left:.5rem; display:flex; gap:2px; border-radius:10px; padding:2px; background:#111b25; color:#fff }
+.chefe-camada-jogo-seletor button { border:0; min-width:42px; min-height:40px; background:none; color:inherit; border-radius:8px; font-weight:700; cursor:pointer }
+.chefe-camada-jogo-seletor button[aria-pressed=true] { background:#ffcf33; color:#201703 }
+.chefe-camada-jogo-seletor button:disabled { opacity:.5; cursor:default }
+.chefe-camada-jogo-seletor button:focus-visible { outline:2px solid white; outline-offset:-2px }
+.chefe-camada-jogo-rastreio .chefe-camada-jogo-seletor { left:auto; right:.5rem; z-index:750 }
+.chefe-camada-jogo-rastreio .chefe-camada-jogo { z-index:625 }
+.chefe-camada-jogo-rastreio .chefe-camada-jogo svg { position:absolute; inset:0; width:100%; height:100% }
+.chefe-camada-jogo-rastreio .chefe-camada-jogo canvas + div {pointer-events:none}
+.chefe-camada-jogo-ponto { position:absolute; left:0; top:0; width:46px; height:46px; filter:drop-shadow(0 2px 3px #18243466) }
+.chefe-camada-jogo-rastreio .leaflet-bottom { z-index:700 }
+.chefe-camada-jogo:not([data-mapa-visivel=true]) .chefe-camada-jogo-ponto {visibility:hidden!important}

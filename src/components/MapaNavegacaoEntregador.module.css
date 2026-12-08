@@ -29,3 +29,13 @@
 .nav[data-tela-cheia] .rodape{position:absolute;z-index:1;left:max(12px,calc(50% - 245px));right:max(12px,calc(50% - 245px));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 130px);border-radius:10px;background:#fff}
 
 .nav[data-gps-preciso=false] .linha,.nav[data-gps-preciso=false] .seta{opacity:.38}
+
+.seta{display:block;transform-origin:center;background:none;box-shadow:none;border:0}
+.motoOrientada{width:52px;height:52px;display:block;transform-origin:center;filter:drop-shadow(0 2px 3px #14212a8a)}
+.pino{background:none;border:0;box-shadow:none;overflow:visible}
+.destinoQuadrado{display:block;width:15px;height:15px;border:1px solid #263039;border-radius:3px;background:#ffcf33;box-shadow:2px 2px 0 #ab7c13}
+.nomeDestino{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:114px;padding:2px 5px;background:#172533;color:#fff;border-radius:5px;font-size:11px}
+.pino[data-fora=true] .destinoQuadrado{opacity:.72}
+.nav[data-tela-cheia] :global(.chefe-camada-jogo-seletor){top:calc(max(8px,env(safe-area-inset-top)) + 72px);left:auto;right:max(12px,calc(50% - 245px))}
+.mapa:has(:global(.chefe-camada-jogo[data-mapa-visivel=true])) .falha{display:none}
+.nomeDestino{line-height:1.2}

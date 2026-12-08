@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
-import { chaveDestinoConfirmado, lerDestinoConfirmado, temPinoConfirmadoNaFila, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
+import { aceitaConfirmarDestino, chaveDestinoConfirmado, lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
 import { chaveRotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
 import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
 import { avisarClienteDaRota } from "@/lib/avisoInicioRota.server";
-import type { PedidoEntregador } from "@/types/entregador";
+import { adquirirMutexEdicao, chaveMutexEdicaoPedido, liberarMutexEdicao } from "@/lib/pedidoEdicao";
+import { pixPendenteParaAceite } from "@/lib/pedidoAcaoAtendente";
+import type { EntregadorCadastro, PedidoEntregador } from "@/types/entregador";
 import { CHAVE_ENTREGAS_PENDENTES, JANELA_DESFAZER_MS, efetivarEntregaPendente } from "@/lib/efetivarEntrega.server";
 import type { ItemApp } from "@/lib/pedidoAppItens";
 import type { ItemElegibilidadeJornada } from "@/lib/jornadaChef";
@@ -16,6 +18,15 @@ type PedidoMain = PedidoDestinoFonte & {
   id: string;
   status: string;
   rua?: string;
+  cliente?: string;
+  itens?: string[];
+  pagamento?: string;
+  pixConfirmado?: boolean;
+  pix?: { status?: string } | null;
+  cancelamentoSolicitado?: boolean;
+  reservaCozinhaEm?: string;
+  preparoIniciadoEm?: string;
+  preparoConcluidoEm?: string;
   horario?: string;
   numero?: number;
   telefone?: string;
@@ -32,11 +43,81 @@ type PedidoMain = PedidoDestinoFonte & {
   premioRankingId?: string;
   premioRankingEntregueEm?: string;
   statusAtualizadoEm?: string;
+  entregueEm?: string;
   entregaDesfeitaEm?: string;
   entregaEfetivarDepoisDe?: number;
 };
 
-const ACAO_PATTERN = /^(iniciar|entregar|desfazer)$/;
+const ACAO_PATTERN = /^(iniciar|entregar|desfazer|reservar)$/;
+
+const privado = { "Cache-Control": "private, no-store" };
+function cozinhaDisponivel(id: string) {
+  return process.env.CHEFE_COZINHA_RESERVA === "1" &&
+    (process.env.CHEFE_COZINHA_RESERVA_ENTREGADORES ?? "").split(",").some(v => v.trim() === id);
+}
+
+function podeReservar(p: PedidoMain) {
+  return p.status === "em_preparo" && aceitaConfirmarDestino(p) &&
+    !p.cancelamentoSolicitado && !pixPendenteParaAceite({ ...p, status: "novo" }) &&
+    typeof p.numero === "number" && Number.isSafeInteger(p.numero) && p.numero > 0;
+}
+
+function resumoCozinha(p: PedidoMain) {
+  return { pedidoId: p.id, numeroPedido: p.numero! };
+}
+
+function detalheCozinha(p: PedidoMain) {
+  return { ...resumoCozinha(p), clienteNome: p.cliente ?? "", endereco: p.endereco ?? "",
+    ruaEntrega: p.rua ? [p.rua, p.enderecoNumero].filter(Boolean).join(", ") : undefined,
+    bairroEntrega: p.bairro, referenciaEntrega: p.referencia, horarioPedido: p.horario,
+    itens: Array.isArray(p.itens) ? p.itens.filter(i => typeof i === "string") : [],
+    taxaEntrega: p.taxaEntrega,
+  };
+}
+
+const RESERVAR_COZINHA_LUA = `
+if redis.call("GET", KEYS[1]) ~= ARGV[1] or redis.call("GET", KEYS[2]) ~= ARGV[2] then return 0 end
+if redis.call("EXISTS", KEYS[6]) == 0 then return 0 end
+redis.call("SET", KEYS[3], ARGV[3])
+redis.call("SET", KEYS[4], ARGV[4], "EX", 86400)
+redis.call("INCR", KEYS[5])
+return 1
+`;
+
+async function reservarDaCozinha(pedidoId: string, entregador: EntregadorCadastro, filaKey: string) {
+  const edicao = await adquirirMutexEdicao(pedidoId);
+  if (!edicao) return null;
+  try {
+    const global = await adquirirMutexPedidos();
+    try {
+      const [principais, existente] = await Promise.all([
+        redis.get<PedidoMain[]>("pedidos"), redis.get<PedidoEntregador[]>(filaKey),
+      ]);
+      const principal = principais?.find(p => p.id === pedidoId);
+      if (!principais || !principal || !podeReservar(principal)) return null;
+      const destino = await lerDestinoConfirmado(principal);
+      if (!destino) return null;
+      const fila = existente ?? [];
+      if (principal.entregador?.id) {
+        const meu = fila.find(p => p.pedidoId === pedidoId && p.reservaCozinha);
+        return principal.entregador.id === entregador.id && meu ? { ...meu, destino } : null;
+      }
+      const pedido: PedidoEntregador = {
+        ...detalheCozinha(principal), clienteTelefone: principal.telefone ?? "", total: principal.total ?? 0,
+        entregadorId: entregador.id, entregadorNome: entregador.nome, entregadorTelefone: entregador.telefone,
+        status: "pendente", horarioSaida: "", avisoInicioRotaOutbox: undefined,
+        avisarAoIniciarRota: true, reservaCozinha: true,
+      };
+      const principaisAtualizados = principais.map(p => p.id === pedidoId
+        ? { ...p, entregador, reservaCozinhaEm: new Date().toISOString() } : p);
+      const gravou = await redis.eval(RESERVAR_COZINHA_LUA,
+        [CHAVE_MUTEX_PEDIDOS, chaveMutexEdicaoPedido(pedidoId), "pedidos", filaKey, CHAVE_REVISAO_PEDIDOS,
+          chaveDestinoConfirmado(pedidoId)],
+        [global, edicao, JSON.stringify(principaisAtualizados), JSON.stringify([...fila.filter(p => p.pedidoId !== pedidoId), pedido])]);
+      return gravou === 1 ? { ...pedido, destino } : null;
+    } finally { await liberarMutexPedidos(global); }
+  } finally { await liberarMutexEdicao(pedidoId, edicao); }
+}
 
 const GRAVAR_ENTREGA_LUA = `
 if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
@@ -106,13 +187,13 @@ async function concluirEntregaAtomico(
       if (pedidoMain.status !== "entregue" || !podeDesfazer(pedidoMain))
         return { tipo: "desfazer_bloqueado" };
       const reaberto: PedidoEntregador = {
-        ...pedidoFila, status: "pendente", podeDesfazerEntrega: false,
+        ...pedidoFila, status: "pendente", entregueEm: undefined, podeDesfazerEntrega: false,
         // Se a rota já foi iniciada, não mande o link outra vez.
         avisarAoIniciarRota: pedidoFila.status === "pendente" && pedidoFila.avisarAoIniciarRota === true,
       };
       const filaAtualizada = fila.map((p, i) => i === indexFila ? reaberto : p);
       const principaisAtualizados = principais.map((p, i) => i === indexMain
-        ? { ...p, status: "saiu_entrega", statusAtualizadoEm: agora, entregaDesfeitaEm: agora, entregaEfetivarDepoisDe: undefined } : p);
+        ? { ...p, status: "saiu_entrega", statusAtualizadoEm: agora, entregueEm: undefined, entregaDesfeitaEm: agora, entregaEfetivarDepoisDe: undefined } : p);
       await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada, pedidoId, entregadorId);
       return { tipo: "desfeita", pedidoFila: reaberto };
     }
@@ -130,9 +211,9 @@ async function concluirEntregaAtomico(
         return { tipo: "transicao_invalida" };
     }
     const prazo = Date.now() + (pedidoMain.entregaDesfeitaEm ? 0 : JANELA_DESFAZER_MS);
-    const filaAtualizada = fila.map((p, i) => i === indexFila ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !pedidoMain.entregaDesfeitaEm } : p);
+    const filaAtualizada = fila.map((p, i) => i === indexFila ? { ...p, status: "entregue" as const, entregueEm: agora, podeDesfazerEntrega: !pedidoMain.entregaDesfeitaEm } : p);
     const principaisAtualizados = principais.map((p, i) => i === indexMain
-      ? { ...p, status: "entregue", statusAtualizadoEm: agora, entregaEfetivarDepoisDe: prazo } : p);
+      ? { ...p, status: "entregue", statusAtualizadoEm: agora, entregueEm: agora, entregaEfetivarDepoisDe: prazo } : p);
     await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada, pedidoId, entregadorId, prazo);
 
     return { tipo: "ok", pedidoMain: principaisAtualizados[indexMain], pedidoFila: filaAtualizada[indexFila] };
@@ -146,12 +227,25 @@ async function concluirEntregaAtomico(
 const INICIAR_ENTREGA_LUA = `
 if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
 if redis.call("EXISTS", KEYS[4]) == 0 then return -1 end
+if #KEYS > 4 and redis.call("GET", KEYS[7]) ~= ARGV[5] then return 0 end
 if ARGV[2] ~= "" then redis.call("SET", KEYS[2], ARGV[2], "EX", 86400) end
+if #KEYS > 4 and ARGV[4] ~= "" then
+  redis.call("SET", KEYS[5], ARGV[4])
+  redis.call("INCR", KEYS[6])
+end
 redis.call("SET", KEYS[3], ARGV[3], "EX", 21600)
 return 1
 `;
 
 async function iniciarEntregaAtomico(pedidoId: string, entregadorId: string, filaKey: string) {
+  const edicao = await adquirirMutexEdicao(pedidoId);
+  if (!edicao) return { tipo: "transicao_invalida" } as const;
+  try {
+    return await iniciarEntregaComEdicao(pedidoId, entregadorId, filaKey, edicao);
+  } finally { await liberarMutexEdicao(pedidoId, edicao); }
+}
+
+async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, filaKey: string, edicao: string) {
   const token = await adquirirMutexPedidos();
   try {
     const [filaBruta, principaisBrutos] = await Promise.all([
@@ -167,7 +261,9 @@ async function iniciarEntregaAtomico(pedidoId: string, entregadorId: string, fil
     if (!pedidoMain || index < 0) return { tipo: "nao_encontrado" } as const;
     if (pedidoMain.entregador?.id !== entregadorId) return { tipo: "nao_autorizado" } as const;
     const atual = fila[index];
-    if (pedidoMain.isArchived || !["pendente", "em_rota"].includes(atual.status) || pedidoMain.status !== "saiu_entrega" ||
+    const saiDaCozinha = atual.reservaCozinha === true && atual.status === "pendente" && podeReservar(pedidoMain);
+    if (pedidoMain.isArchived || !["pendente", "em_rota"].includes(atual.status) ||
+        (pedidoMain.status !== "saiu_entrega" && !saiDaCozinha) ||
         (pedidoMain.tipoEntrega && pedidoMain.tipoEntrega !== "delivery"))
       return { tipo: "transicao_invalida" } as const;
 
@@ -187,17 +283,23 @@ async function iniciarEntregaAtomico(pedidoId: string, entregadorId: string, fil
       orfas.add(candidata.pedidoId);
     }
 
+    const agora = new Date();
+    const iso = agora.toISOString();
+    const principaisAtualizados = saiDaCozinha ? principais.map(p => p.id === pedidoId
+      ? { ...p, status: "saiu_entrega", statusAtualizadoEm: iso, reservaCozinhaEm: undefined,
+          preparoIniciadoEm: p.preparoIniciadoEm || p.statusAtualizadoEm || iso, preparoConcluidoEm: iso } : p) : null;
     const pedidoFila: PedidoEntregador = {
       ...atual, status: "em_rota",
+      ...(saiDaCozinha ? { horarioSaida: agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) } : {}),
       ...(primeira && atual.avisarAoIniciarRota === true ? { avisoInicioRotaOutbox: true as const } : {}),
     };
     const sessaoGpsId = randomUUID();
     const filaAtualizada = primeira || orfas.size ? fila.map((p, pos) => pos === index ? pedidoFila
       : orfas.has(p.pedidoId) ? { ...p, status: "pendente" as const } : p) : null;
     const gravou = await redis.eval(
-      INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId), chaveDestinoConfirmado(pedidoId)],
+      INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId), chaveDestinoConfirmado(pedidoId), "pedidos", CHAVE_REVISAO_PEDIDOS, chaveMutexEdicaoPedido(pedidoId)],
       [token, filaAtualizada ? JSON.stringify(filaAtualizada) : "",
-        JSON.stringify({ pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId })],
+        JSON.stringify({ pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId }), principaisAtualizados ? JSON.stringify(principaisAtualizados) : "", edicao],
     );
     if (gravou === -1) return { tipo: "sem_destino" } as const;
     if (gravou !== 1) throw new Error("Não consegui salvar a rota");
@@ -218,8 +320,22 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
 
-    // A query string é deliberadamente ignorada. A única identidade aceita
-    // vem do entregador-token validado acima.
+    // Identidade vem exclusivamente da sessão; query só seleciona a visualização.
+    const habilitada = cozinhaDisponivel(auth.entregador.id);
+    if (req.nextUrl.searchParams.get("cozinha") === "1") {
+      if (!habilitada) return NextResponse.json({ ok: false, error: "Indisponível" }, { status: 404, headers: privado });
+      const id = req.nextUrl.searchParams.get("pedidoId");
+      const principais = (await redis.get<PedidoMain[]>("pedidos")) ?? [];
+      const disponiveis = principais.filter(p => !p.entregador?.id && podeReservar(p));
+      if (id !== null) {
+        const pedido = pedidoIdValido(id) ? disponiveis.find(p => p.id === id) : undefined;
+        if (!pedido || !await lerDestinoConfirmado(pedido))
+          return NextResponse.json({ ok: false, error: "Bilhete indisponível" }, { status: 404, headers: privado });
+        return NextResponse.json({ ok: true, bilhete: detalheCozinha(pedido) }, { headers: privado });
+      }
+      const bilhetes = await Promise.all(disponiveis.map(async p => await lerDestinoConfirmado(p) ? resumoCozinha(p) : null));
+      return NextResponse.json({ ok: true, bilhetes: bilhetes.filter(b => b !== null) }, { headers: privado });
+    }
     const [pedidos, principais] = await Promise.all([
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${auth.entregador.id}`),
       redis.get<PedidoMain[]>("pedidos"),
@@ -232,12 +348,14 @@ export async function GET(req: NextRequest) {
       await efetivarEntregaPendente(p.id).catch(() => undefined);
     }
     const statusAtribuidos = new Map((principais ?? [])
-      .filter(p => !p.isArchived && p.entregador?.id === auth.entregador.id && ["saiu_entrega", "entregue"].includes(p.status))
+      .filter(p => !p.isArchived && p.entregador?.id === auth.entregador.id && (["saiu_entrega", "entregue"].includes(p.status) || p.status === "em_preparo" && Boolean(p.reservaCozinhaEm)))
       .map(p => [p.id, p]));
     const resultados = await Promise.all((pedidos ?? []).map(async p => {
       const principal = statusAtribuidos.get(p.pedidoId);
       if (!principal) return { pedido: null, rotaSemPino: false };
-      if (principal.status !== "entregue" && !await temPinoConfirmadoNaFila(principal)) {
+      if (principal.status === "em_preparo" && !p.reservaCozinha) return { pedido: null, rotaSemPino: false };
+      const destino = principal.status !== "entregue" ? await lerDestinoConfirmado(principal) : null;
+      if (principal.status !== "entregue" && !destino) {
         return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" };
       }
       // Confirmação pelo painel também libera a próxima rota no celular.
@@ -248,13 +366,16 @@ export async function GET(req: NextRequest) {
         referenciaEntrega: principal.referencia,
         horarioPedido: principal.horario,
         numeroPedido: principal.numero,
+        taxaEntrega: principal.taxaEntrega,
+        ...(destino && p.reservaCozinha ? { destino } : {}),
       };
       const pedido = principal.status === "entregue"
-        ? { ...atualizado, status: "entregue" as const, podeDesfazerEntrega: podeDesfazer(principal) }
+        ? { ...atualizado, status: "entregue" as const, entregueEm: principal.entregueEm ?? principal.statusAtualizadoEm, podeDesfazerEntrega: podeDesfazer(principal) }
         : atualizado;
       return { pedido, rotaSemPino: false };
     }));
     const headers = new Headers({ "Cache-Control": "private, no-store" });
+    if (habilitada) headers.set("X-Chefe-Cozinha-Reserva", "1");
     if (resultados.some(r => r.rotaSemPino)) headers.set("X-Chefe-Rota-Sem-Pino", "1");
     return NextResponse.json(resultados.flatMap(r => r.pedido ? [r.pedido] : []), { headers });
   } catch {
@@ -277,6 +398,13 @@ export async function POST(req: NextRequest) {
     }
 
     const filaKey = `entregador:pedidos:${auth.entregador.id}`;
+    if (acao === "reservar") {
+      if (!cozinhaDisponivel(auth.entregador.id))
+        return NextResponse.json({ ok: false, error: "Indisponível" }, { status: 404, headers: privado });
+      const pedido = await reservarDaCozinha(pedidoId, auth.entregador, filaKey);
+      return pedido ? NextResponse.json({ ok: true, pedido }, { headers: privado })
+        : NextResponse.json({ ok: false, error: "Este bilhete já não está disponível. Atualize a seleção." }, { status: 409, headers: privado });
+    }
     if (acao === "iniciar") {
       const resultado = await iniciarEntregaAtomico(pedidoId, auth.entregador.id, filaKey);
       if (resultado.tipo === "nao_encontrado")

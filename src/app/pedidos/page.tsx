@@ -1,4 +1,5 @@
 "use client"
+import MapaEntregasAtendimento, { useMapaEntregasAtendimento } from "./MapaEntregasAtendimento";
 import { PAGAMENTO_SALAO_EM_ABERTO } from "@/lib/salaoCozinhaAutomatica"
 import { useEffect, useEffectEvent, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
@@ -473,6 +474,7 @@ function imprimirPedidoSilencioso(id: string) {
 }
 
 export default function PedidosPage() {
+  const mapaEntregasHabilitado = useMapaEntregasAtendimento()
   const router = useRouter()
   const [pedidos, setPedidos] = useState<Pedido[]>([])
   const [filtro, setFiltro] = useState<Status | "todos" | "tempo_real" | "arquivados">("novo")
@@ -2079,6 +2081,9 @@ export default function PedidosPage() {
         .cb-list-col { flex:1; overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:10px; }
         .cb-list-col.cb-chat-mode { padding:0 !important; gap:0 !important; overflow:hidden !important; }
         .cb-detail-col { display:none; }
+        .po-painel-rota{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;--po-largura-bilhete:clamp(310px,31vw,420px)}
+        .po-painel-rota .po-painel-mapa{width:min(100%,480px);justify-self:end}
+        @media(min-width:1024px){.po-painel-rota{grid-template-columns:minmax(0,1fr) var(--po-largura-bilhete);align-items:start;gap:12px}.po-painel-rota .po-painel-mapa{width:100%}}
         .cb-mob-sheet-wrap { display:block; }
         .cb-row:active { opacity:.85; }
         /* ── Chat layout ── */
@@ -2134,7 +2139,7 @@ export default function PedidosPage() {
           .cb-mob-back { display:none !important; }
         }
         @media (min-width: 1024px) {
-          .cb-detail-col { display:flex; flex-direction:column; width:clamp(310px,31vw,420px); flex-shrink:0; border-left:1px solid var(--surface); background:var(--background); overflow-y:auto; padding:16px 20px 32px; gap:12px; }
+          .cb-detail-col { display:flex; flex-direction:column; width:var(--po-largura-bilhete,clamp(310px,31vw,420px)); flex-shrink:0; border-left:1px solid var(--surface); background:var(--background); overflow-y:auto; padding:16px 20px 32px; gap:12px; }
           .cb-mob-sheet-wrap { display:none !important; }
         }
       `}</style>
@@ -2266,6 +2271,8 @@ export default function PedidosPage() {
             </div>
           </details>
 
+          <div className={mapaEntregasHabilitado?"po-painel-rota":undefined}>
+          <div className="min-w-0">
           {/* Busca */}
           <div style={{ position: "relative", marginBottom: 8 }}>
             <input className="cbBusca" type="search" aria-label="Buscar pedidos" maxLength={80} placeholder="Buscar por nome, telefone, bairro ou #número..." value={busca} onChange={e => setBusca(e.target.value)} style={{ width: "100%", height: 44, background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 12, padding: "0 40px 0 14px", color: "var(--foreground)", fontSize: 13, fontWeight: 700, fontFamily: "'Archivo', sans-serif", outline: "none", boxSizing: "border-box" }} />
@@ -2284,6 +2291,9 @@ export default function PedidosPage() {
             })}
             <button type="button" aria-pressed={filtro === "arquivados"} onClick={() => setFiltro("arquivados")}>Arquivados</button>
           </nav>
+          </div>
+          {mapaEntregasHabilitado && <div className="po-painel-mapa"><MapaEntregasAtendimento numeros={new Map(pedidos.filter(p=>typeof p.numero==="number").map(p=>[p.id,p.numero!]))} /></div>}
+          </div>
 
         </header>
 
