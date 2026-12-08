@@ -29,6 +29,7 @@ import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
 import { GPS_PRAZO_MS, pedirAltaPrecisao, pontoDoDispositivo } from "./localizacaoDispositivo";
+import { pontoNoRecorte } from "@/lib/trajetoEntrega";
 import { lerCasaEntrega, removerCasaEntrega, salvarCasaEntrega, type CasaEntrega } from "./casaEntrega";
 import { criarConfirmacaoPinoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
 import { PREMIO_CARRINHO, validarReferenciaPremio, type ReferenciaPremio } from "@/lib/ranking3/cart";
@@ -2397,6 +2398,21 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       setEnderecoAberto(true);
       window.scrollTo(0, 0);
     };
+    function fixarGpsSemEndereco(achou: { lat: number; lng: number }, precisao: number) {
+      if (!pontoNoRecorte(achou)) {
+        abrirManual("sem_sugestao", "", false, achou);
+        return;
+      }
+      // Coordenadas confiáveis não dependem do mapa saber o nome da rua ou bairro.
+      // O pino permanece fixo; só o cliente preenche o texto que faltar.
+      pontoGpsEntrega.current = { ...achou, precisao, bairro: "", ruaSugerida: "", medidoEm: agoraEmMs() };
+      setMapaConfirmado(viewBoxLocalizacaoEntrega(achou.lat, achou.lng));
+      setGpsNota("Ponto marcado. Preencha o bairro, a rua e o número.");
+      setGpsEmBusca(false);
+      setEnderecoAberto(true);
+      setErroEntrega("");
+      window.scrollTo(0, 0);
+    }
     if (gpsDisponivel !== true) {
       if (gpsObrigatorio) {
         informarBloqueioGps("falhou", "O mapa de entrega está indisponível. Atualize a página para tentar novamente.");
@@ -2470,10 +2486,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           });
           const q = r.ok ? await r.json() : null;
           if (gpsPedido.current.id !== tentativa) return;
-          const ajuste = preencherEnderecoGps({ bairro: bairroSelecionado?.name, rua }, q, menu.neighborhoods);
+          const ajuste = preencherEnderecoGps(gpsObrigatorio ? { rua: "" } : { bairro: bairroSelecionado?.name, rua }, q, menu.neighborhoods);
           if (!ajuste) {
             if (gpsObrigatorio) {
-              abrirManual("sem_sugestao", "", false, achou);
+              fixarGpsSemEndereco(achou, coords.accuracy);
               return;
             }
             abrirMapaEntrega(achou, true);
@@ -2489,13 +2505,15 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           setMapaConfirmado(viewBoxLocalizacaoEntrega(coords.latitude, coords.longitude));
           pontoGpsEntrega.current = { lat: coords.latitude, lng: coords.longitude, precisao: coords.accuracy, bairro: ajuste.sugestao.bairro, ruaSugerida: ajuste.sugestao.rua, medidoEm: agoraEmMs() };
           setComprovanteMapa(typeof q?.mapaColaborativo === "string" ? q.mapaColaborativo : null);
-          if (ajuste.preencherRua) setRua(ajuste.preencherRua);
+          if (ajuste.preencherRua && (!gpsObrigatorio || !rua.trim())) setRua(ajuste.preencherRua);
           setEnderecoAberto(true);
           window.scrollTo(0, 0);
           setGpsNota(ajuste.sugestao.rua ? "Confira a rua e informe o número." : "Bairro encontrado. Digite a rua e o número.");
           setErroEntrega("");
         } catch {
-          abrirManual("sem_sugestao", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
+          if (gpsPedido.current.id !== tentativa) return;
+          if (gpsObrigatorio) fixarGpsSemEndereco(achou, coords.accuracy);
+          else abrirManual("sem_sugestao", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
         } finally {
           if (gpsPedido.current.id === tentativa) setGpsEmBusca(false);
         }
@@ -2571,6 +2589,18 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       if (gpsPedido.current.id !== tentativa) return;
       const ajuste = preencherEnderecoGps({ rua: "" }, q, menu.neighborhoods);
       if (!ajuste) {
+        if (gpsObrigatorio && !casa && pontoNoRecorte(ponto)) {
+          pontoGpsEntrega.current = { ...ponto, origem: "mapa", bairro: "", ruaSugerida: "", medidoEm: agoraEmMs() };
+          pinoConfirmadoCheckout.current = null;
+          setMapaConfirmado(viewBoxLocalizacaoEntrega(ponto.lat, ponto.lng));
+          setBairroGpsConfirmado(false);
+          setComprovanteMapa(null);
+          setCooperarComMapa(false);
+          setMarcandoPinoEntrega(false);
+          setGpsNota("Ponto marcado. Confira o endereço que você digitou.");
+          setErroEntrega("");
+          return;
+        }
         setMapaSemArea(true);
         setGpsNota("O mapa não confirmou este ponto. Ajuste o pino ou digite o endereço para continuar.");
         return;
@@ -2673,7 +2703,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     );
     if (delType === "delivery" && gpsObrigatorio && !pinoConfirmadoCheckout.current) {
       const ponto = pontoGpsEntrega.current;
-      setGpsNota(ponto && ponto.bairro !== bairroSelecionado?.name
+      setGpsNota(ponto?.bairro && ponto.bairro !== bairroSelecionado?.name
         ? "O bairro escolhido é diferente do bairro do pino. Confira o bairro ou toque em “Ajustar ponto no mapa”."
         : "Toque em “Ajustar ponto no mapa” para conferir e confirmar o ponto antes de continuar.");
       return;
@@ -2856,7 +2886,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         go("sc-delivery");
         if (gpsPermitido) {
           const ponto = pontoGpsEntrega.current;
-          setGpsNota(ponto && ponto.bairro !== bairroSelecionado?.name
+          setGpsNota(ponto?.bairro && ponto.bairro !== bairroSelecionado?.name
             ? "O bairro escolhido é diferente do bairro do pino. Confira o bairro ou toque em “Ajustar ponto no mapa”."
             : "Toque em “Ajustar ponto no mapa” para confirmar o ponto antes de concluir o pedido.");
         } else {
