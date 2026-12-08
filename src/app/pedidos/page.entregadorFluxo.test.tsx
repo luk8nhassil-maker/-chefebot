@@ -9,9 +9,9 @@ vi.mock("next/navigation",()=>({useRouter:()=>r,usePathname:()=>"/pedidos",useSe
 vi.mock("@/components/PanelShell",()=>({default:({children}:{children:ReactNode})=><>{children}</>}));
 vi.mock("./ControleWhatsAppPedidos",()=>({default:()=>null}));
 vi.mock("@/components/LimpezaOperacionalPainel",()=>({default:()=>null,limpezaOperacionalAtiva:()=>false}));
-afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals()});
+afterEach(()=>{cleanup();vi.useRealTimers();localStorage.clear();vi.unstubAllGlobals()});
 
-it("não avança ao falhar a consulta; tenta novamente e envia apenas o ID do ativo escolhido",async()=>{
+it.each(["HTTP", "timeout"] as const)("não avança ao falhar (%s); tenta novamente e envia apenas o ID ativo",async(caso)=>{
   localStorage.setItem("chefebot-mute","true");
   vi.stubGlobal("matchMedia",vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
   vi.stubGlobal("Notification",{permission:"denied"});
@@ -32,17 +32,28 @@ it("não avança ao falhar a consulta; tenta novamente e envia apenas o ID do at
   render(<Page/>);
   fireEvent.click(await screen.findByRole("button", { name: "Todos" }));
   const avancar=await screen.findAllByRole("button",{name:"Saiu para entrega"});
+  if (caso === "timeout") vi.useFakeTimers();
   fireEvent.click(avancar[0]);
-  const modal=await screen.findByRole("dialog",{name:"Selecionar entregador"});
+  const modal=screen.getByRole("dialog",{name:"Selecionar entregador"});
   expect(within(modal).getByRole("status")).toHaveTextContent("Buscando entregadores ativos");
   const patches=()=>fetchMock.mock.calls.filter(([p,opts])=>p==="/api/orders"&&opts?.method==="PATCH");
   expect(patches()).toHaveLength(0);
-  await act(async()=>liberar(Response.json({erro:"isolado"},{status:503})));
+  if (caso === "timeout") {
+    await act(async()=>vi.advanceTimersByTimeAsync(8_000));
+    vi.useRealTimers();
+    const chamada=fetchMock.mock.calls.find(([p])=>p.startsWith("/api/entregadores?"));
+    expect(chamada?.[1]?.signal?.aborted).toBe(true);
+    expect(within(modal).getByRole("alert")).toHaveTextContent("A lista demorou");
+  } else {
+    await act(async()=>liberar(Response.json({erro:"isolado"},{status:503})));
+  }
   expect(within(modal).getByRole("alert")).toHaveTextContent("O pedido não mudou");
   expect(within(modal).queryByRole("button",{name:/Sair sem enviar link/})).not.toBeInTheDocument();
   expect(patches()).toHaveLength(0);
   fireEvent.click(within(modal).getByRole("button",{name:"Tentar novamente"}));
   const nome=await within(modal).findByRole("button",{name:"Lia Teste"});
+  if (caso === "timeout") await act(async()=>liberar(Response.json([{...ativo,nome:"Resposta antiga"}])));
+  expect(within(modal).queryByRole("button",{name:"Resposta antiga"})).not.toBeInTheDocument();
   expect(within(modal).queryByRole("button",{name:"Outra Inativa"})).not.toBeInTheDocument();
   expect(patches()).toHaveLength(0);
   fireEvent.click(nome);

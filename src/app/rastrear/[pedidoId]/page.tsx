@@ -264,7 +264,7 @@ export default function RastrearPage({ params }: PageProps) {
       ? `/cliente/pedidos?bilhete=${encodeURIComponent(pedidoId)}`
       : modoMapa.voltarAoResumo || '/cliente/pedidos'
     return <main className="chefe-track-mapa-cheio">
-      <div className="chefe-track-mapa-area">{mostrarMapa && localizacao && <MapaEntregador localizacao={localizacao} />}</div>
+      <div className="chefe-track-mapa-area">{mostrarMapa && localizacao && <MapaEntregador localizacao={localizacao} animarRastreio />}</div>
       <header className="chefe-track-mapa-topo">
         <a href={volta} aria-label="Voltar"><ChevronLeft size={27} aria-hidden="true" /></a>
         <div className="chefe-track-mapa-info">
@@ -286,7 +286,7 @@ export default function RastrearPage({ params }: PageProps) {
       {/* Área do mapa — só para delivery em rota */}
       {!modoMapa.resumo && mostrarMapa && localizacao && (
         <div style={{ flex: 1, minHeight: '50vh', position: 'relative' }}>
-          <MapaEntregador localizacao={localizacao} />
+          <MapaEntregador localizacao={localizacao} animarRastreio />
         </div>
       )}
 
