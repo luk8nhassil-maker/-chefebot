@@ -3339,7 +3339,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
-                      <p>{gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Esse ponto será enviado ao entregador. Seu celular pode pedir permissão."}</p>
+                      <p>{gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Marque onde quer receber. Usar o GPS é opcional."}</p>
                       <button type="button" className="btn checkout-localizacao__acao checkout-localizacao__acao--guiada" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
                         <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Usar minha localização na entrega"}
                       </button>
