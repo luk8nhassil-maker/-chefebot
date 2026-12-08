@@ -374,13 +374,18 @@ export async function GET(req: NextRequest) {
       const disponiveis = principais.filter(p => !p.entregador?.id && podeReservar(p));
       if (id !== null) {
         const pedido = pedidoIdValido(id) ? disponiveis.find(p => p.id === id) : undefined;
-        if (!pedido || !await lerDestinoConfirmado(pedido))
+        if (!pedido)
           return NextResponse.json({ ok: false, error: "Bilhete indisponível" }, { status: 404, headers: privado });
-        return NextResponse.json({ ok: true, bilhete: detalheCozinha(pedido) }, { headers: privado });
+        const detalhe = detalheCozinha(pedido);
+        if (await lerDestinoConfirmado(pedido)) return NextResponse.json({ ok: true, bilhete: detalhe }, { headers: privado });
+        // Mesma conferência do bilhete, sem telefone, dados de GPS ou cobrança.
+        // O acesso continua restrito à sessão autorizada e ao pedido elegível clicado.
+        const { pedidoId, numeroPedido, clienteNome, endereco, referenciaEntrega, horarioPedido, itens } = detalhe;
+        return NextResponse.json({ ok: true, bilhete: { pedidoId, numeroPedido, clienteNome, endereco, referenciaEntrega, horarioPedido, itens, pinoConfirmado: false } }, { headers: privado });
       }
       const bilhetes = await Promise.all(disponiveis.map(async p => {
         const resumo = resumoCozinha(p);
-        // O número pode aparecer; dados do bilhete, reserva e rota continuam protegidos.
+        // A lista só retorna os números; a conferência é carregada por bilhete clicado.
         return await lerDestinoConfirmado(p) ? resumo : { ...resumo, pinoConfirmado: false };
       }));
       return NextResponse.json({ ok: true, bilhetes }, { headers: privado });
