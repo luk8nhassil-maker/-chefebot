@@ -13,19 +13,19 @@
 
 .raster :global(.leaflet-tile),
 .bloco {
-  filter: invert(1) hue-rotate(180deg) saturate(.7) brightness(.9) contrast(1.02);
+  filter: invert(1) grayscale(.72) contrast(.72) sepia(.38) hue-rotate(162deg) saturate(1.6) brightness(.87);
 }
 
 .local {
   filter: hue-rotate(65deg) saturate(1.35) brightness(.88);
 }
 
-.raster :global(.leaflet-control-attribution) {
+.superficie.raster :global(.leaflet-control-attribution) {
   color: #e9f2ff;
   background: #101a29;
 }
 
-.raster :global(.leaflet-control-attribution) a {
+.superficie.raster :global(.leaflet-control-attribution) a {
   color: #c3e7ff;
 }
 
