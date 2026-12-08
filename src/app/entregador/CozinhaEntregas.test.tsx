@@ -42,17 +42,32 @@ test('mostra o número sem pino, sem abrir detalhes ou permitir pegar', () => {
  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-test('bilhete sem pino só oferece Vai comigo e não busca dados do cliente', async () => {
- const carregar=vi.fn(),reservar=vi.fn(),sairSemPino=vi.fn(async()=>{})
- render(<CozinhaEntregas bilhetes={[{pedidoId:'sem-pino',numeroPedido:106,pinoConfirmado:false}]} reservados={0}
-   carregar={carregar} reservar={reservar} sairSemPino={sairSemPino} concluir={()=>{}} />)
+test('bilhete sem pino usa os mesmos dados e só sai após confirmação', async () => {
+ const sem={pedidoId:'sem-pino',numeroPedido:106,pinoConfirmado:false as const}
+ const carregar=vi.fn(async()=>({...bilhete,...sem,referenciaEntrega:'Portão azul'})),reservar=vi.fn(),sairSemPino=vi.fn(async()=>{})
+ render(<CozinhaEntregas bilhetes={[sem]} reservados={0} carregar={carregar} reservar={reservar} sairSemPino={sairSemPino} concluir={()=>{}} />)
  fireEvent.click(screen.getByRole('button',{name:/#106 Pino não confirmado/}))
- expect(screen.getByRole('dialog')).toBeInTheDocument()
+ expect(screen.getByRole('button',{name:'Vai comigo'})).toBeDisabled()
+ expect(await screen.findByRole('heading',{name:'Cliente fictício'})).toBeVisible()
+ expect(screen.getByText('Endereço de teste')).toBeVisible()
+ expect(screen.getByText('Portão azul')).toBeVisible()
+ expect(screen.getByText('Pizza Calabresa M')).toBeVisible()
  expect(screen.queryByRole('button',{name:'Pegar pedido'})).toBeNull()
  expect(sairSemPino).not.toHaveBeenCalled()
  fireEvent.click(screen.getByRole('button',{name:'Vai comigo'}))
  await screen.findByRole('button',{name:/#106 Pino não confirmado/})
  expect(sairSemPino).toHaveBeenCalledExactlyOnceWith('sem-pino')
- expect(carregar).not.toHaveBeenCalled()
+ expect(carregar).toHaveBeenCalledExactlyOnceWith('sem-pino',expect.any(AbortSignal))
  expect(reservar).not.toHaveBeenCalled()
+})
+
+test('continua oferecendo a ação manual sem inventar dados quando os detalhes não carregam', async () => {
+ const sem={pedidoId:'sem-pino',numeroPedido:106,pinoConfirmado:false as const}
+ const sairSemPino=vi.fn(async()=>{})
+ render(<CozinhaEntregas bilhetes={[sem]} reservados={0} carregar={async()=>{throw Error('Sem conexão')}} reservar={vi.fn()} sairSemPino={sairSemPino} concluir={()=>{}} />)
+ fireEvent.click(screen.getByRole('button',{name:/#106 Pino não confirmado/}))
+ expect(await screen.findByText(/Confira o pedido com o Atendimento/)).toBeVisible()
+ expect(screen.getByRole('button',{name:'Vai comigo'})).toBeEnabled()
+ expect(screen.queryByText('Endereço de teste')).toBeNull()
+ expect(sairSemPino).not.toHaveBeenCalled()
 })
