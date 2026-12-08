@@ -298,7 +298,7 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
 
   async function aplicarLote(esgotado: boolean) {
     setConfirmLote(null)
-    const produtos = todos.filter(produto => selecionados.has(chaveProduto(produto)))
+    const produtos = [...new Map(todos.filter(produto => selecionados.has(chaveProduto(produto))).map(produto => [produto.id ?? produto.nome, produto])).values()]
     let count = 0
     for (const produto of produtos) {
       if (await toggleEsgotado(produto.nome, esgotado, false, produto.id)) count++
@@ -441,7 +441,7 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
                 <span style={{ fontSize: 10, fontWeight: 900, color: "var(--brand-text)", textTransform: "uppercase", letterSpacing: "1px" }}>Verificar reposição hoje</span>
               </div>
               {produtosParaRevisar.map(({ nome, id, categoria }) => (
-                <div key={id ?? nome} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "var(--background)", borderRadius: 10, border: "1px solid var(--surface)" }}>
+                <div key={`${categoria}:${id ?? nome}`} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "var(--background)", borderRadius: 10, border: "1px solid var(--surface)" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 800, color: "var(--foreground-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nome}</div>
                     <div style={{ fontSize: 10, fontWeight: 700, color: "var(--foreground-muted)", marginTop: 2 }}>{categoria} · Esgotado desde {esgotadosMetadata[nome]?.desde}</div>
@@ -479,7 +479,7 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
             const loading = salvando.has(produto.id ?? produto.nome)
             const sel = selecionados.has(chave)
 
-            const arte = menuIllustration(produto.id)
+            const arte = menuIllustration(produto.arteId ?? produto.id)
             const Icone = produto.categoria === "Bebidas" ? CupSoda
               : ["Tradicionais", "Especiais", "Doces", "Salgados"].includes(produto.categoria) ? Pizza : UtensilsCrossed
             return (
@@ -490,7 +490,7 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
                     {arte ? <Image src={arte} alt="" width={56} height={56} loading="lazy" unoptimized /> : <Icone size={24} />}
                   </div>
                   <div className="cbItemText">
-                    <p className="cbItemCategory">{produto.categoria}</p>
+                    <p className="cbItemCategory">{produto.categoria}{produto.estoqueCompartilhado && " · Estoque compartilhado"}</p>
                     <h2>{produto.nome}</h2>
                     {produto.preco != null && produto.preco > 0 && <p className="cbItemPrice">{money(produto.preco)}</p>}
                     <span className="cbItemStatus" data-sold={esg}>{esg ? "Esgotado" : "Disponível"}</span>

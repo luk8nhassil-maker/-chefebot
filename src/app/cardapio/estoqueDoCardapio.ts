@@ -1,7 +1,7 @@
 import type { MenuType } from './page'
 import type { SimpleCatalog } from '@/lib/catalog/simpleProducts'
 
-export type Produto = { id?: string; nome: string; categoria: string; preco?: number }
+export type Produto = { id?: string; nome: string; categoria: string; preco?: number; arteId?: string; estoqueCompartilhado?: boolean }
 
 const categorias: Record<keyof SimpleCatalog, string> = {
   lanches: 'Lanches', hamburgueres: 'Hambúrguer', calzone: 'Calzone',
@@ -35,12 +35,21 @@ export function listarEstoqueDoCardapio(menu: Pick<MenuType, 'pizzaCatalog' | 'c
       const categoria = p.id === 'product-pastel-de-feira' ? 'Pastel de Feira' : categorias[chave]
       itens.push({ id: p.id, nome: p.name, categoria, preco: p.priceCents > 0 ? p.priceCents / 100 : undefined })
       for (const f of p.flavors ?? []) {
-        itens.push({ id: f.id, nome: f.name, categoria, preco: typeof f.priceCents === 'number' ? f.priceCents / 100 : undefined })
+        itens.push({ id: f.id, nome: f.name, categoria, arteId: p.id, preco: typeof f.priceCents === 'number' ? f.priceCents / 100 : undefined })
       }
       for (const extra of p.addOnGroup?.options ?? []) {
         itens.push({ id: extra.id, nome: extra.label, categoria: 'Adicionais' })
       }
     }
   }
-  return [...new Map(itens.map(item => [item.id, item])).values()]
+  // Um sabor pode ser reaproveitado por mais de uma família. Mostre a linha
+  // em cada categoria, mas mantenha o ID compartilhado para a mutação.
+  // Extras compartilhados dentro da mesma categoria aparecem apenas uma vez.
+  const linhas = [...new Map(itens.map(item => [`${item.categoria}:${item.id}`, item])).values()]
+  const usos = new Map<string, number>()
+  for (const item of linhas) if (item.id) usos.set(item.id, (usos.get(item.id) ?? 0) + 1)
+  return linhas.map(item => item.id && (usos.get(item.id) ?? 0) > 1
+    ? { ...item, estoqueCompartilhado: true }
+    : item)
+
 }

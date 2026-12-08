@@ -183,7 +183,11 @@ it("lista os mesmos IDs públicos no estoque e repõe um esgotado legado sem rep
   const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
   store.set("esgotados", ["CALABRESA"]);
   const antes = await (await GET()).json();
-  const ids = new Set(listarEstoqueDoCardapio(antes).map(p => p.id));
+  const painel = listarEstoqueDoCardapio(antes);
+  const ids = new Set(painel.map(p => p.id));
+  const calabresa = painel.filter(p => p.id === "flavor-calabresa");
+  expect(calabresa.map(p => p.categoria)).toEqual(expect.arrayContaining(["Tradicionais", "Calzone", "Pastel de Forno"]));
+  expect(calabresa.every(p => p.estoqueCompartilhado)).toBe(true);
   for (const produtos of Object.values(antes.catalog) as { id: string; flavors?: { id: string }[]; addOnGroup?: { options: { id: string }[] } }[][]) {
     for (const produto of produtos) {
       for (const item of [produto, ...(produto.flavors ?? []), ...(produto.addOnGroup?.options ?? [])]) expect(ids.has(item.id), item.id).toBe(true);
