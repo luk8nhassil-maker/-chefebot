@@ -37,3 +37,8 @@ Exporte em PNG e divida sem redimensionar em uma grade de cinco por cinco,
 com origem no canto superior esquerdo. Nomeie `linha-coluna.webp`, contando de
 zero, na pasta `public/mapa-alto-alegre-detalhe-20260829`. Use qualidade WebP
 de até 86, reduzindo somente se o bloco exceder 60 KiB.
+
+Os cinco nomes de bairros desenhados no mapa normal e sobre o Satélite
+(Centro, DR, Residencial Ville, Santa Luzia e Tucum) usam posições dentro da área reconhecida
+pelo mesmo mapa de entrega. Testes verificam cada posição contra o pino.
+Isso só altera os rótulos, não define nem altera divisas ou taxas.
