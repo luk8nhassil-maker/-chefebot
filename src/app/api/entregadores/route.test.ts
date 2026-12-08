@@ -16,6 +16,7 @@ vi.mock("@/lib/redis", () => ({ redis: redisMock }));
 vi.mock("@/lib/auth", () => ({ verifyToken: verifyTokenMock }));
 
 import { GET, POST, DELETE } from "./route";
+import { gravarDestinoConfirmado } from "@/lib/destinoEntrega.server";
 
 function reqGET(comToken = true) {
   return new NextRequest("https://x.test/api/entregadores", {
@@ -69,6 +70,22 @@ describe("GET /api/entregadores (leitura)", () => {
     const erro = await GET(reqGET());
     expect(erro.status).toBe(503);
     expect(Array.isArray(await erro.json())).toBe(false);
+  });
+
+  it("oculta todos sem pino e libera os ativos com pino vinculado", async () => {
+    verifyTokenMock.mockResolvedValue({ role: "atendente" });
+    const ativo = { id: "um", nome: "Entregador", telefone: "86999999999", ativo: true };
+    store.set("entregadores", [ativo, { ...ativo, id: "dois", ativo: false }]);
+    const pedido = { id: "ped-1", tipoEntrega: "delivery", status: "em_preparo", endereco: "Rua Teste", bairro: "Centro" };
+    store.set("pedidos", [pedido]);
+    const consulta = () => GET(new NextRequest("https://x.test/api/entregadores?pedidoId=ped-1", { headers: { cookie: "auth-token=tok" } }));
+    const semPino = await consulta();
+    expect(await semPino.json()).toEqual([]);
+    expect(semPino.headers.get("X-Chefe-Pino-Pendente")).toBe("1");
+    await gravarDestinoConfirmado(pedido, { lat: -4.211, lng: -44.45 });
+    expect(await (await consulta()).json()).toEqual([ativo]);
+    store.set("pedidos", [{ ...pedido, endereco: "Rua diferente" }]);
+    expect(await (await consulta()).json()).toEqual([]);
   });
 
   it("200 para admin e dev", async () => {

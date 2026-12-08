@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
 import { autenticarRequisicao, exigirRole } from '@/lib/apiAuth'
+import { lerDestinoConfirmado, type PedidoDestinoFonte } from '@/lib/destinoEntrega.server'
+import { pedidoIdValido } from '@/lib/entregadorAuth'
 
 type Entregador = {
   id: string
@@ -19,7 +21,16 @@ export async function GET(req: NextRequest) {
   if (negado) return negado
   try {
     const entregadores = await redis.get<Entregador[]>('entregadores') || []
-    return NextResponse.json(entregadores, { headers: { "Cache-Control": "no-store" } })
+    const pedidoId = req.nextUrl.searchParams.get("pedidoId")
+    if (pedidoId === null) return NextResponse.json(entregadores, { headers: { "Cache-Control": "no-store" } })
+    if (!pedidoIdValido(pedidoId)) return NextResponse.json({ error: "Pedido inválido" }, { status: 400 })
+    const pedidos = await redis.get<PedidoDestinoFonte[]>("pedidos")
+    const pedido = pedidos?.find(p => p.id === pedidoId)
+    if (!pedido) return NextResponse.json({ error: "Pedido não encontrado" }, { status: 404 })
+    const pino = await lerDestinoConfirmado(pedido)
+    return NextResponse.json(pino ? entregadores.filter(e => e.ativo) : [], {
+      headers: { "Cache-Control": "no-store", ...(!pino ? { "X-Chefe-Pino-Pendente": "1" } : {}) },
+    })
   } catch {
     return NextResponse.json({ error: "Não foi possível carregar os entregadores." }, { status: 503, headers: { "Cache-Control": "no-store" } })
   }

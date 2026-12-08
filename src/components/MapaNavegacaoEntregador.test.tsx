@@ -11,7 +11,7 @@ vi.mock('@/lib/trajetoEntrega',async orig=>{
 })
 vi.mock('@/lib/navegacao/mapa.mjs',async orig=>{
  const real=await orig<typeof import('@/lib/navegacao/mapa.mjs')>()
- return {...real,mapaDestino:()=>({...m,redraw(){},retry(){}})}
+ return {...real,mapaDestino:({onDraw}:{onDraw:(fn:(p:{lat:number;lon:number})=>{x:number;y:number}, pos:null)=>void})=>({...m,redraw(){onDraw(p=>({x:p.lon*10000,y:p.lat*10000}), null)},retry(){}})}
 })
 vi.mock('./MapaEntregador',()=>({default:({rotaTracejada}:{rotaTracejada?:boolean})=> <p data-tracejada={rotaTracejada}>Mapa de endereço</p>}))
 const destino={lat:-4.209,lng:-44.449}, localizacao:PosicaoNavegacao={pedidoId:'a',lat:-4.21,lng:-44.45,timestamp:0,accuracy:8,destino}
@@ -54,4 +54,14 @@ it('explica quando não há traçado possível, sem desenhar linha reta',async()
  m.resolver.mockReturnValue(null)
  render(<Mapa localizacao={{...localizacao,timestamp:Date.now()}}/>)
  expect(await screen.findByText(/Não encontrei um caminho pelas ruas/)).toBeInTheDocument()
+})
+
+
+it('pino de entrega salvo usa o mapa de ruas real e desenha pontos na polilinha azul',async()=>{
+ const real=await vi.importActual<typeof import('@/lib/trajetoEntrega')>('@/lib/trajetoEntrega')
+ const roteador=await real.obterCalculadorDeRota()
+ m.resolver.mockImplementation(roteador)
+ const view=render(<Mapa localizacao={{pedidoId:'fluxo-pino',lat:-4.216,lng:-44.451,timestamp:Date.now(),accuracy:12,destino:{lat:-4.211,lng:-44.45}}}/>)
+ const linha=()=>view.container.querySelector('polyline[stroke="#165bd7"][stroke-dasharray="14 11"]')
+ await waitFor(()=>expect(linha()?.getAttribute('points')?.split(' ').length).toBeGreaterThan(2))
 })

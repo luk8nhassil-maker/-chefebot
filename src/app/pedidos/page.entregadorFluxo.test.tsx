@@ -25,7 +25,7 @@ it("não avança ao falhar a consulta; tenta novamente e envia apenas o ID do at
     if(p.startsWith("/api/orders?revisao=true"))return Response.json({revisao:1});
     if(p==="/api/orders"&&opt?.method==="PATCH")return Response.json({status:"saiu_entrega",statusAtualizadoEm:pedido.statusAtualizadoEm});
     if(p==="/api/orders")return Response.json([pedido]);
-    if(p==="/api/entregadores")return ++lookup===1?consulta:Response.json([ativo,inativo]);
+    if(p.startsWith("/api/entregadores?pedidoId="))return ++lookup===1?consulta:Response.json([ativo,inativo]);
     return Response.json({});
   });
   vi.stubGlobal("fetch",fetchMock);

@@ -548,7 +548,7 @@ export default function PedidosPage() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [showInstallBanner, setShowInstallBanner] = useState(false)
   const [flashId, setFlashId] = useState<string | null>(null)
-  const [entregadores, setEntregadores] = useState<{ estado: "carregando" | "pronto" | "erro"; lista: Entregador[] }>({ estado: "carregando", lista: [] })
+  const [entregadores, setEntregadores] = useState<{ estado: "carregando" | "pronto" | "erro"; lista: Entregador[]; pinoPendente?: boolean }>({ estado: "carregando", lista: [] })
   const consultaEntregadores = useRef(0)
   const [reconciliandoPix, setReconciliandoPix] = useState(false)
   const reconciliandoPixRef = useRef(false)
@@ -1350,15 +1350,15 @@ export default function PedidosPage() {
     }
   }
 
-  async function carregarEntregadores() {
+  async function carregarEntregadores(pedidoId: string) {
     const consulta = ++consultaEntregadores.current
     setEntregadores({ estado: "carregando", lista: [] })
     try {
-      const resposta = await fetch("/api/entregadores", { cache: "no-store" })
+      const resposta = await fetch(`/api/entregadores?pedidoId=${encodeURIComponent(pedidoId)}`, { cache: "no-store" })
       if (!resposta.ok) throw new Error("Lista indisponível")
       const lista: unknown = await resposta.json()
       if (!Array.isArray(lista) || !lista.every(e => e && typeof e.id === "string" && typeof e.nome === "string" && typeof e.telefone === "string" && typeof e.ativo === "boolean")) throw new Error("Lista inválida")
-      if (consulta === consultaEntregadores.current) setEntregadores({ estado: "pronto", lista: lista.filter((e: Entregador) => e.ativo) })
+      if (consulta === consultaEntregadores.current) setEntregadores({ estado: "pronto", lista: lista.filter((e: Entregador) => e.ativo), pinoPendente: resposta.headers.get("X-Chefe-Pino-Pendente") === "1" })
     } catch {
       if (consulta === consultaEntregadores.current) setEntregadores({ estado: "erro", lista: [] })
     }
@@ -1368,7 +1368,7 @@ export default function PedidosPage() {
     setDetailId(null)
     setModalAlterarStatus(null)
     setModalEntrega({ pedidoId, proxStatus: "saiu_entrega", estadoVisto, limpeza, modo })
-    void carregarEntregadores()
+    void carregarEntregadores(pedidoId)
   }
 
   function confirmarEscolhaEntregador(entregador?: Entregador) {
@@ -2906,10 +2906,10 @@ export default function PedidosPage() {
               {entregadores.estado === "carregando" && <p role="status">Buscando entregadores ativos…</p>}
               {entregadores.estado === "erro" && <div role="alert" style={{ display: "grid", gap: 8 }}>
                 <p style={{ margin: 0, color: "var(--danger-text)" }}>Não consegui carregar os entregadores. O pedido não mudou.</p>
-                <button type="button" onClick={() => void carregarEntregadores()} style={{ minHeight: 44, borderRadius: 11, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--foreground)", fontWeight: 800 }}>Tentar novamente</button>
+                <button type="button" onClick={() => void carregarEntregadores(modalEntrega.pedidoId)} style={{ minHeight: 44, borderRadius: 11, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--foreground)", fontWeight: 800 }}>Tentar novamente</button>
               </div>}
               {entregadores.estado === "pronto" && <>
-                {entregadores.lista.length === 0 && <p role="status" style={{ margin: 0, color: "var(--foreground-secondary)" }}>Nenhum entregador ativo. Confira os cadastros da loja.</p>}
+                {entregadores.lista.length === 0 && <p role="status" style={{ margin: 0, color: "var(--foreground-secondary)" }}>{entregadores.pinoPendente ? "Sem pino confirmado pelo cliente. Nenhum entregador pode ser selecionado neste pedido." : "Nenhum entregador ativo. Confira os cadastros da loja."}</p>}
                 {entregadores.lista.map(e => <button type="button" key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador(e)} style={{ minHeight: 51, border: "1px solid var(--surface-secondary)", borderRadius: 13, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 13px" }}>{e.nome}</button>)}
                 <button type="button" disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador()} style={{ minHeight: 44, border: 0, borderRadius: 10, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 750 }}>Sair sem enviar link</button>
               </>}

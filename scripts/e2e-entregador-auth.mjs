@@ -525,6 +525,16 @@ async function executarCenarios() {
 
   await cenario(22, "Reatribuição A→B atualiza pedido e filas atomicamente, preservando pedidos não relacionados", async () => {
     const cookieAdmin = await loginAdmin();
+    const dados = { id: PEDIDO_A, status: "saiu_entrega", entregador: { id: ENTREGADOR_B }, silent: true };
+    const semPino = await req("/api/orders", { method: "PATCH", cookie: cookieAdmin, body: dados });
+    assert(semPino.status === 409, `atribuição sem pino retornou ${semPino.status}`);
+    const atuais = await redis.get("pedidos");
+    await redis.set("pedidos", atuais.map(p => p.id === PEDIDO_A ? { ...p, status: "em_preparo", bairro: "Centro" } : p));
+    const pinoGravado = await req(`/api/destino-entrega?pedidoId=${PEDIDO_A}`, {
+      method:"POST", headers: { Origin: BASE_URL, "X-Chefe-Pedido": "token-local-e2e-" + PEDIDO_A },
+      body:{ lat:-4.211, lng:-44.45, precisao:10, confirmado:true },
+    });
+    assert(pinoGravado.status === 200 && pinoGravado.json?.confirmado, `pino não salvou (${pinoGravado.status})`);
     const r = await req("/api/orders", {
       method: "PATCH",
       cookie: cookieAdmin,
@@ -559,12 +569,18 @@ async function executarCenarios() {
     const destinoApi = `/api/destino-entrega?pedidoId=${id}`;
     const cabecalho = { "X-Chefe-Pedido": "token-local-e2e-" + id, Origin: BASE_URL };
     const dado = { lat: -4.211, lng: -44.450, precisao: 10, confirmado: true };
+    const mesa = await loginAdmin();
+    const listaUrl = `/api/entregadores?pedidoId=${id}`;
+    const listaSemPino = await req(listaUrl, { cookie: mesa });
+    assert(listaSemPino.status === 200 && listaSemPino.json?.length === 0, "seletor revelou um entregador sem pino");
     const semConfirmar = await req(destinoApi, { method: "POST", headers: cabecalho, body: { ...dado, confirmado: false } });
     assert(semConfirmar.status === 422, "aceitou ponto sem confirmação");
     const bairroErrado = await req(destinoApi, { method: "POST", headers: cabecalho, body: { ...dado, lat: -4.22 } });
     assert(bairroErrado.status === 422, "aceitou o ponto em outro bairro");
     const gravado = await req(destinoApi, { method: "POST", headers: cabecalho, body: dado });
     assert(gravado.status === 200 && gravado.json?.confirmado && !("lat" in gravado.json), `não gravou o ponto (${gravado.status})`);
+    const listaComPino = await req(listaUrl, { cookie: mesa });
+    assert(listaComPino.status === 200 && listaComPino.json?.some(e => e.id === ENTREGADOR_B), "seletor não liberou o entregador elegível");
     const depois = (await redis.get("pedidos")).find(p => p.id === id);
     assert(JSON.stringify(antes) === JSON.stringify(depois), "a confirmação mudou o próprio pedido");
 
