@@ -25,6 +25,18 @@ describe("alertas do painel", () => {
     expect(cancelar).toHaveClass("op-pendencia__botao--perigo")
   })
 
+  test("só mostra a quantidade quando existe outro alerta", () => {
+    const onResolver = vi.fn()
+    const atual = pedido()
+    const {rerender} = render(<LimpezaOperacionalGate pedidos={[atual]} onResolver={onResolver} />)
+    expect(screen.queryByText(/Mais .* alerta/)).toBeNull()
+    const outro = pedido({id:String(Date.now() - 31 * MIN),numero:3})
+    rerender(<LimpezaOperacionalGate pedidos={[atual,outro]} onResolver={onResolver} />)
+    expect(screen.getByText("Mais 1 alerta")).toBeVisible()
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    expect(screen.queryByRole("img")).toBeNull()
+  })
+
   test("uma falha ao consultar Pix mantém a pendência e avisa a atendente", async () => {
     const onResolver = vi.fn(async () => { throw new Error("indisponível") })
     render(<LimpezaOperacionalGate pedidos={[pedido({ pagamento: "Pix" })]} onResolver={onResolver} />)
