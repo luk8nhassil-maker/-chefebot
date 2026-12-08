@@ -8,3 +8,8 @@ const bairrosDeclarados = new Set(["santo antonio", "proximo ao posto recreio"])
 export function aceitaBairroDeclaradoSemContorno(bairro: string): boolean {
   return bairrosDeclarados.has(normalizarBairroDoPino(bairro));
 }
+
+// Janela já usada pelo mapa de endereços (não concede área, preço nem rota).
+export function pontoNaJanelaEndereco({ lat, lng }: { lat: number; lng: number }): boolean {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -4.30 && lat <= -4.15 && lng >= -44.55 && lng <= -44.36;
+}
