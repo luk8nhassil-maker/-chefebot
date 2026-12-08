@@ -31,7 +31,9 @@ describe("/entregador — autenticação e sessão", () => {
   });
 
   it("ações e localização enviam somente os campos operacionais", () => {
-    expect(fonte).toContain("JSON.stringify({ pedidoId, acao })");
+    const acao = fonte.slice(fonte.indexOf("async function executarAcao"), fonte.indexOf("async function iniciarRastreamento"));
+    expect(acao).toMatch(/JSON\.stringify\(\{ pedidoId, acao, \.\.\.\(acao === 'entregar' && sessaoGpsRef\.current \? \{ sessaoGpsId: sessaoGpsRef\.current \} : \{\}\) \}\)/);
+    expect(acao).not.toMatch(/entregadorId|telefone/);
     expect(fonte).toMatch(/JSON\.stringify\(\{\s*pedidoId,\s*sessaoGpsId,\s*lat:/);
     expect(fonte).not.toMatch(/JSON\.stringify\(\{[^}]*entregadorId[^}]*pedidoId/);
   });
