@@ -54,3 +54,5 @@
 .po-historico{margin:1px 0 8px;color:var(--foreground-secondary);font-size:12px;overflow-wrap:anywhere}
 .po-historico summary{padding:5px 0;cursor:pointer;min-height:28px}
 .po-historico__acoes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+
+.po-card__selos .po-card__reserva{color:var(--info);background:color-mix(in srgb,var(--info) 10%,var(--surface));max-width:100%;overflow-wrap:anywhere}

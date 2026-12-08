@@ -32,3 +32,6 @@
 .menu>div{pointer-events:auto;display:flex;justify-content:space-between;gap:0;padding:4px;border:1px solid var(--surface-secondary);border-radius:999px;background:var(--surface);background:color-mix(in srgb,var(--surface) 74%,transparent);backdrop-filter:blur(22px) saturate(150%);box-shadow:0 6px 18px #0002}
 .menu button{display:grid;place-items:center;width:52px;height:52px;border:0;border-radius:50%;background:none;color:var(--foreground-secondary);cursor:pointer}.menu button[aria-current=page]{background:var(--primary);color:var(--primary-foreground)}
 .menu svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+.numeros .pinoPendente{display:grid;place-content:center;gap:3px;min-height:64px;line-height:1.1;padding:5px 3px;border-color:var(--surface-secondary);background:var(--surface-elevated);color:var(--foreground-secondary);box-shadow:none;cursor:default}
+.pinoPendente span{font-size:10px;font-weight:750;white-space:normal;line-height:1.08}

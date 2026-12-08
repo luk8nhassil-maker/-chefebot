@@ -47,10 +47,11 @@ export async function GET(req: NextRequest) {
       ...elegiveis.filter(p => p.status === "saiu_entrega"),
       ...elegiveis.filter(p => p.status === "em_preparo"),
     ].slice(0, MAX_DESTINOS);
-    if (candidatos.length === 0) return resposta({ ok: true, destinos: [], limitado: false });
+    if (candidatos.length === 0) return resposta({ ok: true, destinos: [], semPino: [], limitado: false });
 
     const pontos = await Promise.all(candidatos.map(p => lerDestinoConfirmado(p)));
     const fontes = candidatos.flatMap((p, i) => pontos[i] ? [{ p, ponto: pontos[i] }] : []);
+    const semPino = candidatos.flatMap((p, i) => pontos[i] ? [] : [p.id]);
     const ativos = fontes.filter(({ p }) => p.status === "saiu_entrega" && entregadorIdValido(p.entregador?.id));
     const ids = [...new Set(ativos.map(({ p }) => p.entregador!.id!))];
     // MGET lê a foto de GPS/sessão/fila junto da revisão final, sem mutex
@@ -87,7 +88,7 @@ export async function GET(req: NextRequest) {
       }
       return item;
     });
-    return resposta({ ok: true, destinos, limitado: elegiveis.length > MAX_DESTINOS });
+    return resposta({ ok: true, destinos, semPino, limitado: elegiveis.length > MAX_DESTINOS });
   } catch {
     return resposta({ ok: false, error: "Não foi possível carregar o mapa agora" }, 503);
   }

@@ -30,3 +30,14 @@ test('abrir bilhete não reserva, concorrência mantém o diálogo sem iniciar r
  expect(await screen.findByRole('alert')).toHaveTextContent('Esse pedido já foi reservado.')
  expect(reservar).toHaveBeenCalledOnce()
 })
+
+test('mostra o número sem pino, sem abrir detalhes ou permitir pegar', () => {
+ const carregar=vi.fn(),reservar=vi.fn()
+ render(<CozinhaEntregas bilhetes={[{pedidoId:'sem-pino',numeroPedido:106,pinoConfirmado:false}]} reservados={0} carregar={carregar} reservar={reservar} concluir={()=>{}} />)
+ const card=screen.getByRole('button',{name:/#106 Pino não confirmado/})
+ expect(card).toBeDisabled()
+ fireEvent.click(card)
+ expect(carregar).not.toHaveBeenCalled()
+ expect(reservar).not.toHaveBeenCalled()
+ expect(screen.queryByRole('dialog')).toBeNull()
+})

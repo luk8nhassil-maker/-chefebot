@@ -27,16 +27,24 @@ export function MarcasPagamentoPedido({ pagamento, somentePix = false }: { pagam
   </span>
 }
 
+export function rotuloReservaMotoboy(pedido: {
+  status: string; reservaCozinhaEm?: string; entregador?: { nome?: string }
+}) {
+  if (pedido.status !== "em_preparo" || !pedido.reservaCozinhaEm) return undefined
+  const nome = pedido.entregador?.nome?.trim()
+  return nome ? `Reservado por ${nome}` : "Reservado pelo entregador"
+}
+
 type Props = {
   id: string; numero?: number; cliente: string; entrega: "delivery"|"retirada"|"local"; bairro?: string;
   itens: string[]; quantidade?: number; status: string; tomStatus: string; origem?: string; editando?: boolean; alterado?: boolean;
-  cancelamentoSolicitado?: boolean; pagamento: string; total: number; horario: string; troco?: string;
+  cancelamentoSolicitado?: boolean; reservaMotoboy?: string; semPino?: boolean; pagamento: string; total: number; horario: string; troco?: string;
   tempo?: { minutos: number; meta: number; cor: string; rotulo: string };
   aberto: boolean; verDetalhes: () => void; acao?: ReactNode;
 }
 export default function ResumoOperacionalPedido({
   id, numero, cliente, entrega, bairro, itens, quantidade, status, tomStatus, origem, editando, alterado, cancelamentoSolicitado,
-  pagamento, total, horario, troco, tempo, aberto, verDetalhes, acao,
+  pagamento, total, horario, troco, tempo, aberto, verDetalhes, acao, reservaMotoboy, semPino,
 }: Props) {
   const IconeEntrega = entrega === "local" ? UtensilsCrossed : entrega === "retirada" ? Store : Bike
   const modalidade = entrega === "local" ? "Consumo no local" : entrega === "retirada" ? "Retirada" : "Entrega"
@@ -63,6 +71,8 @@ export default function ResumoOperacionalPedido({
       <span style={{ color: tomStatus, background: `color-mix(in srgb, ${tomStatus} 11%, var(--surface))` }}>{status}</span>{origem && <span data-origem={origem}>{origem}</span>}
       {editando ? <strong>Em edição pelo cliente</strong> : alterado && <strong>✎ Alterado pelo cliente</strong>}
       {cancelamentoSolicitado && <strong>Cancelamento solicitado</strong>}
+      {semPino && <strong>Pino a confirmar</strong>}
+      {reservaMotoboy && <span className="po-card__reserva">{reservaMotoboy}</span>}
     </div>
     <div className="po-card__rodape">
       <div className="po-card__total">

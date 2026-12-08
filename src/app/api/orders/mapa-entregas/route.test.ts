@@ -80,7 +80,7 @@ describe("mapa privado do atendimento", () => {
     const r = await GET(await requisicao("atendente"));
     expect(r.headers.get("cache-control")).toBe("private, no-store");
     const json = await r.json();
-    expect(json).toEqual({ ok: true, destinos: [{ pedidoId: pedido.id, destino: pino, estado: "pendente" }], limitado: false });
+    expect(json).toEqual({ ok: true, destinos: [{ pedidoId: pedido.id, destino: pino, estado: "pendente" }], semPino: ["nao-confirmado"], limitado: false });
     expect(JSON.stringify(json)).not.toMatch(/sigiloso|rider-teste/);
     expect(mget).toHaveBeenCalledTimes(2);
   });

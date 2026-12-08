@@ -38,6 +38,11 @@ const COM_INTERNET = () => navigator.onLine !== false
 const MS_LISTA = 20000
 const MS_ENVIO = 6000
 const MS_GPS_RECENTE = 15000
+class InicioRotaSemResposta extends Error {
+  constructor() {
+    super('Não consegui confirmar a saída. Vou conferir a lista; não inicie outro pedido até verificar.')
+  }
+}
 const confirmarGpsDisponivel = () => new Promise<GeolocationPosition>((resolve, reject) => {
   // Alguns navegadores podem esperar indefinidamente pela escolha de permissão.
   const limite = setTimeout(() => reject(Error('GPS sem resposta. Permita a localização e tente de novo.')), 14000)
@@ -112,6 +117,7 @@ export default function EntregadorPage() {
   const [erroLista, setErroLista] = useState('')
   const listaRef = useRef<AbortController | null>(null)
   const versaoLista = useRef(0)
+  const inicioIncertoRef = useRef<string | null>(null)
   const rastreandoRef = useRef<string | null>(null)
   const envioGpsRef = useRef<AbortController | null>(null)
   const ultimoEnvio = useRef(0)
@@ -192,6 +198,19 @@ export default function EntregadorPage() {
       }
       setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
       setPedidos([...new Map(lista.map(p => [p.pedidoId, p])).values()])
+      const inicioIncerto = inicioIncertoRef.current
+      if (inicioIncerto && lista.some(p => p.pedidoId === inicioIncerto && p.status === 'em_rota')) {
+        inicioIncertoRef.current = null
+        // A consulta confirma o estado, mas não prova uma sessão de GPS.
+        // Nenhum POST ou watchPosition é refeito sem o toque explícito.
+        ++previaVersao.current
+        setPreviaId(null)
+        setPreviaGps(null)
+        visaoFilaRef.current = 'reservados'
+        setVisaoFila('reservados')
+        setErro('')
+        setAvisoRastreio('A rota já foi iniciada. Toque em Retomar GPS para continuar.')
+      }
       const habilitada=res.headers.get('X-Chefe-Cozinha-Reserva')==='1'
       setCozinhaHabilitada(habilitada)
       setErroLista('')
@@ -358,7 +377,10 @@ export default function EntregadorPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pedidoId, acao, ...(acao === 'entregar' && sessaoGpsRef.current ? { sessaoGpsId: sessaoGpsRef.current } : {}) }),
       signal: AbortSignal.timeout(10000),
-    }).catch(() => { throw new Error('A rede falhou. Toque em Atualizar para conferir o estado do pedido.') })
+    }).catch(() => {
+      if (acao === 'iniciar') throw new InicioRotaSemResposta()
+      throw new Error('A rede falhou. Toque em Atualizar para conferir o estado do pedido.')
+    })
     const data = await res.json().catch(() => null)
     if (res.status === 401) {
       liberarRastreamento()
@@ -368,6 +390,7 @@ export default function EntregadorPage() {
       throw new Error('Sessão expirada')
     }
     if (!res.ok) {
+      if (acao === 'iniciar' && res.status >= 500) throw new InicioRotaSemResposta()
       if (['PINO_EXPIRADO', 'PIN_EXPIRADO', 'PINO_INDISPONIVEL'].includes(data?.code ?? data?.codigo)) throw new Error(TEXTO_PIN)
       throw new Error(data?.error || 'Não foi possível atualizar o pedido')
     }
@@ -431,6 +454,8 @@ export default function EntregadorPage() {
     }
     acaoRef.current = true
     const versao = ++versaoLista.current
+    inicioIncertoRef.current = null
+    let conferirInicio = false
     setInicioEntrega({ pedidoId, etapa: 'gps' })
     setAcaoEmAndamento(true)
     setErro('')
@@ -445,7 +470,7 @@ export default function EntregadorPage() {
       if (typeof resultado?.aviso === 'string') setAvisoRastreio(resultado.aviso)
       const sessaoGpsId = resultado?.sessaoGpsId
       const destino = resultado?.destino
-      if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new Error('Não consegui confirmar a rota. Atualize a página e tente de novo.')
+      if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new InicioRotaSemResposta()
       sessaoGpsRef.current = sessaoGpsId
       setPosicaoRota({
         pedidoId, lat: primeira.coords.latitude, lng: primeira.coords.longitude, timestamp: primeira.timestamp,
@@ -541,12 +566,22 @@ export default function EntregadorPage() {
       )
     } catch (error) {
       if (versaoLista.current !== versao) return
+      if (error instanceof InicioRotaSemResposta) {
+        inicioIncertoRef.current = pedidoId
+        conferirInicio = true
+      }
       if (rastreandoRef.current === pedidoId && watchRef.current === null) setEstadoGps('sem_gps')
       setErro(error instanceof Error ? error.message : 'Não foi possível iniciar a entrega.')
     } finally {
       acaoRef.current = false
       setAcaoEmAndamento(false)
       setInicioEntrega(null)
+      if (conferirInicio) {
+        // Uma leitura anterior ao clique não pode impedir a reconciliação.
+        listaRef.current?.abort()
+        listaRef.current = null
+        void buscarPedidos(true)
+      }
     }
   }
 
@@ -613,6 +648,7 @@ export default function EntregadorPage() {
   }
 
   async function sair() {
+    inicioIncertoRef.current = null
     versaoLista.current++
     listaRef.current?.abort()
     liberarRastreamento()

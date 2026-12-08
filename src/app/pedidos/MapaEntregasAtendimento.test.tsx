@@ -25,3 +25,18 @@ test('distingue os destinos da cozinha da entrega que já saiu',async()=>{
  expect(screen.getByText('#102')).toBeInTheDocument()
  expect(screen.queryByText(/latitude|telefone/i)).toBeNull()
 })
+
+test('informa os pedidos sem pino sem desenhar ponto inventado', async()=>{
+ vi.stubGlobal('IntersectionObserver',undefined)
+ const informar=vi.fn()
+ const fetch=vi.fn(async(path:string)=>path.endsWith('geojson')?Response.json({features:[]}):Response.json({
+  ok:true,destinos:[{pedidoId:'com-pino',destino:{lat:-4.21,lng:-44.45},estado:'pendente'}],
+  semPino:['sem-pino','sem-pino','outro-sem-pino'],
+ }))
+ vi.stubGlobal('fetch',fetch)
+ render(<MapaEntregasProvider enabled><Mapa numeros={new Map([['com-pino',7],['sem-pino',8],['outro-sem-pino',9]])} informarSemPino={informar}/></MapaEntregasProvider>)
+ expect(await screen.findByText('2 entregas sem pino')).toBeVisible()
+ expect(screen.getByText('#7')).toBeInTheDocument()
+ expect(screen.queryByText('#8')).not.toBeInTheDocument()
+ expect(informar).toHaveBeenCalledWith(['outro-sem-pino','sem-pino'])
+})

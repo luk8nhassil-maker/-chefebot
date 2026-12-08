@@ -333,8 +333,12 @@ export async function GET(req: NextRequest) {
           return NextResponse.json({ ok: false, error: "Bilhete indisponível" }, { status: 404, headers: privado });
         return NextResponse.json({ ok: true, bilhete: detalheCozinha(pedido) }, { headers: privado });
       }
-      const bilhetes = await Promise.all(disponiveis.map(async p => await lerDestinoConfirmado(p) ? resumoCozinha(p) : null));
-      return NextResponse.json({ ok: true, bilhetes: bilhetes.filter(b => b !== null) }, { headers: privado });
+      const bilhetes = await Promise.all(disponiveis.map(async p => {
+        const resumo = resumoCozinha(p);
+        // O número pode aparecer; dados do bilhete, reserva e rota continuam protegidos.
+        return await lerDestinoConfirmado(p) ? resumo : { ...resumo, pinoConfirmado: false };
+      }));
+      return NextResponse.json({ ok: true, bilhetes }, { headers: privado });
     }
     const [pedidos, principais] = await Promise.all([
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${auth.entregador.id}`),
