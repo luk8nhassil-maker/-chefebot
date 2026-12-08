@@ -62,9 +62,11 @@ Executar manualmente em produção (projeto `chefebot-contingencia` na Vercel) a
 
 ### Editor de áreas no Atendimento
 
-Em `Pedidos → Mapa de entrega`, administradores e Dev podem abrir o editor
-privado de áreas em outra aba. Configure `EDITOR_MAPA_PILOTO_URL` no ambiente
-que deverá mostrar o acesso, usando a URL HTTPS do piloto privado com caminho
-`/bairros`, sem parâmetros nem credenciais. O piloto mantém sua própria
-autenticação. Nada é publicado no mapa da loja nem altera as taxas a partir
-desse atalho. Sem configuração válida, a tela não abre nenhum destino.
+Em `Pedidos → Mapa de entrega`, atendentes, administradores e Dev usam o
+próprio login para desenhar ou ajustar contornos. Salvar grava somente um
+rascunho compartilhado por bairro nas chaves `chefe:mapa:rascunho:v1:*`. O
+checkout e o entregador continuam usando a base oficial; não há ação de
+publicar neste painel e nenhum valor de taxa é lido ou gravado pelo editor.
+A gravação exige sessão verificada, mesma origem, contorno válido e a versão
+atual do rascunho para evitar sobrescrita entre atendentes. Não usa o banco do
+piloto nem adiciona um cron.

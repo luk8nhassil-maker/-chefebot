@@ -2228,11 +2228,9 @@ export default function PedidosPage() {
           <button className={`${stylesAcessoSalao.atalho} cb-desktop-action`} type="button" aria-haspopup="dialog" onClick={() => setAcessoSalaoAberto(true)}>
             <KeyRound size={17} aria-hidden="true" /> Acesso do Salão
           </button>
-          {isAdmin && (
-            <Link href="/pedidos/mapa" prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
-              <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
-            </Link>
-          )}
+          <Link href="/pedidos/mapa" prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
+            <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
+          </Link>
           <ControleWhatsAppPedidos />
 
           <details className="po-historico">
