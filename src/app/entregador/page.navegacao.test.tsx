@@ -254,3 +254,35 @@ it('explica o pino expirado sem iniciar GPS ou inventar destino',async()=>{
  expect(watch).not.toHaveBeenCalled()
  expect(screen.queryByTestId('mapa-local')).toBeNull()
 })
+
+it('após entregar, abre as reservas em ordem de proximidade sem iniciar outra saída',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:vi.fn(()=>1),clearWatch:vi.fn()}})
+ const fila=[{...corrida('atual','Atual'),status:'em_rota'},
+   ...[-4.231,-4.215,-4.213,-4.216,-4.214].map((lat,i)=>({...corrida('r'+i,'Reserva '+i),reservaCozinha:true,destino:{lat,lng:-44.45}}))]
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos?cozinha=1')return Response.json({ok:true,bilhetes:[]})
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+     const {acao}=JSON.parse(String(opts.body))
+     if(acao==='iniciar')return Response.json({sessaoGpsId:'sessao-atual',destino:{lat:-4.211,lng:-44.45}})
+     if(acao==='entregar')return Response.json({ok:true,pedido:{status:'entregue'}})
+   }
+   if(path==='/api/entregador-pedidos')return Response.json(fila,{headers:{'X-Chefe-Cozinha-Reserva':'1'}})
+   throw Error('Chamada inesperada '+path)
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:'Retomar GPS'}))
+ const rota=await screen.findByRole('dialog',{name:'Rota do pedido'})
+ fireEvent.click(within(rota).getByRole('button',{name:'Voltar aos pedidos'}))
+ fireEvent.click(await screen.findByRole('button',{name:/Confirmar Entrega/}))
+ const grupo=await screen.findByRole('group',{name:'Entregas reservadas'})
+ const botao=within(grupo).getAllByRole('button')
+ expect(botao.map(b=>b.textContent)).toEqual(['Reserva 2 · Rua Exemplo','Reserva 4 · Rua Exemplo','Reserva 1 · Rua Exemplo','Reserva 3 · Rua Exemplo','Reserva 0 · Rua Exemplo'])
+ expect(botao[0]).toHaveAttribute('aria-pressed','true')
+ fireEvent.click(botao[1])
+ expect(botao[1]).toHaveAttribute('aria-pressed','true')
+ expect(rede.mock.calls.filter(([,o])=>o?.method==='POST').map(([,o])=>JSON.parse(String(o?.body)).acao)).toEqual(['iniciar','entregar'])
+})

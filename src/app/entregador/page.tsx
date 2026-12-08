@@ -3,12 +3,21 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import { enviarAmostraGps, type AmostraGps } from '@/lib/trajetoEntrega'
+import { enviarAmostraGps, metrosEntrePontos, type AmostraGps } from '@/lib/trajetoEntrega'
 import { AtalhosPedidoEntregador, BilhetePedidoEntregador, TelaRotaEntregador, type ProgressoRotaEntregador } from '@/components/RotaPedidoEntregador'
 import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
 import type { PedidoEntregador } from '@/types/entregador'
 import CozinhaEntregas, {type BilheteCozinha,type LinhaCozinha} from './CozinhaEntregas'
 import ResumoCorridas, {MenuInferiorEntregas} from './ResumoCorridas'
+import listaStyle from './ProximasEntregas.module.css'
+
+function ordenarPorProximidade<T extends { destino?: { lat: number; lng: number } | null }>(fila: T[], gps: GeolocationPosition | null) {
+  if (!gps) return fila
+  const origem = { lat: gps.coords.latitude, lng: gps.coords.longitude }
+  return fila.map(pedido => ({ pedido, metros: pedido.destino ? metrosEntrePontos(origem, pedido.destino) : Infinity }))
+    .sort((a, b) => a.metros - b.metros)
+    .map(item => item.pedido)
+}
 
 const MapaNavegacaoEntregador = dynamic(() => import('@/components/MapaNavegacaoEntregador'), { ssr: false, loading: () => <p role="status">Carregando mapa…</p> })
 
@@ -65,6 +74,7 @@ export default function EntregadorPage() {
   const [previaId,setPreviaId] = useState<string|null>(null)
   const [previaGps,setPreviaGps] = useState<GeolocationPosition|null>(null)
   const [previaErro,setPreviaErro] = useState('')
+  const previaVersao = useRef(0)
   const [visaoFila,setVisaoFila] = useState<'pegar'|'reservados'|'entregues'>('pegar')
   const visaoFilaRef=useRef<'pegar'|'reservados'|'entregues'>('pegar')
   function trocarFila(v:'pegar'|'reservados'|'entregues') {
@@ -81,7 +91,8 @@ export default function EntregadorPage() {
   const [progressoRota, setProgressoRota] = useState<ProgressoRotaEntregador>({ perto: false, km: null })
   const pedidoMapa = mapaAberto ? pedidos.find(p => p.pedidoId === rastreando && p.status === 'em_rota') : undefined
   const paraSair = cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&p.reservaCozinha&&p.destino) : []
-  const pedidoPrevia = !pedidoMapa && paraSair.find(p=>p.pedidoId===previaId)
+  const listaProximas = ordenarPorProximidade(paraSair, previaGps)
+  const pedidoPrevia = !pedidoMapa && listaProximas.find(p=>p.pedidoId===previaId)
   const pedidoTela = pedidoMapa || pedidoPrevia
   const coordenadaPrevia = pedidoPrevia && previaGps && pedidoPrevia.destino ? {
     pedidoId:pedidoPrevia.pedidoId,lat:previaGps.coords.latitude,lng:previaGps.coords.longitude,
@@ -385,16 +396,29 @@ export default function EntregadorPage() {
     }
   }
 
-  async function abrirPreviaEntrega(pedidoId:string){
-    if(!paraSair.some(p=>p.pedidoId===pedidoId)||acaoRef.current||temEntregaEmRota)return
+  async function mostrarPrevia(pedidoId: string, selecionarMaisProximo = false) {
+    const versao = ++previaVersao.current
     setPreviaId(pedidoId);setPreviaGps(null);setPreviaErro('')
     if(!navigator.geolocation?.getCurrentPosition){setPreviaErro('GPS indisponível. Confira a permissão.');return}
-    try{setPreviaGps(await confirmarGpsDisponivel())}
-    catch(e){setPreviaErro(e instanceof Error?e.message:'Não consegui obter a localização.')}
+    try {
+      const gps = await confirmarGpsDisponivel()
+      if (versao !== previaVersao.current) return
+      setPreviaGps(gps)
+      if (selecionarMaisProximo) {
+        const primeiro = ordenarPorProximidade(paraSair, gps)[0]
+        if (primeiro) setPreviaId(atual => atual === pedidoId ? primeiro.pedidoId : atual)
+      }
+    } catch(e) {
+      if (versao === previaVersao.current) setPreviaErro(e instanceof Error?e.message:'Não consegui obter a localização.')
+    }
+  }
+  async function abrirPreviaEntrega(pedidoId:string){
+    if(!paraSair.some(p=>p.pedidoId===pedidoId)||acaoRef.current||temEntregaEmRota)return
+    await mostrarPrevia(pedidoId)
   }
   function concluirSelecaoCozinha(){
     trocarFila('reservados')
-    if(paraSair[0]&&!temEntregaEmRota)void abrirPreviaEntrega(paraSair[0].pedidoId)
+    if(paraSair[0]&&!temEntregaEmRota&&!acaoRef.current)void mostrarPrevia(paraSair[0].pedidoId, true)
   }
 
   async function iniciarRastreamento(pedidoId: string) {
@@ -537,6 +561,11 @@ export default function EntregadorPage() {
       setAvisoRastreio('')
       liberarRastreamento()
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'entregue', podeDesfazerEntrega: resultado?.pedido?.podeDesfazerEntrega === true } : p))
+      const proximo = paraSair.find(p => p.pedidoId !== pedidoId)
+      if (proximo) {
+        trocarFila('reservados')
+        void mostrarPrevia(proximo.pedidoId, true)
+      }
     } catch (error) {
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
     } finally {
@@ -693,14 +722,14 @@ export default function EntregadorPage() {
       </div>
       {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
         estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' && pedidoMapa ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
-        voltar={() => {setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
+        voltar={() => {previaVersao.current++;setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
         previa={pedidoPrevia?<div className="grid gap-2 rounded-xl bg-(--surface) p-3">
           <h2 className="font-bold">Qual é a próxima entrega?</h2>
-          <div className="grid max-h-[26dvh] gap-1 overflow-auto" role="group" aria-label="Entregas reservadas">
-            {paraSair.map(p=><button className="min-h-11 rounded-md border px-2 text-left" type="button" aria-pressed={p.pedidoId===pedidoTela.pedidoId}
+          <div className={listaStyle.lista} role="group" aria-label="Entregas reservadas">
+            {listaProximas.map(p=><button className={listaStyle.opcao} type="button" aria-pressed={p.pedidoId===pedidoTela.pedidoId}
               disabled={acaoEmAndamento} key={p.pedidoId} onClick={()=>setPreviaId(p.pedidoId)}>
-              <strong>{p.clienteNome}</strong> · {p.ruaEntrega||p.endereco}
-              {typeof p.taxaEntrega==='number'&&Number.isFinite(p.taxaEntrega)&&<small className="block">Taxa de entrega: {p.taxaEntrega.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</small>}
+              <span className={listaStyle.detalhes}><strong>{p.clienteNome}</strong> · {p.ruaEntrega||p.endereco}</span>
+              {typeof p.taxaEntrega==='number'&&Number.isFinite(p.taxaEntrega)&&<small>Taxa: {p.taxaEntrega.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</small>}
             </button>)}
           </div>
           {previaErro&&<p role="status">{previaErro}</p>}
