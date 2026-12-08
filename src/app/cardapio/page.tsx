@@ -2368,21 +2368,26 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     setComprovanteMapa(null);
     setCooperarComMapa(false);
     gpsSugestaoAplicada.current = null;
-    const abrirManual = (evento: EventoLocalizacaoCheckout, nota: string) => {
+    const abrirManual = (evento: EventoLocalizacaoCheckout, nota: string, mostrarMapa = false) => {
       if (gpsPedido.current.id !== tentativa) return;
       medirLocalizacao(evento);
+      if (mostrarMapa) abrirMapaEntrega();
       setGpsNota(nota);
       setGpsEmBusca(false);
       setEnderecoAberto(true);
       window.scrollTo(0, 0);
     };
-    if (gpsDisponivel !== true || !navigator.geolocation) {
+    if (gpsDisponivel !== true) {
       abrirManual("falhou", "Não conseguimos usar sua localização. Preencha o endereço.");
+      return;
+    }
+    if (!navigator.geolocation) {
+      abrirManual("falhou", "Sem GPS. Arraste o mapa até o endereço da entrega.", true);
       return;
     }
     let gpsResolvido = false;
     const prazo = setTimeout(() => {
-      if (encerrarGps()) abrirManual("falhou", "O computador ou celular não informou a localização. Você pode marcar no mapa.");
+      if (encerrarGps()) abrirManual("falhou", "O computador ou celular não informou a localização. Arraste o mapa até o endereço da entrega.", true);
     }, GPS_PRAZO_MS);
     function encerrarGps() {
       clearTimeout(prazo);
@@ -2395,7 +2400,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         if (!encerrarGps()) return;
         const achou = pontoDoDispositivo(coords);
         if (!achou) {
-          abrirManual("gps_impreciso", "Não conseguimos localizar com precisão. Marque no mapa ou digite o endereço.");
+          abrirManual("gps_impreciso", "Localização imprecisa. Arraste o mapa até o endereço da entrega.", true);
           return;
         }
         if (achou.aproximado) {
@@ -2416,7 +2421,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           if (gpsPedido.current.id !== tentativa) return;
           const ajuste = preencherEnderecoGps({ bairro: bairroSelecionado?.name, rua }, q, menu.neighborhoods);
           if (!ajuste) {
-            abrirManual("sem_sugestao", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
+            abrirMapaEntrega(achou, true);
+            medirLocalizacao("sem_sugestao");
+            setGpsNota("O endereço não foi reconhecido. Confira o ponto no mapa.");
             return;
           }
           medirLocalizacao("endereco_sugerido");
@@ -2439,10 +2446,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         }
       }, (erro) => {
         if (encerrarGps()) abrirManual(erro.code === 1 ? "negou" : "falhou",
-          erro.code === 1 ? "Você não permitiu a localização. Marque no mapa ou digite o endereço." : "Não conseguimos localizar. Marque no mapa ou digite o endereço.");
+          erro.code === 1 ? "Você pode marcar o ponto sem permitir o GPS." : "Não conseguimos usar o GPS. Arraste o mapa até o endereço da entrega.", true);
       }, { enableHighAccuracy: pedirAltaPrecisao(), timeout: GPS_PRAZO_MS, maximumAge: 0 });
     } catch {
-      if (encerrarGps()) abrirManual("falhou", "Não conseguimos localizar. Marque no mapa ou digite o endereço.");
+      if (encerrarGps()) abrirManual("falhou", "Não conseguimos usar o GPS. Arraste o mapa até o endereço da entrega.", true);
     }
   }
 
@@ -3370,12 +3377,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
-                      <p>{gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Marque onde quer receber. Usar o GPS é opcional."}</p>
+                      <p>{gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Se o GPS não funcionar, você pode marcar o ponto no mapa."}</p>
                       <button type="button" className="btn checkout-localizacao__acao checkout-localizacao__acao--guiada" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
-                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Usar minha localização na entrega"}
+                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false ? "Preencher endereço" : "Usar minha localização"}
                       </button>
-                      {gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega()}>Escolher no mapa</button>}
-                      {casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
                     </div>
                     <small className="checkout-localizacao__creditos"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                   </div>
