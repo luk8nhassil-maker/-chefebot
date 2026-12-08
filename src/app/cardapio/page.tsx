@@ -2489,7 +2489,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   function buscarLocalizacao() {
     if (gpsEmBusca || delType !== "delivery") return;
     const tentativa = ++gpsPedido.current.id;
-    const iniciou = performance.now();
+    const iniciou = agoraEmMs();
     medirLocalizacao("tentou");
     setGpsEmBusca(true);
     setBairroGpsConfirmado(false);
@@ -2518,7 +2518,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         abrirManual("gps_impreciso", "Não conseguimos confirmar seu endereço. Preencha abaixo.");
         return;
       }
-      medirLocalizacao(performance.now() - iniciou <= 3000 ? "gps_ate_3s" : "gps_acima_3s");
+      medirLocalizacao(agoraEmMs() - iniciou <= 3000 ? "gps_ate_3s" : "gps_acima_3s");
       try {
         const r = await fetch("/api/localizacao-endereco", {
           method: "POST", credentials: "omit", headers: {"Content-Type":"application/json"},
