@@ -27,13 +27,14 @@ function estaRecente(p:Alvo,agora:number){
 }
 const emLinha=(a:Par[],projetar:(p:Par)=>Par)=>a.map(projetar).map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' ')
 
-export default function MapaEntregasAtendimento({numeros}:{numeros:ReadonlyMap<string,number>}) {
+export default function MapaEntregasAtendimento({numeros, informarSemPino}:{numeros:ReadonlyMap<string,number>; informarSemPino?:(ids:readonly string[])=>void}) {
  const enabled=useMapaEntregasAtendimento()
  const cartao=useRef<HTMLElement>(null)
  const [destinos,setDestinos]=useState<Alvo[]|null>(null)
  const [ruas,setRuas]=useState<Par[][]>([])
  const [aviso,setAviso]=useState('')
  const [agora,setAgora]=useState(0)
+ const [semPino,setSemPino]=useState(0)
  const [rotas,setRotas]=useState<Map<string,Par[]>>(new Map())
  useEffect(()=>{
   if(!enabled)return
@@ -51,6 +52,15 @@ export default function MapaEntregasAtendimento({numeros}:{numeros:ReadonlyMap<s
  useEffect(()=>{
   if(!enabled||!cartao.current)return
   let ativo=true,visivel=true,emCurso:AbortController|null=null,espera:ReturnType<typeof setTimeout>|undefined,paro=false
+  let semPinoAnterior = ''
+  function anotarSemPino(val:unknown) {
+   const ids = Array.isArray(val) ? [...new Set(val.slice(0,24).filter((id):id is string=>typeof id==='string'&&id.length<=100))].sort() : []
+   const chave = JSON.stringify(ids)
+   if(chave === semPinoAnterior)return
+   semPinoAnterior = chave
+   setSemPino(ids.length)
+   informarSemPino?.(ids)
+  }
   const solicitar=async()=>{
    if(!ativo||paro||!visivel||document.hidden||emCurso)return
    const ctrl=new AbortController();emCurso=ctrl
@@ -58,12 +68,12 @@ export default function MapaEntregasAtendimento({numeros}:{numeros:ReadonlyMap<s
    try{
     const r=await fetch('/api/orders/mapa-entregas',{cache:'no-store',signal:ctrl.signal})
     if(!ativo||ctrl.signal.aborted)return
-    if(r.status===401||r.status===403||r.status===404){setDestinos(null);setAviso('Mapa indisponível');paro=true;return}
-    if(!r.ok){setAviso('Aguardando atualização');return}
+    if(r.status===401||r.status===403||r.status===404){setDestinos(null);anotarSemPino([]);setAviso('Mapa indisponível');paro=true;return}
+    if(!r.ok){anotarSemPino([]);setAviso('Aguardando atualização');return}
     const corpo=await r.json()
     const lista=corpo?.ok===true?alvos(corpo.destinos):null
-    if(ativo&&!ctrl.signal.aborted&&lista){setDestinos(lista);setAgora(Date.now());setAviso('')}
-   }catch{if(ativo&&!ctrl.signal.aborted)setAviso('Sem atualização do mapa')}
+    if(ativo&&!ctrl.signal.aborted&&lista){setDestinos(lista);anotarSemPino(corpo.semPino);setAgora(Date.now());setAviso('')}
+   }catch{if(ativo&&!ctrl.signal.aborted){anotarSemPino([]);setAviso('Sem atualização do mapa')}}
    finally{
     clearTimeout(abortar);if(emCurso===ctrl)emCurso=null
     if(ativo&&!paro&&visivel&&!document.hidden)espera=setTimeout(()=>void solicitar(),10000)
@@ -79,7 +89,7 @@ export default function MapaEntregasAtendimento({numeros}:{numeros:ReadonlyMap<s
   document.addEventListener('visibilitychange',visibilidade)
   const relogio=setInterval(()=>{if(visivel&&!document.hidden)setAgora(Date.now())},3000)
   return()=>{ativo=false;parar();clearInterval(relogio);observer?.disconnect();document.removeEventListener('visibilitychange',visibilidade)}
- },[enabled])
+ },[enabled,informarSemPino])
  useEffect(()=>{
   let ok=true
   if(!destinos?.some(p=>estaRecente(p,Date.now()))){setRotas(new Map());return}
@@ -99,15 +109,15 @@ export default function MapaEntregasAtendimento({numeros}:{numeros:ReadonlyMap<s
   const x0=ps.length?Math.min(...lngs): -44.451, x1=ps.length?Math.max(...lngs): -44.448
   const y0=ps.length?Math.min(...lats): -4.212, y1=ps.length?Math.max(...lats): -4.209
   const centroX=(x0+x1)/2,centroY=(y0+y1)/2
-  const escala=Math.min(246/Math.max(x1-x0,.0014),121/Math.max(y1-y0,.0010))
-  return ([lon,lat]:Par):Par=>[191+(lon-centroX)*escala,91-(lat-centroY)*escala]
+  const escala=Math.min(246/Math.max(x1-x0,.0014),65/Math.max(y1-y0,.0010))
+  return ([lon,lat]:Par):Par=>[191+(lon-centroX)*escala,65-(lat-centroY)*escala]
  },[destinos,agora])
  if(!enabled)return null
  const fila=destinos??[]
  const ativas=fila.filter(p=>p.estado==='em_rota')
  const etiqueta=aviso||(!destinos?'Carregando mapa…':ativas.length?ativas.length===1?'1 em rota':ativas.length+' em rota':fila.length?'Aguardando saída':'Sem entregas pendentes')
  return <section ref={cartao} className={css.card} aria-label="Mapa de entregas">
-  <svg className={css.mapa} viewBox="0 0 350 165" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <svg className={css.mapa} viewBox="0 0 350 125" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
    <g className={css.vias}>{ruas.map((linha,i)=><polyline key={i} points={emLinha(linha,projetar)}/>)}</g>
    {ativas.filter(p=>estaRecente(p,agora)).map(p=>rotas.get(p.pedidoId)).filter((l):l is Par[]=>!!l).map((l,i)=><polyline className={css.rota} key={i} points={emLinha(l,projetar)}/>)}
    {fila.map(p=>{
@@ -120,7 +130,7 @@ export default function MapaEntregasAtendimento({numeros}:{numeros:ReadonlyMap<s
     return <image key={p.pedidoId} x={x-12} y={y-13} width={24} height={26} href="/mapa-entregas/moto.svg"/>
    })}
   </svg>
-  <header><h2>Mapa de entregas</h2><strong>{fila.length} {fila.length===1?'destino':'destinos'}</strong><p role="status">{etiqueta}</p></header>
+  <header><h2>Mapa de entregas</h2><strong>{fila.length} {fila.length===1?'destino':'destinos'}</strong><p role="status">{etiqueta}</p>{semPino>0&&<small>{semPino} {semPino===1?"entrega":"entregas"} sem pino</small>}</header>
   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
  </section>
 }

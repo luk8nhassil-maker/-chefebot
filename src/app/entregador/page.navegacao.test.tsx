@@ -164,6 +164,58 @@ it('não inicia no servidor se o GPS for negado e explica como tentar novamente'
  expect(screen.getByRole('button',{name:/Iniciar Entrega/})).toBeEnabled()
 })
 
+it('reconcilia a saída já gravada com um GET e só retoma GPS após toque', async () => {
+ window.history.replaceState(null,'','/entregador')
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const watch=vi.fn(()=>1)
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ let acoes=0
+ const row=corrida('a','Cliente A')
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+     if(++acoes===1)throw new Error('timeout após gravar')
+     return Response.json({sessaoGpsId:'gps-a',destino:{lat:-4.209,lng:-44.45}})
+   }
+   if(path==='/api/entregador-pedidos')return Response.json([{...row,status:acoes?'em_rota':'pendente'}])
+   throw new Error('Chamada indevida')
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ expect(await screen.findByText(/A rota já foi iniciada/)).toBeInTheDocument()
+ expect(acoes).toBe(1)
+ expect(watch).not.toHaveBeenCalled()
+ fireEvent.click(screen.getByRole('button',{name:'Retomar GPS'}))
+ await waitFor(()=>expect(watch).toHaveBeenCalledTimes(1))
+ expect(acoes).toBe(2)
+})
+
+it('não confirma o pedido escolhido se a reconsulta só mostrar outra rota', async () => {
+ window.history.replaceState(null,'','/entregador')
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const watch=vi.fn(()=>1)
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ let acoes=0
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+     ++acoes
+     return Response.json({error:'tempo excedido'},{status:503})
+   }
+   if(path==='/api/entregador-pedidos')return Response.json(acoes ? [{...corrida('b','Cliente B'),status:'em_rota'}] : [corrida('a','Cliente A')])
+   throw new Error('Chamada indevida')
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ expect(await screen.findByText('Cliente B')).toBeInTheDocument()
+ expect(screen.queryByText(/A rota já foi iniciada/)).not.toBeInTheDocument()
+ expect(screen.getByRole('alert')).toHaveTextContent(/Não consegui confirmar a saída/)
+ expect(acoes).toBe(1)
+ expect(watch).not.toHaveBeenCalled()
+})
+
 it('expira um envio preso, mostra o estado real na rota, e volta a enviar após recuperar a rede',async()=>{
  window.history.replaceState(null,'','/entregador')
  let pos:PositionCallback|undefined,online=true

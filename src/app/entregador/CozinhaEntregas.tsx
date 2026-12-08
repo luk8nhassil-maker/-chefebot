@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { menuIllustration } from '@/app/cardapio/menuIllustrations'
 import css from './CozinhaEntregas.module.css'
 
-export type LinhaCozinha = { pedidoId: string; numeroPedido: number }
+export type LinhaCozinha = { pedidoId: string; numeroPedido: number; pinoConfirmado?: false }
 export type BilheteCozinha = LinhaCozinha & {
   clienteNome: string
   endereco: string
@@ -78,15 +78,21 @@ export default function CozinhaEntregas({
   }
 
   const temBilhetes=bilhetes.length>0
+  const temBilheteLiberado=bilhetes.some(p=>p.pinoConfirmado!==false)
   return <section className={css.painel} aria-labelledby="cozinha-entregas-titulo">
-    {temBilhetes?<header className={css.cabecalho}><h2 id="cozinha-entregas-titulo">Na cozinha</h2><p>Toque no número para conferir.</p></header>:
+    {temBilhetes?<header className={css.cabecalho}><h2 id="cozinha-entregas-titulo">Na cozinha</h2><p>{temBilheteLiberado?"Toque no número para conferir.":"Aguardando a confirmação no mapa."}</p></header>:
       <header className={css.vazio}>
         <Image src={imagemVazio} width={188} height={154} alt="" unoptimized />
         <h2 id="cozinha-entregas-titulo">{indisponivel?'Não consegui carregar os bilhetes':'Nenhum bilhete na cozinha'}</h2>
         {!indisponivel&&!reservados&&<p>Os pedidos de entrega aparecem aqui quando vão pra cozinha.</p>}
       </header>}
     {temBilhetes&&<ul className={css.numeros}>{bilhetes.map(p=><li key={p.pedidoId}>
-      <button type="button" aria-haspopup="dialog" aria-label={'Conferir pedido '+p.numeroPedido} onClick={()=>{detalhar(null);alertar('');setFase('carregando');abrir(p)}}>#{p.numeroPedido}</button>
+      {p.pinoConfirmado === false
+        ? <button type="button" disabled aria-label={'#'+p.numeroPedido+' Pino não confirmado'} className={css.pinoPendente}>
+            <strong>#{p.numeroPedido}</strong><span>Pino não confirmado</span>
+          </button>
+        : <button type="button" aria-haspopup="dialog" aria-label={'Conferir pedido '+p.numeroPedido} onClick={()=>{detalhar(null);alertar('');setFase('carregando');abrir(p)}}>#{p.numeroPedido}</button>}
+
     </li>)}</ul>}
     {(temBilhetes||reservados>0)&&<button type="button" className={css.primario} disabled={!reservados} onClick={concluir}>Concluir seleção{reservados?' ('+reservados+')':''}</button>}
     {escolhido&&<Tira fechar={fechar}>

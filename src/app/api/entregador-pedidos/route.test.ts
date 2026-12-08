@@ -505,7 +505,10 @@ describe("reserva da cozinha com duas sessões fictícias", () => {
     expect((await GET(getRequest())).headers.get("X-Chefe-Cozinha-Reserva")).toBe("1");
     const lista = await GET(getRequest("?cozinha=1"));
     expect(lista.headers.get("cache-control")).toContain("no-store");
-    expect(await lista.json()).toEqual({ ok: true, bilhetes: [{ pedidoId: "ped-1", numeroPedido: 102 }] });
+    expect(await lista.json()).toEqual({ ok: true, bilhetes: [
+      { pedidoId: "ped-1", numeroPedido: 102 },
+      { pedidoId: "ped-sem-pino", numeroPedido: 104, pinoConfirmado: false },
+    ] });
     const detalhe = await (await GET(getRequest("?cozinha=1&pedidoId=ped-1"))).json();
     expect(detalhe.bilhete).toMatchObject({ clienteNome: "Cliente de Teste", endereco: "Rua 1", itens: ["Pizza"] });
     expect(detalhe.bilhete).not.toHaveProperty("clienteTelefone");

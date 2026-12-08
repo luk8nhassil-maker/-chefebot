@@ -22,7 +22,7 @@ import { BuscaHistoricoPedidos, buscaLocalDeSalao } from "./BuscaHistoricoPedido
 import AcessoSalaoDialog from "./AcessoSalaoDialog"
 import stylesAcessoSalao from "./acesso-salao.module.css"
 import ControleWhatsAppPedidos from "./ControleWhatsAppPedidos"
-import ResumoOperacionalPedido, { MarcasPagamentoPedido } from "./ResumoOperacionalPedido"
+import ResumoOperacionalPedido, { MarcasPagamentoPedido, rotuloReservaMotoboy } from "./ResumoOperacionalPedido"
 import { adaptarCardapioParaMontagem, type MenuManual } from "@/lib/montagemManual"
 import {
   LIMIAR_ENTREGA_MIN,
@@ -91,6 +91,8 @@ type Pedido = {
   }
   bairro?: string
   taxaEntrega?: number
+  reservaCozinhaEm?: string
+  entregador?: { nome?: string }
   referencia?: string
   isArchived?: boolean
   archivedAt?: string
@@ -251,6 +253,14 @@ function pedidoFoiEditado(p: Pick<Pedido, "editStatus">): boolean {
 // — evolução do Nível 6.4). Todos os números vêm de pixAutoCheckConfig.ts —
 // nenhum valor mágico aqui. 0-2min: intervalo inicial configurável (10s por
 // padrão); 2-5min: 20s; acima de 5min: 30s; sem nenhum Pix MP pendente: 2min.
+
+function ReservaMotoboyDetalhe({ pedido, semPino }: { pedido: Pedido; semPino: boolean }) {
+  const rotulo = rotuloReservaMotoboy(pedido)
+  if (semPino && (pedido.status === "em_preparo" || pedido.status === "saiu_entrega")) {
+    return <span style={{ fontSize: 12, color: "var(--attention-text)", fontWeight: 750 }}>Pino a confirmar. O pedido precisa de um ponto válido no mapa para iniciar a rota.</span>
+  }
+  return rotulo ? <span style={{ fontSize: 12, color: "var(--info)", fontWeight: 750 }}>{rotulo} · Aguardando saída</span> : null
+}
 
 const NEXT_STATUS = PROXIMA_ETAPA_ATENDIMENTO
 const ACTION_LABEL: Record<Status, string> = {
@@ -475,6 +485,7 @@ function imprimirPedidoSilencioso(id: string) {
 
 export default function PedidosPage() {
   const mapaEntregasHabilitado = useMapaEntregasAtendimento()
+  const [semPinoNoMapa,setSemPinoNoMapa] = useState<readonly string[]>([])
   const router = useRouter()
   const [pedidos, setPedidos] = useState<Pedido[]>([])
   const [filtro, setFiltro] = useState<Status | "todos" | "tempo_real" | "arquivados">("novo")
@@ -1764,6 +1775,7 @@ export default function PedidosPage() {
             <span style={{ alignSelf: "flex-start", background: sc.accentBg, color: sc.accent, fontSize: 11, fontWeight: 900, letterSpacing: "1.2px", padding: "5px 10px", borderRadius: 8, textTransform: "uppercase", border: `1px solid ${sc.accentBorder}` }}>{getStatusLabel(p)}</span>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, letterSpacing: "-0.6px", lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.numero != null ? `#${p.numero} · ` : ""}{p.cliente}</h2>
             <span style={{ fontSize: 12, color: "var(--foreground-secondary)", fontWeight: 600 }}>{p.status === "saiu_entrega" ? `Na rua há ${mins} min` : `Recebido às ${p.horario} · há ${mins} min`}</span>
+            <ReservaMotoboyDetalhe pedido={p} semPino={semPinoNoMapa.includes(p.id)} />
           </div>
           <div style={{ position: "relative", width: 50, height: 50, flexShrink: 0 }}>
             <svg width="50" height="50" viewBox="0 0 50 50" style={{ transform: "rotate(-90deg)", display: "block" }}>
@@ -2292,7 +2304,7 @@ export default function PedidosPage() {
             <button type="button" aria-pressed={filtro === "arquivados"} onClick={() => setFiltro("arquivados")}>Arquivados</button>
           </nav>
           </div>
-          {mapaEntregasHabilitado && <div className="po-painel-mapa"><MapaEntregasAtendimento numeros={new Map(pedidos.filter(p=>typeof p.numero==="number").map(p=>[p.id,p.numero!]))} /></div>}
+          {mapaEntregasHabilitado && <div className="po-painel-mapa"><MapaEntregasAtendimento numeros={new Map(pedidos.filter(p=>typeof p.numero==="number").map(p=>[p.id,p.numero!]))} informarSemPino={setSemPinoNoMapa} /></div>}
           </div>
 
         </header>
@@ -2808,6 +2820,8 @@ export default function PedidosPage() {
                       : undefined}
                     status={pixEmRevisaoOuSuspeito || (pixPendente ? (hibridoParts ? "Aguardando Pix parcial" : "Aguardando Pix") : getStatusLabel(pedido))}
                     tomStatus={pixPendente || pixEmRevisaoOuSuspeito ? "var(--attention-text)" : sc.accent}
+                    reservaMotoboy={rotuloReservaMotoboy(pedido)}
+                    semPino={(pedido.status === "em_preparo" || pedido.status === "saiu_entrega") && semPinoNoMapa.includes(pedido.id)}
                     origem={pedido.origem === "site" || pedido.origem === "app" ? "Site" : pedido.origem === "painel" ? "Painel" : pedido.origem === "whatsapp" ? "WhatsApp" : undefined}
                     editando={emEdicao} alterado={foiEditado} cancelamentoSolicitado={pedido.cancelamentoSolicitado}
                     pagamento={pagamento} total={pedido.total} horario={pedido.horario}

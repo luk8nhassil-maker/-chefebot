@@ -625,19 +625,39 @@ async function executarCenarios() {
     assert(!(await pontoAtendimento()), "destino concluído ficou visível no mapa interno");
   });
 
-  await cenario(24, "Bilhete da cozinha aparece em duas sessões e só uma pode reservar e partir", async () => {
+  await cenario(24, "Atendimento envia para a cozinha, só um motoboy reserva, e o painel recebe a reserva e a saída", async () => {
     const id = "e2e-pedido-222-cozinha";
     const pedido = { ...pedidoMainObj(id, ENTREGADOR_A, "E2E A"), entregador: undefined,
-      status: "em_preparo", numero: 104, bairro: "Centro", taxaEntrega: 4, telefone: "" };
+      status: "novo", numero: 104, bairro: "Centro", taxaEntrega: 4, telefone: "", criadoEm: new Date().toISOString() };
     const atuais = await redis.get("pedidos");
     await redis.set("pedidos", [...atuais, pedido]);
+    const url = "/api/entregador-pedidos";
+    const sessoes = [state.cookieSessaoA, state.cookieSessaoB];
+    const cookieAtendimento = await loginAdmin();
+    const lerPainel = async () => {
+      const r = await req("/api/orders-painel", { cookie: cookieAtendimento });
+      assert(r.status === 200 && Array.isArray(r.json), "painel não conseguiu consultar pedidos");
+      return r.json.find(p => p.id === id);
+    };
+    const antesDaCozinha = await req(`${url}?cozinha=1`, { cookie: sessoes[0] });
+    assert(antesDaCozinha.status === 200 && !antesDaCozinha.json?.bilhetes?.some(b => b.pedidoId === id),
+      "entregador enxergou um pedido ainda não enviado à cozinha");
+    const preparo = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
+      body: { id, status: "em_preparo", silent: true } });
+    assert(preparo.status === 200 && (await lerPainel())?.status === "em_preparo",
+      "o atendimento não colocou o pedido fictício na cozinha");
+    const semPino = await req(`${url}?cozinha=1`, {cookie: sessoes[0]});
+    const bilhetePendente = semPino.json?.bilhetes?.find(b => b.pedidoId === id);
+    assert(semPino.status === 200 && bilhetePendente?.pinoConfirmado === false &&
+      bilhetePendente?.numeroPedido === 104 && Object.keys(bilhetePendente).length === 3,
+      "pedido em preparo sem pino não apareceu com resumo mínimo");
+    const bloqueadoSemPino = await req(url, { method: "POST", cookie: sessoes[0], body: { pedidoId: id, acao: "reservar" } });
+    assert(bloqueadoSemPino.status === 409, "reservou um bilhete antes de confirmar seu pino");
     const pino = await req(`/api/destino-entrega?pedidoId=${id}`, { method: "POST",
       headers: { "X-Chefe-Pedido": pedido.statusToken, Origin: BASE_URL },
       body: { lat: -4.211, lng: -44.450, precisao: 10, confirmado: true } });
     assert(pino.status === 200, "não confirmou o pino fictício");
 
-    const url = "/api/entregador-pedidos";
-    const sessoes = [state.cookieSessaoA, state.cookieSessaoB];
     const listas = await Promise.all(sessoes.map(cookie => req(`${url}?cozinha=1`, { cookie })));
     assert(listas.every(r => r.status === 200 && r.json?.bilhetes?.some(b =>
       b.pedidoId === id && b.numeroPedido === 104 && Object.keys(b).length === 2)),
@@ -652,19 +672,27 @@ async function executarCenarios() {
     const vencedor = reservas.findIndex(r => r.status === 200);
     const ler = async () => (await redis.get("pedidos")).find(p => p.id === id);
     assert((await ler())?.status === "em_preparo", "reservar avançou etapa cedo");
+    const reservado = await lerPainel();
+    assert(reservado?.status === "em_preparo" && !!reservado.reservaCozinhaEm &&
+      reservado.entregador?.id === [ENTREGADOR_A, ENTREGADOR_B][vencedor] && !!reservado.entregador?.nome,
+      "a reserva não apareceu no bilhete consultado pelo Atendimento");
     assert((await req(`${url}?cozinha=1&pedidoId=${id}`, { cookie: sessoes[1 - vencedor] })).status === 404,
       "o bilhete continuou visível à sessão perdedora");
     assert((await acao(sessoes[1 - vencedor], "iniciar")).status === 403, "a sessão perdedora abriu a rota");
-    const painel = await req("/api/orders", { method: "PATCH", cookie: await loginAdmin(),
+    const painel = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
       body: { id, status: "saiu_entrega", silent: true } });
     assert(painel.status === 409 && painel.json?.code === "reserva_entregador", "painel adiantou a saída da reserva");
     const inicio = await acao(sessoes[vencedor], "iniciar");
     assert(inicio.status === 200 && inicio.json?.sessaoGpsId &&
       inicio.json?.destino?.lat === -4.211 && (await ler())?.status === "saiu_entrega",
       "a saída não atualizou tela, GPS e estado do pedido");
+    const emSaida = await lerPainel();
+    assert(emSaida?.status === "saiu_entrega" && !emSaida.reservaCozinhaEm,
+      "o painel não trocou a reserva pela saída confirmada");
     const fim = await acao(sessoes[vencedor], "entregar", { sessaoGpsId: inicio.json.sessaoGpsId });
     assert(fim.status === 200 && (await ler())?.status === "entregue" && !!fim.json?.pedido?.entregueEm,
       "a conclusão não gravou o status e o horário da entrega");
+    assert((await lerPainel())?.status === "entregue", "o Atendimento não recebeu a confirmação final");
   });
 }
 
