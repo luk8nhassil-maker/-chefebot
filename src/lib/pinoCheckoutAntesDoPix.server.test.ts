@@ -29,3 +29,13 @@ describe("pino confirmado antes do Pix", () => {
     await expect(lerDestinoConfirmado({ ...pedido, bairro: "Tucum" })).resolves.toBeNull();
   });
 });
+
+it("preserva o ponto real nos dois bairros atendidos sem contorno, sem aceitar conflito com área conhecida", () => {
+  const foraDosPoligonos = { lat: -4.231, lng: -44.48, confirmado: true, precisao: 12 };
+  for (const bairro of ["Santo Antônio", "Próximo ao Posto Recreio"]) {
+    expect(validarPinoAntesDoPix(foraDosPoligonos, bairro)).toEqual({ lat: -4.231, lng: -44.48 });
+    expect(validarPinoAntesDoPix(gps, bairro)).toBeNull();
+    expect(validarPinoAntesDoPix({ ...foraDosPoligonos, lat: -5 }, bairro)).toBeNull();
+  }
+  expect(validarPinoAntesDoPix(foraDosPoligonos, "Bairro não atendido")).toBeNull();
+});
