@@ -40,3 +40,18 @@ it('sem pino confirmado mantém o mapa de posição sem inventar uma rota',()=>{
  expect(screen.getByText('Mapa de endereço')).toBeInTheDocument()
  expect(m.resolver).not.toHaveBeenCalled()
 })
+
+it('calcula linha com GPS moderado sem liberar instrução de curva',async()=>{
+ m.resolver.mockReturnValue({km:.3,shape:[[-44.45,-4.21],[-44.449,-4.209]]})
+ const view=render(<Mapa localizacao={{...localizacao,accuracy:65,timestamp:Date.now()}}/>)
+ await waitFor(()=>expect(m.resolver).toHaveBeenCalled())
+ expect(view.container.querySelector('polyline[stroke="#165bd7"]')).toHaveAttribute('stroke-dasharray','14 11')
+ expect(screen.getByText('Aguardando GPS preciso')).toBeInTheDocument()
+ expect(screen.queryByText(/Vire/)).toBeNull()
+})
+
+it('explica quando não há traçado possível, sem desenhar linha reta',async()=>{
+ m.resolver.mockReturnValue(null)
+ render(<Mapa localizacao={{...localizacao,timestamp:Date.now()}}/>)
+ expect(await screen.findByText(/Não encontrei um caminho pelas ruas/)).toBeInTheDocument()
+})

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { LocalizacaoPublica } from '@/types/entregador'
-import { metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type RotaEntrega } from '@/lib/trajetoEntrega'
+import { metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type PontoEntrega, type RotaEntrega } from '@/lib/trajetoEntrega'
 import { mapaDestino, routeForwardBearing, rumoDeNavegacao, type Coordenada } from '@/lib/navegacao/mapa.mjs'
 import { pilotGuidance, pilotVoice, type Manobra } from '@/lib/navegacao/orientacao.mjs'
 import MapaEntregador from './MapaEntregador'
@@ -16,9 +16,12 @@ export type PosicaoNavegacao = LocalizacaoPublica & {
 const ponto = ({ lat, lng }: { lat: number; lng: number }): Coordenada => ({ lat, lon: lng })
 const semManobra = (title: string): Manobra => ({ title, detail: '' })
 
-export default function MapaNavegacaoEntregador({ localizacao }: { localizacao: PosicaoNavegacao }) {
+export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestino }: {
+  localizacao: PosicaoNavegacao
+  onConfirmarDestino?: (ponto: PontoEntrega) => void
+}) {
   if (!localizacao.destino || !pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
-    return <MapaEntregador localizacao={localizacao} rotaTracejada />
+    return <MapaEntregador localizacao={localizacao} rotaTracejada onConfirmarDestino={!localizacao.destino ? onConfirmarDestino : undefined} />
   }
   return <MapaNaRota localizacao={localizacao} />
 }
@@ -36,6 +39,7 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
   const [problema, setProblema] = useState(false)
   const [solto, setSolto] = useState(false)
   const [aviso, setAviso] = useState('')
+  const [rotaIndisponivel, setRotaIndisponivel] = useState(false)
   const [restante, setRestante] = useState<number | null>(null)
 
   useEffect(() => {
@@ -96,21 +100,22 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
       guidance(p)
       clearTimeout(timer)
       timer = setTimeout(() => { if (usedPosition) guidance(usedPosition) }, Math.max(0, 15001 - (Date.now() - p.timestamp)))
-      if (accuracy === undefined || accuracy > 35 || accuracy < 0 || !Number.isFinite(accuracy) || !p.destino) return
+      if (accuracy === undefined || accuracy > 100 || accuracy < 0 || !Number.isFinite(accuracy) || !p.destino) return
       const d = p.destino
       const mudou = !consulta?.destino || metrosEntrePontos(d, consulta.destino) > 1
       if (!mudou && consulta && (p.timestamp-consulta.timestamp < 8000 || metrosEntrePontos(p, consulta) < 22)) return
       consulta = p
       const id = ++seq
-      if (mudou) { rota = null; shape = []; voz.reset(); map.redraw() }
+      if (mudou) { rota = null; shape = []; setRotaIndisponivel(false); voz.reset(); map.redraw() }
       void obterCalculadorDeRota().then(resolver => {
         if (!mounted || id !== seq || !usedPosition) return
         rota = resolver(p, d)
+        setRotaIndisponivel(!rota)
         shape = rota?.shape.map(([lon, lat]) => ({ lon, lat })) ?? []
         guidance(usedPosition); map.redraw()
       }).catch(() => {
         if (!mounted || id !== seq || !usedPosition) return
-        consulta = null; rota = null; shape = []
+        consulta = null; rota = null; shape = []; setRotaIndisponivel(true)
         guidance(usedPosition); map.redraw()
       })
     }
@@ -156,6 +161,7 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
       {solto && <button className={style.centro} type="button" onClick={() => driver.current?.centralizar()}>Centralizar</button>}
       {problema && <button className={style.falha} type="button" onClick={() => driver.current?.tentar()}>Recarregar mapa</button>}
     </div>
+    {rotaIndisponivel && <p className={style.rodape} role="status">Não encontrei um caminho pelas ruas para esse ponto. Siga pelo endereço do pedido.</p>}
     {restante !== null && <p className={style.rodape}>{restante.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} km de rota mapeada</p>}
   </section>
 }
