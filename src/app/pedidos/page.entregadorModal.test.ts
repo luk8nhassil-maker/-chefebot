@@ -12,12 +12,14 @@ it("carrega lista novamente ao abrir e distingue lista indisponível da vazia",(
 });
 it("o modal abre pelo avanço, pendência e status manual sem usar a lista como condição",()=>{
  expect(fonte).toMatch(/destino === "saiu_entrega" && !isPedidoDineIn\(pedido\) && !isPedidoRetirada\(pedido\)\) \{\s*abrirEscolhaEntregador\(pedido.id, estadoVisto, "avancar"\)/);
+ expect(fonte).toContain("avancarStatus(p.id, opt.value)");
  expect(fonte).toMatch(/opcao.status === "saiu_entrega" && pendencia.modalidade === "delivery"\) \{\s*abrirEscolhaEntregador/);
- expect(fonte).toMatch(/opt.value === "saiu_entrega" && !isPedidoDineIn\(p\) && !isPedidoRetirada\(p\)\) \{\s*abrirEscolhaEntregador\(p.id, estadoVistoDoPedido\(p\)\)/);
+ expect(fonte).toMatch(/novoStatus === "saiu_entrega"[^\n]+!opcoes\?\.escolhaEntregaConfirmada[^\n]+\) \{\s*abrirEscolhaEntregador/);
 });
 it("só lista pronta confirma e o PATCH envia apenas a identificação",()=>{
  const confirmacao=fonte.slice(fonte.indexOf("function confirmarEscolhaEntregador"),fonte.indexOf("// Fila, comanda e detalhe"));
  expect(confirmacao).toContain('entregadores.estado !== "pronto"');
+ expect(confirmacao).toContain("escolhaEntregaConfirmada: true");
  expect(confirmacao).toContain("entregador ? { id: entregador.id } : undefined");
  const modal=fonte.slice(fonte.indexOf("{/* A lista é atualizada ao abrir;"),fonte.indexOf("{/* Confirmação: arquivar entregues"));
  expect(modal.indexOf('entregadores.estado === "pronto"')).toBeLessThan(modal.indexOf("Sair sem enviar link"));

@@ -554,6 +554,12 @@ export default function PedidosPage() {
   const reconciliandoPixRef = useRef(false)
   const [ultimaVerificacaoPix, setUltimaVerificacaoPix] = useState("")
   const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto; modo?: "avancar"; limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] }} | null>(null)
+  function fecharEscolhaEntregador() {
+    if (modalEntrega && atualizandoRef.current.has(modalEntrega.pedidoId)) return
+    consultaEntregadores.current++
+    setModalEntrega(null)
+  }
+
   // ESC/armadilha de foco: selecionar entregador é uma lista de escolha
   // única, então o foco inicial no 1º nome (padrão do hook) já é o
   // comportamento certo — o atendente pode confirmar com Enter direto.
@@ -1283,12 +1289,16 @@ export default function PedidosPage() {
     novoStatus: Status,
     entregador?: { id: string },
     limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] },
-    opcoes?: { modo?: "avancar"; silent?: boolean; estadoVisto?: PedidoEstadoVisto },
+    opcoes?: { modo?: "avancar"; silent?: boolean; estadoVisto?: PedidoEstadoVisto; escolhaEntregaConfirmada?: boolean },
   ) => {
     if (atualizandoRef.current.has(id)) return false
     const pedido = pedidos.find(p => p.id === id)
     if (!pedido) return false
     const prevStatus = pedido.status
+    if (novoStatus === "saiu_entrega" && prevStatus !== "saiu_entrega" && !opcoes?.escolhaEntregaConfirmada && !isPedidoDineIn(pedido) && !isPedidoRetirada(pedido)) {
+      abrirEscolhaEntregador(id, opcoes?.estadoVisto ?? estadoVistoDoPedido(pedido), opcoes?.modo, limpeza)
+      return false
+    }
     const F2S: Record<string, Status> = { novo: "novo", em_preparo: "em_preparo", saiu_entrega: "saiu_entrega", entregue: "entregue" }
     const willLeave = filtro !== "todos" && F2S[filtro] === prevStatus
     atualizandoRef.current.add(id)
@@ -1340,12 +1350,6 @@ export default function PedidosPage() {
     }
   }
 
-  function fecharEscolhaEntregador() {
-    if (modalEntrega && atualizandoRef.current.has(modalEntrega.pedidoId)) return
-    consultaEntregadores.current++
-    setModalEntrega(null)
-  }
-
   async function carregarEntregadores() {
     const consulta = ++consultaEntregadores.current
     setEntregadores({ estado: "carregando", lista: [] })
@@ -1371,7 +1375,7 @@ export default function PedidosPage() {
     if (!modalEntrega || entregadores.estado !== "pronto" || atualizandoRef.current.has(modalEntrega.pedidoId)) return
     if (entregador && !entregadores.lista.some(e => e.id === entregador.id)) return
     // A API confere o cadastro ativo, define o destinatário e gera o link no servidor.
-    void avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, entregador ? { id: entregador.id } : undefined, modalEntrega.limpeza, { modo: modalEntrega.modo, estadoVisto: modalEntrega.estadoVisto })
+    void avancarStatus(modalEntrega.pedidoId, modalEntrega.proxStatus, entregador ? { id: entregador.id } : undefined, modalEntrega.limpeza, { modo: modalEntrega.modo, estadoVisto: modalEntrega.estadoVisto, escolhaEntregaConfirmada: true })
   }
 
   // Fila, comanda e detalhe usam a mesma entrada para o avanço normal.
@@ -1964,11 +1968,7 @@ export default function PedidosPage() {
               <div style={{ background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 14, overflow: "hidden" }}>
                 <div style={{ padding: "10px 14px", fontSize: 11, fontWeight: 900, color: "var(--foreground-muted)", textTransform: "uppercase", letterSpacing: ".8px" }}>Alterar status</div>
                 {STATUS_OPTS.map(opt => (
-                  <button key={opt.value} onClick={() => {
-                    if (opt.value === "saiu_entrega" && !isPedidoDineIn(p) && !isPedidoRetirada(p)) {
-                      abrirEscolhaEntregador(p.id, estadoVistoDoPedido(p))
-                    } else void avancarStatus(p.id, opt.value)
-                  }} disabled={p.status === opt.value} style={{ width: "100%", padding: "12px 14px", background: p.status === opt.value ? STATUS_COLOR[opt.value].accentBg : "transparent", border: "none", borderTop: "1px solid var(--surface-secondary)", color: p.status === opt.value ? STATUS_COLOR[opt.value].accent : "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, textAlign: "left", cursor: p.status === opt.value ? "default" : "pointer" }}>
+                  <button key={opt.value} onClick={() => avancarStatus(p.id, opt.value)} disabled={p.status === opt.value} style={{ width: "100%", padding: "12px 14px", background: p.status === opt.value ? STATUS_COLOR[opt.value].accentBg : "transparent", border: "none", borderTop: "1px solid var(--surface-secondary)", color: p.status === opt.value ? STATUS_COLOR[opt.value].accent : "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, textAlign: "left", cursor: p.status === opt.value ? "default" : "pointer" }}>
                     {opt.label} {p.status === opt.value && "· atual"}
                   </button>
                 ))}
