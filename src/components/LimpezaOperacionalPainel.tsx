@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react"
 import "./limpezaOperacionalPainel.css"
+import { animarIlustracao } from "./limpezaOperacionalMovimento.mjs"
 import {
   listarPendencias,
   acaoPrincipal,
@@ -196,6 +197,11 @@ export default function LimpezaOperacionalGate({ pedidos, onResolver, ativo = tr
   }
 
   const total = pendenciasVisiveis.length
+  const arte = problemaAberto ? (ehRetirada ? "avisar" : "problema")
+    : atual.motivo === "pagamento_pix_pendente" ? "pix"
+    : atual.status === "novo" ? "novo"
+    : atual.status === "em_preparo" ? (ehRetirada ? "cozRetira" : ehLocal ? "cozSalao" : "cozinha")
+    : (ehRetirada ? "retirada" : ehLocal ? "salao" : "rota")
   const numero = atual.numero != null ? `#${atual.numero}` : atual.pedidoId
 
   return (
@@ -204,7 +210,12 @@ export default function LimpezaOperacionalGate({ pedidos, onResolver, ativo = tr
         <header className="op-pendencia__cabecalho">
           <div className="op-pendencia__fila">
             <p className="op-pendencia__rotulo">Pendência operacional</p>
-            <p className="op-pendencia__contador">{`1 de ${total}`}</p>
+            {total > 1 && <p className="op-pendencia__contador">{`Mais ${total - 1} ${total === 2 ? "alerta" : "alertas"}`}</p>}
+          </div>
+          <div className="op-pendencia__arte" key={`${atual.pedidoId}:${arte}`} aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/atendimento-alertas-arte/${arte}.webp`} alt="" decoding="async" data-ilustracao={arte} onLoad={evento => animarIlustracao(evento.currentTarget)} />
+            <span className="op-pendencia__interrogacao">?</span>
           </div>
           <h2 id="limpeza-titulo">
             {problemaAberto ? (ehRetirada ? "Avisar cliente" : "Resolver entrega") : atual.titulo}
