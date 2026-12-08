@@ -18,6 +18,7 @@ export type PedidoFingerprintInput = {
    * carrinho é tratado como uma tentativa potencialmente diferente. */
   itens: unknown;
   tipoEntrega: string;
+  pinoCheckout?: { lat: number; lng: number };
   bairro?: string;
   rua?: string;
   numero?: string;
@@ -75,6 +76,7 @@ function chaveCanonica(input: PedidoFingerprintInput): string {
     telefonePedido: input.telefonePedido,
     itens: input.itens,
     tipoEntrega: input.tipoEntrega,
+    ...(input.pinoCheckout ? { pinoCheckout: input.pinoCheckout } : {}),
     bairro: input.bairro,
     rua: input.rua,
     numero: input.numero,

@@ -62,6 +62,14 @@ export async function gravarDestinoConfirmado(pedido: PedidoDestinoFonte, ponto:
   await redis.set(chaveDestinoConfirmado(pedido.id), { lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido) }, { ex: 21600 });
 }
 
+// O pedido ainda não existe: o mesmo hash de vínculo será derivado na leitura.
+export async function gravarDestinoAntesDoPix(pedido: PedidoDestinoFonte, ponto: PontoEntrega): Promise<void> {
+  const salvo = await redis.set(chaveDestinoConfirmado(pedido.id), {
+    lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido),
+  }, { ex: 21600 });
+  if (salvo !== "OK") throw new Error("pino_checkout_nao_confirmado");
+}
+
 async function lerPinoVinculado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
   if (!elegivelParaDestino(pedido)) return null;
   const salvo = await redis.get<DestinoGuardado>(chaveDestinoConfirmado(pedido.id));
