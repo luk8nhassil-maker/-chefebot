@@ -16,6 +16,8 @@ export interface PedidoEntregador {
   total: number
   itens: string[]
   status: "pendente" | "em_rota" | "entregue"
+  /** Atribuições anteriores à mudança já tentaram avisar na saída. */
+  avisarAoIniciarRota?: boolean
   horarioSaida: string
 }
 

@@ -148,7 +148,7 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
     const res = await PATCH(request());
     const data = await res.json();
     expect(res.status).toBe(200);
-    expect(enviarMock).toHaveBeenCalledTimes(2);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
     expect(enviarMock.mock.calls[0][0]).toBe("5586999990000");
     expect(enviarMock.mock.calls[0][0]).not.toContain("11999999999");
     expect(enviarMock.mock.calls[0][1]).toContain("/entregador#acesso=ticket-opaco-teste");
@@ -189,7 +189,7 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
     expect(retry.status).toBe(409);
     expect(store.get("pedidos")).toEqual(revisaoSalva);
     expect(criarTicketMock).toHaveBeenCalledTimes(1);
-    expect(enviarMock).toHaveBeenCalledTimes(2);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
   });
 
   it("retirada não atribui entregador no avanço normal", async () => {
@@ -209,7 +209,7 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
     expect((await PATCH(request())).status).toBe(200);
     expect((store.get("pedidos") as Array<{statusAtualizadoEm:string}>)[0].statusAtualizadoEm).toBe(statusAtualizadoEm);
     expect(criarTicketMock).toHaveBeenCalledTimes(1);
-    expect(enviarMock).toHaveBeenCalledTimes(2);
+    expect(enviarMock).toHaveBeenCalledTimes(1);
   });
 
   it("preserva pagamento pendente do pedido novo, inclusive misto; não aciona dependências", async () => {
@@ -249,9 +249,7 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
   });
 
   it("falha do WhatsApp preserva atribuição e retorna aviso operacional claro", async () => {
-    enviarMock
-      .mockResolvedValueOnce({ ok: false, motivo: "http_500" })
-      .mockResolvedValueOnce({ ok: true });
+    enviarMock.mockResolvedValueOnce({ ok: false, motivo: "http_500" });
     const res = await PATCH(request());
     const data = await res.json();
     expect(res.status).toBe(200);
@@ -261,18 +259,15 @@ describe("PATCH /api/orders — acesso seguro do entregador", () => {
     expect((store.get("pedidos") as Array<{ status: string }>)[0].status).toBe("saiu_entrega");
   });
 
-  it("falha do aviso ao cliente preserva ticket e fila do entregador", async () => {
-    enviarMock
-      .mockResolvedValueOnce({ ok: true })
-      .mockResolvedValueOnce({ ok: false, motivo: "http_500" });
+  it("atribui à fila sem avisar o cliente e reserva o aviso para o início", async () => {
     const res = await PATCH(request());
-    const data = await res.json();
-
     expect(res.status).toBe(200);
-    expect(data.avisoOperacional).toContain("rastreamento ao cliente");
-    expect(invalidarTicketMock).not.toHaveBeenCalled();
-    expect((store.get("entregador:pedidos:ent-1") as unknown[])).toHaveLength(1);
-    expect(JSON.stringify(data)).not.toContain("ticket-opaco-teste");
+    expect(enviarMock).toHaveBeenCalledTimes(1);
+    expect(enviarMock.mock.calls[0][0]).not.toBe("5586988880000");
+    expect(enviarMock.mock.calls[0][1]).not.toContain("/rastrear/");
+    expect(store.get("entregador:pedidos:ent-1")).toEqual([
+      expect.objectContaining({ pedidoId: "ped-1", status: "pendente", avisarAoIniciarRota: true }),
+    ]);
   });
 
   it("reatribui de A para B atomicamente, remove A e não duplica B", async () => {
