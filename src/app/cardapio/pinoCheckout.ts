@@ -6,11 +6,11 @@ const validadeMs = 10 * 60_000;
 const chaveEndereco = (e: Endereco) => JSON.stringify([e.bairro, e.rua, e.numero, e.referencia].map(v => v.trim()));
 const recente = (p: PinoCheckout, agora: number) => Number.isFinite(p.medidoEm) && p.medidoEm <= agora && agora - p.medidoEm <= validadeMs;
 
-export function criarConfirmacaoPinoCheckout(pino: PinoCheckout | null, endereco: Endereco, agora: number): PinoConfirmadoCheckout | null {
+export function criarConfirmacaoPinoCheckout(pino: PinoCheckout | null, endereco: Endereco, agora: number, aceitarCorrecaoRua = false): PinoConfirmadoCheckout | null {
   if (!pino || !recente(pino, agora) || ![pino.lat, pino.lng].every(Number.isFinite) ||
       (pino.origem !== "mapa" && (!Number.isFinite(pino.precisao) || pino.precisao <= 0 || pino.precisao > 35)) ||
       pino.bairro !== endereco.bairro.trim() ||
-      (pino.origem !== "mapa" && pino.ruaSugerida && pino.ruaSugerida !== endereco.rua.trim())) return null;
+      (!aceitarCorrecaoRua && pino.origem !== "mapa" && pino.ruaSugerida && pino.ruaSugerida !== endereco.rua.trim())) return null;
   return { ...pino, endereco: chaveEndereco(endereco) };
 }
 
