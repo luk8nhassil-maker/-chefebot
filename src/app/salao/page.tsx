@@ -15,15 +15,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
+import Image from "next/image"
+import Link from "next/link"
 import {
   CheckCircle2,
+  ChefHat,
   ChevronDown,
   ChevronUp,
   ClipboardList,
   Coins,
   LogOut,
   Pizza,
-  Plus,
   Printer,
   ReceiptText,
   Search,
@@ -235,8 +237,30 @@ function EstiloSalao() {
       .sal-content-central{max-width:560px;width:100%;margin:0 auto;box-sizing:border-box}
       .sal-topnav{display:flex;gap:6px;border:1px solid var(--surface-secondary);border-radius:12px;padding:4px;max-width:420px;margin:0 auto}
       .sal-bottomnav{display:flex;position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(540px, calc(100vw - 32px));z-index:60;background:var(--surface);border-radius:20px;box-shadow:0 6px 24px rgba(0,0,0,.12);padding:8px}
-      .sal-bottomnav-spacer{height:84px}
-      .sal-action-footer{background:var(--background);border-top:1px solid var(--surface);padding:12px 16px calc(12px + env(safe-area-inset-bottom));flex-shrink:0;display:grid;gap:8px}
+      .sal-bottomnav{bottom:calc(9px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--surface) 84%,transparent);border:1px solid color-mix(in srgb,var(--border) 70%,transparent);box-sizing:border-box;backdrop-filter:blur(17px);-webkit-backdrop-filter:blur(17px)}
+      .sal-bottomnav-veil{position:fixed;inset:auto 0 0;height:calc(115px + env(safe-area-inset-bottom));z-index:59;pointer-events:none;background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--background) 82%,transparent) 72%,var(--background));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);mask-image:linear-gradient(transparent 0%,black 62%);-webkit-mask-image:linear-gradient(transparent 0%,black 62%)}
+      .sal-bottomnav-spacer{height:calc(64px + env(safe-area-inset-bottom))}
+      .sal-stage-body{width:min(100%,640px);align-self:center;box-sizing:border-box}
+      .sal-inicio{display:grid;gap:16px}
+      .sal-inicio h1{font-weight:900;letter-spacing:-.035em;font-size:clamp(25px,7vw,34px);line-height:1.1;margin:0}
+      .sal-inicio p{margin:0;line-height:1.4;color:var(--foreground-secondary)}
+      .sal-grade-categorias{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+      .sal-categoria-card{border:1px solid var(--border);border-radius:17px;background:var(--surface);color:var(--foreground);padding:12px 10px 9px;min-height:112px;display:grid;justify-items:center;align-content:space-between;gap:6px;text-align:center;font:800 14px/1.16 ${FONT};cursor:pointer}
+      .sal-categoria-card:disabled{opacity:.65;cursor:wait}
+      .sal-categoria-card:focus-visible,.sal-sec-link:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+      .sal-arte{object-fit:contain;display:block}
+      .sal-figura-item{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center}
+      .sal-figura-item strong{overflow-wrap:anywhere}
+      .sal-revisao-acoes{padding-left:58px}
+      .sal-revisao-topo{width:min(100%,560px);align-self:center;box-sizing:border-box;display:grid;gap:5px;padding:12px 16px 0}
+      .sal-revisao-topo button{background:none;border:0;min-height:44px;justify-self:start;color:var(--foreground-secondary);font:800 14px ${FONT};cursor:pointer}
+      .sal-sec-link{justify-self:start;display:inline-flex;align-items:center;gap:6px;font:800 13px/1.2 ${FONT};padding:7px 0;min-height:44px;color:var(--foreground-secondary);background:none;border:none;cursor:pointer;text-decoration:none}
+      .sal-titulo-comandas{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:9px}
+      .sal-titulo-comandas h1{margin:0}
+      @media(min-width:600px){.sal-grade-categorias{grid-template-columns:repeat(3,minmax(0,1fr))}}
+      @media(prefers-reduced-transparency:reduce){.sal-bottomnav,.sal-bottomnav-veil{backdrop-filter:none;-webkit-backdrop-filter:none}}
+
+      .sal-action-footer{width:min(100%,640px);align-self:center;box-sizing:border-box;background:var(--background);border-top:1px solid var(--surface);padding:12px 16px calc(12px + env(safe-area-inset-bottom));flex-shrink:0;display:grid;gap:8px}
       .sal-navitem{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:48px;border:none;background:none;color:var(--foreground-secondary);font-family:${FONT};font-size:11.5px;font-weight:700;border-radius:14px;cursor:pointer;position:relative}
       .sal-montagem-acoes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
       .sal-montagem-acoes button:last-child{flex:1}
@@ -365,11 +389,11 @@ function NavegacaoPrincipal({
     <nav className={className} aria-label="Navegação principal">
       <button onClick={() => setAba("pedido")} aria-current={aba === "pedido" ? "page" : undefined} className={`sal-navitem ${aba === "pedido" ? "ativo" : ""}`} style={{ minHeight: 44 }}>
         <ClipboardList size={iconSize} aria-hidden="true" />
-        Fazer pedido
+        Novo pedido
       </button>
       <button onClick={() => setAba("abertos")} aria-current={aba === "abertos" ? "page" : undefined} className={`sal-navitem ${aba === "abertos" ? "ativo" : ""}`} style={{ minHeight: 44 }}>
         <ReceiptText size={iconSize} aria-hidden="true" />
-        Pedidos abertos
+        Comandas
         {badge > 0 && <span className="sal-badge">{badge}</span>}
       </button>
     </nav>
@@ -419,9 +443,23 @@ export default function SalaoPage() {
   const aberturaEmVoo = useRef(false)
   const aberturaRequestId = useRef<string | null>(null)
 
-  async function comecarPedido() {
+  const [categoriaInicio, setCategoriaInicio] = useState<CategoriaManual>("pizza")
+  const scrollInicio = useRef<number | null>(null)
+  useEffect(() => {
+    if (tela.tipo === "home" && aba === "pedido" && scrollInicio.current !== null) {
+      const y = scrollInicio.current
+      scrollInicio.current = null
+      if (y <= 0) return
+      const id = requestAnimationFrame(() => window.scrollTo({ top: y, behavior: "instant" }))
+      return () => cancelAnimationFrame(id)
+    }
+  }, [tela.tipo, aba])
+
+  async function comecarPedido(categoria: CategoriaManual = "pizza") {
     if (aberturaEmVoo.current) return
     aberturaEmVoo.current = true
+    setCategoriaInicio(categoria)
+    scrollInicio.current = window.scrollY
     setAbrindoRascunho(true)
     setErroRascunho("")
     try {
@@ -567,6 +605,7 @@ export default function SalaoPage() {
         comandaId={comanda.id}
         rodadaId={ativa.id}
         tela={tela.tipo}
+        categoriaInicial={categoriaInicio}
         menu={menu}
         onVoltar={voltarParaInicio}
         onTrocarTela={(tipo) => setTela({ tipo, comandaId: comanda.id })}
@@ -624,11 +663,12 @@ export default function SalaoPage() {
           <NavegacaoPrincipal aba={aba} setAba={setAba} badge={abertasParaBadge} className="sal-topnav" iconSize={18} />
         </div>
       )}
-      <div className="sal-content" style={{ justifyContent: aba === "pedido" ? "center" : "flex-start", paddingBottom: ehDesktop ? 24 : 84 }}>
+      <div className="sal-content" style={{ justifyContent: "flex-start", paddingBottom: ehDesktop ? 24 : 84 }}>
         <div className="sal-content-central" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {aba === "pedido" && menu && (
             <HomeFazerPedido
               comandas={comandas}
+              menu={menu}
               onComecarNovoAtendimento={comecarPedido}
               abrindo={abrindoRascunho}
               erro={erroRascunho}
@@ -648,6 +688,7 @@ export default function SalaoPage() {
       </div>
       {!ehDesktop && (
         <>
+          <div className="sal-bottomnav-veil" aria-hidden="true" />
           <div className="sal-bottomnav-spacer" />
           <NavegacaoPrincipal aba={aba} setAba={setAba} badge={abertasParaBadge} className="sal-bottomnav" iconSize={20} />
         </>
@@ -683,46 +724,48 @@ function TelaSemDados({ onVoltar }: { onVoltar: () => void }) {
   )
 }
 
-function HomeFazerPedido({ comandas, onComecarNovoAtendimento, onContinuarPedido, abrindo, erro }: { comandas: Comanda[]; onComecarNovoAtendimento: () => void; onContinuarPedido: (comandaId: string) => void; abrindo: boolean; erro: string }) {
+const ARTES_SALAO: Record<CategoriaManual, string> = {
+  pizza: "home/pizza.webp", calzone: "produtos/product-calzone.webp", pastelForno: "home/pastel-forno.webp",
+  lanches: "home/lanche.webp", hamburgueres: "home/hamburguer.webp", macarronada: "home/macarronada.webp",
+  bebidas: "home/coca-cola.webp", sucos: "home/suco.webp", vitaminas: "home/vitamina.webp",
+}
+
+function arteSalao(categoria: CategoriaManual) { return "/cardapio/ilustracoes/" + ARTES_SALAO[categoria] }
+function categoriaDoItem(item: ItemApp): CategoriaManual {
+  if (item.kind === "pizza") return "pizza"
+  const nome = norm(item.name)
+  if (/calzone/.test(nome)) return "calzone"
+  if (/pastel de forno/.test(nome)) return "pastelForno"
+  if (/hamburg|x-burg|x-bac|x-sal/.test(nome)) return "hamburgueres"
+  if (/macarr/.test(nome)) return "macarronada"
+  if (/vitamina/.test(nome)) return "vitaminas"
+  if (/suco/.test(nome)) return "sucos"
+  if (/coca|refrigerante|agua|guarana|fanta|cerveja|sprite|pepsi/.test(nome)) return "bebidas"
+  return "lanches"
+}
+
+function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuarPedido, abrindo, erro }: { comandas: Comanda[]; menu: MenuManual; onComecarNovoAtendimento: (categoria?: CategoriaManual) => void; onContinuarPedido: (comandaId: string) => void; abrindo: boolean; erro: string }) {
   const emAndamento = comandas.filter((c) => c.status === "aberta")
+  const categoriasAtivas = useMemo(() => new Set(listarProdutosManuais(menu).map((p) => p.categoria)), [menu])
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {emAndamento.length === 1 && (
-        <div style={{ ...card, display: "grid", gap: 10 }}>
-          <p style={rotulo}>Você tem um pedido em andamento</p>
-          <p style={{ margin: 0, fontSize: 15, fontWeight: 800, color: "var(--foreground)" }}>
-            {identificacaoCliente(emAndamento[0])} · {identificacaoMesa(emAndamento[0])} · Comanda #{emAndamento[0].numero}
-          </p>
-          <button onClick={() => onContinuarPedido(emAndamento[0].id)} style={btnPrimario}>Continuar pedido</button>
-        </div>
-      )}
-      {emAndamento.length > 1 && (
-        <div style={{ ...card, display: "grid", gap: 10 }}>
-          <p style={rotulo}>Você tem pedidos em andamento</p>
-          {emAndamento.map((c) => (
-            <button key={c.id} onClick={() => onContinuarPedido(c.id)} style={{ ...card, display: "flex", justifyContent: "space-between", alignItems: "center", textAlign: "left", minHeight: 48 }}>
-              <span style={{ fontSize: 14, fontWeight: 800, color: "var(--foreground)" }}>{identificacaoCliente(c)} · {identificacaoMesa(c)} · Comanda #{c.numero}</span>
-              <span style={{ fontSize: 13, fontWeight: 800, color: "var(--brand-text)" }}>Continuar ›</span>
-            </button>
-          ))}
-        </div>
-      )}
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 14, textAlign: "center", padding: "24px 16px" }}>
-        <div style={{ width: 58, height: 58, borderRadius: 20, background: "var(--primary-soft)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <Plus size={28} color="var(--brand-text)" aria-hidden="true" />
-        </div>
-        <p style={{ margin: 0, fontSize: 11.5, fontWeight: 800, letterSpacing: ".8px", textTransform: "uppercase", color: "var(--brand-text)" }}>Novo atendimento</p>
-        <p style={{ margin: 0, fontSize: 30, fontWeight: 800, color: "var(--foreground)", lineHeight: 1.2 }}>Fazer pedido</p>
-        <p style={{ margin: 0, maxWidth: 480, fontSize: 16, lineHeight: 1.5, color: "var(--foreground-secondary)" }}>
-          Monte o pedido primeiro. O nome e a mesa, se houver, ficam para o final.
-        </p>
-        {erro && <p role="alert" style={{ margin: 0, color: "var(--danger)" }}>{erro}</p>}
-        <button onClick={onComecarNovoAtendimento} disabled={abrindo} style={{ ...btnPrimario, ...(abrindo ? btnDesabilitado : {}), width: "100%", maxWidth: 300, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-          <Plus size={18} aria-hidden="true" />
-          {abrindo ? "Abrindo pedido…" : "Começar novo atendimento"}
-        </button>
+    <section className="sal-inicio" aria-labelledby="sal-novo-pedido">
+      <div><h1 id="sal-novo-pedido">Novo pedido</h1><p>Consumo no local</p></div>
+      {erro && <p role="alert" style={{ color: "var(--danger-text)" }}>{erro}</p>}
+      {abrindo && <p role="status">Abrindo pedido…</p>}
+      <div className="sal-grade-categorias" aria-label="Categorias do cardápio">
+        {CATEGORIAS.filter((c) => categoriasAtivas.has(c.id)).map((c) => <button key={c.id} type="button" disabled={abrindo} className="sal-categoria-card" onClick={() => onComecarNovoAtendimento(c.id)}>
+          <Image className="sal-arte" src={arteSalao(c.id)} width={73} height={64} unoptimized loading="lazy" alt="" />
+          <span>{c.label}</span>
+        </button>)}
       </div>
-    </div>
+      <button type="button" className="sal-sec-link" disabled={abrindo} onClick={() => onComecarNovoAtendimento()}><Search size={18} aria-hidden="true" /> Buscar no cardápio</button>
+      {emAndamento.length > 0 && <section aria-label="Pedidos em andamento" style={{ ...card, display: "grid", gap: 6 }}>
+        <p style={rotulo}>Pedidos em andamento</p>
+        {emAndamento.map((c) => <button type="button" key={c.id} disabled={abrindo} className="sal-sec-link" onClick={() => onContinuarPedido(c.id)}>
+          Continuar pedido <span style={{ fontWeight: 650 }}>· {identificacaoCliente(c)} · #{c.numero}</span>
+        </button>)}
+      </section>}
+    </section>
   )
 }
 
@@ -737,15 +780,16 @@ function ContextoAtendimento({ comanda }: { comanda: Comanda }) {
   )
 }
 
-type CamposClienteSalao = { cliente: string; mesa: string; observacao: string }
+type CamposClienteSalao = { cliente: string; mesa: string; observacao: string; identificando?: boolean }
 
-function EditorSalao({ comandaId, rodadaId, tela, menu, onVoltar, onTrocarTela, onEnviado }: {
-  comandaId: string; rodadaId: string; tela: "catalogo" | "revisao"; menu: MenuManual;
+function EditorSalao({ comandaId, rodadaId, tela, categoriaInicial, menu, onVoltar, onTrocarTela, onEnviado }: {
+  comandaId: string; rodadaId: string; tela: "catalogo" | "revisao"; categoriaInicial: CategoriaManual; menu: MenuManual;
   onVoltar: () => void; onTrocarTela: (tela: "catalogo" | "revisao") => void;
   onEnviado: (pedidoNumero?: number) => void;
 }) {
   const [reserva, setReserva] = useState<{ token: string; comanda: Comanda } | null>(null)
   const [indiceSubstituicao, setIndiceSubstituicao] = useState<number | null>(null)
+  const [categoriaEditor, setCategoriaEditor] = useState(categoriaInicial)
   const [camposCliente, setCamposCliente] = useState<CamposClienteSalao | null>(null)
   function irParaRevisao() {
     setIndiceSubstituicao(null)
@@ -812,6 +856,7 @@ function EditorSalao({ comandaId, rodadaId, tela, menu, onVoltar, onTrocarTela, 
   if (tela === "catalogo") return <ProdutoSelector
     comanda={reserva.comanda} rodada={rodada} tokenEdicao={reserva.token} menu={menu}
     indiceSubstituicao={indiceSubstituicao}
+    categoriaInicial={categoriaEditor} onMudarCategoria={setCategoriaEditor}
     onVoltarInicio={indiceSubstituicao === null ? onVoltar : irParaRevisao}
     onRevisar={irParaRevisao} onAtualizado={atualizarComanda}
   />
@@ -972,7 +1017,7 @@ function EditorOficialSalao({ comandaId, rodadaId, menu, onVoltar, onConfirmado 
         {identificacaoCliente(reserva.comanda)} · {identificacaoMesa(reserva.comanda)} · {rotuloRodada(rodada)}
       </p>
     </div>
-    <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div className="sal-stage-body" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
       <p style={{ margin: 0, fontSize: 13 }}>A cozinha fica bloqueada enquanto você edita. Salve ou cancele para liberar.</p>
       {itens.length > 0 && <div style={{ ...card, display: "grid", gap: 8 }}>
         {itens.map((item, i) => <div key={i} className="sal-revisao-item">
@@ -1003,9 +1048,9 @@ function montarPrecoEmAndamento(produto: ProdutoManual, selecao: SelecaoSalao, m
   return produto.categoria === "pizza" ? construirItemManual(produto, selecao, menu, 1, selecao.bordas) : null
 }
 
-function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituicao, onVoltarInicio, onRevisar, onAtualizado, onMudarRascunhoOficial }: { comanda: Comanda; rodada: Rodada; tokenEdicao: string; menu: MenuManual; indiceSubstituicao: number | null; onVoltarInicio: () => void; onRevisar: () => void; onAtualizado?: (comanda: Comanda) => void; onMudarRascunhoOficial?: (itens: ItemApp[]) => void }) {
+function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituicao, categoriaInicial = "pizza", onMudarCategoria, onVoltarInicio, onRevisar, onAtualizado, onMudarRascunhoOficial }: { comanda: Comanda; rodada: Rodada; tokenEdicao: string; menu: MenuManual; indiceSubstituicao: number | null; categoriaInicial?: CategoriaManual; onMudarCategoria?: (c: CategoriaManual) => void; onVoltarInicio: () => void; onRevisar: () => void; onAtualizado?: (comanda: Comanda) => void; onMudarRascunhoOficial?: (itens: ItemApp[]) => void }) {
   const produtos = useMemo(() => listarProdutosManuais(menu), [menu])
-  const [categoria, setCategoria] = useState<CategoriaManual>("pizza")
+  const [categoria, setCategoria] = useState<CategoriaManual>(categoriaInicial)
   const [termo, setTermo] = useState("")
   const buscando = termo.trim().length > 0
   const resultados = useMemo(() => buscarProdutos(produtos, termo, buscando ? "todas" : categoria), [produtos, termo, buscando, categoria])
@@ -1164,14 +1209,14 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
       </div>
       <ContextoAtendimento comanda={comanda} />
       {substituindo && <p style={{ margin: "10px 16px 0", fontSize: 14, fontWeight: 800, color: "var(--brand-text)" }}>Substituir {anterior?.name || "produto"}</p>}
-      <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="sal-stage-body" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         <SalaoItensPedido itens={itens} />
         <div style={{ position: "relative" }}>
           <Search size={16} aria-hidden="true" style={{ position: "absolute", left: 12, top: 16, color: "var(--foreground-muted)" }} />
           <input style={{ ...input, paddingLeft: 36 }} placeholder="Buscar produto…" value={termo} onChange={(e) => setTermo(e.target.value)} aria-label="Buscar produto" />
         </div>
         <div style={{ display: "flex", gap: 6, overflowX: "auto" }}>
-          {CATEGORIAS.map((c) => <button key={c.id} onClick={() => setCategoria(c.id)} style={{ height: 40, padding: "0 14px", flexShrink: 0, borderRadius: 12, fontFamily: FONT, cursor: "pointer", border: "1px solid " + (categoria === c.id && !buscando ? "var(--primary)" : "var(--surface-secondary)"), background: categoria === c.id && !buscando ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent", color: "var(--foreground)", fontSize: 13 }}>{EMOJI_CATEGORIA_PEDIDO[c.id]} {c.label}</button>)}
+          {CATEGORIAS.map((c) => <button key={c.id} onClick={() => { setCategoria(c.id); onMudarCategoria?.(c.id) }} style={{ height: 40, padding: "0 14px", flexShrink: 0, borderRadius: 12, fontFamily: FONT, cursor: "pointer", border: "1px solid " + (categoria === c.id && !buscando ? "var(--primary)" : "var(--surface-secondary)"), background: categoria === c.id && !buscando ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent", color: "var(--foreground)", fontSize: 13 }}>{EMOJI_CATEGORIA_PEDIDO[c.id]} {c.label}</button>)}
         </div>
         <div style={{ display: "grid", gap: 8 }}>
           {resultados.map((p) => (
@@ -1252,6 +1297,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
   const [erroEnviar, setErroEnviar] = useState<string | null>(rodada.erroUltimaTentativa || null)
   const [cliente, setCliente] = useState(camposCliente?.cliente ?? comanda.cliente ?? "")
   const pedidoInicial = rodada.numero === 1 && comanda.status === "aberta"
+  const [identificando, setIdentificando] = useState(camposCliente?.identificando === true)
   const [mesa, setMesa] = useState(camposCliente?.mesa ?? comanda.mesa ?? "")
   const [observacao, setObservacao] = useState(camposCliente?.observacao ?? comanda.observacao ?? "")
   const [mesaOcupada, setMesaOcupada] = useState(false)
@@ -1297,7 +1343,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
 
   function voltarParaProdutos(indice: number | null = null) {
     if (salvandoItensRef.current || enviandoRef.current || alteracaoPendenteRef.current) return
-    onAbrirProdutos({ cliente, mesa, observacao }, indice)
+    onAbrirProdutos({ cliente, mesa, observacao, identificando }, indice)
   }
 
   async function enviarParaCozinha() {
@@ -1338,18 +1384,18 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
   return (
     <div className="sal-shell">
       <EstiloSalao />
-      <div style={{ padding: "14px 16px 0" }}>
-        <p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "var(--foreground)" }}>Revisar pedido</p>
+      <div className="sal-revisao-topo">
+        {pedidoInicial && identificando && <button type="button" disabled={enviando} onClick={() => setIdentificando(false)}>‹ Voltar à revisão</button>}
+        <p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "var(--foreground)" }}>{pedidoInicial && identificando ? "Identificar cliente" : "Revisar pedido"}</p>
         <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--foreground-secondary)" }}>{identificacaoMesa(comanda)} · {rotuloRodada(rodada)}</p>
       </div>
-      <div style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-        <div style={{ ...card, display: "grid", gap: 8 }}>
+      <div className="sal-stage-body" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+        {(!pedidoInicial || !identificando) && <div style={{ ...card, display: "grid", gap: 8 }}>
           {itens.map((item, i) => (
             <div key={i} className="sal-revisao-item">
-              <div>
-                <strong>{item.name}</strong>
-                <DetalhesItemSalao item={item} />
-                <span className="sal-revisao-preco">{money(item.price * item.qty)}</span>
+              <div className="sal-figura-item">
+                <Image src={arteSalao(categoriaDoItem(item))} alt="" width={48} height={48} loading="lazy" className="sal-arte" unoptimized />
+                <div><strong>{item.name}</strong><DetalhesItemSalao item={item} /><span className="sal-revisao-preco">{money(item.price * item.qty)}</span></div>
               </div>
               <div className="sal-revisao-acoes">
                 <button onClick={() => mudarQuantidade(i, -1)} disabled={controlesBloqueados} aria-label={`Diminuir ${item.name}`}>−</button>
@@ -1360,16 +1406,18 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
               </div>
             </div>
           ))}
-        </div>
+        </div>}
         {alteracaoPendente && salvandoItens && <p role="status" style={{ fontSize: 12.5, margin: 0 }}>Salvando alterações…</p>}
         {erroSalvar && <p role="alert" style={{ fontSize: 12.5, color: "var(--danger)", margin: 0 }}>{erroSalvar}</p>}
         {alteracaoPendente && !salvandoItens && <button onClick={() => void salvar(itens)} style={btnSecundario}>Tentar salvar alterações</button>}
-        <button onClick={() => voltarParaProdutos()} disabled={controlesBloqueados || alteracaoPendente} style={{ ...btnSecundario, ...(controlesBloqueados || alteracaoPendente ? btnDesabilitado : {}) }}>Adicionar mais itens</button>
-        <div style={{ ...card, display: "grid", gap: 6 }}>
-          {pedidoInicial && <h2 style={{ margin: "0 0 4px", fontSize: 16, color: "var(--foreground)" }}>Identificar cliente</h2>}
+        {(!pedidoInicial || !identificando) && <button onClick={() => voltarParaProdutos()} disabled={controlesBloqueados || alteracaoPendente} style={{ ...btnSecundario, ...(controlesBloqueados || alteracaoPendente ? btnDesabilitado : {}) }}>Adicionar mais itens</button>}
+        {pedidoInicial && identificando && <ul aria-label="Itens confirmados" style={{ ...card, margin: 0, paddingLeft: 28 }}>
+          {itens.map((item, i) => <li key={i}><span>{item.name}</span>{item.qty > 1 ? ` ×${item.qty}` : ""}</li>)}
+        </ul>}
+        {(!pedidoInicial || identificando) && <div style={{ ...card, display: "grid", gap: 6 }}>
           <label htmlFor="sal-cliente-final" style={rotulo}>Nome do cliente</label>
-          <input id="sal-cliente-final" style={input} placeholder="Ex.: Ana" disabled={enviando} maxLength={80} value={cliente} onChange={(e) => { setCliente(e.target.value); setErroCliente(null) }} autoFocus={!comanda.cliente} />
-          <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-muted)" }}>Obrigatório para enviar o pedido à cozinha.</p>
+          <input id="sal-cliente-final" style={input} placeholder="Ex.: Ana" disabled={enviando} maxLength={80} value={cliente} onChange={(e) => { setCliente(e.target.value); setErroCliente(null) }} />
+          <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-muted)" }}>Obrigatório para registrar o pedido.</p>
           {erroCliente && <p role="alert" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0 }}>{erroCliente}</p>}
           {pedidoInicial && <>
             <label htmlFor="sal-mesa-final" style={{ ...rotulo, marginTop: 8 }}>Mesa (opcional)</label>
@@ -1385,12 +1433,14 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
             <input id="sal-observacao-final" style={input} placeholder="Ex.: servir junto" maxLength={240}
               value={observacao} disabled={enviando} onChange={(e) => setObservacao(e.target.value)} />
           </>}
-        </div>
+        </div>}
       </div>
       <div className="sal-action-footer">
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total</span><span>{money(total)}</span></div>
         {erroEnviar && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0 }}>{erroEnviar}</p>}
-        <button onClick={enviarParaCozinha} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0 ? btnDesabilitado : {}) }}>{enviando ? "Enviando pedido…" : erroEnviar ? "Tentar novamente" : "Enviar para cozinha"}</button>
+        {pedidoInicial && !identificando
+          ? <button type="button" onClick={() => setIdentificando(true)} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente ? btnDesabilitado : {}) }}>Confirmar pedido</button>
+          : <button onClick={enviarParaCozinha} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0 ? btnDesabilitado : {}) }}>{enviando ? "Registrando…" : erroEnviar ? "Tentar novamente" : pedidoInicial ? "Concluir pedido" : "Enviar para cozinha"}</button>}
       </div>
     </div>
   )
@@ -1450,7 +1500,7 @@ function PedidosAbertosList({ comandas, filtro, onFiltrar, busca, onBuscar, onAb
   const visiveis = abertas.filter(({ comanda, selo }) => (filtro === "all" || selo === filtro) && correspondeBuscaComanda(comanda, buscaNormalizada))
   return (
     <section className="sal-comandas" aria-labelledby="sal-comandas-titulo">
-      <h1 id="sal-comandas-titulo">Comandas</h1>
+      <div className="sal-titulo-comandas"><h1 id="sal-comandas-titulo">Comandas</h1><Link href="/salao/operacao" className="sal-sec-link"><ChefHat size={16} aria-hidden="true" /> Cozinha</Link></div>
       {(abertas.length > 0 || busca) && (
         <div className="sal-comandas-busca">
           <Search size={17} aria-hidden="true" />
