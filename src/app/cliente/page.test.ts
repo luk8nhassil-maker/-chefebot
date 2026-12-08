@@ -362,10 +362,12 @@ describe("/cliente — Fidelidade: painel, missões, ranking, indicação, carte
     expect(fonte).toContain("Adicionar foto e desbloquear");
   });
 
-  test("foto é reduzida para 512x512 antes do upload e Preview nunca envia arquivo real", () => {
-    expect(fonte).toContain("canvas.width = 512");
-    expect(fonte).toContain("canvas.height = 512");
-    expect(fonte).toContain("700 * 1024");
+  test("envia somente a foto reduzida; Preview não manda arquivo real", () => {
+    const conversao = readFileSync(fileURLToPath(new URL("../../lib/perfilFotoClient.ts", import.meta.url)), "utf-8");
+    expect(conversao).toContain("const LADO_AVATAR = 512");
+    expect(conversao).toContain("const LIMITE_AVATAR = 160 * 1024");
+    const envio = fonte.slice(fonte.indexOf("const preparada = await prepararFotoPerfil(file)"));
+    expect(envio).toContain("form.set('foto', preparada)");
     expect(fonte).toContain("Foto simulada no Preview. Nenhum arquivo foi enviado e nenhum presente real foi liberado.");
   });
 

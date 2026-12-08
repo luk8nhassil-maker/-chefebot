@@ -1,9 +1,12 @@
 'use client'
 
+import { prepararFotoPerfil } from '@/lib/perfilFotoClient'
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import './perfilAprovado.css'
+import './perfilPresentesExtrato.css'
+import { PerfilPresentesExtrato } from './PerfilPresentesExtrato'
 import './rankingConviteAprovado.css'
 import { convitePizzaDoRanking } from './rankingConviteApresentacao'
 import '../cardapio/navegacaoAprovada.css'
@@ -106,39 +109,6 @@ function dataCurta(iso: string) {
   }
 }
 
-
-async function prepararFotoPerfil(file: File): Promise<File> {
-  const TIPOS = new Set(['image/jpeg', 'image/png', 'image/webp'])
-  if (!TIPOS.has(file.type)) throw new Error('Escolha uma foto JPG, PNG ou WebP.')
-  if (file.size > 8 * 1024 * 1024) throw new Error('A foto original deve ter no máximo 8 MB.')
-
-  const bitmap = await createImageBitmap(file)
-  const lado = Math.min(bitmap.width, bitmap.height)
-  if (!lado) { bitmap.close(); throw new Error('Não conseguimos ler essa foto.') }
-
-  const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 512
-  const ctx = canvas.getContext('2d')
-  if (!ctx) { bitmap.close(); throw new Error('Não conseguimos preparar essa foto.') }
-
-  const sx = Math.floor((bitmap.width - lado) / 2)
-  const sy = Math.floor((bitmap.height - lado) / 2)
-  ctx.drawImage(bitmap, sx, sy, lado, lado, 0, 0, 512, 512)
-  bitmap.close()
-
-  const gerar = (tipo: 'image/webp' | 'image/jpeg', qualidade: number) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, tipo, qualidade))
-
-  let blob = await gerar('image/webp', 0.82)
-  let tipo = 'image/webp'
-  if (!blob || blob.size > 700 * 1024) {
-    blob = await gerar('image/jpeg', 0.78)
-    tipo = 'image/jpeg'
-  }
-  if (!blob || blob.size > 700 * 1024) throw new Error('Não conseguimos reduzir essa foto. Escolha outra imagem.')
-  return new File([blob], tipo === 'image/webp' ? 'perfil.webp' : 'perfil.jpg', { type: tipo })
-}
 
 const cores = {
   fundo: 'var(--background)',
@@ -580,6 +550,8 @@ function FidelidadeMobileScreen({
   const participantesDestaque = ranking?.participantes.lista.slice(0, 3) ?? []
   const participantesRestantes = Math.max((ranking?.participantes.total ?? 0) - participantesDestaque.length, 0)
   const progressoSeguro = Math.max(0, Math.min(100, progresso))
+  const metaAlcancada = progressoSeguro === 100 && saldo >= meta
+  const diasValidos = diasRestantes !== null && Number.isInteger(diasRestantes) && diasRestantes > 0
 
   return (
     <main className="cf-preview-phone" aria-label="Minha fidelidade">
@@ -601,20 +573,30 @@ function FidelidadeMobileScreen({
       )}
 
       <section className="cf-preview-stars" aria-label="Resumo das Estrelas">
-        <div className="pilot-stars-balance"><p className="cf-preview-kicker">Suas Estrelas</p>
-          <strong className="cf-preview-balance">{saldo}</strong></div>
-        <div className="cf-preview-progress-title"><strong>Próximo presente</strong><strong>{progressoSeguro}%</strong></div>
-        <div className="cf-preview-progress" aria-label={`${progressoSeguro}% do próximo presente`}>
-          <span style={{ width: `${progressoSeguro}%` }}><i /></span><b aria-hidden="true">🔥</b>
+        <div className="pilot-stars-balance">
+          <p className="cf-preview-kicker">Suas estrelas</p>
+          <strong className="cf-preview-balance">{saldo}</strong>
         </div>
-        <div className="cf-preview-progress-copy">
-          <strong>{saldo} de {meta} Estrelas</strong><span>Faltam {faltam}</span>
+        <div className="pilot-stars-goal">
+          <div className="pilot-stars-label"><strong>Próximo presente</strong><span>Meta: {meta} estrelas</span></div>
+          <div
+            className={`cf-preview-progress pilot-stars-progress${metaAlcancada ? ' pilot-stars-complete' : ''}`}
+            role="progressbar"
+            aria-label="Progresso para o próximo presente"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressoSeguro}
+            aria-valuetext={`${saldo} de ${meta} estrelas`}
+          >
+            <span style={{ width: `calc((100% - 34px) * ${progressoSeguro / 100})` }}><i /></span>
+            <b aria-hidden="true">{metaAlcancada ? '★' : '🔥'}</b>
+          </div>
+          <p className="pilot-stars-caption">{metaAlcancada ? 'Meta alcançada' : faltam === 1 ? 'Falta 1 estrela' : `Faltam ${faltam} estrelas`}</p>
         </div>
-        <div className="cf-preview-season"><Clock3 size={14} /> Temporada atual · {diasRestantes === null ? 'em andamento' : `${diasRestantes} dias restantes`}</div>
-        <div className="cf-preview-rule"><Info size={18} /><span>Juntou {meta} Estrelas = ganha 1 presente.</span></div>
-        <div className="cf-preview-actions">
-          <button type="button" onClick={onPresentes}><Gift size={18} /> Meus presentes</button>
-          <button type="button" onClick={onExtrato}><List size={18} /> Extrato</button>
+        {diasValidos && <div className="cf-preview-season"><Clock3 size={14} aria-hidden="true" /> Temporada · {diasRestantes === 1 ? '1 dia restante' : `${diasRestantes} dias restantes`}</div>}
+        <div className="cf-preview-actions cf-profile-pocket-actions">
+          <button type="button" onClick={onPresentes} aria-haspopup="dialog"><Gift size={18} /> Meus presentes</button>
+          <button type="button" onClick={onExtrato} aria-haspopup="dialog"><List size={18} /> Extrato</button>
         </div>
       </section>
 
@@ -664,7 +646,7 @@ function FidelidadeMobileScreen({
         <h2>{compartilhamentoLiberado ? 'Fortaleça sua posição' : 'Libere seus convites'}</h2>
         <p>{compartilhamentoLiberado
           ? 'Convide alguém conhecido para conhecer o ChefeBot e fortalecer sua jornada.'
-          : 'Faça seu primeiro pedido confirmado para liberar convites e começar a fortalecer sua posição.'}</p>
+          : 'Seus convites ficam disponíveis depois do primeiro pedido confirmado.'}</p>
         <button type="button" onClick={compartilhamentoLiberado ? onIndicacao : () => { window.location.href = '/pedido' }} disabled={indicando}>
           {indicando ? 'Aguarde...' : compartilhamentoLiberado ? 'Fortalecer minha posição' : 'Fazer primeiro pedido'}
         </button>
@@ -1594,6 +1576,7 @@ export default function ClientePage() {
   const podeResgatar = !!fidelidade && fidelidade.ativo && fidelidade.metaAtingida && fidelidade.recompensas.length > 0 && !presenteBloqueadoPorFoto
 
   function abrirSeletorFoto(origem: 'presente' | 'ranking' | 'perfil') {
+    if (fotoEnviando) return
     fotoOrigemRef.current = origem
     setEditandoFotoPerfil(origem === 'perfil')
     setFotoErro('')
@@ -1605,6 +1588,7 @@ export default function ClientePage() {
       setPreviewAviso('Foto simulada no Preview. Nenhum arquivo foi enviado e nenhum presente real foi liberado.')
       return
     }
+    const origemFoto = fotoOrigemRef.current
     setFotoErro('')
     setFotoEnviando(true)
     try {
@@ -1616,14 +1600,13 @@ export default function ClientePage() {
       if (!res.ok || data.ok !== true) {
         const mensagens: Record<string, string> = {
           arquivo_muito_grande: 'A foto ficou grande demais. Escolha outra imagem.',
-          tipo_nao_permitido: 'Use uma foto JPG, PNG ou WebP.',
+          tipo_nao_permitido: 'Não conseguimos salvar essa imagem. Tente outra foto.',
           conteudo_invalido: 'Esse arquivo não parece ser uma foto válida.',
           storage_nao_configurado: 'A foto de perfil ainda não está disponível. Tente novamente mais tarde.',
           storage_indisponivel: 'Não conseguimos salvar sua foto agora. Tente novamente.',
         }
         throw new Error(mensagens[data.error] || 'Não conseguimos salvar sua foto agora.')
       }
-      const origemFoto = fotoOrigemRef.current
       await Promise.all([carregarIdentidade(), carregarFidelidade(), carregarPainel()])
 
       if (origemFoto === 'ranking') {
@@ -1952,6 +1935,7 @@ export default function ClientePage() {
 
         {step === 'perfil' && !modoPreview && (
           <>
+            {fotoEnviando && editandoFotoPerfil && <p className="cf-mobile-empty" role="status">Preparando e salvando foto…</p>}
             {fotoErro && editandoFotoPerfil && <p className="cf-mobile-empty" role="alert">{fotoErro}</p>}
             {!fidelidade && !fidelidadeErro && <p style={{ color: cores.textoSecundario, fontSize: 14, textAlign: 'center' }}>Carregando suas Estrelas...</p>}
             {fidelidadeErro && <div className="cf-mobile-empty" role="alert">Não conseguimos carregar suas Estrelas agora. <button type="button" onClick={carregarFidelidade}>Tentar novamente</button></div>}
@@ -2000,7 +1984,7 @@ export default function ClientePage() {
                   meta={fidelidade.metaPontos}
                   faltam={fidelidade.pontosFaltantes}
                   progresso={fidelidade.progressoPercentual}
-                  diasRestantes={painel?.temporada?.diasRestantes ?? null}
+                  diasRestantes={painel?.temporada?.estado === 'ativa' ? painel.temporada.diasRestantes : null}
                   convitePizza={convitePizza}
                   ranking={painel?.ranking ?? null}
                   statusSocial={painel?.ranking?.participaCampanha ? (painel?.gamificacao?.statusSocial ?? null) : null}
@@ -2033,40 +2017,42 @@ export default function ClientePage() {
             )}
 
             {mobilePanel && mobilePanel !== 'ranking' && (
-              <div className="cf-mobile-sheet-backdrop" role="presentation" onClick={() => setMobilePanel(null)}>
-                <section className="cf-mobile-sheet" role="dialog" aria-modal="true" aria-label={mobilePanel} onClick={(event) => event.stopPropagation()}>
-                  <button type="button" className="cf-mobile-sheet-close" onClick={() => setMobilePanel(null)} aria-label="Fechar">×</button>
-                  {mobilePanel === 'presentes' && (
-                    <>
-                      <p className="cf-preview-kicker">MEUS PRESENTES</p>
-                      {fidelidade?.recompensas.length ? fidelidade.recompensas.map((recompensa) => (
-                        <div key={recompensa.recompensaId} className="cf-mobile-sheet-row">
-                          <span>{recompensa.descricao}<small>{recompensa.bloqueadaPorFoto ? 'Presente garantido · falta uma missão' : recompensa.status}</small></span>
-                        </div>
-                      )) : <p>Seu próximo presente vai aparecer aqui.</p>}
-                      {presenteBloqueadoPorFoto && (
-                        <div className="cf-photo-mission">
-                          <strong>🎁 Seu presente está garantido</strong>
-                          <p>Adicione uma foto ao seu perfil para desbloquear. Você faz esta missão só uma vez.</p>
-                          {fotoErro && <small role="alert">{fotoErro}</small>}
-                          <button type="button" className="cf-mobile-sheet-primary" disabled={fotoEnviando} onClick={() => abrirSeletorFoto('presente')}>
-                            {fotoEnviando ? 'Preparando foto…' : 'Adicionar foto e desbloquear'}
-                          </button>
-                        </div>
-                      )}
-                      {podeResgatar && <button type="button" className="cf-mobile-sheet-primary" onClick={() => void resgatar()}>Resgatar meu presente</button>}
-                    </>
-                  )}
-                  {mobilePanel === 'extrato' && (
-                    <>
-                      <p className="cf-preview-kicker">EXTRATO DE ESTRELAS</p>
-                      {fidelidade?.extrato.length ? fidelidade.extrato.map((movimento) => (
-                        <div key={movimento.id} className="cf-mobile-sheet-row"><span>{movimento.descricao}<small>{dataCurta(movimento.criadoEm)}</small></span><strong>{movimento.pontos > 0 ? '+' : ''}{movimento.pontos}</strong></div>
-                      )) : <p>Nenhuma movimentação ainda — seu primeiro pedido entra aqui.</p>}
-                    </>
-                  )}
-                </section>
-              </div>
+              <PerfilPresentesExtrato kind={mobilePanel} onClose={() => setMobilePanel(null)}>
+                {mobilePanel === 'presentes' && (
+                  <>
+                    {fidelidade?.recompensas.length ? fidelidade.recompensas.map((recompensa) => (
+                      <div key={recompensa.recompensaId} className="cf-mobile-sheet-row">
+                        <span>{recompensa.descricao}<small>{recompensa.bloqueadaPorFoto ? 'Presente garantido · falta uma missão' : recompensa.status}</small></span>
+                      </div>
+                    )) : <p>Seu próximo presente vai aparecer aqui.</p>}
+                    {presenteBloqueadoPorFoto && (
+                      <div className="cf-photo-mission">
+                        <strong>🎁 Seu presente está garantido</strong>
+                        <p>Adicione uma foto ao seu perfil para desbloquear. Você faz esta missão só uma vez.</p>
+                        {fotoErro && <small role="alert">{fotoErro}</small>}
+                        <button type="button" className="cf-mobile-sheet-primary" disabled={fotoEnviando} onClick={() => abrirSeletorFoto('presente')}>
+                          {fotoEnviando ? 'Preparando foto…' : 'Adicionar foto e desbloquear'}
+                        </button>
+                      </div>
+                    )}
+                    {podeResgatar && (
+                      <>
+                        {resgateErro && <p className="cf-profile-pocket-error" role="alert">{resgateErro}</p>}
+                        <button type="button" className="cf-mobile-sheet-primary" disabled={resgatando} onClick={() => void resgatar()}>
+                          {resgatando ? 'Preparando resgate…' : 'Resgatar meu presente'}
+                        </button>
+                      </>
+                    )}
+                  </>
+                )}
+                {mobilePanel === 'extrato' && (
+                  <>
+                    {fidelidade?.extrato.length ? fidelidade.extrato.map((movimento) => (
+                      <div key={movimento.id} className="cf-mobile-sheet-row"><span>{movimento.descricao}<small>{dataCurta(movimento.criadoEm)}</small></span><strong>{movimento.pontos > 0 ? '+' : ''}{movimento.pontos}</strong></div>
+                    )) : <p>Nenhuma movimentação ainda — seu primeiro pedido entra aqui.</p>}
+                  </>
+                )}
+              </PerfilPresentesExtrato>
             )}
 
           <div className="cliente-grid" style={{ display: 'none' }} aria-hidden="true">
@@ -2299,7 +2285,7 @@ export default function ClientePage() {
                   <p style={{ fontSize: 14, color: cores.textoSecundario, margin: '0 0 12px' }}>
                     {painel?.indicacao?.compartilhamentoLiberado === true
                       ? 'Convide alguém conhecido para conhecer o ChefeBot. No primeiro pedido válido do convidado, você recebe +6 Estrelas.'
-                      : 'Faça seu primeiro pedido confirmado para liberar convites e começar a fortalecer sua posição.'}
+                      : 'Seus convites ficam disponíveis depois do primeiro pedido confirmado.'}
                     {painel?.indicacao?.compartilhamentoLiberado === true && estrelasDeIndicacao > 0 && ` Você já ganhou ${estrelasDeIndicacao} ${fidelidade.unidade === 'estrelas' ? 'Estrelas' : 'pontos'} por indicações.`}
                   </p>
                   <button
@@ -2394,7 +2380,7 @@ export default function ClientePage() {
       <input
         ref={fotoInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*"
         hidden
         onChange={(event) => {
           const arquivo = event.currentTarget.files?.[0]
