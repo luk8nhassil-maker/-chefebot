@@ -2656,8 +2656,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       agoraEmMs(),
     );
     if (delType === "delivery" && gpsObrigatorio && !pinoConfirmadoCheckout.current) {
-      abrirMapaEntrega(pontoGpsEntrega.current, true);
-      setGpsNota("Confira e confirme o ponto no mapa para continuar.");
+      const ponto = pontoGpsEntrega.current;
+      setGpsNota(ponto && ponto.bairro !== bairroSelecionado?.name
+        ? "O bairro escolhido é diferente do bairro do pino. Confira o bairro ou toque em “Ajustar ponto no mapa”."
+        : "Toque em “Ajustar ponto no mapa” para conferir e confirmar o ponto antes de continuar.");
       return;
     }
     if (delType === "delivery") {
@@ -2837,8 +2839,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       if (!gpsPermitido || !confirmado) {
         go("sc-delivery");
         if (gpsPermitido) {
-          abrirMapaEntrega(pontoGpsEntrega.current, true);
-          setGpsNota("Confira e confirme o ponto antes de concluir o pedido.");
+          const ponto = pontoGpsEntrega.current;
+          setGpsNota(ponto && ponto.bairro !== bairroSelecionado?.name
+            ? "O bairro escolhido é diferente do bairro do pino. Confira o bairro ou toque em “Ajustar ponto no mapa”."
+            : "Toque em “Ajustar ponto no mapa” para confirmar o ponto antes de concluir o pedido.");
         } else {
           setEnderecoAberto(false);
           setGpsNota("Permita a localização e toque em “Usar minha localização”.");
