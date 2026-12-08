@@ -3,7 +3,8 @@ import { toleranciaPontoEntrega } from "@/lib/toleranciaPontoEntrega";
 import { inferAddress } from "@/lib/delivery-local-fixtures/geo.mjs";
 import mapa from "@/lib/delivery-local-fixtures/mapa-teste.json";
 
-import { aceitaBairroDeclaradoSemContorno, normalizarBairroDoPino as bairroCanonico } from "@/lib/bairroPinoDeclarado";
+import { pontoNoRecorte } from "@/lib/trajetoEntrega";
+import { aceitaBairroDeclaradoSemContorno, pontoNaJanelaEndereco, normalizarBairroDoPino as bairroCanonico } from "@/lib/bairroPinoDeclarado";
 
 export function bairrosSemAreaDePino(bairros: readonly string[]): string[] {
   const comArea = new Set(mapa.areas.filter(area => area.points.length >= 3)
@@ -14,7 +15,7 @@ export function bairrosSemAreaDePino(bairros: readonly string[]): string[] {
 // O GPS do dispositivo é autorizado no navegador. Aqui validamos somente
 // a coordenada recebida e a sua correspondência com o bairro da taxa.
 export function validarPinoAntesDoPix(entrada: unknown, bairro: string) {
-  const ponto = lerPontoConfirmado(entrada);
+  const ponto = lerPontoConfirmado(entrada, pontoNaJanelaEndereco);
   if (!ponto || !entrada || typeof entrada !== "object") return null;
   const normalizado = bairroCanonico(bairro);
   if (!normalizado) return null;
@@ -27,5 +28,5 @@ export function validarPinoAntesDoPix(entrada: unknown, bairro: string) {
   }
   // Mantém coordenadas medidas/marcadas no recorte, sem fingir conhecer a divisa.
   // Um bairro com contorno confirmado diferente continua sendo rejeitado acima.
-  return aceitaBairroDeclaradoSemContorno(bairro) ? ponto : null;
+  return aceitaBairroDeclaradoSemContorno(bairro) && pontoNoRecorte(ponto) ? ponto : null;
 }
