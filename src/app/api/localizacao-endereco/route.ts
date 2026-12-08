@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { toleranciaPontoEntrega } from '@/lib/toleranciaPontoEntrega';
 import { getMENUDinamico } from '@/lib/menu.server';
 import { inferAddress } from '@/lib/delivery-local-fixtures/geo.mjs';
 import mapa from '@/lib/delivery-local-fixtures/mapa-teste.json';
@@ -37,16 +38,17 @@ export async function POST(req:NextRequest) {
       if(bytes>256){void reader.cancel().catch(()=>{});return reply({status:'invalido'},413);}
       text+=decoder.decode(value,{stream:true});
     }
-    const raw=JSON.parse(text+decoder.decode()) as {lat?:unknown;lon?:unknown;accuracy?:unknown}|null;
+    const raw=JSON.parse(text+decoder.decode()) as {lat?:unknown;lon?:unknown;accuracy?:unknown;origem?:unknown}|null;
     const p=lerPonto(raw);
-    if(!p||typeof raw?.accuracy!=='number'||!Number.isFinite(raw.accuracy)||raw.accuracy<=0||raw.accuracy>35)
+    const precisao = toleranciaPontoEntrega({ origem: raw?.origem, precisao: raw?.accuracy }, 35);
+    if(!p||precisao===null)
       return reply({status:'manual'});
     const menu=await getMENUDinamico();
     const distritos=new Set(menu.neighborhoods.filter(x=>Number.isFinite(x.fee)&&x.fee>=0).map(x=>x.name));
-    const found=inferAddress({...p,accuracy:raw.accuracy},mapa,mapa.areas,(name:string)=>distritos.has(name));
+    const found=inferAddress({...p,accuracy:precisao},mapa,mapa.areas,(name:string)=>distritos.has(name));
     if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district))
       return reply({status:'manual'});
-    const quadra=mapaColaborativoAtivo()?quadraColaborativa(found.district,p.lat,p.lon):null;
+    const quadra=raw?.origem!=='mapa'&&mapaColaborativoAtivo()?quadraColaborativa(found.district,p.lat,p.lon):null;
     return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:mapa.revision,...(quadra?{mapaColaborativo:criarComprovanteMapa(quadra,process.env.AUTH_SECRET!)}:{})});
   } catch (err) {
     return reply({status:'manual'},err instanceof SyntaxError?400:503);
