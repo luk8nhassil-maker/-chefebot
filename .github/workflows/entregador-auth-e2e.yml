@@ -113,6 +113,8 @@ jobs:
           src/app/api/localizacao/route.test.ts
           src/app/api/orders/route.entregador.test.ts
           src/app/entregador/page.test.ts
+          src/app/entregador/CozinhaEntregas.test.tsx
+          src/lib/gpsSaidaEntregador.test.ts
 
       - name: Lint dos arquivos relacionados à autenticação do entregador
         run: >-
