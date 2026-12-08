@@ -8,6 +8,7 @@
 // Formato mínimo do pedido como vem do Redis (chave "pedidos") — só os campos
 // que esta área usa. O tipo completo (com Pix, tokens etc.) vive em cada rota
 // que já o define; aqui não reexportamos nada sensível.
+export type ItemBilheteOficial = { nome: string; detalhe?: string; quantidade: number; totalCents: number };
 export type PedidoClienteFonte = {
   id: string;
   clienteId?: string;
@@ -20,6 +21,7 @@ export type PedidoClienteFonte = {
   status?: string;
   tipoEntrega?: string;
   itens?: string[];
+  snapshotOficial?: { itens?: unknown; totalCents?: unknown };
   pagamento?: string;
   bairro?: string;
   isArchived?: boolean;
@@ -39,6 +41,7 @@ export type PedidoClienteResumo = {
   status: string;
   tipoEntrega?: string;
   itens: string[];
+  itensOficiais?: ItemBilheteOficial[];
   pagamento?: string;
   bairro?: string;
   isArchived?: boolean;
@@ -143,7 +146,28 @@ export function ordenarPedidosMaisNovoPrimeiro<T extends PedidoClienteFonte>(ped
 
 // ==================== Sanitização (fonte -> resumo público) ====================
 
+// Não exporta o snapshot nem IDs de catálogo, seleção, pagamento ou metadados.
+function itensOficiaisParaBilhete(p: PedidoClienteFonte): ItemBilheteOficial[] | undefined {
+  const snapshot = p.snapshotOficial;
+  if (!snapshot || !Array.isArray(snapshot.itens) || snapshot.itens.length === 0 ||
+      typeof p.total !== "number" || snapshot.totalCents !== Math.round(p.total * 100)) return;
+  const resultado: ItemBilheteOficial[] = [];
+  for (const item of snapshot.itens) {
+    if (!item || typeof item.nome !== "string" || !item.nome.trim() ||
+        !Number.isSafeInteger(item.quantidade) || item.quantidade <= 0 ||
+        !Number.isSafeInteger(item.totalCents) || item.totalCents < 0) return;
+    resultado.push({
+      nome: item.nome,
+      ...(typeof item.detalhe === "string" && item.detalhe.trim() ? { detalhe: item.detalhe } : {}),
+      quantidade: item.quantidade,
+      totalCents: item.totalCents,
+    });
+  }
+  return resultado;
+}
+
 export function paraResumoPublico(p: PedidoClienteFonte): PedidoClienteResumo {
+  const itensOficiais = itensOficiaisParaBilhete(p);
   return {
     id: p.id,
     ...(p.numero != null ? { numero: p.numero } : {}),
@@ -154,6 +178,7 @@ export function paraResumoPublico(p: PedidoClienteFonte): PedidoClienteResumo {
     status: p.status ?? "novo",
     ...(p.tipoEntrega ? { tipoEntrega: p.tipoEntrega } : {}),
     itens: Array.isArray(p.itens) ? p.itens : [],
+    ...(itensOficiais ? { itensOficiais } : {}),
     ...(p.pagamento ? { pagamento: p.pagamento } : {}),
     ...(p.bairro ? { bairro: p.bairro } : {}),
     ...(p.isArchived ? { isArchived: true } : {}),
