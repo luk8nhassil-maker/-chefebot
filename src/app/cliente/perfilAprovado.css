@@ -37,3 +37,25 @@
 .pilot-profile-header{margin:0 auto 8px;width:min(calc(100% - 36px),448px);min-height:48px;display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--border)}
 .pilot-profile-header a{color:inherit;display:grid;place-items:center;min-height:44px;min-width:44px}
 .pilot-profile-header h1{margin:0;font-size:18px;font-weight:800}
+
+/* The fill travels only over its track, never behind the goal icon. */
+.cf-preview-phone .pilot-stars-progress > span {
+  background: linear-gradient(100deg, #22c7d6 0%, #397cf6 39%, #74a4d6 59%, #efb62d 85%, #f5ce56 100%);
+  background-size: 126% 100%;
+  animation: pilot-stars-liquid 7.5s ease-in-out infinite alternate;
+  transition: width .55s cubic-bezier(.23,.69,.29,1);
+}
+.cf-preview-phone .pilot-stars-complete > span {
+  background-image: linear-gradient(100deg, #30b5d6 0%, #4984e2 31%, #e7b442 67%, #ffe480 100%);
+}
+.cf-preview-phone .pilot-stars-complete > b {
+  color: #8f5904;
+  background: #ffe3a2;
+}
+@keyframes pilot-stars-liquid {
+  from { background-position: 25% 50%; }
+  to { background-position: 75% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cf-preview-phone .pilot-stars-progress > span { animation: none; transition: none; }
+}

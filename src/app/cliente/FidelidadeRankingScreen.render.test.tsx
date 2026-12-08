@@ -526,9 +526,11 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
     expect(screen.queryByText(/ganhe presentes/)).toBeNull();
   });
 
-  test("pódio aparece primeiro e informações pessoais ficam em Minha posição", () => {
+  test("pódio já está visível em Minha posição, sem duplicar ao trocar de aba", () => {
     montar({ onNovoPedido: () => undefined });
-    expect(screen.queryByRole("region", { name: "Melhores posições" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Pódio da temporada" })).toBeVisible();
+    for (const posicao of [1, 2, 3]) expect(screen.getByRole("listitem", { name: `${posicao}º lugar` })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Pódio da temporada" })).not.toHaveTextContent("[object Object]");
     const status = screen.getByRole("region", { name: "Seu status atual" });
     expect(status.textContent).toContain("Sua posição5º");
     expect(status.textContent).toContain("Seus pontos100");
@@ -538,10 +540,10 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
     fireEvent.keyDown(primeira, { key: "ArrowRight" });
     expect(screen.queryByRole("region", { name: "Seu status atual" })).toBeNull();
     expect(screen.getByRole("tabpanel", { name: "Na disputa" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Melhores posições" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Pódio da temporada" })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("tab", { name: "Na disputa" }), { key: "End" });
     expect(screen.getByRole("tabpanel", { name: "Lista geral" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Melhores posições" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Pódio da temporada" })).toBeNull();
     expect(screen.queryByText("Privacidade e participação")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: "Minha posição" }));
     expect(screen.getByText("Privacidade e participação")).toBeTruthy();
@@ -568,7 +570,7 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
     montar({ ranking: { ...RANKING_BASE, lista: [1, 2, 3].map(posicao => ({ posicao, score: 100 - posicao, eVoce: false, participaCampanha: true, nomePublico: `Geral ${posicao}` })) } });
     fireEvent.click(screen.getByRole("tab", { name: "Lista geral" }));
     for (const posicao of [1, 2, 3]) expect(screen.getByText(`Geral ${posicao}`)).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Melhores posições" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Pódio da temporada" })).toBeNull();
   });
 
   test("bônus de competição não é apresentado como Estrelas reais", () => {

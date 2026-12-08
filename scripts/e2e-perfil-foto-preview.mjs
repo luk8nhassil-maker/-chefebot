@@ -56,7 +56,7 @@ try {
   await page.getByText("Ranking do Chefe", { exact: true }).first().waitFor({ state: "visible" });
 
   const modalMomento = page.locator(".cf-ranking-momento-dialog");
-  if (await modalMomento.isVisible().catch(() => false)) {
+  if (await modalMomento.waitFor({ state: "visible", timeout: 2500 }).then(() => true, () => false)) {
     await page.waitForTimeout(900);
     const fundo = await modalMomento.evaluate((el) => getComputedStyle(el).backgroundColor);
     if (!fundo || fundo === "rgba(0, 0, 0, 0)" || fundo === "transparent") {
@@ -67,6 +67,15 @@ try {
   }
 
   await page.locator(".cf-ranking-screen").waitFor({ state: "visible" });
+  const podioNaAbertura = page.getByRole("region", { name: "Pódio da temporada" });
+  await podioNaAbertura.waitFor({ state: "visible" });
+  if ((await podioNaAbertura.innerText()).includes("[object Object]")) falhar("Pódio exibiu uma pontuação em formato inválido");
+  for (const posicao of [1, 2, 3]) {
+    await podioNaAbertura.getByRole("listitem", { name: posicao + "º lugar" }).waitFor({ state: "visible" });
+  }
+  if (await podioNaAbertura.evaluate((el) => ["sticky", "fixed"].includes(getComputedStyle(el).position))) {
+    falhar("Pódio não deve ficar preso quando a tela rola");
+  }
   await page.screenshot({ path: path.join(outDir, "05-ranking-liberado-apos-participar.png"), fullPage: true });
 
   // 4) Ao voltar para a Fidelidade, o card ativo exibe 3 perfis + um
