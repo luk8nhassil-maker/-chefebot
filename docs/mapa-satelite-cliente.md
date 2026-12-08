@@ -15,3 +15,25 @@ clientes nem adivinhamos números ausentes. Para regenerar:
 Rótulos menores aparecem ao aproximar; não participam da validação de endereços.
 O zoom de até 8× ajuda a ajustar o pino, mas não aumenta a resolução da foto.
 A miniatura do seletor é um recorte reduzido da mesma imagem INPE; o crédito fica visível desde a abertura.
+
+## Contorno e detalhe urbano
+
+O modo satélite desenha as mesmas vias públicas já mapeadas em
+`mapa-alto-alegre-localizacao.svg` (atribuídas a © OpenStreetMap). As linhas
+não medem a largura da rua e não fazem parte da validação do endereço.
+
+Um recorte da mesma cena do INPE mantém a resolução nativa de cerca de 2 m
+em 25 blocos de 467 × 445 px sobre a área urbana (oeste −44,474, sul −4,230,
+leste −44,432, norte −4,190). Só buscamos os blocos visíveis no zoom a
+partir de 4,5×, após 180 ms de gesto estabilizado. Os arquivos são WebP no
+próprio site; até quatro podem ser visíveis. A imagem geral continua por
+baixo e cobre ponto fora da grade e falha de arquivo. Sem mapa de terceiros,
+API ou envio do GPS. Mesmo na fonte nativa, não é possível confiar na foto
+para reconhecer números, portões ou todos os telhados.
+
+Para reproduzir, reprojete a cena TIFF original com `gdalwarp -ovr NONE
+-t_srs EPSG:4326 -te -44.474 -4.230 -44.432 -4.190 -ts 2335 2225 -r bilinear`.
+Exporte em PNG e divida sem redimensionar em uma grade de cinco por cinco,
+com origem no canto superior esquerdo. Nomeie `linha-coluna.webp`, contando de
+zero, na pasta `public/mapa-alto-alegre-detalhe-20260829`. Use qualidade WebP
+de até 86, reduzindo somente se o bloco exceder 60 KiB.
