@@ -12,6 +12,7 @@ import { menuIllustration } from "./menuIllustrations";
 import "./sacolaAprovada.css";
 import "./painelCardapio.css";
 import "./inicioAprovado.css";
+import { CategoryFigure } from "./CategoryFigure";
 import "./montagemAprovada.css";
 import "./pagamentoAprovado.css";
 import "./navegacaoAprovada.css";
@@ -1019,24 +1020,6 @@ function PizzaCtx({ badge, txt, dots }: { badge: string; txt: string; dots: { cl
     <div className="pizza-ctx"><span className="pc-badge">{badge}</span><span className="pc-txt" dangerouslySetInnerHTML={{ __html: txt }} />{dots.length > 0 && <span className="pizza-dots">{dots.map((d, i) => <span key={i} className={`pd ${d.cls}`} />)}</span>}</div>
   ) : null;
 }
-function CategoryFigure({ food, children }: { food: string; children: React.ReactNode }) {
-  return (
-    <span className={food === "bebida" ? "pilot-category-figure pilot-drink-stack" : "pilot-category-figure"}
-      data-food={food} aria-hidden="true">
-      {food === "bebida" ? [
-        { name: "fanta-uva", position: "left" }, { name: "guarana-antarctica", position: "right" }, { name: "coca-cola", position: "front" },
-      ].map(({ name, position }) => (
-        <Image key={name} className="pilot-drink-mini" data-position={position} src={`/cardapio/ilustracoes/home/${name}.webp`}
-          width={44} height={44} alt="" loading="lazy" decoding="async" unoptimized draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />
-      )) : (
-        <Image className="pilot-category-art" src={`/cardapio/ilustracoes/home/${food}.webp`} width={128} height={128}
-          alt="" loading="lazy" decoding="async" unoptimized draggable={false} onError={(e) => { e.currentTarget.hidden = true; }} />
-      )}
-      <span className="pilot-category-fallback">{children}</span>
-    </span>
-  );
-}
-
 function MenuIllustration({ id, extra, fallback }: { id?: string; extra?: boolean; fallback?: string }) {
   const src = menuIllustration(id);
   if (!src) return fallback ? <div className="menu-illustration-fallback" aria-hidden="true">{fallback}</div> : null;
