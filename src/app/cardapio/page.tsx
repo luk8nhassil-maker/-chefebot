@@ -2381,11 +2381,18 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       setGpsNota(nota);
       setGpsEmBusca(false);
     };
-    const abrirManual = (evento: EventoLocalizacaoCheckout, nota: string, mostrarMapa = false) => {
+    const abrirManual = (evento: EventoLocalizacaoCheckout, nota: string, mostrarMapa = false, aproximacao?: { lat: number; lng: number }) => {
       if (gpsPedido.current.id !== tentativa) return;
       medirLocalizacao(evento);
-      if (mostrarMapa) abrirMapaEntrega();
-      setGpsNota(nota);
+      if (gpsObrigatorio) {
+        // Uma aproximação só orienta o mapa depois de o cliente escolher ajustar.
+        // Não preenche o endereço nem vira pino confirmado.
+        setCentroPinoManual(aproximacao ?? null);
+        setGpsNota("Preencha o endereço. Antes de continuar, use “Ajustar ponto no mapa” para marcar o local exato.");
+      } else {
+        if (mostrarMapa) abrirMapaEntrega();
+        setGpsNota(nota);
+      }
       setGpsEmBusca(false);
       setEnderecoAberto(true);
       window.scrollTo(0, 0);
@@ -2444,6 +2451,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           return;
         }
         if (achou.aproximado) {
+          if (gpsObrigatorio) {
+            abrirManual("gps_impreciso", "", false, achou);
+            return;
+          }
           medirLocalizacao("gps_impreciso");
           abrirMapaEntrega(achou, true);
           setGpsEmBusca(false);
@@ -2461,6 +2472,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           if (gpsPedido.current.id !== tentativa) return;
           const ajuste = preencherEnderecoGps({ bairro: bairroSelecionado?.name, rua }, q, menu.neighborhoods);
           if (!ajuste) {
+            if (gpsObrigatorio) {
+              abrirManual("sem_sugestao", "", false, achou);
+              return;
+            }
             abrirMapaEntrega(achou, true);
             medirLocalizacao("sem_sugestao");
             setGpsNota("O endereço não foi reconhecido. Confira o ponto no mapa.");
@@ -3489,8 +3504,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       </div>
                     )}
                     <h2>Endereço de entrega</h2>
-                    {gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
-                    {casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
+                    {gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
+                    {!gpsObrigatorio && casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
                   <div className="field">
