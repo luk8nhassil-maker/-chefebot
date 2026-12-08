@@ -15,6 +15,7 @@ const resposta = (body: object, status = 200) => NextResponse.json(body, { statu
 type PedidoMapa = PedidoDestinoFonte & {
   entregador?: { id?: string };
   cancelamentoSolicitado?: boolean;
+  saidaSemPino?: true;
 };
 
 type Ponto = { lat: number; lng: number };
@@ -26,7 +27,7 @@ type DestinoMapa = {
 };
 
 function elegivel(p: PedidoMapa) {
-  return pedidoIdValido(p.id) && !p.isArchived && !p.cancelamentoSolicitado &&
+  return pedidoIdValido(p.id) && !p.isArchived && !p.cancelamentoSolicitado && !p.saidaSemPino &&
     p.tipoEntrega === "delivery" && (p.status === "em_preparo" || p.status === "saiu_entrega");
 }
 

@@ -694,6 +694,26 @@ async function executarCenarios() {
       "a conclusão não gravou o status e o horário da entrega");
     assert((await lerPainel())?.status === "entregue", "o Atendimento não recebeu a confirmação final");
   });
+  await cenario(25, "Vai comigo registra saída sem mapa e não dá acesso a outra sessão", async () => {
+    const id = "e2e-pedido-222-sem-pino";
+    const principais = await redis.get("pedidos");
+    await redis.set("pedidos", [...principais, { ...pedidoMainObj(id, ENTREGADOR_A, "E2E A"),
+      entregador: undefined, status: "em_preparo", numero: 106, telefone: "", criadoEm: new Date().toISOString() }]);
+    const url = "/api/entregador-pedidos";
+    const sair = cookie => req(url, { method: "POST", cookie, body: { pedidoId:id, acao:"sair_sem_pino" } });
+    const resp = await sair(state.cookieSessaoA);
+    assert(resp.status === 200 && resp.json?.pedido?.status === "em_rota" &&
+      resp.json?.pedido?.saidaSemPinoId && !("sessaoGpsId" in resp.json), "a saída sem mapa não foi confirmada");
+    assert((await sair(state.cookieSessaoB)).status === 409, "segunda sessão pôde pegar pedido já em rota");
+    const painel = await req("/api/orders-painel", { cookie: await loginAdmin() });
+    assert(painel.status === 200 && painel.json?.some(p => p.id === id && p.status === "saiu_entrega" && p.saidaSemPino === true),
+      "Atendimento não recebeu a saída sem mapa");
+    const fila = await req(url,{cookie:state.cookieSessaoA});
+    assert(fila.status===200 && fila.json?.some(p=>p.pedidoId===id && p.status==="em_rota" && !("destino" in p)),
+      "pedido manual sumiu ou ganhou destino falso");
+    const concluir = await req(url,{method:"POST",cookie:state.cookieSessaoA,body:{pedidoId:id,acao:"entregar",saidaSemPinoId:resp.json.pedido.saidaSemPinoId}});
+    assert(concluir.status===200 && concluir.json?.pedido?.status==="entregue", "pedido manual não conseguiu concluir");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -718,8 +738,8 @@ try {
     console.log("Cenários com falha:");
     for (const f of falhas) console.log(`  ${f.numero}. ${f.descricao} — ${f.detalhe}`);
   }
-  if (total !== 24) {
-    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 24.`);
+  if (total !== 25) {
+    console.error(`ERRO INTERNO DA SUÍTE: registrou ${total} cenários, esperado exatamente 25.`);
     process.exitCode = 1;
   }
   if (falhas.length > 0 || !limpezaOk || falhaFatal) {

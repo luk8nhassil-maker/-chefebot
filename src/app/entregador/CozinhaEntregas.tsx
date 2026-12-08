@@ -44,11 +44,11 @@ function arte(item:string) {
 }
 
 export default function CozinhaEntregas({
-  bilhetes, reservados, indisponivel=false, carregar, reservar, concluir,
+  bilhetes, reservados, indisponivel=false, carregar, reservar, concluir, sairSemPino,
 }: {
   bilhetes:LinhaCozinha[]; reservados:number; indisponivel?:boolean
   carregar:(id:string,signal:AbortSignal)=>Promise<BilheteCozinha>
-  reservar:(id:string)=>Promise<void>; concluir:()=>void
+  reservar:(id:string)=>Promise<void>; concluir:()=>void; sairSemPino?:(id:string)=>Promise<void>
 }) {
   const [escolhido,abrir]=useState<LinhaCozinha|null>(null)
   const [detalhe,detalhar]=useState<BilheteCozinha|null>(null)
@@ -58,7 +58,7 @@ export default function CozinhaEntregas({
   const trava=useRef(false)
   const fechar=()=>{if(!trava.current){abrir(null);detalhar(null);alertar('')}}
   useEffect(()=>{
-    if(!escolhido)return
+    if(!escolhido||escolhido.pinoConfirmado===false)return
     const pedido=escolhido, controller=new AbortController()
     carregar(pedido.pedidoId, controller.signal).then(d=>{
       if(controller.signal.aborted)return
@@ -70,9 +70,11 @@ export default function CozinhaEntregas({
     return ()=>controller.abort()
   },[escolhido,carregar])
   async function pegar() {
-    if(trava.current||!escolhido||!detalhe||fase!=='pronto')return
+    if(trava.current||!escolhido)return
+    const confirmar=escolhido.pinoConfirmado===false ? sairSemPino : detalhe&&fase==='pronto' ? reservar : undefined
+    if(!confirmar)return
     trava.current=true;ocupar(true);alertar('')
-    try{await reservar(escolhido.pedidoId);abrir(null);detalhar(null)}
+    try{await confirmar(escolhido.pedidoId);abrir(null);detalhar(null)}
     catch(e){alertar(e instanceof Error?e.message:'Não consegui pegar esse pedido.')}
     finally{trava.current=false;ocupar(false)}
   }
@@ -88,14 +90,26 @@ export default function CozinhaEntregas({
       </header>}
     {temBilhetes&&<ul className={css.numeros}>{bilhetes.map(p=><li key={p.pedidoId}>
       {p.pinoConfirmado === false
-        ? <button type="button" disabled aria-label={'#'+p.numeroPedido+' Pino não confirmado'} className={css.pinoPendente}>
+        ? <button type="button" disabled={!sairSemPino} aria-haspopup={sairSemPino?"dialog":undefined}
+            aria-label={'#'+p.numeroPedido+' Pino não confirmado'} className={css.pinoPendente}
+            onClick={()=>{detalhar(null);alertar('');setFase('pronto');abrir(p)}}>
             <strong>#{p.numeroPedido}</strong><span>Pino não confirmado</span>
           </button>
         : <button type="button" aria-haspopup="dialog" aria-label={'Conferir pedido '+p.numeroPedido} onClick={()=>{detalhar(null);alertar('');setFase('carregando');abrir(p)}}>#{p.numeroPedido}</button>}
 
     </li>)}</ul>}
     {(temBilhetes||reservados>0)&&<button type="button" className={css.primario} disabled={!reservados} onClick={concluir}>Concluir seleção{reservados?' ('+reservados+')':''}</button>}
-    {escolhido&&<Tira fechar={fechar}>
+    {escolhido?.pinoConfirmado===false ? <Tira fechar={fechar}>
+      <div className={css.papel}>
+        <div className={css.topoSemPino}><p className={css.numero}>#{escolhido.numeroPedido}</p><button type="button" aria-label="Fechar bilhete" disabled={ocupado} onClick={fechar}>×</button></div>
+        <h2>Pino não confirmado</h2>
+        <p>Ao confirmar, o cliente é avisado de que o pedido saiu. A entrega segue pelo endereço, sem mapa.</p>
+      </div>
+      <footer className={css.acoes}>
+        {erro&&<p role="alert">{erro}</p>}
+        <button type="button" className={css.primario} disabled={ocupado||!sairSemPino} onClick={()=>void pegar()}>{ocupado?'Confirmando…':'Vai comigo'}</button>
+      </footer>
+    </Tira> : escolhido&&<Tira fechar={fechar}>
        <div className={css.papel}>
         <p className={css.numero}>#{escolhido.numeroPedido}{detalhe?.horarioPedido?' · '+detalhe.horarioPedido:''}</p>
         {fase==='carregando'&&<p role="status">Carregando bilhete…</p>}

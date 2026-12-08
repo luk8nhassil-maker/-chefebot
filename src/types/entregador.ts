@@ -23,6 +23,8 @@ export interface PedidoEntregador {
   entregueEm?: string
   destino?: { lat: number; lng: number }
   reservaCozinha?: boolean
+  /** Saída pelo endereço, sem sessão de navegação. */
+  saidaSemPinoId?: string
   total: number
   itens: string[]
   status: "pendente" | "em_rota" | "entregue"

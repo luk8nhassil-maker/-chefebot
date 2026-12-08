@@ -31,7 +31,7 @@ export type JobOutboxWhatsapp = {
   humanSenderName?: string;
   /** Efeito de histórico que o worker conclui somente após entrega confirmada. */
   history?: { autor: "bot" | "atendente"; texto: string; markOutbound?: boolean };
-  inicioRota?: { pedidoId: string; entregadorId: string };
+  inicioRota?: { pedidoId: string; entregadorId: string; modo?: "sem_pino" };
   rankingPrize?: { id: string; revisao: number };
   result?: ResultadoTransporteWhatsapp | { motivo: string };
 };

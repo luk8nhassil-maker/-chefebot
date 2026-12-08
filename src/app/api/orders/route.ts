@@ -74,6 +74,7 @@ type Pedido = PedidoComEdicao & {
   preparoIniciadoEm?: string
   preparoConcluidoEm?: string
   reservaCozinhaEm?: string
+  saidaSemPino?: true
   entregueEm?: string
   clienteId?: string
   whatsappVinculado?: boolean
@@ -703,7 +704,7 @@ async function aplicarMudancaDeStatus(
 
     // Salva entregador no pedido se informado
     if (entregadorCanonico) {
-      pedidos[index] = { ...pedidos[index], entregador: entregadorCanonico, reservaCozinhaEm: undefined }
+      pedidos[index] = { ...pedidos[index], entregador: entregadorCanonico, reservaCozinhaEm: undefined, saidaSemPino: undefined }
     }
     if (entregadorCanonico && status === 'saiu_entrega') {
       const pedido = pedidos[index]
