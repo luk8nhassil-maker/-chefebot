@@ -1004,8 +1004,8 @@ export default function ClientePage() {
     const regraAceita = preferencias?.regraJogo?.aceitaRevelacao30d === true
     if (jaParticipa && regraAceita) {
       setRankingConsentModal(false)
-      const rankingAtual = painel?.ranking ?? (await carregarPainel())?.ranking
-      if (rankingAtual) {
+      const painelAtual = painel?.ranking || painel?.ranking3 ? painel : await carregarPainel()
+      if (painelAtual?.ranking || painelAtual?.ranking3) {
         setMobilePanel('ranking')
         void carregarResultadoRankingRecente()
       }
@@ -1058,7 +1058,7 @@ export default function ClientePage() {
       setPrivacidadeRanking({ finalidades: data.finalidades, participaCampanha: true, regraJogo: data.regraJogo })
       setRankingConsentModal(false)
       const painelAtual = await carregarPainel()
-      if (painelAtual?.ranking) {
+      if (painelAtual?.ranking || painelAtual?.ranking3) {
         setMobilePanel('ranking')
         void carregarResultadoRankingRecente()
       }
@@ -1956,7 +1956,13 @@ export default function ClientePage() {
             {!fidelidade && !fidelidadeErro && <p style={{ color: cores.textoSecundario, fontSize: 14, textAlign: 'center' }}>Carregando suas Estrelas...</p>}
             {fidelidadeErro && <div className="cf-mobile-empty" role="alert">Não conseguimos carregar suas Estrelas agora. <button type="button" onClick={carregarFidelidade}>Tentar novamente</button></div>}
             {fidelidade && !fidelidade.ativo && <div className="cf-mobile-empty">O programa de pontos ainda não está ativo por aqui. Volte em breve!</div>}
-            {fidelidade && fidelidade.ativo && mobilePanel === 'ranking' && painel?.ranking && (
+            {fidelidade && fidelidade.ativo && mobilePanel === 'ranking' && !painel?.ranking && !painel?.ranking3 && (
+              <section className="cf-mobile-empty" aria-label="Ranking do Chefe">
+                <p>Não conseguimos mostrar o Ranking agora.</p>
+                <button type="button" onClick={() => setMobilePanel(null)}>Voltar para o Perfil</button>
+              </section>
+            )}
+            {fidelidade && fidelidade.ativo && mobilePanel === 'ranking' && (painel?.ranking || painel?.ranking3) && painel && (
               <FidelidadeRankingScreen
                 ranking3={painel.ranking3}
                 ranking={painel.ranking}

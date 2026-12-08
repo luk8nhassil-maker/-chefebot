@@ -54,6 +54,14 @@ try {
   await consentimento.getByRole("button", { name: "Entrar no Ranking", exact: true }).click();
   await page.locator(".cf-ranking-screen").waitFor({ state: "visible", timeout: 15000 });
   await page.getByText("Ranking do Chefe", { exact: true }).first().waitFor({ state: "visible" });
+  const podioNaAbertura = page.getByRole("region", { name: "Pódio da temporada" });
+  await podioNaAbertura.waitFor({ state: "visible" });
+  for (const posicao of [1, 2, 3]) {
+    await podioNaAbertura.getByRole("listitem", { name: posicao + "º lugar" }).waitFor({ state: "visible" });
+  }
+  if (await podioNaAbertura.evaluate((el) => ["sticky", "fixed"].includes(getComputedStyle(el).position))) {
+    falhar("Pódio não deve ficar preso quando a tela rola");
+  }
 
   const modalMomento = page.locator(".cf-ranking-momento-dialog");
   if (await modalMomento.isVisible().catch(() => false)) {

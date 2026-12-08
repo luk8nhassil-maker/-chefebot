@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Star } from 'lucide-react'
 import { Ranking3Experience, type PainelRanking3 } from './Ranking3Experience'
+import RankingPodio from './RankingPodio'
 import {
   detectarConquistaRanking,
   mensagemAlvoRanking,
@@ -118,8 +119,10 @@ export type FidelidadeRankingScreenProps = {
 
 /** Pódio detalhado: scores são reais; a identidade opcional ja chega como um
  * DTO minimo produzido pela protecao server-side. */
-export function FidelidadeRankingScreen(props: FidelidadeRankingScreenProps) {
-  return props.ranking3 ? <Ranking3Experience painel={props.ranking3} onClose={props.onClose} /> : <FidelidadeRankingLegado {...props} />
+export function FidelidadeRankingScreen(props: Omit<FidelidadeRankingScreenProps, 'ranking'> & { ranking?: FidelidadeRankingScreenProps['ranking'] | null }) {
+  if (props.ranking3) return <Ranking3Experience painel={props.ranking3} onClose={props.onClose} />
+  if (!props.ranking) return null
+  return <FidelidadeRankingLegado {...props} ranking={props.ranking} />
 }
 
 function FidelidadeRankingLegado({
@@ -334,6 +337,14 @@ function FidelidadeRankingLegado({
     </div>
   )
 
+  const podioTemporada = <RankingPodio lugares={podium.map(entrada => ({
+    posicao: entrada.posicao,
+    nome: nomeSeguro(entrada),
+    pontos: String(scoreSeguro(entrada.score)),
+    avatar: avatarSeguro(entrada),
+    selo: seloSocialCompacto(entrada.statusSocial),
+  }))} />
+
   return (
     <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen pilot-ranking-client" aria-label="Pódio Chefe" inert={modalAtivo ? true : undefined}>
       <header className="cf-ranking-header">
@@ -373,6 +384,7 @@ function FidelidadeRankingLegado({
             <p><strong>Próximo passo</strong><span>{mensagemMissao ?? (proximaFase?.id === 'pedido' ? 'Tenha seu primeiro pedido entregue.' : 'Seus pontos ajudam você a subir na lista.')}</span></p>
             {(gamificacao?.bonusCompeticao ?? 0) > 0 && <small>{gamificacao?.bonusCompeticao} de bônus no Ranking. Suas Estrelas da fidelidade não mudam.</small>}
           </section>
+          {podioTemporada}
 
           {gamificacao?.movimentoRecente && gamificacao.movimentoRecente.variacao.direcao !== 'manteve' && (
             <p className="cf-ranking-movimento-recente">
@@ -462,24 +474,7 @@ function FidelidadeRankingLegado({
         </section>
       ) : (
         <section id={`cf-rank-panel-${aba}`} className="cf-ranking-list" role="tabpanel" aria-labelledby={`cf-rank-tab-${aba}`} tabIndex={0}>
-          {aba === 'participantes' && (
-            <>
-              <h2 className="cf-ranking-podium-title">Pódio da temporada</h2>
-              <section className="cf-ranking-podium" aria-label="Melhores posições">
-        {[2, 1, 3].map((posicao) => {
-          const entrada = podium.find((item) => item.posicao === posicao)
-          return (
-            <div key={posicao} className={`cf-ranking-podium-item cf-ranking-podium-${posicao} ${entrada ? "" : "pilot-rank-unfilled"}`}>
-              <div className="cf-ranking-medal">{posicao}</div>
-              <div className="cf-ranking-avatar">{avatarSeguro(entrada) ?? <Star size={16} fill="currentColor" strokeWidth={1.8} aria-hidden="true" />}</div>
-              <strong>{entrada ? nomeSeguro(entrada) : `Posição ${posicao}`} {entrada && seloSocialCompacto(entrada.statusSocial)}</strong>
-              <b>{entrada ? scoreSeguro(entrada.score) : 'Vaga aberta'}</b>
-            </div>
-          )
-        })}
-      </section>
-            </>
-          )}
+          {aba === 'participantes' && podioTemporada}
           {linhas.length === 0 ? <p className="cf-ranking-empty">Sua posição ainda não apareceu no ranking desta temporada.</p> : linhas.map((entrada) => (
             <div key={entrada.posicao} className={`cf-ranking-row ${entrada.eVoce ? 'voce' : ''}`}>
               <strong>{entrada.posicao}</strong>
