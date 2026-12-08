@@ -115,6 +115,12 @@ describe("mapa privado do atendimento", () => {
     expect(await r.json()).not.toHaveProperty("destinos");
   });
 
+  it("não inclui no mapa um pedido que saiu pelo endereço", async () => {
+    await seed("saiu_entrega", { ...pedido, saidaSemPino: true } as typeof pedido);
+    const r = await GET(await requisicao("atendente"));
+    expect(await r.json()).toMatchObject({ ok:true, destinos:[], semPino:[] });
+  });
+
   it("limita quantidade consultada por atualização", async () => {
     const pedidos = Array.from({ length: 27 }, (_, i) => ({ ...pedido, id: `pedido-${i}` }));
     store.set("pedidos", pedidos);

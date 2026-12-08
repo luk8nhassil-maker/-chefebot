@@ -12,3 +12,9 @@
 - A camada visual usa a paleta aprovada no piloto Chefe Rota Privada (aa81a8f) e a mesma versão do MapLibre (5.17.0), instalada por dependência fixa e carregada somente nos mapas de navegação/rastreio.
 - A geometria pública reproduz o recorte OSM do piloto (OpenStreetMap, ODbL, consulta de 08/12/2026). Guarda somente feições de ruas, água, construções, bosques e árvores, e os atributos de estilo. Não porta limites de área, pedidos, posições nem rotas simuladas.
 - A fonte do GPS, o grafo local, as telas e as ações de iniciar/concluir não mudam. A alternância 2D/3D mexe só na inclinação dentro do recorte. Fora dele ou sem WebGL, funciona o mapa anterior.
+
+### “Vai comigo” sem pino
+
+- Um bilhete elegível, sem pino e sem entregador, exibe somente o número e o botão de saída manual. Não há leitura antecipada de dados do cliente nem criação de sessão GPS.
+- A confirmação passa pelo mesmo controle de acesso e trava do pedido. Salva a saída no Atendimento e põe um aviso sem link na fila existente do WhatsApp. Repetir não duplica o aviso.
+- A entrega manual fica fora da sequência de rotas e do mapa. Pode ser concluída pelo próprio entregador, sem interromper outra rota guiada. Se for desfeita, uma nova confirmação explícita fica disponível; a confirmação anterior não vale novamente.

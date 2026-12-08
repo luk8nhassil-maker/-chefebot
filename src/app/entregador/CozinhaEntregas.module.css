@@ -33,5 +33,7 @@
 .menu button{display:grid;place-items:center;width:52px;height:52px;border:0;border-radius:50%;background:none;color:var(--foreground-secondary);cursor:pointer}.menu button[aria-current=page]{background:var(--primary);color:var(--primary-foreground)}
 .menu svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
-.numeros .pinoPendente{display:grid;place-content:center;gap:3px;min-height:64px;line-height:1.1;padding:5px 3px;border-color:var(--surface-secondary);background:var(--surface-elevated);color:var(--foreground-secondary);box-shadow:none;cursor:default}
+.numeros .pinoPendente{display:grid;place-content:center;gap:3px;min-height:64px;line-height:1.1;padding:5px 3px;border-color:var(--surface-secondary);background:var(--surface-elevated);color:var(--foreground-secondary);box-shadow:none;cursor:pointer}
 .pinoPendente span{font-size:10px;font-weight:750;white-space:normal;line-height:1.08}
+
+.topoSemPino{display:flex;align-items:center;justify-content:space-between}.topoSemPino button{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:10px;background:var(--surface-secondary);color:var(--foreground);font-size:1.35rem}

@@ -26,7 +26,7 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
           return 0;
         }
         if (script.includes('EXISTS", KEYS[6]')) {
-          if (store.get(keys[0]) !== args[0] || store.get(keys[1]) !== args[1] || !store.has(keys[5])) return 0;
+          if (store.get(keys[0]) !== args[0] || store.get(keys[1]) !== args[1] || (args[4] !== "sem_pino" && !store.has(keys[5]))) return 0;
           store.set(keys[2], JSON.parse(args[2]));
           store.set(keys[3], JSON.parse(args[3]));
           store.set(keys[4], Number(store.get(keys[4]) || 0) + 1);
@@ -546,4 +546,56 @@ describe("reserva da cozinha com duas sessões fictícias", () => {
     expect((await post("iniciar")).status).toBe(200);
     expect(enviarMock).toHaveBeenCalledTimes(1);
   });
+});
+
+it("saída sem pino é restrita, avisa só uma vez e não abre nem desmonta outro GPS", async () => {
+  const id = "sem-pino-manual";
+  const p = { ...pedidoMain("ent-a","em_preparo"), id, entregador: undefined, numero:110, telefone:"86988880000" };
+  store.set("pedidos", [p]);
+  const rota = {pedidoId:"outro",sessaoId:"gps-outro"};
+  const chave = "entregador:rota-gps-ativa:ent-a";
+  store.set(chave,rota);
+  const sair = () => POST(postRequest({pedidoId:id,acao:"sair_sem_pino"}));
+  vi.stubEnv("CHEFE_COZINHA_RESERVA", "1");
+  vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-b");
+  expect((await sair()).status).toBe(404);
+  vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-a");
+  const resposta = await sair();
+  expect(resposta.status).toBe(200);
+  const body = await resposta.json();
+  expect(body).not.toHaveProperty("sessaoGpsId");
+  expect(body.pedido).toMatchObject({pedidoId:id,status:"em_rota"});
+  const nonce = body.pedido.saidaSemPinoId;
+  expect(typeof nonce).toBe("string");
+  expect(store.get("pedidos")).toMatchObject([{id,status:"saiu_entrega",saidaSemPino:true}]);
+  expect(store.get(chave)).toEqual(rota);
+  expect(enviarMock).toHaveBeenCalledTimes(1);
+  expect(enviarMock.mock.calls[0][1]).toBe("Seu pedido saiu para entrega! 🛵");
+  const { autorizarAvisoInicioRota } = await import("@/lib/avisoInicioRota.server");
+  const job = {phone:"5586988880000",inicioRota:{pedidoId:id,entregadorId:"ent-a",modo:"sem_pino" as const}};
+  expect(await autorizarAvisoInicioRota(job)).toBe(true);
+  expect(await autorizarAvisoInicioRota({...job,phone:"5586977770000"})).toBe(false);
+  expect(await autorizarAvisoInicioRota({...job,inicioRota:{pedidoId:id,entregadorId:"ent-a"}})).toBe(false);
+  expect((await sair()).status).toBe(200);
+  expect(enviarMock).toHaveBeenCalledTimes(1);
+  expect(await (await GET(getRequest())).json()).toMatchObject([{pedidoId:id,status:"em_rota",saidaSemPinoId:nonce}]);
+  expect((await POST(postRequest({pedidoId:id,acao:"iniciar"}))).status).toBe(409);
+  expect((await POST(postRequest({pedidoId:id,acao:"entregar",saidaSemPinoId:"antigo"}))).status).toBe(409);
+  expect((await POST(postRequest({pedidoId:id,acao:"entregar",saidaSemPinoId:nonce}))).status).toBe(200);
+  expect(store.get(chave)).toEqual(rota);
+  const undo = await (await POST(postRequest({pedidoId:id,acao:"desfazer"}))).json();
+  expect(undo.pedido.status).toBe("em_rota");
+  expect(undo.pedido.saidaSemPinoId).not.toBe(nonce);
+  expect((await POST(postRequest({pedidoId:id,acao:"entregar",saidaSemPinoId:nonce}))).status).toBe(409);
+  expect((await POST(postRequest({pedidoId:id,acao:"entregar",saidaSemPinoId:undo.pedido.saidaSemPinoId}))).status).toBe(200);
+  expect(await autorizarAvisoInicioRota(job)).toBe(false);
+});
+
+it("não usa saída sem pino quando o cliente acabou de confirmar o destino", async()=>{
+  const p = { ...pedidoMain("ent-a","em_preparo"), entregador:undefined, numero:111 };
+  store.set("pedidos",[p]);await gravarPino(p);
+  vi.stubEnv("CHEFE_COZINHA_RESERVA","1");vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES","ent-a");
+  expect((await POST(postRequest({pedidoId:p.id,acao:"sair_sem_pino"}))).status).toBe(409);
+  expect(enviarMock).not.toHaveBeenCalled();
+  expect(store.get("pedidos")).toEqual([p]);
 });

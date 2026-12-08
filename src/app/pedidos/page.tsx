@@ -92,6 +92,7 @@ type Pedido = {
   bairro?: string
   taxaEntrega?: number
   reservaCozinhaEm?: string
+  saidaSemPino?: true
   entregador?: { nome?: string }
   referencia?: string
   isArchived?: boolean
@@ -256,6 +257,9 @@ function pedidoFoiEditado(p: Pick<Pedido, "editStatus">): boolean {
 
 function ReservaMotoboyDetalhe({ pedido, semPino }: { pedido: Pedido; semPino: boolean }) {
   const rotulo = rotuloReservaMotoboy(pedido)
+  if (pedido.saidaSemPino && pedido.status === "saiu_entrega") {
+    return <span style={{ fontSize: 12, color: "var(--info)", fontWeight: 750 }}>Em rota pelo endereço, sem mapa</span>
+  }
   if (semPino && (pedido.status === "em_preparo" || pedido.status === "saiu_entrega")) {
     return <span style={{ fontSize: 12, color: "var(--attention-text)", fontWeight: 750 }}>Pino a confirmar. O pedido precisa de um ponto válido no mapa para iniciar a rota.</span>
   }
@@ -2820,7 +2824,7 @@ export default function PedidosPage() {
                       : undefined}
                     status={pixEmRevisaoOuSuspeito || (pixPendente ? (hibridoParts ? "Aguardando Pix parcial" : "Aguardando Pix") : getStatusLabel(pedido))}
                     tomStatus={pixPendente || pixEmRevisaoOuSuspeito ? "var(--attention-text)" : sc.accent}
-                    reservaMotoboy={rotuloReservaMotoboy(pedido)}
+                    reservaMotoboy={pedido.saidaSemPino && pedido.status === "saiu_entrega" ? "Sem mapa" : rotuloReservaMotoboy(pedido)}
                     semPino={(pedido.status === "em_preparo" || pedido.status === "saiu_entrega") && semPinoNoMapa.includes(pedido.id)}
                     origem={pedido.origem === "site" || pedido.origem === "app" ? "Site" : pedido.origem === "painel" ? "Painel" : pedido.origem === "whatsapp" ? "WhatsApp" : undefined}
                     editando={emEdicao} alterado={foiEditado} cancelamentoSolicitado={pedido.cancelamentoSolicitado}
