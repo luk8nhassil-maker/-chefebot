@@ -2856,3 +2856,50 @@ describe("Pix privado de R$ 0,01 — teste operacional isolado", () => {
     expect(store.get("pedidos")).toBeUndefined();
   });
 });
+
+describe("Delivery com pino antes do Pix, sem enviar cobrança real", () => {
+  const centro = { lat: -4.2109, lng: -44.451, precisao: 12, confirmado: true };
+  const semArea = { lat: -4.231, lng: -44.48, precisao: 12, confirmado: true };
+  const id = "web-checkout-" + "8ec9".repeat(8);
+  const dados = { ...basePayload, email: "cliente@example.com", clientRequestId: id };
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO", "1");
+    vi.stubEnv("PIX_PROVIDER", "mercadopago");
+  });
+
+  it("não chama Pix sem coordenada ou com bairro diferente de uma área confirmada", async () => {
+    expect((await POST(postReq(dados))).status).toBe(422);
+    expect((await POST(postReq({ ...dados, bairro: "Santo Antonio", pinoCheckout: centro }))).status).toBe(422);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+
+  it.each(["Santo Antonio", "Proximo ao posto Recreio"])("mantém pino e taxa em %s, inclusive após reenviar", async (bairro) => {
+    store.set("cardapio", { neighborhoods: [{ name: bairro, fee: 5 }] });
+    const responderPix = criarCobrancaPixMercadoPagoMock.getMockImplementation()!;
+    criarCobrancaPixMercadoPagoMock.mockImplementationOnce((entrada: { pedidoId: string }) => {
+      expect(store.get("destino-gps:pedido:" + entrada.pedidoId)).toMatchObject({ lat: semArea.lat, lng: semArea.lng });
+      return responderPix(entrada);
+    });
+    const payload = { ...dados, bairro, pinoCheckout: semArea };
+    const primeiro = await POST(postReq(payload));
+    expect(primeiro.status).toBe(200);
+    const corpo = await primeiro.json();
+    expect(corpo).not.toHaveProperty("pinoCheckout");
+    expect((store.get("pedidos") as PedidoSalvo[])[0].taxaEntrega).toBe(5);
+    const segundo = await POST(postReq(payload));
+    expect(segundo.status).toBe(200);
+    expect((await segundo.json()).pedidoId).toBe(corpo.pedidoId);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+    expect((store.get("pedidos") as PedidoSalvo[])).toHaveLength(1);
+  });
+
+  it("se a gravação privada do pino falhar, não chama Pix nem cria pedido", async () => {
+    redisMock.set.mockImplementation(async (chave, valor, opts) =>
+      chave.startsWith("destino-gps:pedido:") ? null : defaultSetImpl(chave, valor, opts));
+    const resposta = await POST(postReq({ ...dados, pinoCheckout: centro }));
+    expect(resposta.status).toBeGreaterThanOrEqual(500);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+});
