@@ -10,6 +10,10 @@
 .cbStockSearch button { min-width:44px; min-height:44px; background:transparent; color:inherit; font-size:22px; }
 .cbStatusFilters,.cbCategories { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
 .cbStatusFilters { margin-bottom:10px; }
+@media(max-width:640px) {
+  .cbCategories { flex-wrap:nowrap; overflow-x:auto; padding:2px 2px 6px; scrollbar-width:thin; }
+  .cbCategories button { flex:none; white-space:nowrap; }
+}
 .cbStatusFilters button,.cbCategories button { min-height:44px; border-radius:10px; padding:4px 9px; color:var(--text-secondary); background:var(--surface); font-size:12px; font-weight:750; }
 .cbStatusFilters button { display:inline-flex; align-items:center; gap:4px; justify-content:center; flex:1; min-width:0; }
 .cbStatusFilters [aria-pressed=true],.cbCategories [aria-pressed=true] { color:var(--text-primary); background:var(--primary-soft); box-shadow:inset 0 -2px var(--primary); }

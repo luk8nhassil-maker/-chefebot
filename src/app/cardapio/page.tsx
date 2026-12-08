@@ -516,10 +516,10 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
 
       {/* Toast com desfazer — fora do app-shell para ficar sobre tudo */}
       {toast && (
-        <div style={{
+        <div role="status" style={{
           position: "fixed",
           bottom: "calc(env(safe-area-inset-bottom) + 80px)",
-          left: "50%", transform: "translateX(-50%)",
+          left: 0, right: 0, marginInline: "auto",
           width: "calc(100% - 32px)", maxWidth: 358,
           background: "var(--surface)",
           border: "1px solid var(--border)",
