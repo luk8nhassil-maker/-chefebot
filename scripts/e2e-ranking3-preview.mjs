@@ -44,6 +44,16 @@ try {
   await context.addCookies([{ name: 'auth-token', value: token, url: base }]);
   await page.goto(`${base}/dev/ranking3-preview`, { waitUntil: 'networkidle', timeout: 90000 });
   await page.getByText('⭐ Nível 1 · Ranking Normal').waitFor();
+  const listaLiga = page.getByRole('list', { name: 'Classificação da sua liga' });
+  await listaLiga.waitFor();
+  const linhasLiga = listaLiga.getByRole('listitem');
+  assert.equal(await linhasLiga.count(), 2);
+  assert.equal(await linhasLiga.first().getAttribute('value'), '1');
+  assert.equal(await linhasLiga.last().getAttribute('value'), '4');
+  assert.equal(await linhasLiga.last().getByText('Você', { exact: true }).count(), 1);
+  assert.match(await linhasLiga.last().textContent(), /12 estrelas/);
+  assert.match(await linhasLiga.last().getAttribute('class'), /cf-ranking-roster-row-self/);
+  assert.ok(await listaLiga.evaluate(el => Array.from(el.children).every(row => getComputedStyle(row).display === 'grid' && row.scrollWidth <= row.clientWidth + 1)));
   await page.screenshot({ path: `${output}/liga1-mobile.png`, fullPage: true });
   await page.getByRole('combobox').selectOption('2');
   await page.getByText('Meta para o Nível 3: 20 Estrelas').waitFor();

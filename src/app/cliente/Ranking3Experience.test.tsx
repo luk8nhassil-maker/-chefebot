@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import Ranking3Preview from '../dev/ranking3-preview/Ranking3Preview'
 import { destinoNextPermitido } from '@/lib/clientePedidos'
 afterEach(cleanup)
@@ -20,6 +20,21 @@ describe('Ranking3 — experiência móvel e Preview sem efeitos', () => {
     expect(screen.getByText(/Meta para o Nível 3: 20/)).toBeInTheDocument()
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '12')
     expect(rede).not.toHaveBeenCalled(); rede.mockRestore()
+  })
+  it('separa posição, participante e pontuação e destaca a própria linha', () => {
+    render(<Ranking3Preview />)
+    const lista = screen.getByRole('list', { name: 'Classificação da sua liga' })
+    expect(lista.closest('details')).toHaveAttribute('open')
+    const [primeiro, voce] = within(lista).getAllByRole('listitem')
+    expect(primeiro).toHaveAttribute('value', '1')
+    expect(primeiro).toHaveTextContent('Participante 1')
+    expect(primeiro).toHaveTextContent('30 estrelas')
+    expect(voce).toHaveAttribute('value', '4')
+    expect(voce).toHaveClass('cf-ranking-roster-row-self')
+    expect(voce).toHaveTextContent('Você')
+    expect(voce).toHaveTextContent('12 estrelas')
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.queryByRole('list', { name: 'Classificação da sua liga' })).not.toBeInTheDocument()
   })
   it('Nível 3 é só reconhecimento; prêmio no Preview não abre checkout', () => {
     render(<Ranking3Preview />)

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Star } from 'lucide-react'
 import { Ranking3Experience, type PainelRanking3 } from './Ranking3Experience'
+import RankingLinha from './RankingLinha'
 import RankingPodio from './RankingPodio'
 import {
   detectarConquistaRanking,
@@ -475,18 +476,25 @@ function FidelidadeRankingLegado({
       ) : (
         <section id={`cf-rank-panel-${aba}`} className="cf-ranking-list" role="tabpanel" aria-labelledby={`cf-rank-tab-${aba}`} tabIndex={0}>
           {aba === 'participantes' && podioTemporada}
-          {linhas.length === 0 ? <p className="cf-ranking-empty">Sua posição ainda não apareceu no ranking desta temporada.</p> : linhas.map((entrada) => (
-            <div key={entrada.posicao} className={`cf-ranking-row ${entrada.eVoce ? 'voce' : ''}`}>
-              <strong>{entrada.posicao}</strong>
-              <span className="cf-ranking-row-avatar">{avatarSeguro(entrada) ?? <Star size={15} fill="currentColor" strokeWidth={1.8} aria-hidden="true" />}</span>
-              <span className="cf-ranking-row-name">
-                {nomeSeguro(entrada)} {seloSocialCompacto(statusSocialDaLinha(entrada))}
-                {entrada.eVoce && seloVariacao(variacaoDaAba)}
-                {entrada.telefoneMascarado && <small>{entrada.telefoneMascarado}</small>}
-              </span>
-              <b>{scoreSeguro(entrada.score)}</b>
-            </div>
-          ))}
+          {linhas.length === 0 ? <p className="cf-ranking-empty">Sua posição ainda não apareceu no ranking desta temporada.</p> : (
+            <ol className="cf-ranking-roster" aria-label="Classificação da temporada" role="list">
+              {linhas.map((entrada) => (
+                <RankingLinha
+                  key={entrada.posicao}
+                  posicao={entrada.posicao}
+                  eVoce={entrada.eVoce}
+                  avatar={avatarSeguro(entrada)}
+                  nome={<>
+                    {nomeSeguro(entrada)} {seloSocialCompacto(statusSocialDaLinha(entrada))}
+                    {entrada.eVoce && seloVariacao(variacaoDaAba)}
+                    {entrada.telefoneMascarado && <small>{entrada.telefoneMascarado}</small>}
+                  </>}
+                  pontos={scoreSeguro(entrada.score)}
+                  pontuacaoAcessivel={`${entrada.score} ${entrada.score === 1 ? 'ponto' : 'pontos'} no ranking`}
+                />
+              ))}
+            </ol>
+          )}
           {aba === 'participantes' && <p className="cf-ranking-footnote">Quem autoriza o nome aparece pelo nome. Quem prefere ficar anônimo continua com um codinome do jogo.</p>}
           {aba === 'geral' && <p className="cf-ranking-footnote">Só quem ativou o Ranking participa da disputa.</p>}
         </section>
