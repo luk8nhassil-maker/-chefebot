@@ -1,0 +1,24 @@
+.pagina { box-sizing: border-box; width: min(100dvw, 1050px); min-width: 0; margin-inline: auto; padding: 16px 16px 100px; color: var(--foreground); }
+.pagina h1 { margin: 10px 0 4px; font-size: clamp(25px, 4vw, 34px); }
+.pagina p { margin: 6px 0 12px; line-height: 1.5; }
+.voltar { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--foreground); font-size: 14px; font-weight: 800; text-decoration: none; }
+.editor { padding: clamp(10px, 2.5vw, 20px); border-radius: 16px; background: var(--surface); }
+.editor button, .editor select { min-height: 44px; padding: 6px 10px; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: 9px; font-weight: 700; }
+.editor button { cursor: pointer; }
+.editor button[aria-pressed="true"] { background: var(--primary-soft); border-color: var(--primary); }
+.editor button:disabled { opacity: .52; cursor: default; }
+.editor button:focus-visible, .voltar:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.selecao, .ferramentas, .rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.selecao label { font-weight: 800; }
+.selecao select { min-width: 0; flex: 1 1 200px; max-width: 100%; }
+.quadro { position: relative; overflow: hidden; border-radius: 12px; background: #2a3632; }
+.mapa { display: block; width: 100%; height: clamp(320px, 57dvh, 530px); touch-action: none; user-select: none; cursor: grab; }
+.mapa circle { cursor: move; }
+.zoom { position: absolute; top: 10px; right: 10px; display: grid; gap: 5px; }
+.credito { position: absolute; bottom: 0; right: 0; padding: 3px 6px; color: white; background: #18241e; }
+.dica { font-size: 13px; color: var(--foreground-secondary); }
+.rodape .salvar { background: var(--primary); color: var(--primary-foreground); padding-inline: 16px; }
+.rodape span { color: var(--foreground-secondary); font-size: 12px; }
+.erro { color: var(--danger); font-weight: 700; }
+.mira { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; text-shadow: 0 1px 6px #000; font-size: 24px; pointer-events: none; }
+.mapa:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }

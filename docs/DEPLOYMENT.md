@@ -59,3 +59,14 @@ Executar manualmente em produção (projeto `chefebot-contingencia` na Vercel) a
 - [ ] 8. Cliente manda nova mensagem durante atendimento humano (bot não responde)
 - [ ] 9. Conversa sobe/destaca no Tempo Real ao chegar mensagem nova
 - [ ] 10. Bot não retoma sozinho dentro das 2h de atendimento manual
+
+### Editor de áreas no Atendimento
+
+Em `Pedidos → Mapa de entrega`, atendentes, administradores e Dev usam o
+próprio login para desenhar ou ajustar contornos. Salvar grava somente um
+rascunho compartilhado por bairro nas chaves `chefe:mapa:rascunho:v1:*`. O
+checkout e o entregador continuam usando a base oficial; não há ação de
+publicar neste painel e nenhum valor de taxa é lido ou gravado pelo editor.
+A gravação exige sessão verificada, mesma origem, contorno válido e a versão
+atual do rascunho para evitar sobrescrita entre atendentes. Não usa o banco do
+piloto nem adiciona um cron.
