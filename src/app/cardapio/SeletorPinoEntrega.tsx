@@ -2,11 +2,20 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ChevronLeft, MapPin } from "lucide-react";
+import BotaoGpsAjusteEntrega from "./BotaoGpsAjusteEntrega";
 import "./seletorPinoEntrega.css";
 
 const ESCALA = 25700;
 const LARGURA = 420;
 const ALTURA = 580;
+const ORIGEM_SATELITE = "/mapa-alto-alegre-satelite-cbers4a-20260829.webp";
+const CREDITO_SATELITE = "https://data.inpe.br/bdc/stac/v1/collections/CB4A-WPM-PCA-FUSED-1/items/CBERS4A_WPM_PCA_RGB321_20260829_205_118";
+// O raster recortado está em EPSG:4326, no mesmo plano lat/lon do mapa atual.
+const LIMITES_SATELITE = { oeste: -44.480, sul: -4.237, leste: -44.424, norte: -4.185 };
+const SAT_X = 197 + (LIMITES_SATELITE.oeste + 44.451) * ESCALA;
+const SAT_Y = 385 - (LIMITES_SATELITE.norte + 4.211) * ESCALA;
+const SAT_LARGURA = (LIMITES_SATELITE.leste - LIMITES_SATELITE.oeste) * ESCALA;
+const SAT_ALTURA = (LIMITES_SATELITE.norte - LIMITES_SATELITE.sul) * ESCALA;
 type Ponto = { lat: number; lng: number };
 type Centro = { x: number; y: number };
 type Arrasto = { id: number; x: number; y: number; escala: number; centro: Centro; moveu: boolean };
@@ -30,6 +39,13 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   const [centro, setCentro] = useState(() => paraCentro(inicial));
   const [escolheu, setEscolheu] = useState(Boolean(inicial));
   const [arrastando, setArrastando] = useState(false);
+  const [satelite, setSatelite] = useState(false);
+  const [falhaSatelite, setFalhaSatelite] = useState(false);
+  const [gpsBuscando, setGpsBuscando] = useState(false);
+  const [gpsAviso, setGpsAviso] = useState("");
+  const dentroDoRecorte = centro.x >= SAT_X && centro.x <= SAT_X + SAT_LARGURA &&
+    centro.y >= SAT_Y && centro.y <= SAT_Y + SAT_ALTURA;
+  const mostrarSatelite = satelite && dentroDoRecorte && !falhaSatelite;
   const dialogo = useRef<HTMLDialogElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
 
@@ -50,13 +66,14 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   }, []);
 
   function comecar(e: PointerEvent<SVGSVGElement>) {
-    if (ocupado || e.button !== 0 || !e.isPrimary || arrasto.current) return;
+    if (ocupado || gpsBuscando || e.button !== 0 || !e.isPrimary || arrasto.current) return;
     const caixa = e.currentTarget.getBoundingClientRect();
     const escala = Math.max(caixa.width / LARGURA, caixa.height / ALTURA);
     if (!Number.isFinite(escala) || escala <= 0) return;
     arrasto.current = { id: e.pointerId, x: e.clientX, y: e.clientY, escala, centro, moveu: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
     setArrastando(true);
+    setGpsAviso("");
   }
 
   function arrastar(e: PointerEvent<SVGSVGElement>) {
@@ -79,13 +96,28 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   }
 
   function moverComTeclado(e: KeyboardEvent<SVGSVGElement>) {
-    if (ocupado || arrasto.current) return;
+    if (ocupado || gpsBuscando || arrasto.current) return;
     const deslocamento: Record<string, [number, number]> = { ArrowLeft: [-14, 0], ArrowRight: [14, 0], ArrowUp: [0, -14], ArrowDown: [0, 14] };
     const dir = deslocamento[e.key];
     if (!dir) return;
     e.preventDefault();
     setCentro(c => limitar(c.x + dir[0], c.y + dir[1]));
     setEscolheu(true);
+  }
+
+  function recentralizarGps(ponto: Ponto) {
+    const x = 197 + (ponto.lng + 44.451) * ESCALA;
+    const y = 385 - (ponto.lat + 4.211) * ESCALA;
+    const alvo = limitar(x, y);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || alvo.x !== x || alvo.y !== y) {
+      setGpsAviso("Sua localização está fora da área do mapa. Ajuste o pino no endereço da entrega.");
+      return;
+    }
+    arrasto.current = null;
+    setArrastando(false);
+    setCentro(alvo);
+    setEscolheu(true);
+    setGpsAviso("Mapa centralizado. Confira o ponto antes de confirmar.");
   }
 
   return <dialog ref={dialogo} className="checkout-pino-tela" aria-labelledby="pino-titulo"
@@ -95,6 +127,9 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
       viewBox={`${centro.x - LARGURA / 2} ${centro.y - ALTURA / 2} ${LARGURA} ${ALTURA}`} preserveAspectRatio="xMidYMid slice"
       onPointerDown={comecar} onPointerMove={arrastar} onPointerUp={soltar} onPointerCancel={soltar} onLostPointerCapture={soltar} onKeyDown={moverComTeclado}>
       <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} pointerEvents="none" />
+      {mostrarSatelite && <image aria-label="Imagem de satélite de Alto Alegre do Maranhão"
+        href={ORIGEM_SATELITE} x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
+        preserveAspectRatio="none" pointerEvents="none" onError={() => setFalhaSatelite(true)} />}
     </svg>
     <MapPin className="checkout-pino-tela__pin" aria-hidden="true" size={38} />
     <header className="checkout-pino-tela__topo">
@@ -104,15 +139,28 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
         <h2 id="pino-titulo">Ajuste o ponto de entrega</h2>
         {endereco && <p>{endereco}</p>}
         <p id="pino-instrucao">Arraste o mapa até o pino ficar no local da entrega.</p>
+        <div role="group" aria-label="Tipo de mapa" className="checkout-pino-tela__camadas">
+          <button type="button" aria-pressed={!satelite} onClick={() => setSatelite(false)}>Mapa</button>
+          <button type="button" aria-pressed={satelite} onClick={() => { setFalhaSatelite(false); setSatelite(true); }}>Satélite</button>
+        </div>
+        {satelite && !mostrarSatelite && <p role="status">{falhaSatelite
+          ? "Imagem indisponível. O mapa normal continua funcionando."
+          : "Sem imagem de satélite neste ponto. Mostrando o mapa normal."}</p>}
       </div>
     </header>
     <footer className="checkout-pino-tela__rodape">
-      {aviso && <p role="status" className="checkout-pino-tela__aviso">{aviso}</p>}
-      <button type="button" className="checkout-pino-tela__acao" disabled={ocupado || !escolheu || arrastando} onClick={() => onUsar({
-        lng: (centro.x - 197) / ESCALA - 44.451,
-        lat: (385 - centro.y) / ESCALA - 4.211,
-      })}>{ocupado ? "Conferindo ponto…" : "Usar este ponto"}</button>
-      <small><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
+      {(gpsAviso || aviso) && <p role="status" className="checkout-pino-tela__aviso">{gpsAviso || aviso}</p>}
+      <div className="checkout-pino-tela__acoes-mapa">
+        <BotaoGpsAjusteEntrega ocupado={ocupado || arrastando} onPonto={recentralizarGps} onAviso={setGpsAviso} onBuscando={setGpsBuscando} />
+      </div>
+      <button type="button" className="checkout-pino-tela__acao" disabled={ocupado || !escolheu || arrastando || gpsBuscando} onClick={() => {
+        setGpsAviso("");
+        onUsar({ lng: (centro.x - 197) / ESCALA - 44.451, lat: (385 - centro.y) / ESCALA - 4.211 });
+      }}>{ocupado ? "Conferindo ponto…" : "Usar este ponto"}</button>
+      <small>
+        {mostrarSatelite && <><a href={CREDITO_SATELITE} target="_blank" rel="noopener noreferrer">INPE · CBERS-4A · 29/08/2026</a>{" · "}</>}
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+      </small>
     </footer>
   </dialog>;
 }

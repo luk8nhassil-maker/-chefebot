@@ -19,7 +19,8 @@ it("desloca o mapa, não o pino, e confirma as coordenadas do novo centro", () =
   const pin = document.querySelector(".checkout-pino-tela__pin");
   vi.spyOn(mapa, "getBoundingClientRect").mockReturnValue({width:420,height:580} as DOMRect);
   expect(screen.getByRole("dialog")).toBeVisible();
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByRole("button", {name:"Mapa"})).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getAllByRole("button", {name:"Usar este ponto"})).toHaveLength(1);
   expect(screen.getByText("Rua teste · Centro")).toBeVisible();
   ponteiro(mapa, "pointerdown", 100, 100);
   ponteiro(mapa, "pointermove", 140, 130);
@@ -65,4 +66,25 @@ it("substitui a rua sugerida antes, nunca sobrescreve a rua digitada",()=>{
   expect(ruaDepoisDeAjustarPino("Rua própria","Rua A","Rua B")).toBeNull();
   expect(ruaDepoisDeAjustarPino("   ",undefined,"Rua B")).toBe("Rua B");
   expect(ruaDepoisDeAjustarPino("Rua A","Rua A","")).toBeNull();
+});
+
+it("alterna só o fundo e preserva o centro e a confirmação ao voltar", () => {
+  const onUsar=vi.fn();
+  const {container}=render(<SeletorPinoEntrega inicial={{lat:-4.211,lng:-44.451}} ocupado={false} onUsar={onUsar} onVoltar={vi.fn()}/>);
+  const mapa=screen.getByLabelText("Mapa ajustável");
+  const centro=mapa.getAttribute("viewBox");
+  const sat=screen.getByRole("button", {name:"Satélite"});
+  expect(container.querySelector('image[href*="cbers4a"]')).toBeNull();
+  fireEvent.click(sat);
+  expect(sat).toHaveAttribute("aria-pressed","true");
+  const imagem=container.querySelector('image[href*="cbers4a"]')!;
+  expect(imagem).not.toBeNull();
+  expect(mapa.getAttribute("viewBox")).toBe(centro);
+  fireEvent.error(imagem);
+  expect(container.querySelector('image[href*="cbers4a"]')).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("mapa normal continua funcionando");
+  fireEvent.click(screen.getByRole("button",{name:"Mapa"}));
+  expect(mapa.getAttribute("viewBox")).toBe(centro);
+  fireEvent.click(screen.getByRole("button",{name:"Usar este ponto"}));
+  expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
 });
