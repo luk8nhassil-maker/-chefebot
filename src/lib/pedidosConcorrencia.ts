@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { redis } from "@/lib/redis";
+import type { BilheteClienteArquivado } from "@/lib/arquivoBilhetesCliente.server";
 import { chaveArquivoFinanceiroPedidos, type PedidoFinanceiroArquivado } from "@/lib/arquivoFinanceiroPedidos.server";
 
 // Lock GLOBAL da chave Redis "pedidos" (achado da auditoria de lost update:
@@ -98,16 +99,31 @@ export async function liberarMutexPedidos(token: string): Promise<void> {
 
 /** Persiste o array e a revisão, somente enquanto o chamador possui o mutex global. */
 export async function persistirPedidosComRevisao<TPedido>(pedidos: TPedido[], token: string): Promise<void> {
-  await persistirPedidosComMutex(pedidos, [], token);
+  await persistirPedidosComMutex(pedidos, [], [], token);
 }
 
 // Renovações/retries podem regravar o hash pelo mesmo ID, sem duplicá-lo.
 const PERSISTIR_PEDIDOS_COM_MUTEX_LUA = `
 if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
 local grupos = cjson.decode(ARGV[3])
+local bilhetes = cjson.decode(ARGV[4] or "[]")
+-- Lua não reverte comandos já executados quando um comando posterior falha.
+-- Rejeite chaves incompatíveis antes de gravar arquivos ou remover a origem.
+if #bilhetes > 0 then
+  for i = 4, #KEYS do
+    local t = redis.call("TYPE", KEYS[i]).ok
+    if t ~= "none" and t ~= "hash" then return -1 end
+  end
+end
 for i, grupo in ipairs(grupos) do
   for _, entrada in ipairs(grupo) do
     redis.call("HSET", KEYS[i + 3], entrada[1], entrada[2])
+  end
+end
+for i, grupo in ipairs(bilhetes) do
+  for _, entrada in ipairs(grupo) do
+    -- Imutável: um retry após perda da resposta não recria nem muda o papel.
+    redis.call("HSETNX", KEYS[i + 3 + #grupos], entrada[1], entrada[2])
   end
 end
 redis.call("INCR", KEYS[3])
@@ -118,6 +134,7 @@ return 1
 async function persistirPedidosComMutex<TPedido>(
   pedidos: TPedido[],
   registros: PedidoFinanceiroArquivado[],
+  bilhetes: BilheteClienteArquivado[],
   token: string,
 ): Promise<void> {
   const porMes = new Map<string, Array<[string, string]>>();
@@ -128,12 +145,20 @@ async function persistirPedidosComMutex<TPedido>(
     porMes.set(chave, entradas);
   }
 
+  const porCliente = new Map<string, Array<[string, string]>>();
+  for (const { chave, bilhete } of bilhetes) {
+    const entradas = porCliente.get(chave) ?? [];
+    entradas.push([bilhete.id, JSON.stringify(bilhete)]);
+    porCliente.set(chave, entradas);
+  }
+
   // Se o Redis falhar durante a escrita do arquivo, o array original ainda
   // está intacto. O script também bloqueia commits de um cron cujo lock venceu.
   const salvo = await redis.eval(
     PERSISTIR_PEDIDOS_COM_MUTEX_LUA,
-    [CHAVE_MUTEX_PEDIDOS, "pedidos", CHAVE_REVISAO_PEDIDOS, ...porMes.keys()],
-    [token, JSON.stringify(pedidos), JSON.stringify([...porMes.values()])],
+    [CHAVE_MUTEX_PEDIDOS, "pedidos", CHAVE_REVISAO_PEDIDOS, ...porMes.keys(), ...porCliente.keys()],
+    [token, JSON.stringify(pedidos), JSON.stringify([...porMes.values()]),
+      ...(porCliente.size ? [JSON.stringify([...porCliente.values()])] : [])],
   );
   if (salvo !== 1) {
     const operacao = registros.length ? "arquivar" : "gravar";
@@ -142,7 +167,7 @@ async function persistirPedidosComMutex<TPedido>(
 }
 
 export type ResultadoMutacaoPedidos<TPedido, TResultado> =
-  | { persistir: true; pedidos: TPedido[]; resultado: TResultado; arquivoFinanceiro?: PedidoFinanceiroArquivado[] }
+  | { persistir: true; pedidos: TPedido[]; resultado: TResultado; arquivoFinanceiro?: PedidoFinanceiroArquivado[]; arquivoBilhetes?: BilheteClienteArquivado[] }
   | { persistir: false; resultado: TResultado };
 
 /**
@@ -190,7 +215,7 @@ export async function mutarPedidos<TPedido, TResultado>(
     const pedidosFrescos = (await redis.get<TPedido[]>("pedidos")) || [];
     const resultado = await fn(pedidosFrescos);
     if (resultado.persistir) {
-      await persistirPedidosComMutex(resultado.pedidos, resultado.arquivoFinanceiro ?? [], token);
+      await persistirPedidosComMutex(resultado.pedidos, resultado.arquivoFinanceiro ?? [], resultado.arquivoBilhetes ?? [], token);
     }
     return resultado.resultado;
   } finally {

@@ -1,4 +1,4 @@
-import { vi, describe, test, expect } from "vitest";
+import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/clienteAuth", () => ({
@@ -132,11 +132,18 @@ const PEDIDOS_FIXTURE = [
 ];
 
 vi.mock("@/lib/redis", () => ({
-  redis: { get: vi.fn(async () => PEDIDOS_FIXTURE), mget: vi.fn() },
+  redis: { get: vi.fn(async () => PEDIDOS_FIXTURE), mget: vi.fn(), eval: vi.fn(async () => []) },
 }));
 
 import { GET } from "./route";
+import { prepararBilheteCliente } from "@/lib/arquivoBilhetesCliente.server";
 import { redis } from "@/lib/redis";
+
+beforeEach(() => {
+  vi.stubEnv("BILHETES_ARQUIVO_SECRET", "segredo-estavel-ficticio");
+  vi.mocked(redis.eval).mockResolvedValue([]);
+});
+afterEach(() => vi.unstubAllEnvs());
 
 function requestComCookie(token?: string, query = "") {
   const url = `http://localhost/api/cliente/pedidos${query}`;
@@ -321,5 +328,42 @@ describe("Selo de entrega em rota", () => {
     const res = await GET(requestComCookie("token-cliente-a"));
     expect(res.status).toBe(200);
     expect((await res.json()).pedidos[0]).not.toHaveProperty("rotaAoVivo");
+  });
+});
+
+describe("GET /api/cliente/pedidos — arquivo durável de bilhetes", () => {
+  test("mescla papel terminal de dezenas de dias, sem duplicar e sem filtrar cancelados", async () => {
+    const antigo = prepararBilheteCliente({
+      id: "1599000000000", telefone: "+55 11 90000-0001", status: "cancelado", data: "01/09/2020", itens: ["1x Pizza"],
+    }, 5000)!;
+    const pedeDuplicado = prepararBilheteCliente({
+      ...PEDIDOS_FIXTURE[0], status: "cancelado", itens: ["Outro item"],
+    }, 1)!;
+    const conflito = prepararBilheteCliente({
+      ...PEDIDOS_FIXTURE[1], clienteId: "cli_a",
+    }, 1)!;
+    vi.mocked(redis.eval).mockImplementation(async (_script, keys) => keys.flatMap(key => ({
+      [antigo.chave]: [antigo.bilhete],
+      [pedeDuplicado.chave]: [pedeDuplicado.bilhete, conflito.bilhete],
+    })[key] ?? []));
+    const res = await GET(requestComCookie("token-cliente-a"));
+    expect(res.status).toBe(200);
+    expect(redis.eval).toHaveBeenLastCalledWith(expect.stringContaining("HVALS"), [pedeDuplicado.chave, antigo.chave], []);
+    const { pedidos } = await res.json();
+    expect(pedidos.map((p: { id: string }) => p.id)).toEqual([
+      "1700000000000", "1650000000000", "1600000000000", "1599000000000",
+    ]);
+    expect(pedidos[0]).toMatchObject({ status: "entregue", total: 55.9 });
+    expect(pedidos.at(-1)).toMatchObject({ status: "cancelado", total: 50, itens: ["1x Pizza"] });
+    const outraConta = await GET(requestComCookie("token-cliente-b"));
+    expect((await outraConta.json()).pedidos.map((p: { id: string }) => p.id)).toEqual(["1700000000001"]);
+  });
+
+  test("erros de Redis e de configuração não fingem que o histórico está vazio", async () => {
+    vi.mocked(redis.eval).mockRejectedValueOnce(new Error("arquivo indisponível"));
+    expect((await GET(requestComCookie("token-cliente-a"))).status).toBe(502);
+    vi.stubEnv("BILHETES_ARQUIVO_SECRET", "");
+    vi.stubEnv("AUTH_SECRET", "");
+    expect((await GET(requestComCookie("token-cliente-a"))).status).toBe(502);
   });
 });

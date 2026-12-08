@@ -135,6 +135,11 @@ jobs:
           src/types/entregador.ts
           scripts/e2e-entregador-auth.mjs
 
+      - name: Testar arquivo de bilhetes no Redis descartável
+        env:
+          CHEFEBOT_TEST_FENCING_REDIS: "1"
+        run: npx --no-install vitest run --config vitest.pedidos-fencing-redis.config.mts src/lib/pedidosConcorrencia.redis.integration.test.ts
+
       - name: Build de produção (Next.js)
         run: npm run build
 

@@ -7,6 +7,8 @@ import { prepararPedidoFinanceiro, type PedidoFinanceiroArquivado } from "@/lib/
 import { emPreviewVercel } from "@/lib/previewSafety";
 import { processarEntregasConfirmadasPendentes } from "@/lib/efetivarEntrega.server";
 
+import { prepararBilheteCliente, type BilheteClienteArquivado } from "@/lib/arquivoBilhetesCliente.server";
+
 type Pedido = {
   id: string;
   status: string;
@@ -55,6 +57,7 @@ export async function GET(req: Request) {
       }).map((p) => String(p.premioRankingId)))].slice(0, 20);
       const direitos = new Map(await Promise.all(ids.map(async (id) => [id, await ranking3().premio(id)] as const)));
       const arquivoFinanceiro: PedidoFinanceiroArquivado[] = [];
+      const arquivoBilhetes: BilheteClienteArquivado[] = [];
       let pendentesArquivo = 0;
       const limpo = pedidosFrescos.filter((p: Pedido) => {
         if (p.premioRankingId) {
@@ -75,6 +78,14 @@ export async function GET(req: Request) {
           pendentesArquivo++;
           return true;
         }
+        // Sem guardar o bilhete de um cliente identificável, não remova a origem.
+        try {
+          const bilhete = prepararBilheteCliente(p, registro.totalCentavos);
+          if (bilhete) arquivoBilhetes.push(bilhete);
+        } catch {
+          pendentesArquivo++;
+          return true;
+        }
         arquivoFinanceiro.push(registro);
         return false;
       });
@@ -87,7 +98,7 @@ export async function GET(req: Request) {
       };
 
       return pedidosFrescos.length !== limpo.length
-        ? { persistir: true, pedidos: limpo, resultado, arquivoFinanceiro }
+        ? { persistir: true, pedidos: limpo, resultado, arquivoFinanceiro, arquivoBilhetes }
         : { persistir: false, resultado };
     });
 
