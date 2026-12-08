@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { redis } from "@/lib/redis";
+import { lerBilhetesArquivados } from "@/lib/arquivoBilhetesCliente.server";
 import { chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { gpsPodeSerExibido, rotaCorresponde } from "@/lib/rotaGpsVisivel.server";
 import type { LocalizacaoEntregador, PedidoEntregador } from "@/types/entregador";
@@ -10,6 +11,7 @@ import {
   ordenarPedidosMaisNovoPrimeiro,
   paraResumoPublico,
   type PedidoClienteFonte,
+  type PedidoClienteResumo,
 } from "@/lib/clientePedidos";
 
 // GET /api/cliente/pedidos — histórico completo do cliente autenticado.
@@ -29,8 +31,12 @@ export async function GET(req: NextRequest) {
   if (!cliente) return NextResponse.json({ error: "Nao autorizado" }, { status: 401 });
 
   let pedidos: PedidoClienteFonte[] = [];
+  let historico: PedidoClienteResumo[];
   try {
+    // Ordem intencional: o cron grava o papel antes de remover a origem.
+    // Ler a origem primeiro evita um buraco momentâneo durante o arquivamento.
     pedidos = (await redis.get<PedidoClienteFonte[]>("pedidos")) || [];
+    historico = await lerBilhetesArquivados(cliente.clienteId, cliente.telefone);
   } catch (err) {
     console.error("[ChefeBot] Erro ao buscar pedidos do cliente:", err);
     return NextResponse.json({ error: "Falha ao carregar pedidos" }, { status: 502 });
@@ -75,11 +81,20 @@ export async function GET(req: NextRequest) {
   } catch {
     // Sem indicar "ao vivo" se o GPS não pôde ser comprovado.
   }
-  const resumos = ordenados.map(p => ({
+  const resumosAtivos = ordenados.map<PedidoClienteResumo>(p => ({
     ...paraResumoPublico(p),
     ...(rotasVisiveis.has(p.id) ? { rotaAoVivo: true } : {}),
     ...(rotasIniciadas.has(p.id) ? { rotaIniciada: true } : {}),
   }));
+
+  const porId = new Map<string, PedidoClienteResumo>();
+  // Ordem do arquivo: vínculo exato antes do fallback legado.
+  for (const papel of historico) if (!porId.has(papel.id)) porId.set(papel.id, papel);
+  // A fonte atual é canônica; até se um registro antigo tiver o mesmo ID
+  // de um pedido hoje não atribuído ao cliente, não devolva o antigo.
+  for (const atual of pedidos) if (atual?.id) porId.delete(atual.id);
+  for (const resumo of resumosAtivos) porId.set(resumo.id, resumo);
+  const resumos = ordenarPedidosMaisNovoPrimeiro([...porId.values()]);
 
   return new NextResponse(JSON.stringify({ pedidos: resumos }), {
     status: 200,
