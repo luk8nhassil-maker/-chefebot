@@ -7,6 +7,8 @@ import type { PontoDispositivo } from "./localizacaoDispositivo";
 import rotulos from "./rotulos-alto-alegre.json";
 import { blocosMapaRegional, limitarCentroMapa } from "./mapaRegionalEntrega";
 import { blocosSateliteVisiveis, ZOOM_DETALHE, type BlocoSatelite } from "./sateliteDetalhes";
+import noite from "@/components/mapaNoturno.module.css";
+import { caminhoEdificios } from "@/lib/mapaEdificiosAltoAlegre";
 import "./seletorPinoEntrega.css";
 
 const ESCALA = 25700;
@@ -22,6 +24,7 @@ const SAT_X = 197 + (LIMITES_SATELITE.oeste + 44.451) * ESCALA;
 const SAT_Y = 385 - (LIMITES_SATELITE.norte + 4.211) * ESCALA;
 const SAT_LARGURA = (LIMITES_SATELITE.leste - LIMITES_SATELITE.oeste) * ESCALA;
 const SAT_ALTURA = (LIMITES_SATELITE.norte - LIMITES_SATELITE.sul) * ESCALA;
+const CONTORNOS = caminhoEdificios((lat, lng) => ({ x: 197 + (lng + 44.451) * ESCALA, y: 385 - (lat + 4.211) * ESCALA }));
 type Ponto = { lat: number; lng: number };
 type Centro = { x: number; y: number };
 type Pinca = { distancia: number; zoom: number };
@@ -230,23 +233,25 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       visiveis.push({ nome, x, y, nivel, raio });
     }
   }
-  return <dialog ref={dialogo} className="checkout-pino-tela" aria-labelledby="pino-titulo"
+  return <dialog ref={dialogo} className="checkout-pino-tela" data-camada={mostrarSatelite ? "satelite" : "mapa"} aria-labelledby="pino-titulo"
     onCancel={e => { e.preventDefault(); if (!ocupado) onVoltar(); }}>
-    <svg ref={mapa} className="checkout-pino-tela__mapa" data-arrastando={arrastando} tabIndex={0}
+    <svg ref={mapa} className={`checkout-pino-tela__mapa ${noite.superficie} ${noite.fundo}`} data-arrastando={arrastando} tabIndex={0}
       aria-label="Mapa ajustável" aria-describedby="pino-instrucao" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Plus Minus"
       viewBox={`${centro.x - largura / 2} ${centro.y - altura / 2} ${largura} ${altura}`} preserveAspectRatio="xMidYMid slice"
       onPointerDown={comecar} onPointerMove={arrastar} onPointerUp={soltar} onPointerCancel={soltar} onLostPointerCapture={soltar} onKeyDown={moverComTeclado}>
-      <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} pointerEvents="none" />
+      <image className={noite.local} href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} pointerEvents="none" />
       {mostrarRegional && blocosRegionais.map(({ url, x, y, largura, altura }) => <image
-        key={url} href={url} x={x} y={y} width={largura} height={altura}
+        key={url} className={noite.bloco} href={url} x={x} y={y} width={largura} height={altura}
         preserveAspectRatio="none" pointerEvents="none" aria-hidden="true" />)}
       {mostrarRegional && !mostrarSatelite && zoom >= 0.65 && <>
         <defs><clipPath id={recorteLocalId}>
           <rect x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA} />
         </clipPath></defs>
-        <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600}
+        <image className={noite.local} href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600}
           clipPath={`url(#${recorteLocalId})`} pointerEvents="none" aria-hidden="true" />
       </>}
+      {!mostrarSatelite && zoom >= 1 && <path d={CONTORNOS} className={noite.edificios}
+        fillRule="evenodd" vectorEffect="non-scaling-stroke" pointerEvents="none" aria-hidden="true" />}
       {mostrarSatelite && <image aria-label="Imagem de satélite de Alto Alegre do Maranhão"
         href={ORIGEM_SATELITE} x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
         preserveAspectRatio="none" pointerEvents="none" onError={() => setFalhaSatelite(true)} />}
@@ -274,7 +279,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       <div role="group" aria-label="Tipo de mapa" className="checkout-pino-tela__camadas">
         <button type="button" aria-label="Mapa" title="Mapa" aria-pressed={!satelite} onClick={() => setSatelite(false)}>
           <svg viewBox="83 252 228 228" aria-hidden="true" focusable="false">
-            <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} />
+            <image className={noite.local} href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} />
           </svg>
         </button>
         <button type="button" aria-label="Satélite" title="Satélite" aria-pressed={satelite} onClick={() => { setFalhaSatelite(false); setSatelite(true); }}>

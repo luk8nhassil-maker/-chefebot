@@ -6,6 +6,8 @@ import type { CircleMarker, Map, Marker, Polyline } from 'leaflet'
 import type { LocalizacaoPublica } from '@/types/entregador'
 import { metrosEntrePontos, obterCalculadorDeRota, type PontoEntrega } from '@/lib/trajetoEntrega'
 
+import noite from './mapaNoturno.module.css'
+import { edificiosAltoAlegre } from '@/lib/mapaEdificiosAltoAlegre'
 import { movimentoRastreioCliente } from './movimentoRastreioCliente'
 
 interface Props {
@@ -83,6 +85,10 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
       const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', opcoesMapa)
       if (modo === 'pino' && onMapaVisivel) ruas.once('tileload', () => { if (ativo) onMapaVisivel() })
       ruas.addTo(mapa)
+      for (const [, aneis] of edificiosAltoAlegre) {
+        L.polygon(aneis, { className: noite.edificios, color: '#879cad', weight: 1,
+          fillColor: '#475c75', fillOpacity: .62, interactive: false }).addTo(mapa)
+      }
       setMapaPronto(true)
       if (modoMarcar) {
         mapa.on('click', (evento) => setPinoRascunho({ lat: evento.latlng.lat, lng: evento.latlng.lng }))
@@ -100,7 +106,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
         }
       }
       const icone = L.divIcon({
-        html: modo === 'pino' ? '<div style="font-size:27px;line-height:1;">📍</div>' : movimento ? '<div data-seta-rastreio style="display:grid;place-items:center;width:32px;height:32px;background:#236be8;border:2px solid white;border-radius:50%;box-shadow:0 2px 7px #17253c66" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24"><path fill="white" d="M12 3l8 17-8-4-8 4z"/></svg></div>' : '<div style="font-size:27px;line-height:1;">🛵</div>',
+        html: modo === 'pino' ? '<div style="font-size:27px;line-height:1;">📍</div>' : movimento ? '<div data-seta-rastreio style="display:grid;place-items:center;width:32px;height:32px;border:2px solid white;border-radius:50%" aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24"><path fill="white" d="M12 3l8 17-8-4-8 4z"/></svg></div>' : '<div style="font-size:27px;line-height:1;">🛵</div>',
         className: '',
         iconSize: [32, 32],
         iconAnchor: modo === 'pino' ? [16, 28] : [16, 16],
@@ -136,7 +142,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
           linha?.remove(); linha = undefined
           via = trajeto?.shape.map(([lng,lat]) => ({ lat, lng })) ?? []
           if (!trajeto) { setDescricao('Sem trajeto mapeado neste trecho.'); return }
-          linha = L.polyline(trajeto.shape.map(([lng,lat]) => [lat,lng]), { color: '#236be8', weight: 5, opacity: .9, ...(rotaTracejada ? { dashArray: '12 10' } : {}) }).addTo(mapa)
+          linha = L.polyline(trajeto.shape.map(([lng,lat]) => [lat,lng]), { className: noite.rota, color: '#59ddff', weight: 5, opacity: .96, ...(rotaTracejada ? { dashArray: '12 10' } : {}) }).addTo(mapa)
           setDescricao(`Trajeto pelo mapa · ${trajeto.km.toLocaleString('pt-BR')} km`)
         }).catch(() => { if (ativo && seq === consulta) { linha?.remove(); linha = undefined; setDescricao('Trajeto indisponível.'); calculado = undefined; via = []; } })
       }
@@ -167,7 +173,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
             </div>
           </>}
       </div>}
-      <div ref={containerRef} aria-label={modo === 'pino' ? 'Prévia do ponto de entrega' : 'Mapa da entrega'} style={{ height: modo === 'pino' ? '210px' : '45vh', width: '100%', borderRadius: modo === 'pino' ? 12 : 0 }} />
+      <div ref={containerRef} className={`${noite.superficie} ${noite.fundo} ${noite.raster}`} aria-label={modo === 'pino' ? 'Prévia do ponto de entrega' : 'Mapa da entrega'} style={{ height: modo === 'pino' ? '210px' : '45vh', width: '100%', borderRadius: modo === 'pino' ? 12 : 0 }} />
       {descricao && <p role="status" style={{ margin: '6px 12px 12px', color: 'var(--foreground-secondary)', fontSize: 12 }}>{descricao}</p>}
     </>
   )
