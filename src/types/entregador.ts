@@ -13,6 +13,11 @@ export interface PedidoEntregador {
   clienteNome: string
   clienteTelefone: string
   endereco: string
+  ruaEntrega?: string
+  bairroEntrega?: string
+  referenciaEntrega?: string
+  horarioPedido?: string
+  numeroPedido?: number
   total: number
   itens: string[]
   status: "pendente" | "em_rota" | "entregue"

@@ -15,6 +15,9 @@ import type { PedidoSnapshotOficial } from "@/lib/pedidoSnapshot";
 type PedidoMain = PedidoDestinoFonte & {
   id: string;
   status: string;
+  rua?: string;
+  horario?: string;
+  numero?: number;
   telefone?: string;
   total?: number;
   taxaEntrega?: number;
@@ -226,9 +229,17 @@ export async function GET(req: NextRequest) {
         return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" && p.status === "em_rota" };
       }
       // Confirmação pelo painel também libera a próxima rota no celular.
+      const atualizado = {
+        ...p,
+        ruaEntrega: principal.rua ? [principal.rua, principal.enderecoNumero].filter(Boolean).join(", ") : undefined,
+        bairroEntrega: principal.bairro,
+        referenciaEntrega: principal.referencia,
+        horarioPedido: principal.horario,
+        numeroPedido: principal.numero,
+      };
       const pedido = principal.status === "entregue"
-        ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !principal.entregaDesfeitaEm }
-        : p;
+        ? { ...atualizado, status: "entregue" as const, podeDesfazerEntrega: !principal.entregaDesfeitaEm }
+        : atualizado;
       return { pedido, rotaSemPino: false };
     }));
     const headers = new Headers({ "Cache-Control": "private, no-store" });

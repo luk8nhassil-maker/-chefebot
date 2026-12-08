@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { enviarAmostraGps, type AmostraGps } from '@/lib/trajetoEntrega'
+import { AtalhosPedidoEntregador, BilhetePedidoEntregador, TelaRotaEntregador, type ProgressoRotaEntregador } from '@/components/RotaPedidoEntregador'
 import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
 import type { PedidoEntregador } from '@/types/entregador'
 
@@ -25,6 +26,11 @@ export default function EntregadorPage() {
   const [mensagemReenvio, setMensagemReenvio] = useState('')
   const [rastreando, setRastreando] = useState<string | null>(null)
   const [erro, setErro] = useState('')
+  const [mapaAberto, setMapaAberto] = useState(false)
+  const [bilheteId, setBilheteId] = useState<string | null>(null)
+  const [progressoRota, setProgressoRota] = useState<ProgressoRotaEntregador>({ perto: false, km: null })
+  const pedidoMapa = mapaAberto ? pedidos.find(p => p.pedidoId === rastreando && p.status === 'em_rota') : undefined
+  const pedidoBilhete = pedidos.find(p => p.pedidoId === bilheteId)
   const [avisoRastreio, setAvisoRastreio] = useState('')
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
   const acaoRef = useRef(false)
@@ -146,6 +152,8 @@ export default function EntregadorPage() {
 
   function liberarRastreamento() {
     sessaoGpsRef.current = null
+    setMapaAberto(false)
+    setProgressoRota({ perto: false, km: null })
     setPosicaoRota(null)
     if (watchRef.current !== null) {
       navigator.geolocation.clearWatch(watchRef.current)
@@ -200,6 +208,8 @@ export default function EntregadorPage() {
       setDestinoManual(null)
       await ativarWakeLock()
       setRastreando(pedidoId)
+      setProgressoRota({ perto: false, km: null })
+      setMapaAberto(Boolean(destino))
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota' } : p))
 
       if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current)
@@ -371,7 +381,8 @@ export default function EntregadorPage() {
         {loading && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
         {!loading && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido com pino confirmado.</div></div>}
 
-        {pedidos.map(pedido => (
+        {!loading && pedidos.length > 0 && pedidos.every(p => p.status === 'entregue') && <p>Não há mais entregas pendentes.</p>}
+        {pedidos.filter(p => p.status !== 'entregue').map(pedido => (
           <div key={pedido.pedidoId} style={{ background: 'var(--surface)', border: `1px solid ${pedido.status === 'entregue' ? 'var(--success-border)' : pedido.status === 'em_rota' ? 'var(--primary)' : 'var(--attention-border)'}`, borderRadius: '14px', padding: '18px', marginBottom: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '20px', background: pedido.status === 'entregue' ? 'var(--success-surface)' : pedido.status === 'em_rota' ? 'var(--primary-soft)' : 'var(--attention-surface)', color: pedido.status === 'entregue' ? 'var(--success-text)' : pedido.status === 'em_rota' ? 'var(--brand-text)' : 'var(--attention-text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
@@ -379,21 +390,37 @@ export default function EntregadorPage() {
               </span>
               <span style={{ color: 'var(--brand-text)', fontWeight: 700, fontSize: '18px' }}>R$ {pedido.total.toFixed(2).replace('.', ',')}</span>
             </div>
-            <div style={{ marginBottom: '8px' }}><div style={{ fontSize: '17px', fontWeight: 700, marginBottom: '2px' }}>{pedido.clienteNome}</div><div style={{ color: 'var(--foreground-secondary)', fontSize: '13px' }}>📞 {pedido.clienteTelefone}</div></div>
+            <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginBottom:8}}><div><div style={{ fontSize: '17px', fontWeight: 700, marginBottom: '2px' }}>{pedido.clienteNome}</div><div style={{ color: 'var(--foreground-secondary)', fontSize: '13px' }}>📞 {pedido.clienteTelefone}</div></div><AtalhosPedidoEntregador pedido={pedido} abrir={() => setBilheteId(pedido.pedidoId)} /></div>
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
-            {pedido.status === 'entregue' && pedido.podeDesfazerEntrega && <button type="button" disabled={acaoEmAndamento} onClick={() => desfazerEntrega(pedido.pedidoId)} style={{ width: '100%', minHeight: '44px', padding: '10px', borderRadius: '10px', border: '1px solid var(--surface-secondary)', background: 'var(--surface)', color: 'var(--foreground)', fontWeight: 700 }}>Desfazer entrega</button>}
             {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>🛵 Iniciar Entrega</button>)}
-            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{gpsConfirmado ? '📡 Localização enviada' : posicaoRota ? '📡 Aguardando confirmação do envio' : '📡 Aguardando localização do GPS'}</div>{!rotaComPino && destinoManual?.pedidoId !== pedido.pedidoId && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado pelo cliente. Marque o destino se conhecer o endereço.</p>}{posicaoRota?.pedidoId === pedido.pedidoId && <><MapaNavegacaoEntregador
+            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{gpsConfirmado ? '📡 Localização enviada' : posicaoRota ? '📡 Aguardando confirmação do envio' : '📡 Aguardando localização do GPS'}</div>{!rotaComPino && destinoManual?.pedidoId !== pedido.pedidoId && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado pelo cliente. Marque o destino se conhecer o endereço.</p>}{rotaComPino && !pedidoMapa && <button type="button" onClick={() => { setProgressoRota({ perto: false, km: null }); setMapaAberto(true) }}>Abrir mapa da entrega</button>}{!rotaComPino && posicaoRota?.pedidoId === pedido.pedidoId && <><MapaNavegacaoEntregador
               key={posicaoRota.pedidoId}
               localizacao={destinoManual?.pedidoId === pedido.pedidoId && !posicaoRota.destino
                 ? { ...posicaoRota, destino: { lat: destinoManual.lat, lng: destinoManual.lng } } : posicaoRota}
               onConfirmarDestino={!posicaoRota.destino ? (ponto) => setDestinoManual({ pedidoId: pedido.pedidoId, ...ponto }) : undefined}
-            />{destinoManual?.pedidoId === pedido.pedidoId && !posicaoRota.destino && <button type="button" onClick={() => setDestinoManual(null)} style={{ minHeight: 44, marginBlock: 8 }}>Alterar destino marcado</button>}</>}<button disabled={acaoEmAndamento} onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button></div>}
+            />{destinoManual?.pedidoId === pedido.pedidoId && !posicaoRota.destino && <button type="button" onClick={() => setDestinoManual(null)} style={{ minHeight: 44, marginBlock: 8 }}>Alterar destino marcado</button>}</>}{!pedidoMapa && <button disabled={acaoEmAndamento} onClick={() => confirmarEntrega(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--success)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>✓ Confirmar Entrega</button>}</div>}
             {pedido.status === 'em_rota' && rastreando !== pedido.pedidoId && <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>Retomar GPS</button>}
           </div>
         ))}
+        {pedidos.some(p => p.status === 'entregue') && <details style={{ marginTop: 18 }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Entregues ({pedidos.filter(p => p.status === 'entregue').length})</summary>
+          {pedidos.filter(p => p.status === 'entregue').map(p => (
+            <div key={p.pedidoId} style={{ padding: '8px 0', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{ flex: 1 }}>{p.clienteNome}</span>
+              <AtalhosPedidoEntregador pedido={p} abrir={() => setBilheteId(p.pedidoId)} />
+              {p.podeDesfazerEntrega && <button type="button" disabled={acaoEmAndamento || temEntregaEmRota} onClick={() => desfazerEntrega(p.pedidoId)} style={{ minHeight: 44 }}>Desfazer entrega</button>}
+            </div>
+          ))}
+        </details>}
       </div>
+      {pedidoMapa && <TelaRotaEntregador pedido={pedidoMapa} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
+        voltar={() => setMapaAberto(false)} abrirBilhete={() => setBilheteId(pedidoMapa.pedidoId)} confirmar={() => confirmarEntrega(pedidoMapa.pedidoId)}>
+        {posicaoRota?.pedidoId === pedidoMapa.pedidoId
+          ? <MapaNavegacaoEntregador key={pedidoMapa.pedidoId} localizacao={posicaoRota} telaCheia onProgresso={setProgressoRota} />
+          : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>Aguardando localização do GPS</p>}
+      </TelaRotaEntregador>}
+      {pedidoBilhete && <BilhetePedidoEntregador pedido={pedidoBilhete} fechar={() => setBilheteId(null)} />}
     </div>
   )
 }
