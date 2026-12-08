@@ -147,7 +147,7 @@
 .bilhete-lista-produto h2{font-size:17px;font-weight:750;color:#805600;line-height:1.2;margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 html[data-theme=dark] .bilhete-lista-produto h2{color:#f4c66a}
 .bilhete-lista-produto p{margin:4px 0 0;font-size:13px;line-height:1.35;color:var(--foreground-secondary);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.bilhete-lista-selo{padding:5px 7px;border-radius:10px;font-size:11px;line-height:1.2;font-weight:750;max-width:100px;color:var(--foreground);background:var(--surface-secondary);text-align:center;overflow-wrap:anywhere}
+.bilhete-lista-selo{padding:5px 7px;border-radius:10px;font-size:11px;line-height:1.2;font-weight:750;max-width:100px;color:var(--foreground);background:var(--surface-secondary);text-align:center;overflow-wrap:normal}
 .bilhete-lista-selo[data-cor=info]{background:var(--info-soft);color:var(--info-soft-foreground)}
 .bilhete-lista-selo[data-cor=atencao]{background:var(--attention-soft);color:var(--attention-soft-foreground)}
 .bilhete-lista-selo[data-cor=sucesso]{background:var(--success-soft);color:var(--success-soft-foreground)}
@@ -173,5 +173,5 @@ html[data-theme=dark] .bilhete-lista-produto h2{color:#f4c66a}
 .bilhete-aberto-produto>div strong span,.bilhete-aberto-produto small{color:var(--foreground-secondary)}
 .bilhete-aberto-produto small{display:block;margin-top:4px;font-size:12px;line-height:1.35}
 .bilhete-aberto-produto>span:last-child:not(:first-child){font-size:13px;font-weight:650}
-@media(max-width:350px){.bilhete-lista-cabeca{grid-template-columns:34px minmax(0,1fr) auto;gap:7px}.bilhete-lista-selo{max-width:75px}.bilhete-lista-produto h2{font-size:15px}.bilhete-acao-lista{font-size:13px;padding-inline:4px}}
+@media(max-width:350px){.bilhete-lista-cabeca{grid-template-columns:34px minmax(0,1fr) auto;gap:7px}.bilhete-lista-selo{max-width:82px}.bilhete-lista-produto h2{font-size:15px}.bilhete-acao-lista{font-size:13px;padding-inline:4px}.bilhete-aberto-acompanhar{font-size:13px;gap:7px;padding-inline:6px}}
 .pilot-bilhetes .cbn-bilhete-andamento{position:absolute;top:0;right:-4px;width:9px;height:9px;border-radius:50%;background:#c92b3f;box-shadow:0 0 0 2px var(--surface)}

@@ -56,12 +56,12 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
       <ul className="bilhete-aberto-itens" aria-label="Itens do pedido">
         {pedido.itensOficiais?.length ? pedido.itensOficiais.map((item, i) => (
           <li key={i} className="bilhete-aberto-produto">
-            <IlustracaoBilhete nome={item.nome} tamanho={34} />
+            <IlustracaoBilhete nome={item.nome} tamanho={34} imediata />
             <div><strong><span aria-label={`${item.quantidade} unidades`}>{item.quantidade}×</span> {item.nome}</strong>{item.detalhe && <small>{item.detalhe}</small>}</div>
             <span>{moedaBilhete.format(item.totalCents / 100)}</span>
           </li>
         )) : (pedido.itens ?? []).map((item, i) => (
-          <li className="bilhete-aberto-produto" key={i}><IlustracaoBilhete nome={item} tamanho={34} /><span>{item}</span></li>
+          <li className="bilhete-aberto-produto" key={i}><IlustracaoBilhete nome={item} tamanho={34} imediata /><span>{item}</span></li>
         ))}
       </ul>
       {pedido.pagamento && <p className="bilhete-aberto-pagamento">{pedido.pagamento}</p>}

@@ -32,7 +32,7 @@ const cores = {
   amareloTexto: 'var(--primary-foreground)',
 }
 
-function CardPedido({ p, abrir }: { p: PedidoClienteResumo; abrir: () => void }) {
+function CardPedido({ p, abrir, primeiraDobra }: { p: PedidoClienteResumo; abrir: () => void; primeiraDobra: boolean }) {
   const aoVivo = pedidoComRotaAoVivo(p)
   const cor = statusVisualPedido(p.status, p.tipoEntrega).cor
   const titulo = p.itensOficiais?.[0]?.nome || p.itens?.[0] || 'Bilhete do pedido'
@@ -44,7 +44,7 @@ function CardPedido({ p, abrir }: { p: PedidoClienteResumo; abrir: () => void })
     <article className="bilhete-papel-lista">
       <div className="bilhete-papel-corpo">
         <div className="bilhete-lista-cabeca">
-          <IlustracaoBilhete nome={titulo} tamanho={43} />
+          <IlustracaoBilhete nome={titulo} tamanho={43} imediata={primeiraDobra} />
           <div className="bilhete-lista-produto">
             <h2>{titulo}</h2>
             {detalhe && <p>{detalhe}</p>}
@@ -284,8 +284,8 @@ export default function ClientePedidosPage() {
         {tela === 'ok' && filtrados.length > 0 && (
           <>
             <div className="bilhetes-papeis">
-              {filtrados.map((p) => (
-                <CardPedido key={p.id} p={p} abrir={() => selecionarBilhete(p.id)} />
+              {filtrados.map((p, indice) => (
+                <CardPedido key={p.id} p={p} primeiraDobra={indice < 4} abrir={() => selecionarBilhete(p.id)} />
               ))}
             </div>
             <p role="status" style={{ margin: '4px 0 0', fontSize: 12, color: cores.textoTerciario, textAlign: 'center' }}>
