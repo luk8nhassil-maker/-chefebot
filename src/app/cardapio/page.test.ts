@@ -1508,7 +1508,7 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('{screen !== "sc-start" && !enderecoIsolado && !(screen === "sc-cart" && cart.length === 0) && (');
     expect(fonte).toContain('onClick={selecionarDelivery}');
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
-    const escolha = fonte.split('{!enderecoAberto ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
+    const escolha = fonte.split('{pedeLocalizacao ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
     expect(escolha.match(/<button /g)).toHaveLength(1);
     expect(escolha).not.toContain("Escolher no mapa");
     expect(escolha).not.toContain("Usar Casa");
@@ -1521,7 +1521,7 @@ describe("endereço em card isolado", () => {
     expect(escolha).not.toContain('Mapa: © OpenStreetMap');
     expect(fonte).toContain('.delivery-screen--isolado .checkout-localizacao--mapa{');
     expect(fonte).toContain('url("/mapa-alto-alegre-entrega.svg")');
-    expect(fonte).toContain('enderecoIsolado && !enderecoAberto ? "delivery-screen--mapa-tela-inteira"');
+    expect(fonte).toContain('enderecoIsolado && pedeLocalizacao ? "delivery-screen--mapa-tela-inteira"');
     expect(fonte).toContain('checkout-localizacao--mapa{position:fixed;inset:0;');
     expect(fonte).toContain('max-width:none;margin:0;border:0;border-radius:0;min-height:0;align-content:end');
     expect(fonte).toContain('max(14px,env(safe-area-inset-bottom,0px))');
@@ -1553,13 +1553,20 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('{bairroGpsConfirmado && bairroSelecionado ? (');
     expect(fonte).toContain('medirLocalizacao("avancou_pagamento")');
   });
-  test("abre o mapa sem GPS do aparelho, mas mantém o endereço se o mapa da loja estiver desligado", () => {
+  test("com a opção em teste, exige permissão e só permite ajustar o pino depois", () => {
     const gps = fonte.split('function buscarLocalizacao()')[1]?.split('function abrirMapaEntrega')[0] ?? '';
+    expect(fonte).toContain('process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1"');
+    expect(gps).toContain('const informarBloqueioGps');
+    expect(gps).toContain('setGpsPermitido(false);');
+    expect(gps).toContain('setEnderecoAberto(false);');
     expect(gps).toContain('if (mostrarMapa) abrirMapaEntrega();');
-    expect(gps).toMatch(/if \(gpsDisponivel !== true\) \{\s*abrirManual\("falhou", "[^"]+"\);\s*return;/);
-    expect(gps).toMatch(/if \(!navigator.geolocation\) \{\s*abrirManual\("falhou", "[^"]+", true\);/);
-    expect(gps).toContain('erro.code === 1 ? "Você pode marcar o ponto sem permitir o GPS."');
-    expect(gps).toContain('Arraste o mapa até o endereço da entrega.", true);');
+    expect(gps).toContain('if (!negou)');
+    expect(gps).toContain('permissao?.state === "granted"');
+    expect(gps).toContain('void gpsFalhou(erro.code === 1');
+    expect(fonte).toContain('!enderecoAberto || (gpsObrigatorio && !gpsPermitido)');
+    expect(fonte).toContain('mapaSemArea && !gpsObrigatorio');
+    expect(fonte).toContain('gpsObrigatorio && !pinoConfirmadoCheckout.current');
+    expect(fonte).toContain('if (!gpsPermitido || !confirmado)');
   });
   test("Voltar preserva o endereço, e confirmar mantém o checkout existente", () => {
     const voltar = fonte.split('function voltarEndereco()')[1]?.split('function buscarLocalizacao()')[0] ?? '';

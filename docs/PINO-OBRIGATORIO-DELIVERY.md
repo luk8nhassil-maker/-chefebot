@@ -1,12 +1,20 @@
 # Pino obrigatório no checkout público de delivery
 
-A primeira etapa (este rascunho) mostra só "Usar minha localização" na
+A primeira etapa (este rascunho) mostra só “Usar minha localização” na
 entrada de Delivery. Com GPS válido abre o formulário preenchido e editável.
-Leva para o seletor existente quando o
-navegador não oferece GPS, a pessoa nega a permissão ou o dispositivo não
-fornece uma posição útil. O GPS é opcional; o cliente arrasta o mapa até o
-endereço. Se o serviço de mapas da loja estiver desligado, mantém-se o
-endereço digitado. Nenhuma regra, taxa ou pagamento muda neste rascunho.
+
+Com a chave de teste `NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO=1`, o
+cliente só avança depois de permitir localização e confirmar o pino. Se a
+permissão é negada, a tela inicial explica como liberar e o mesmo botão permite
+uma nova tentativa. A loja não consegue abrir o aviso do navegador à força.
+Se a permissão estiver concedida, mas a posição for imprecisa ou falhar,
+o mapa permite marcar o destino. Uma localização antiga recuperada de um
+rascunho não libera o passo de pagamento.
+
+Essa chave fica desligada por padrão e só protege a interface, não é prova
+de permissão no servidor. Com a chave desligada, o endereço escrito e a
+regra atual de pedido continuam disponíveis. Nenhuma taxa/forma de pagamento
+muda neste rascunho.
 
 ## Antes de tornar obrigatório
 
