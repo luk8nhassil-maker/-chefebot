@@ -1,4 +1,4 @@
-.pagina { box-sizing: border-box; max-width: 1050px; margin-inline: auto; padding: 16px 16px 100px; color: var(--foreground); }
+.pagina { box-sizing: border-box; width: min(100dvw, 1050px); min-width: 0; margin-inline: auto; padding: 16px 16px 100px; color: var(--foreground); }
 .pagina h1 { margin: 10px 0 4px; font-size: clamp(25px, 4vw, 34px); }
 .pagina p { margin: 6px 0 12px; line-height: 1.5; }
 .voltar { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--foreground); font-size: 14px; font-weight: 800; text-decoration: none; }
