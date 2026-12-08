@@ -93,19 +93,18 @@ it("alterna só o fundo e preserva o centro e a confirmação ao voltar", () => 
   expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
 });
 
-it("aproxima com rodinha até 8x sem confirmar nem mexer no ponto", () => {
+it("aproxima com rodinha até 12x sem confirmar nem mexer no ponto", () => {
   const onUsar = vi.fn();
   render(<SeletorPinoEntrega ocupado={false} inicial={{ lat: -4.211, lng: -44.451 }} onUsar={onUsar} onVoltar={vi.fn()} />);
   const mapa = screen.getByLabelText("Mapa ajustável");
-  const zoomOriginal = mapa.getAttribute("viewBox");
   for (let i = 0; i < 10; i++) fireEvent.wheel(mapa, {deltaY:-240});
-  expect(mapa).toHaveAttribute("viewBox", "170.75 348.75 52.5 72.5");
+  expect(mapa.getAttribute("viewBox")?.split(" ").slice(2).map(Number)).toEqual([35, 580 / 12]);
   fireEvent.click(screen.getByRole("button", {name:"Satélite"}));
   expect(mapa.querySelector(".checkout-pino-tela__rotulos")).not.toBeNull();
-  expect(mapa).toHaveAttribute("viewBox", "170.75 348.75 52.5 72.5");
+  expect(mapa.getAttribute("viewBox")?.split(" ").slice(2).map(Number)).toEqual([35, 580 / 12]);
   expect(onUsar).not.toHaveBeenCalled();
   for (let i = 0; i < 10; i++) fireEvent.wheel(mapa, {deltaY:240});
-  expect(mapa.getAttribute("viewBox")).toBe(zoomOriginal);
+  expect(mapa.getAttribute("viewBox")?.split(" ").slice(2).map(Number)).toEqual([16800, 23200]);
   fireEvent.click(screen.getByRole("button", {name:"Usar este ponto"}));
   expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
 });

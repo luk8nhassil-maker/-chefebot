@@ -1,18 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ChevronLeft, MapPin } from "lucide-react";
 import BotaoGpsAjusteEntrega from "./BotaoGpsAjusteEntrega";
 import type { PontoDispositivo } from "./localizacaoDispositivo";
 import rotulos from "./rotulos-alto-alegre.json";
+import { blocosMapaRegional, limitarCentroMapa } from "./mapaRegionalEntrega";
 import { blocosSateliteVisiveis, ZOOM_DETALHE, type BlocoSatelite } from "./sateliteDetalhes";
 import "./seletorPinoEntrega.css";
 
 const ESCALA = 25700;
 const LARGURA = 420;
 const ALTURA = 580;
-const ZOOM_MAX = 8;
-function limitarZoom(valor: number) { return Math.min(ZOOM_MAX, Math.max(1, valor)); }
+const ZOOM_MAX = 12;
+function limitarZoom(valor: number) { return Math.min(ZOOM_MAX, Math.max(0.025, valor)); }
 const ORIGEM_SATELITE = "/mapa-alto-alegre-satelite-cbers4a-20260829.webp";
 const CREDITO_SATELITE = "https://data.inpe.br/bdc/stac/v1/collections/CB4A-WPM-PCA-FUSED-1/items/CBERS4A_WPM_PCA_RGB321_20260829_205_118";
 // O raster recortado está em EPSG:4326, no mesmo plano lat/lon do mapa atual.
@@ -26,9 +27,7 @@ type Centro = { x: number; y: number };
 type Pinca = { distancia: number; zoom: number };
 type Arrasto = { id: number; x: number; y: number; escala: number; centro: Centro; moveu: boolean };
 
-function limitar(x: number, y: number): Centro {
-  return { x: Math.min(1450, Math.max(-1800, x)), y: Math.min(2450, Math.max(-1180, y)) };
-}
+const limitar = limitarCentroMapa;
 
 function paraCentro(ponto?: Ponto | null): Centro {
   return limitar(197 + ((ponto?.lng ?? -44.451) + 44.451) * ESCALA, 385 - ((ponto?.lat ?? -4.211) + 4.211) * ESCALA);
@@ -56,7 +55,9 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
   const [blocos, setBlocos] = useState<BlocoSatelite[]>([]);
   const dentroDoRecorte = centro.x >= SAT_X && centro.x <= SAT_X + SAT_LARGURA &&
     centro.y >= SAT_Y && centro.y <= SAT_Y + SAT_ALTURA;
-  const mostrarSatelite = satelite && dentroDoRecorte && !falhaSatelite;
+  const mostrarSatelite = satelite && dentroDoRecorte && !falhaSatelite && zoom >= 0.65;
+  const [blocosRegionais, setBlocosRegionais] = useState<ReturnType<typeof blocosMapaRegional>>([]);
+  const recorteLocalId = useId();
   const dialogo = useRef<HTMLDialogElement>(null);
   const arrasto = useRef<Arrasto | null>(null);
   const mapa = useRef<SVGSVGElement>(null);
@@ -191,6 +192,16 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
   const largura = LARGURA / zoom, altura = ALTURA / zoom;
   const meiaLargura = Math.min(largura, altura * proporcao) / 2;
   const meiaAltura = Math.min(altura, largura / proporcao) / 2;
+  const mostrarRegional = zoom < 0.65 ||
+    centro.x - meiaLargura < SAT_X || centro.x + meiaLargura > SAT_X + SAT_LARGURA ||
+    centro.y - meiaAltura < SAT_Y || centro.y + meiaAltura > SAT_Y + SAT_ALTURA;
+  useEffect(() => {
+    if (!mostrarRegional || arrastando) return;
+    const tarefa = window.setTimeout(
+      () => setBlocosRegionais(blocosMapaRegional(centro, meiaLargura, meiaAltura, zoom)), 180,
+    );
+    return () => window.clearTimeout(tarefa);
+  }, [mostrarRegional, arrastando, zoom, centro, meiaLargura, meiaAltura]);
   useEffect(() => {
     if (!mostrarSatelite || arrastando) return;
     // Evita baixar blocos de pontos transitórios durante a roda ou pinça.
@@ -226,6 +237,16 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       viewBox={`${centro.x - largura / 2} ${centro.y - altura / 2} ${largura} ${altura}`} preserveAspectRatio="xMidYMid slice"
       onPointerDown={comecar} onPointerMove={arrastar} onPointerUp={soltar} onPointerCancel={soltar} onLostPointerCapture={soltar} onKeyDown={moverComTeclado}>
       <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} pointerEvents="none" />
+      {mostrarRegional && blocosRegionais.map(({ url, x, y, largura, altura }) => <image
+        key={url} href={url} x={x} y={y} width={largura} height={altura}
+        preserveAspectRatio="none" pointerEvents="none" aria-hidden="true" />)}
+      {mostrarRegional && !mostrarSatelite && zoom >= 0.65 && <>
+        <defs><clipPath id={recorteLocalId}>
+          <rect x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA} />
+        </clipPath></defs>
+        <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600}
+          clipPath={`url(#${recorteLocalId})`} pointerEvents="none" aria-hidden="true" />
+      </>}
       {mostrarSatelite && <image aria-label="Imagem de satélite de Alto Alegre do Maranhão"
         href={ORIGEM_SATELITE} x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
         preserveAspectRatio="none" pointerEvents="none" onError={() => setFalhaSatelite(true)} />}
@@ -248,7 +269,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       <div className="checkout-pino-tela__titulo">
         <h2 id="pino-titulo">Ajuste o ponto de entrega</h2>
         {endereco && <p>{endereco}</p>}
-        <p id="pino-instrucao">Arraste para ajustar. Faça pinça ou use a rodinha para aproximar.</p>
+        <p id="pino-instrucao">Arraste para ajustar. Faça pinça ou use a rodinha para mudar o zoom.</p>
       </div>
       <div role="group" aria-label="Tipo de mapa" className="checkout-pino-tela__camadas">
         <button type="button" aria-label="Mapa" title="Mapa" aria-pressed={!satelite} onClick={() => setSatelite(false)}>
@@ -267,7 +288,9 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       {(gpsAviso || aviso || (satelite && !mostrarSatelite)) && <p role="status" className="checkout-pino-tela__aviso">
         {gpsAviso || aviso || (falhaSatelite
           ? "Imagem indisponível. O mapa normal continua funcionando."
-          : "Sem imagem de satélite neste ponto. Mostrando o mapa normal.")}
+          : zoom < 0.65 && dentroDoRecorte
+            ? "Aproxime para ver a imagem de satélite de Alto Alegre."
+            : "Sem imagem de satélite neste ponto. Mostrando o mapa normal.")}
       </p>}
       <div className="checkout-pino-tela__acoes-mapa">
         <BotaoGpsAjusteEntrega ocupado={ocupado || arrastando} onPonto={recentralizarGps} onAviso={setGpsAviso} onBuscando={setGpsBuscando} />
@@ -279,7 +302,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       }}>{ocupado ? "Conferindo ponto…" : "Usar este ponto"}</button>
       <small>
         <a href={CREDITO_SATELITE} target="_blank" rel="noopener noreferrer" title="CBERS-4A · 29/08/2026">© INPE</a>{" · "}
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© Colaboradores do OpenStreetMap</a>
       </small>
     </footer>
   </dialog>;
