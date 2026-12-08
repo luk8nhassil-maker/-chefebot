@@ -1,0 +1,47 @@
+.checkout-pino-tela {
+  position: fixed; inset: 0; box-sizing: border-box; margin: 0; padding: 0; border: 0;
+  width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none;
+  overflow: hidden; background: #e9ebe5; color: var(--text-primary, #222); overscroll-behavior: contain;
+}
+.checkout-pino-tela[open] { display: block; }
+.checkout-pino-tela::backdrop { background: #e9ebe5; }
+.checkout-pino-tela__mapa {
+  display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none;
+  cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.checkout-pino-tela__mapa[data-arrastando=true] { cursor: grabbing; }
+.checkout-pino-tela__pin {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -91%);
+  pointer-events: none; color: #171717; fill: #ffcf33;
+  filter: drop-shadow(0 2px 5px #0005);
+}
+.checkout-pino-tela__topo {
+  position: absolute; margin: 0 auto; left: 0; right: 0; top: max(12px, env(safe-area-inset-top, 0px));
+  max-width: 550px; width: calc(100% - 24px); box-sizing: border-box; display: flex; gap: 8px;
+  padding: 10px 12px 10px 6px; border-radius: 17px; background: var(--surface, #fff);
+  box-shadow: 0 4px 18px #0002;
+}
+.checkout-pino-tela__topo h2 { margin: 3px 0 4px; font-size: 16px; line-height: 1.2; }
+.checkout-pino-tela__topo p { margin: 0 0 3px; font-size: 12px; line-height: 1.35; color: var(--text-secondary, #484848); }
+.checkout-pino-tela__topo a { display: grid; place-items: start center; padding-top: 0; min-width: 44px; min-height: 44px; color: inherit; flex: none; }
+.checkout-pino-tela__topo a[aria-disabled=true] { opacity: .5; }
+.checkout-pino-tela__rodape {
+  position: absolute; inset: auto 0 0; display: grid; gap: 6px; justify-items: center;
+  padding: 18px 14px max(9px, env(safe-area-inset-bottom, 0px)); box-sizing: border-box;
+  background: linear-gradient(0deg, var(--surface, #fff) 3%, transparent);
+  pointer-events: none;
+}
+.checkout-pino-tela__acao {
+  pointer-events: auto; width: min(100%, 550px); min-height: 50px; border: 0; border-radius: 13px;
+  background: #ffcf33; color: #161616; font: inherit; font-size: 15px; font-weight: 800;
+  box-shadow: 0 3px 16px #0002; cursor: pointer;
+}
+.checkout-pino-tela__acao:disabled { background: #e4e4e4; color: #525252; cursor: default; }
+.checkout-pino-tela__aviso {
+  max-width: 550px; margin: 0 0 4px; padding: 8px 10px; border-radius: 10px; font-size: 13px;
+  background: var(--surface, #fff); box-shadow: 0 2px 10px #0002;
+}
+.checkout-pino-tela__rodape small { justify-self: end; padding: 1px 4px; background: var(--surface, #fff); border-radius: 4px; font-size: 10px; pointer-events: auto; }
+.checkout-pino-tela__rodape a { color: inherit; }
+.checkout-pino-tela :focus-visible { outline: 2px solid var(--brand-text, #735400); outline-offset: 2px; }
+.checkout-pino-tela__mapa:focus-visible { outline-offset: -3px; }
