@@ -740,9 +740,9 @@ export default function EntregadorPage() {
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
         {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}
         {loading && <div role="status" style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
-        {cozinhaHabilitada&&<nav className="flex flex-wrap gap-2 pb-2" aria-label="Minhas entregas">
-          <button className="min-h-11 px-3" type="button" aria-pressed={visaoFila!=='entregues'} onClick={()=>{trocarFila('pegar');void buscarPedidos()}}>Para pegar</button>
-          <button className="min-h-11 px-3" type="button" aria-pressed={visaoFila==='entregues'} onClick={()=>trocarFila('entregues')}>Entregues</button>
+        {cozinhaHabilitada&&<nav className="mx-auto mt-[10px] flex w-full max-w-[540px] gap-[6px] rounded-[11px] bg-(--surface-secondary) p-1" aria-label="Minhas entregas">
+          <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila!=='entregues'} onClick={()=>{trocarFila('pegar');void buscarPedidos()}}>Para pegar</button>
+          <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila==='entregues'} onClick={()=>trocarFila('entregues')}>Entregues</button>
         </nav>}
         {cozinhaHabilitada&&visaoFila==='pegar'&&<CozinhaEntregas bilhetes={cozinhaBilhetes}
           reservados={pedidos.filter(x=>x.status!=='entregue'&&!x.saidaSemPinoId).length} indisponivel={cozinhaFalhou}
