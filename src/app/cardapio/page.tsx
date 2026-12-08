@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties } from "re
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentativaPedido";
-import { preencherEnderecoGps } from "./enderecoGps";
+import { preencherEnderecoGps, ruaDepoisDeAjustarPino } from "./enderecoGps";
 import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
 import Image from "next/image";
 import { DrinkSelection } from "./DrinkSelection";
@@ -2430,7 +2430,10 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         setGpsNota("Não conseguimos confirmar esse ponto no bairro da entrega. Ajuste no mapa ou use o endereço digitado.");
         return;
       }
-      pontoGpsEntrega.current = { ...ponto, origem: "mapa", bairro: ajuste.sugestao.bairro, ruaSugerida: "", medidoEm: agoraEmMs() };
+      const anterior = pontoGpsEntrega.current?.ruaSugerida;
+      const ruaNova = ruaDepoisDeAjustarPino(rua, anterior, ajuste.sugestao.rua);
+      if (ruaNova !== null) setRua(ruaNova);
+      pontoGpsEntrega.current = { ...ponto, origem: "mapa", bairro: ajuste.sugestao.bairro, ruaSugerida: ruaNova ?? "", medidoEm: agoraEmMs() };
       pinoConfirmadoCheckout.current = null;
       setBairroIdx(ajuste.indice);
       setBairroDropdownOpen(false);
@@ -2439,9 +2442,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       setComprovanteMapa(null);
       setCooperarComMapa(false);
       gpsSugestaoAplicada.current = null;
-      if (!rua.trim() && ajuste.preencherRua) setRua(ajuste.preencherRua);
       setMarcandoPinoEntrega(false);
-      setGpsNota("Ponto marcado. Confira a rua e o número.");
+      setGpsNota("Ponto atualizado. Confira a rua e o número.");
       setErroEntrega("");
     } catch {
       if (gpsPedido.current.id === tentativa) setGpsNota("Não conseguimos conferir esse ponto. Tente novamente ou volte ao endereço.");
@@ -3281,13 +3283,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     <small className="checkout-localizacao__creditos"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
                   </div>
                 ) : (
-                  <div className="checkout-localizacao checkout-localizacao--formulario" aria-label="Endereço de entrega">
-                    {marcandoPinoEntrega ? <>
-                      <h2>Marcar no mapa</h2>
-                      {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
+                  <div id="endereco-entrega" className="checkout-localizacao checkout-localizacao--formulario" aria-label="Endereço de entrega">
+                    {marcandoPinoEntrega && (
                       <SeletorPinoEntrega inicial={centroPinoManual} ocupado={gpsEmBusca} onUsar={usarPontoDoMapa}
+                        endereco={[rua.trim(), numero.trim(), bairroSelecionado?.name].filter(Boolean).join(" · ")} aviso={gpsNota}
                         onVoltar={() => { setMarcandoPinoEntrega(false); setGpsNota(""); }} />
-                    </> : <>
+                    )}
                     {mapaConfirmado && (
                       <div className="checkout-mapa-confirmado" role="group" aria-label="Ponto selecionado para a entrega">
                         <svg viewBox={mapaConfirmado} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -3405,7 +3406,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       <span>Ajudar a melhorar o mapa (opcional). Envia só o nome da rua e a região aproximada.</span>
                     </label>}
                     <button type="button" className="btn checkout-localizacao__acao" onClick={continueToPayment}>Confirmar endereço</button>
-                    </>}
                     {!marcandoPinoEntrega && !mapaConfirmado && <small className="checkout-localizacao__credito">Ruas: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>}
                   </div>
                 )}
@@ -4153,11 +4153,6 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-localizacao__manual:disabled{opacity:.6}
 .checkout-localizacao .checkout-pino-ajustar{display:inline-flex;align-items:center;justify-self:start;gap:6px;padding:0}
 .checkout-pino-ajustar svg{display:block;flex:none;margin:0}
-.checkout-pino-manual>p{margin-block:4px 10px;font-size:14px;line-height:1.4}
-.checkout-pino-manual>.checkout-mapa-confirmado{height:clamp(190px,38svh,320px)}
-.checkout-pino-manual__controles{display:flex;flex-wrap:wrap;gap:5px;margin-block:8px}
-.checkout-pino-manual__controles button{flex:1;min-width:44px;min-height:44px;border:1px solid var(--surface-secondary);border-radius:8px;background:var(--surface);color:var(--text);font-size:17px}
-.checkout-pino-manual button:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 .checkout-localizacao{display:grid;gap:6px;margin:0 0 16px;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);scroll-margin-block-start:78px}
 .checkout-localizacao__nota{margin:0 0 2px;font-size:14px;color:var(--text);line-height:1.45}
 .checkout-localizacao .checkout-localizacao__acao{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:#f4ca4e;color:#2b220b;font-size:15px;font-weight:750}

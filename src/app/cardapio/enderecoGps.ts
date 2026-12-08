@@ -14,3 +14,8 @@ export function preencherEnderecoGps(
   if(atual.rua.trim()&&atual.rua.trim()!==nomeRua)return null;
   return {indice:String(indice),sugestao:{bairro,rua:nomeRua},preencherRua:!atual.rua.trim()&&nomeRua?nomeRua:null};
 }
+
+// Renovar a rua sugerida pelo mapa não pode apagar o que a pessoa digitou.
+export function ruaDepoisDeAjustarPino(atual:string, anterior:string|undefined, sugerida:string): string | null {
+  return sugerida && (!atual.trim() || (!!anterior && atual.trim() === anterior)) ? sugerida : null;
+}

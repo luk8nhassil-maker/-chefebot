@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import SeletorPinoEntrega from "./SeletorPinoEntrega";
+import { ruaDepoisDeAjustarPino } from "./enderecoGps";
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+function ponteiro(el: Element, type: string, x: number, y: number, pointerId = 1) {
+  const evento = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+  Object.defineProperties(evento, { pointerId: { value: pointerId }, isPrimary: { value: true } });
+  fireEvent(el, evento);
+}
+
+it("desloca o mapa, não o pino, e confirma as coordenadas do novo centro", () => {
+  const onUsar = vi.fn();
+  render(<SeletorPinoEntrega ocupado={false} inicial={{ lat: -4.211, lng: -44.451 }} onUsar={onUsar} onVoltar={vi.fn()} endereco="Rua teste · Centro" />);
+  const mapa = screen.getByLabelText("Mapa ajustável");
+  const pin = document.querySelector(".checkout-pino-tela__pin");
+  vi.spyOn(mapa, "getBoundingClientRect").mockReturnValue({width:420,height:580} as DOMRect);
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  expect(screen.getByText("Rua teste · Centro")).toBeVisible();
+  ponteiro(mapa, "pointerdown", 100, 100);
+  ponteiro(mapa, "pointermove", 140, 130);
+  expect(screen.getByRole("button", { name: "Usar este ponto" })).toBeDisabled();
+  ponteiro(mapa, "pointerup", 140, 130);
+  expect(document.querySelector(".checkout-pino-tela__pin")).toBe(pin);
+  fireEvent.click(screen.getByRole("button", { name: "Usar este ponto" }));
+  expect(onUsar).toHaveBeenCalledTimes(1);
+  expect(onUsar.mock.calls[0][0].lng).toBeCloseTo(-44.451 - 40/25700, 7);
+  expect(onUsar.mock.calls[0][0].lat).toBeCloseTo(-4.211 + 30/25700, 7);
+});
+
+it("não deixa um toque acidental confirmar o centro padrão; permite confirmar pelo teclado", () => {
+  const onUsar = vi.fn();
+  render(<SeletorPinoEntrega ocupado={false} onUsar={onUsar} onVoltar={vi.fn()} />);
+  const mapa = screen.getByLabelText("Mapa ajustável");
+  vi.spyOn(mapa, "getBoundingClientRect").mockReturnValue({width:420,height:580} as DOMRect);
+  const botao = screen.getByRole("button", { name: "Usar este ponto" });
+  ponteiro(mapa, "pointerdown", 20, 20);
+  ponteiro(mapa, "pointerup", 20, 20);
+  expect(botao).toBeDisabled();
+  fireEvent.keyDown(mapa, {key: "ArrowRight"});
+  fireEvent.click(botao);
+  expect(onUsar).toHaveBeenCalledOnce();
+});
+
+it("mantém a seleção após erro, bloqueia novo envio enquanto confere e permite sair sem salvar", () => {
+  const onVoltar = vi.fn(), onUsar = vi.fn(), inicial = {lat: -4.21, lng: -44.45};
+  const {rerender} = render(<SeletorPinoEntrega inicial={inicial} ocupado onUsar={onUsar} onVoltar={onVoltar} />);
+  expect(screen.getByRole("button", { name: "Conferindo ponto…" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("link", { name: "Voltar ao endereço" }));
+  expect(onVoltar).not.toHaveBeenCalled();
+  rerender(<SeletorPinoEntrega inicial={inicial} ocupado={false} aviso="Ponto fora do bairro" onUsar={onUsar} onVoltar={onVoltar} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Ponto fora do bairro");
+  expect(screen.getByRole("button", { name: "Usar este ponto" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("link", { name: "Voltar ao endereço" }));
+  expect(onVoltar).toHaveBeenCalledOnce();
+  expect(onUsar).not.toHaveBeenCalled();
+});
+
+it("substitui a rua sugerida antes, nunca sobrescreve a rua digitada",()=>{
+  expect(ruaDepoisDeAjustarPino("Rua A","Rua A","Rua B")).toBe("Rua B");
+  expect(ruaDepoisDeAjustarPino("Rua própria","Rua A","Rua B")).toBeNull();
+  expect(ruaDepoisDeAjustarPino("   ",undefined,"Rua B")).toBe("Rua B");
+  expect(ruaDepoisDeAjustarPino("Rua A","Rua A","")).toBeNull();
+});
