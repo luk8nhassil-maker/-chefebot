@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import Mapa, { type PosicaoNavegacao } from './MapaNavegacaoEntregador'
 const m=vi.hoisted(()=>({
@@ -64,4 +64,27 @@ it('pino de entrega salvo usa o mapa de ruas real e desenha pontos na polilinha 
  const view=render(<Mapa localizacao={{pedidoId:'fluxo-pino',lat:-4.216,lng:-44.451,timestamp:Date.now(),accuracy:12,destino:{lat:-4.211,lng:-44.45}}}/>)
  const linha=()=>view.container.querySelector('polyline[stroke="#165bd7"][stroke-dasharray="14 11"]')
  await waitFor(()=>expect(linha()?.getAttribute('points')?.split(' ').length).toBeGreaterThan(2))
+})
+
+it('a voz pode ser ligada e desligada sem alterar a rota', async()=>{
+ const synth={speak:vi.fn(),cancel:vi.fn()}
+ vi.stubGlobal('speechSynthesis',synth)
+ vi.stubGlobal('SpeechSynthesisUtterance',class {})
+ render(<Mapa localizacao={{...localizacao,timestamp:Date.now()}} telaCheia />)
+ const botao=screen.getByRole('button',{name:'Voz desligada'})
+ fireEvent.click(botao)
+ expect(botao).toHaveTextContent('Voz ligada')
+ expect(synth.speak).toHaveBeenCalled()
+ fireEvent.click(botao)
+ expect(botao).toHaveTextContent('Voz desligada')
+ expect(synth.cancel).toHaveBeenCalled()
+ await act(async()=>{})
+})
+it('só marca destino próximo com leitura recente e suficientemente precisa', async()=>{
+ const onProgresso=vi.fn()
+ const perto={...localizacao,...destino,timestamp:Date.now()}
+ const view=render(<Mapa localizacao={perto} onProgresso={onProgresso}/>)
+ await waitFor(()=>expect(onProgresso).toHaveBeenLastCalledWith({perto:true,km:null}))
+ view.rerender(<Mapa localizacao={{...perto,accuracy:60}} onProgresso={onProgresso}/>)
+ expect(onProgresso).toHaveBeenLastCalledWith({perto:false,km:null})
 })

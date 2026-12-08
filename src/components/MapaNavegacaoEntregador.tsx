@@ -6,6 +6,7 @@ import { metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type PontoEnt
 import { mapaDestino, routeForwardBearing, rumoDeNavegacao, type Coordenada } from '@/lib/navegacao/mapa.mjs'
 import { pilotGuidance, pilotVoice, type Manobra } from '@/lib/navegacao/orientacao.mjs'
 import MapaEntregador from './MapaEntregador'
+import type { ProgressoRotaEntregador } from './RotaPedidoEntregador'
 import style from './MapaNavegacaoEntregador.module.css'
 
 export type PosicaoNavegacao = LocalizacaoPublica & {
@@ -16,17 +17,19 @@ export type PosicaoNavegacao = LocalizacaoPublica & {
 const ponto = ({ lat, lng }: { lat: number; lng: number }): Coordenada => ({ lat, lon: lng })
 const semManobra = (title: string): Manobra => ({ title, detail: '' })
 
-export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestino }: {
+export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestino, telaCheia, onProgresso }: {
   localizacao: PosicaoNavegacao
   onConfirmarDestino?: (ponto: PontoEntrega) => void
+  telaCheia?: boolean
+  onProgresso?: (progresso: ProgressoRotaEntregador) => void
 }) {
   if (!localizacao.destino || !pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
     return <MapaEntregador localizacao={localizacao} rotaTracejada onConfirmarDestino={!localizacao.destino ? onConfirmarDestino : undefined} />
   }
-  return <MapaNaRota localizacao={localizacao} />
+  return <MapaNaRota localizacao={localizacao} telaCheia={telaCheia} onProgresso={onProgresso} />
 }
 
-function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
+function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: PosicaoNavegacao; telaCheia?: boolean; onProgresso?: (progresso: ProgressoRotaEntregador) => void }) {
   const surface = useRef<HTMLDivElement>(null)
   const tiles = useRef<HTMLDivElement>(null)
   const arrow = useRef<HTMLSpanElement>(null)
@@ -40,6 +43,7 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
   const [solto, setSolto] = useState(false)
   const [aviso, setAviso] = useState('')
   const [rotaIndisponivel, setRotaIndisponivel] = useState(false)
+  const [perto, setPerto] = useState(false)
   const [restante, setRestante] = useState<number | null>(null)
 
   useEffect(() => {
@@ -71,6 +75,7 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
       const bom = typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= 35
       const stale = document.hidden || Date.now() - p.timestamp > 15000 || p.timestamp > Date.now()+1000
       const aoDestino = Boolean(d && bom && metrosEntrePontos(p, d) <= Math.max(12, Math.min(accuracy!, 24)))
+      setPerto(!stale && aoDestino)
       if (!bom || stale) {
         const message = semManobra('Aguardando GPS preciso')
         setStep(message); setRestante(null); voz.suspend()
@@ -141,7 +146,9 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
 
   useEffect(() => { driver.current?.atualizar(localizacao) }, [localizacao])
 
-  return <section className={style.nav} aria-label="Navegação do entregador">
+  useEffect(() => { onProgresso?.({ perto, km: restante }) }, [onProgresso, perto, restante])
+
+  return <section className={style.nav} data-tela-cheia={telaCheia || undefined} aria-label="Navegação do entregador">
     <header className={style.guia} data-direcao={step.direction}>
       <span className={style.icone} aria-hidden="true">
         <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -158,10 +165,10 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
       <span className={style.pino} ref={target} aria-hidden="true">●</span>
       <span className={style.seta} ref={arrow} aria-hidden="true"><svg viewBox="0 0 32 32" width="31" height="31"><path d="M16 3 27 26l-11-5-11 5L16 3Z" fill="#1258d3" stroke="#fff" strokeWidth="2.3" strokeLinejoin="round"/></svg></span>
       <a className={style.credito} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
-      {solto && <button className={style.centro} type="button" onClick={() => driver.current?.centralizar()}>Centralizar</button>}
+      {solto && <button className={style.centro} type="button" aria-label="Recentralizar na rota" onClick={() => driver.current?.centralizar()}>{telaCheia ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m12 7 4 9-4-2-4 2Z" /></svg> : "Centralizar"}</button>}
       {problema && <button className={style.falha} type="button" onClick={() => driver.current?.tentar()}>Recarregar mapa</button>}
     </div>
     {rotaIndisponivel && <p className={style.rodape} role="status">Não encontrei um caminho pelas ruas para esse ponto. Siga pelo endereço do pedido.</p>}
-    {restante !== null && <p className={style.rodape}>{restante.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} km de rota mapeada</p>}
+    {!telaCheia && restante !== null && <p className={style.rodape}>{restante.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} km de rota mapeada</p>}
   </section>
 }

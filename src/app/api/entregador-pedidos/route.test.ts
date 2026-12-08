@@ -132,6 +132,19 @@ describe("GET /api/entregador-pedidos", () => {
     expect(data[0].pedidoId).toBe("ped-1");
   });
 
+  it("faz chegar rua, bairro e horário somente da entrega atribuída", async () => {
+    const principal = { ...pedidoMain(), rua: "Rua 1", bairro: "Centro", enderecoNumero: "10", horario: "19:32", numero: 22, referencia: "Portão verde", statusToken: "nao-deve-sair" };
+    store.set("entregador:pedidos:ent-a", [pedidoFila()]);
+    store.set("pedidos", [principal]);
+    await gravarPino(principal);
+    const res = await GET(getRequest());
+    const lista = await res.json();
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).toMatchObject({ ruaEntrega: "Rua 1, 10", bairroEntrega: "Centro", horarioPedido: "19:32", numeroPedido: 22, referenciaEntrega: "Portão verde" });
+    expect(lista[0]).not.toHaveProperty("statusToken");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
   it("reconhece confirmação pelo painel e ignora fila de pedido cancelado", async () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila("em_rota"), pedidoId: "cancelado" }]);
     store.set("pedidos", [pedidoMain("ent-a", "entregue"), { ...pedidoMain("ent-a", "cancelado"), id: "cancelado" }]);

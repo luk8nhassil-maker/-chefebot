@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, act, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
 import type { PedidoEntregador } from '@/types/entregador'
@@ -12,7 +12,7 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks()})
 
 it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem antecipar envio ao cliente',async()=>{
  window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
- const fila=['a','b'].map((pedidoId,i):PedidoEntregador=>({pedidoId,clienteNome:'Cliente '+i,clienteTelefone:'',endereco:'Rua '+i,total:12,itens:[],status:'pendente',entregadorId:'motoboy',entregadorNome:'Teste',entregadorTelefone:'',horarioSaida:''}))
+ const fila=['a','b'].map((pedidoId,i):PedidoEntregador=>({pedidoId,clienteNome:'Cliente '+i,clienteTelefone:'98999990000',endereco:'Rua '+i,ruaEntrega:'Rua '+i,bairroEntrega:'Centro',horarioPedido:'19:32',total:12,itens:[],status:'pendente',entregadorId:'motoboy',entregadorNome:'Teste',entregadorTelefone:'',horarioSaida:''}))
  let position:PositionCallback|undefined
  const watch=vi.fn((ok:PositionCallback)=>{position=ok;return 1})
  vi.stubGlobal('navigator',{geolocation:{watchPosition:watch,clearWatch:vi.fn()}})
@@ -34,6 +34,17 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  fireEvent.click(botoes[1]);await waitFor(()=>expect(watch).toHaveBeenCalledTimes(1))
  const one=fetch.mock.calls.find(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')
  expect(JSON.parse(String(one?.[1]?.body))).toEqual({pedidoId:'b',acao:'iniciar'})
+ const rota=await screen.findByRole('dialog',{name:'Rota do pedido'})
+ expect(within(rota).getByText('Centro')).toBeInTheDocument()
+ expect(within(rota).getByText('Rua 1')).toBeInTheDocument()
+ const ticket=within(rota).getByRole('button',{name:'Ver bilhete do pedido'})
+ expect(within(rota).getByRole('link',{name:'Abrir WhatsApp do cliente'})).toHaveAttribute('href','https://wa.me/5598999990000')
+ fireEvent.click(ticket)
+ const bilhete = await screen.findByRole('dialog',{name:'Bilhete do pedido'})
+ expect(within(bilhete).getByText('19:32')).toBeInTheDocument()
+ expect(within(bilhete).getByText('Rua 1')).toBeInTheDocument()
+ fireEvent.click(within(bilhete).getByRole('button',{name:'Fechar bilhete'}))
+ expect(within(rota).queryByRole('button',{name:'Confirmar entrega'})).toBeNull()
  const now=Date.now()
  function fix(latitude:number,timestamp:number){
   position?.({coords:{latitude,longitude:-44.45,accuracy:7,heading:0,speed:3,altitude:null,altitudeAccuracy:null},timestamp} as GeolocationPosition)
@@ -47,6 +58,8 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  expect(JSON.parse(String(gps[0][1]?.body))).toEqual({pedidoId:'b',sessaoGpsId:'gps-b',lat:-4.211,lng:-44.45})
  expect(screen.queryByRole('button',{name:/Iniciar Entrega/})).toBeNull()
  expect(screen.getByText('Disponível após confirmar a entrega atual.')).toBeInTheDocument()
+ fireEvent.click(within(rota).getByRole('button',{name:'Voltar aos pedidos'}))
+ expect(screen.queryByRole('dialog',{name:'Rota do pedido'})).toBeNull()
  fireEvent.click(screen.getByRole('button',{name:/Confirmar Entrega/}))
  fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
  await waitFor(()=>expect(watch).toHaveBeenCalledTimes(2))
@@ -98,6 +111,8 @@ it('pede confirmação para desfazer e mostra o botão de iniciar só após resp
  })
  vi.stubGlobal('fetch',fetch)
  render(<Page/>)
+ const entregues=await screen.findByText('Entregues (1)')
+ fireEvent.click(entregues)
  const desfazer=await screen.findByRole('button',{name:'Desfazer entrega'})
  fireEvent.click(desfazer)
  expect(confirmar).toHaveBeenCalledTimes(1)
