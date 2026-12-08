@@ -8,6 +8,8 @@ import { pilotGuidance, pilotVoice, type Manobra } from '@/lib/navegacao/orienta
 import MapaEntregador from './MapaEntregador'
 import type { ProgressoRotaEntregador } from './RotaPedidoEntregador'
 import style from './MapaNavegacaoEntregador.module.css'
+import noite from './mapaNoturno.module.css'
+import { caminhoEdificios } from '@/lib/mapaEdificiosAltoAlegre'
 
 export type PosicaoNavegacao = LocalizacaoPublica & {
   accuracy?: number
@@ -35,6 +37,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
   const arrow = useRef<HTMLSpanElement>(null)
   const target = useRef<HTMLSpanElement>(null)
   const line = useRef<SVGPolylineElement>(null)
+  const edificios = useRef<SVGPathElement>(null)
   const casing = useRef<SVGPolylineElement>(null)
   const voiceButton = useRef<HTMLButtonElement>(null)
   const driver = useRef<{ atualizar(p: PosicaoNavegacao): void; centralizar(): void; tentar(): void } | null>(null)
@@ -65,6 +68,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
       onDraw(project, pos) {
         if (pos) at(arrow.current, project(pos))
         if (usedPosition?.destino) at(target.current, project(ponto(usedPosition.destino)))
+        edificios.current?.setAttribute('d', caminhoEdificios((lat, lon) => project({lat, lon})))
         const points = shape.map(p => { const q = project(p); return q.x.toFixed(1) + ',' + q.y.toFixed(1) }).join(' ')
         line.current?.setAttribute('points', points)
         casing.current?.setAttribute('points', points)
@@ -161,11 +165,11 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
       <button ref={voiceButton} type="button" className={style.voz} aria-pressed="false">Voz desligada</button>
       {aviso && <span className={style.aviso} role="status">{aviso}</span>}
     </header>
-    <div ref={surface} className={style.mapa} tabIndex={0} role="region" aria-label="Mapa da entrega">
-      <div className={style.tiles} ref={tiles} aria-hidden="true" />
-      <svg className={style.linha} aria-hidden="true"><polyline ref={casing} stroke="white" strokeWidth="10" strokeDasharray="14 11"/><polyline ref={line} stroke="#165bd7" strokeWidth="6" strokeDasharray="14 11"/></svg>
+    <div ref={surface} className={`${style.mapa} ${noite.superficie} ${noite.fundo}`} tabIndex={0} role="region" aria-label="Mapa da entrega">
+      <div className={`${style.tiles} ${noite.bloco}`} ref={tiles} aria-hidden="true" />
+      <svg className={style.linha} aria-hidden="true"><path ref={edificios} fillRule="evenodd" className={noite.edificios} /><polyline ref={casing} stroke="var(--mapa-noite-contorno)" strokeWidth="10" strokeDasharray="14 11"/><polyline ref={line} className={noite.rota} stroke="var(--mapa-noite-rota)" strokeWidth="6" strokeDasharray="14 11"/></svg>
       <span className={style.pino} ref={target} aria-hidden="true">●</span>
-      <span className={style.seta} ref={arrow} aria-hidden="true"><svg viewBox="0 0 32 32" width="31" height="31"><path d="M16 3 27 26l-11-5-11 5L16 3Z" fill="#1258d3" stroke="#fff" strokeWidth="2.3" strokeLinejoin="round"/></svg></span>
+      <span className={style.seta} ref={arrow} aria-hidden="true"><svg viewBox="0 0 32 32" width="31" height="31"><path d="M16 3 27 26l-11-5-11 5L16 3Z" fill="var(--mapa-noite-rota)" stroke="#132b49" strokeWidth="2.3" strokeLinejoin="round"/></svg></span>
       <a className={style.credito} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
       {solto && <button className={style.centro} type="button" aria-label="Recentralizar na rota" onClick={() => driver.current?.centralizar()}>{telaCheia ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m12 7 4 9-4-2-4 2Z" /></svg> : "Centralizar"}</button>}
       {problema && <button className={style.falha} type="button" onClick={() => driver.current?.tentar()}>Recarregar mapa</button>}

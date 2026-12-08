@@ -1,0 +1,53 @@
+/* Theme only: never transform the map viewport or geographic coordinates.
+   Keep raster attribution, layers and the original projection intact. */
+.superficie {
+  --mapa-noite-fundo: #101a29;
+  --mapa-noite-rota: #59ddff;
+  --mapa-noite-contorno: #0c2138;
+  --mapa-noite-acento: #ffda5c;
+}
+
+.superficie.fundo {
+  background-color: var(--mapa-noite-fundo);
+}
+
+.raster :global(.leaflet-tile),
+.bloco {
+  filter: invert(1) hue-rotate(180deg) saturate(.7) brightness(.9) contrast(1.02);
+}
+
+.local {
+  filter: hue-rotate(65deg) saturate(1.35) brightness(.88);
+}
+
+.raster :global(.leaflet-control-attribution) {
+  color: #e9f2ff;
+  background: #101a29;
+}
+
+.raster :global(.leaflet-control-attribution) a {
+  color: #c3e7ff;
+}
+
+.raster :global([data-seta-rastreio]) {
+  color: #081c31;
+  background: var(--mapa-noite-rota);
+  box-shadow: 0 0 0 4px #59ddff30, 0 2px 6px #031224;
+}
+
+.raster :global([data-seta-rastreio]) path {
+  fill: currentColor;
+}
+
+.rota {
+  stroke: var(--mapa-noite-rota);
+  filter: drop-shadow(0 0 2px #39c9ff) drop-shadow(0 0 3px #101a29);
+}
+
+.edificios {
+  fill: #475c75;
+  fill-opacity: .62;
+  stroke: #879cad;
+  stroke-width: 1;
+  pointer-events: none;
+}
