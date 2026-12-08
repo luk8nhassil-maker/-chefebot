@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
-import { lerDestinoConfirmado, temPinoConfirmadoNaFila, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
-import { chaveRotaGpsAtiva, emitirAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
+import { chaveDestinoConfirmado, lerDestinoConfirmado, temPinoConfirmadoNaFila, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
+import { chaveRotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
-import { autenticarEntregador, normalizarTelefoneEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
-import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
+import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
+import { avisarClienteDaRota } from "@/lib/avisoInicioRota.server";
 import type { PedidoEntregador } from "@/types/entregador";
-import { processarEfeitosPedidoEntregue } from "@/lib/fidelidadeEfeitos";
+import { CHAVE_ENTREGAS_PENDENTES, JANELA_DESFAZER_MS, efetivarEntregaPendente } from "@/lib/efetivarEntrega.server";
 import type { ItemApp } from "@/lib/pedidoAppItens";
 import type { ItemElegibilidadeJornada } from "@/lib/jornadaChef";
 import type { PedidoSnapshotOficial } from "@/lib/pedidoSnapshot";
@@ -33,6 +33,7 @@ type PedidoMain = PedidoDestinoFonte & {
   premioRankingEntregueEm?: string;
   statusAtualizadoEm?: string;
   entregaDesfeitaEm?: string;
+  entregaEfetivarDepoisDe?: number;
 };
 
 const ACAO_PATTERN = /^(iniciar|entregar|desfazer)$/;
@@ -42,13 +43,17 @@ if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
 redis.call("SET", KEYS[2], ARGV[2])
 redis.call("SET", KEYS[3], ARGV[3], "EX", 86400)
 redis.call("INCR", KEYS[4])
+if ARGV[5] == "" then redis.call("ZREM", KEYS[5], ARGV[4])
+else redis.call("ZADD", KEYS[5], ARGV[5], ARGV[4]) end
+local rota = redis.call("GET", KEYS[6])
+if rota and cjson.decode(rota)["pedidoId"] == ARGV[4] then redis.call("DEL", KEYS[6]) end
 return 1
 `;
 
-async function gravarEntrega(token: string, filaKey: string, pedidos: PedidoMain[], fila: PedidoEntregador[]) {
+async function gravarEntrega(token: string, filaKey: string, pedidos: PedidoMain[], fila: PedidoEntregador[], pedidoId: string, entregadorId: string, prazo?: number) {
   const gravou = await redis.eval(GRAVAR_ENTREGA_LUA,
-    [CHAVE_MUTEX_PEDIDOS, "pedidos", filaKey, CHAVE_REVISAO_PEDIDOS],
-    [token, JSON.stringify(pedidos), JSON.stringify(fila)]);
+    [CHAVE_MUTEX_PEDIDOS, "pedidos", filaKey, CHAVE_REVISAO_PEDIDOS, CHAVE_ENTREGAS_PENDENTES, chaveRotaGpsAtiva(entregadorId)],
+    [token, JSON.stringify(pedidos), JSON.stringify(fila), pedidoId, prazo === undefined ? "" : String(prazo)]);
   if (gravou !== 1) throw new Error("A entrega não pôde ser salva");
 }
 
@@ -98,7 +103,7 @@ async function concluirEntregaAtomico(
     if (acao === "desfazer") {
       // A fila nem sempre foi encerrada junto com o pedido no sistema antigo.
       // Atribuição canônica e estado principal prevalecem, e o uso é salvo no pedido.
-      if (pedidoMain.status !== "entregue" || pedidoMain.entregaDesfeitaEm)
+      if (pedidoMain.status !== "entregue" || !podeDesfazer(pedidoMain))
         return { tipo: "desfazer_bloqueado" };
       const reaberto: PedidoEntregador = {
         ...pedidoFila, status: "pendente", podeDesfazerEntrega: false,
@@ -107,13 +112,13 @@ async function concluirEntregaAtomico(
       };
       const filaAtualizada = fila.map((p, i) => i === indexFila ? reaberto : p);
       const principaisAtualizados = principais.map((p, i) => i === indexMain
-        ? { ...p, status: "saiu_entrega", statusAtualizadoEm: agora, entregaDesfeitaEm: agora } : p);
-      await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada);
+        ? { ...p, status: "saiu_entrega", statusAtualizadoEm: agora, entregaDesfeitaEm: agora, entregaEfetivarDepoisDe: undefined } : p);
+      await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada, pedidoId, entregadorId);
       return { tipo: "desfeita", pedidoFila: reaberto };
     }
 
     if (pedidoMain.status === "entregue")
-      return { tipo: "ja_entregue", pedidoFila: { ...pedidoFila, status: "entregue", podeDesfazerEntrega: !pedidoMain.entregaDesfeitaEm } };
+      return { tipo: "ja_entregue", pedidoFila: { ...pedidoFila, status: "entregue", podeDesfazerEntrega: podeDesfazer(pedidoMain) } };
     if (pedidoFila.status !== "em_rota" || pedidoMain.status !== "saiu_entrega")
       return { tipo: "transicao_invalida" };
 
@@ -124,11 +129,11 @@ async function concluirEntregaAtomico(
       if (typeof sessaoGpsId !== "string" || ativa?.pedidoId !== pedidoId || ativa.sessaoId !== sessaoGpsId)
         return { tipo: "transicao_invalida" };
     }
+    const prazo = Date.now() + (pedidoMain.entregaDesfeitaEm ? 0 : JANELA_DESFAZER_MS);
     const filaAtualizada = fila.map((p, i) => i === indexFila ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !pedidoMain.entregaDesfeitaEm } : p);
     const principaisAtualizados = principais.map((p, i) => i === indexMain
-      ? { ...p, status: "entregue", statusAtualizadoEm: agora,
-          ...(p.premioRankingId && !p.premioRankingEntregueEm ? { premioRankingEntregueEm: agora } : {}) } : p);
-    await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada);
+      ? { ...p, status: "entregue", statusAtualizadoEm: agora, entregaEfetivarDepoisDe: prazo } : p);
+    await gravarEntrega(globalToken, filaKey, principaisAtualizados, filaAtualizada, pedidoId, entregadorId, prazo);
 
     return { tipo: "ok", pedidoMain: principaisAtualizados[indexMain], pedidoFila: filaAtualizada[indexFila] };
   } finally {
@@ -136,11 +141,11 @@ async function concluirEntregaAtomico(
   }
 }
 
-// A primeira transição reivindica o aviso junto com a rota. Retomar, toque
-// duplo ou resposta perdida não reservam outro aviso. Não seguramos o lock
-// nas chamadas externas e não repetimos um envio de resultado incerto.
+// A primeira transição abre a rota; retomadas autorizadas podem recuperar
+// o aviso durável do mesmo pedido sem criar um segundo envio.
 const INICIAR_ENTREGA_LUA = `
 if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+if redis.call("EXISTS", KEYS[4]) == 0 then return -1 end
 if ARGV[2] ~= "" then redis.call("SET", KEYS[2], ARGV[2], "EX", 86400) end
 redis.call("SET", KEYS[3], ARGV[3], "EX", 21600)
 return 1
@@ -162,48 +167,48 @@ async function iniciarEntregaAtomico(pedidoId: string, entregadorId: string, fil
     if (!pedidoMain || index < 0) return { tipo: "nao_encontrado" } as const;
     if (pedidoMain.entregador?.id !== entregadorId) return { tipo: "nao_autorizado" } as const;
     const atual = fila[index];
-    if (!["pendente", "em_rota"].includes(atual.status) || pedidoMain.status !== "saiu_entrega" ||
+    if (pedidoMain.isArchived || !["pendente", "em_rota"].includes(atual.status) || pedidoMain.status !== "saiu_entrega" ||
         (pedidoMain.tipoEntrega && pedidoMain.tipoEntrega !== "delivery"))
       return { tipo: "transicao_invalida" } as const;
 
-    const primeira = atual.status === "pendente";
-    if (primeira && fila.some(p => p.status === "em_rota" && p.pedidoId !== pedidoId &&
-        principais.some(m => m.id === p.pedidoId && m.status === "saiu_entrega" && m.entregador?.id === entregadorId)))
-      return { tipo: "outra_em_rota" } as const;
+    const destino = await lerDestinoConfirmado(pedidoMain);
+    if (!destino) return { tipo: "sem_destino" } as const;
 
-    const pedidoFila: PedidoEntregador = { ...atual, status: "em_rota" };
+    const primeira = atual.status === "pendente";
+    const orfas = new Set<string>();
+    for (const candidata of fila) {
+      if (candidata.status !== "em_rota" || candidata.pedidoId === pedidoId) continue;
+      const principal = principais.find(m => m.id === candidata.pedidoId &&
+        m.status === "saiu_entrega" && !m.isArchived && m.entregador?.id === entregadorId);
+      if (!principal) continue;
+      if (await lerDestinoConfirmado(principal)) return { tipo: "outra_em_rota" } as const;
+      // A entrega continua atribuída, mas não trava outras rotas enquanto
+      // aguarda o cliente confirmar novamente o ponto do mesmo endereço.
+      orfas.add(candidata.pedidoId);
+    }
+
+    const pedidoFila: PedidoEntregador = {
+      ...atual, status: "em_rota",
+      ...(primeira && atual.avisarAoIniciarRota === true ? { avisoInicioRotaOutbox: true as const } : {}),
+    };
     const sessaoGpsId = randomUUID();
-    const filaAtualizada = primeira ? fila.map((p, pos) => pos === index ? pedidoFila : p) : null;
+    const filaAtualizada = primeira || orfas.size ? fila.map((p, pos) => pos === index ? pedidoFila
+      : orfas.has(p.pedidoId) ? { ...p, status: "pendente" as const } : p) : null;
     const gravou = await redis.eval(
-      INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId)],
+      INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId), chaveDestinoConfirmado(pedidoId)],
       [token, filaAtualizada ? JSON.stringify(filaAtualizada) : "",
         JSON.stringify({ pedidoId, iniciouEm: Date.now(), sessaoId: sessaoGpsId })],
     );
+    if (gravou === -1) return { tipo: "sem_destino" } as const;
     if (gravou !== 1) throw new Error("Não consegui salvar a rota");
-    return { tipo: "ok", pedidoMain, pedidoFila, sessaoGpsId, avisar: primeira && atual.avisarAoIniciarRota === true } as const;
+    return { tipo: "ok", pedidoMain, pedidoFila, sessaoGpsId, destino, avisar: pedidoFila.avisoInicioRotaOutbox === true && pedidoFila.avisarAoIniciarRota === true } as const;
   } finally {
     await liberarMutexPedidos(token);
   }
 }
 
-async function avisarClienteDaRota(pedido: PedidoMain, entregadorId: string) {
-  const digitos = String(pedido.telefone ?? "").replace(/\D/g, "");
-  if (digitos.length < 10) return "Rota iniciada. O pedido não tem WhatsApp válido para receber o rastreio.";
-  const telefone = normalizarTelefoneEntregador(digitos);
-  const acesso = emitirAcessoGpsPedido(pedido.id, entregadorId);
-  if (!acesso) return "Rota iniciada. Não foi possível gerar o link do cliente.";
-  const link = `https://chefedapizza.com.br/rastrear/${encodeURIComponent(pedido.id)}#rota=${encodeURIComponent(acesso)}`;
-  try {
-    const envio = await enviarTextoWhatsApp(
-      telefone, `Seu pedido está a caminho! 🛵\nAcompanhe: ${link}`,
-      { idempotencyKey: `rastreio-inicio:${pedido.id}:${entregadorId}` },
-    );
-    if (envio.ok) return undefined;
-    console.warn("[ChefeBot] WhatsApp do rastreio não confirmado na saída.", { pedidoId: pedido.id, motivo: envio.motivo });
-  } catch {
-    console.warn("[ChefeBot] Falha ao enviar rastreio na saída.", { pedidoId: pedido.id });
-  }
-  return "Rota iniciada. O envio do link ao cliente ainda não foi confirmado.";
+function podeDesfazer(pedido: PedidoMain) {
+  return !pedido.entregaDesfeitaEm && (pedido.entregaEfetivarDepoisDe ?? 0) > Date.now();
 }
 
 export async function GET(req: NextRequest) {
@@ -219,14 +224,21 @@ export async function GET(req: NextRequest) {
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${auth.entregador.id}`),
       redis.get<PedidoMain[]>("pedidos"),
     ]);
+    // A tela já consulta a fila enquanto está aberta. Após a janela,
+    // efetive em segundo plano lógico sem depender de outra ação do motoboy.
+    const vencidas = (principais ?? []).filter(p => p.entregador?.id === auth.entregador.id &&
+      p.entregaEfetivarDepoisDe !== undefined && p.entregaEfetivarDepoisDe <= Date.now());
+    for (const p of vencidas.slice(0, 3)) {
+      await efetivarEntregaPendente(p.id).catch(() => undefined);
+    }
     const statusAtribuidos = new Map((principais ?? [])
-      .filter(p => p.entregador?.id === auth.entregador.id && ["saiu_entrega", "entregue"].includes(p.status))
+      .filter(p => !p.isArchived && p.entregador?.id === auth.entregador.id && ["saiu_entrega", "entregue"].includes(p.status))
       .map(p => [p.id, p]));
     const resultados = await Promise.all((pedidos ?? []).map(async p => {
       const principal = statusAtribuidos.get(p.pedidoId);
       if (!principal) return { pedido: null, rotaSemPino: false };
-      if (!await temPinoConfirmadoNaFila(principal)) {
-        return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" && p.status === "em_rota" };
+      if (principal.status !== "entregue" && !await temPinoConfirmadoNaFila(principal)) {
+        return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" };
       }
       // Confirmação pelo painel também libera a próxima rota no celular.
       const atualizado = {
@@ -238,7 +250,7 @@ export async function GET(req: NextRequest) {
         numeroPedido: principal.numero,
       };
       const pedido = principal.status === "entregue"
-        ? { ...atualizado, status: "entregue" as const, podeDesfazerEntrega: !principal.entregaDesfeitaEm }
+        ? { ...atualizado, status: "entregue" as const, podeDesfazerEntrega: podeDesfazer(principal) }
         : atualizado;
       return { pedido, rotaSemPino: false };
     }));
@@ -276,13 +288,12 @@ export async function POST(req: NextRequest) {
       if (resultado.tipo === "transicao_invalida")
         return NextResponse.json({ ok: false, error: "Transição inválida" }, { status: 409 });
 
-      const [destino, aviso] = await Promise.all([
-        lerDestinoConfirmado(resultado.pedidoMain).catch(() => null),
-        resultado.avisar ? avisarClienteDaRota(resultado.pedidoMain, auth.entregador.id) : undefined,
-      ]);
+      if (resultado.tipo === "sem_destino")
+        return NextResponse.json({ ok: false, code: "PINO_EXPIRADO", error: "O ponto de entrega precisa ser confirmado novamente pelo cliente." }, { status: 409 });
+      const aviso = resultado.avisar ? await avisarClienteDaRota({ pedidoId: resultado.pedidoMain.id, entregadorId: auth.entregador.id, sessaoGpsId: resultado.sessaoGpsId }) : undefined;
       return NextResponse.json({
         ok: true, pedido: resultado.pedidoFila, sessaoGpsId: resultado.sessaoGpsId,
-        ...(destino ? { destino } : {}), ...(aviso ? { aviso } : {}),
+        destino: resultado.destino, ...(aviso ? { aviso } : {}),
       }, { headers: { "Cache-Control": "no-store" } });
     }
 
@@ -297,18 +308,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Transição inválida" }, { status: 409 });
     }
     if (resultado.tipo === "desfazer_bloqueado")
-      return NextResponse.json({ ok: false, error: "Só é possível desfazer uma vez por pedido." }, { status: 409 });
+      return NextResponse.json({ ok: false, error: "Só é possível desfazer uma vez, no primeiro minuto após confirmar pelo celular. Para corrigir depois, fale com o atendimento." }, { status: 409 });
     if (resultado.tipo === "desfeita")
       return NextResponse.json({ ok: true, pedido: resultado.pedidoFila }, { headers: { "Cache-Control": "no-store" } });
     if (resultado.tipo === "ja_entregue") {
       return NextResponse.json({ ok: true, pedido: resultado.pedidoFila });
     }
 
-    const pedidoMainAtualizado = resultado.pedidoMain;
-    try {
-      await processarEfeitosPedidoEntregue({ ...pedidoMainAtualizado, status: "entregue" });
-    } catch (error) {
-      console.error("[ChefeBot] Efeitos de fidelidade pendentes após entrega (retry necessário):", error);
+    if ((resultado.pedidoMain.entregaEfetivarDepoisDe ?? Infinity) <= Date.now()) {
+      await efetivarEntregaPendente(resultado.pedidoMain.id).catch(() => undefined);
     }
 
     return NextResponse.json({ ok: true, pedido: resultado.pedidoFila });

@@ -3,13 +3,15 @@ import { ranking3 } from "./server";
 import { derivarClienteIdPorTelefone } from "../fidelidade";
 import { redis } from "../redis";
 
-export async function sincronizarPremioDoPedido(pedido: { id: string; premioRankingId?: string; premioRankingEntregueEm?: string; clienteId?: string; telefone?: string; status?: string; statusAnterior?: string; tenantId?: string }) {
+export async function sincronizarPremioDoPedido(pedido: { id: string; premioRankingId?: string; premioRankingEntregueEm?: string; entregaEfetivarDepoisDe?: number; clienteId?: string; telefone?: string; status?: string; statusAnterior?: string; tenantId?: string }) {
   if (!pedido.premioRankingId) return;
+  if (pedido.status === "entregue" && pedido.entregaEfetivarDepoisDe !== undefined &&
+      !pedido.premioRankingEntregueEm) return; // confirmação ainda reversível ou na fila de efetivação
   const store = ranking3(pedido.tenantId ?? "default");
   const premio = await store.premio(pedido.premioRankingId);
   const clienteId = derivarClienteIdPorTelefone(pedido.telefone) ?? pedido.clienteId;
   if (!premio || !clienteId || premio.clienteId !== clienteId) throw new Error("premio_pedido_inconsistente");
-  if ((pedido.statusAnterior === "entregue" || pedido.premioRankingEntregueEm) && pedido.status === "cancelado") {
+  if (((pedido.statusAnterior === "entregue" && pedido.entregaEfetivarDepoisDe === undefined) || pedido.premioRankingEntregueEm) && pedido.status === "cancelado") {
     // Correção administrativa posterior à entrega não devolve pizza consumida.
     await store.transicionar(premio.id, clienteId, pedido.id, "entregue");
     return;

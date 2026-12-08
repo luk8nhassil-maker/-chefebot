@@ -27,3 +27,5 @@
 .nav[data-tela-cheia] .centro,.nav[data-tela-cheia] .falha{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 150px)}
 .nav[data-tela-cheia] .centro{display:grid;place-items:center;width:44px;padding:0;border-radius:50%;right:max(12px,calc(50% - 245px))}
 .nav[data-tela-cheia] .rodape{position:absolute;z-index:1;left:max(12px,calc(50% - 245px));right:max(12px,calc(50% - 245px));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 130px);border-radius:10px;background:#fff}
+
+.nav[data-gps-preciso=false] .linha,.nav[data-gps-preciso=false] .seta{opacity:.38}

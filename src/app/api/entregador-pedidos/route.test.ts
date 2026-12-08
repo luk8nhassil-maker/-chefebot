@@ -6,6 +6,7 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
   return {
     store,
     redisMock: {
+      zscore: vi.fn(async (key: string, id: string) => (store.get(key) as Record<string, number> | undefined)?.[id] ?? null),
       get: vi.fn(async (key: string) => store.get(key) ?? null),
       set: vi.fn(async (key: string, value: unknown, opts?: { nx?: boolean }) => {
         if (opts?.nx && store.has(key)) return null;
@@ -17,7 +18,7 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
       // chaves = conclusão de entrega (pedidos + fila + revisão), tudo
       // atômico na mesma chamada Lua.
       eval: vi.fn(async (script: string, keys: string[], args: string[]) => {
-        if (keys.length === 1) {
+        if (keys.length === 1 && !script.includes("ZSCORE")) {
           if (store.get(keys[0]) === args[0]) {
             store.delete(keys[0]);
             return 1;
@@ -26,14 +27,27 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
         }
         if (script.includes('ARGV[2] ~= ""')) {
           if (store.get(keys[0]) !== args[0]) return 0;
+          if (keys[3] && !store.has(keys[3])) return -1;
           if (args[1]) store.set(keys[1], JSON.parse(args[1]));
           store.set(keys[2], JSON.parse(args[2]));
+          return 1;
+        }
+        if (script.includes("ZSCORE")) {
+          const pendencias = (store.get(keys[0]) ?? {}) as Record<string, number>;
+          if (pendencias[args[0]] <= Number(args[1])) delete pendencias[args[0]];
           return 1;
         }
         if (store.get(keys[0]) !== args[0]) return 0;
         store.set(keys[1], JSON.parse(args[1]));
         store.set(keys[2], JSON.parse(args[2]));
         store.set(keys[3], Number(store.get(keys[3]) ?? 0) + 1);
+        if (keys.length === 6) {
+          const pendencias = (store.get(keys[4]) ?? {}) as Record<string, number>;
+          if (args[4]) pendencias[args[3]] = Number(args[4]);
+          else delete pendencias[args[3]];
+          store.set(keys[4], pendencias);
+          if ((store.get(keys[5]) as { pedidoId?: string })?.pedidoId === args[3]) store.delete(keys[5]);
+        }
         return 1;
       }),
     },
@@ -45,7 +59,25 @@ const { store, redisMock, authMock, pontosMock, legadoMock, jornadaMock, enviarM
   };
 });
 
-vi.mock("@/lib/whatsappMensagem", () => ({ enviarTextoWhatsApp: enviarMock }));
+vi.mock("@/lib/whatsappMensagem", () => ({
+  executarJobWhatsapp: (job: { phone: string; text: string }) => enviarMock(job.phone, job.text),
+}));
+vi.mock("@/lib/whatsappOutbox", () => ({
+  enfileirarMensagemWhatsapp: vi.fn(async (job: { idempotencyKey: string }) => {
+    const key = job.idempotencyKey;
+    if (!store.has(key)) store.set(key, { ...job, state: "pending" });
+    return { jobId: key };
+  }),
+  agendarDrenoWhatsapp: vi.fn(),
+  processarFilaWhatsapp: vi.fn(async (executar, _concorrencia, _limite, jobId) => {
+    const job = store.get(jobId) as { state: string };
+    if (job.state !== "pending") return;
+    job.state = "leased";
+    const result = await executar(job);
+    job.state = result.ok ? "delivered" : "ambiguous";
+  }),
+  obterJobWhatsapp: vi.fn(async (jobId) => store.get(jobId)),
+}));
 vi.mock("@/lib/redis", () => ({ redis: redisMock }));
 vi.mock("@/lib/entregadorAuth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/entregadorAuth")>();
@@ -106,7 +138,7 @@ function pedidoMain(entregadorId = "ent-a", status = "saiu_entrega") {
   return { id: "ped-1", status, tipoEntrega: "delivery", endereco: "Rua 1", entregador: { id: entregadorId, nome: entregadorId, telefone: "86999990000" }, total: 50 };
 }
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "segredo-ficticio-apenas-teste-de-rastreio");
   store.clear();
@@ -149,7 +181,7 @@ describe("GET /api/entregador-pedidos", () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila("em_rota"), pedidoId: "cancelado" }]);
     store.set("pedidos", [pedidoMain("ent-a", "entregue"), { ...pedidoMain("ent-a", "cancelado"), id: "cancelado" }]);
     await gravarPino(pedidoMain());
-    expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue", podeDesfazerEntrega: true }]);
+    expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue", podeDesfazerEntrega: false }]);
   });
 
   it("filtra toda a fila pelo pino vinculado e não altera nenhum pedido", async () => {
@@ -199,6 +231,7 @@ describe("POST /api/entregador-pedidos", () => {
   it("entregadorId do body é ignorado; identidade continua sendo a sessão", async () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila()]);
     store.set("pedidos", [pedidoMain()]);
+    await gravarPino(pedidoMain());
     const res = await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar", entregadorId: "ent-b" }));
     expect(res.status).toBe(200);
     expect((store.get("entregador:pedidos:ent-a") as Array<{ status: string }>)[0].status).toBe("em_rota");
@@ -237,7 +270,7 @@ describe("POST /api/entregador-pedidos", () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota")]);
     store.set("pedidos", [pedidoMain()]);
     const chamadasDeConclusao = () =>
-      redisMock.eval.mock.calls.filter(([, keys]) => keys.length === 4);
+      redisMock.eval.mock.calls.filter(([, keys]) => keys.length === 6);
 
     const res = await POST(postRequest({ pedidoId: "ped-1", acao: "entregar" }));
     expect(res.status).toBe(200);
@@ -245,7 +278,7 @@ describe("POST /api/entregador-pedidos", () => {
     expect((store.get("pedidos") as Array<{ status: string }>)[0].status).toBe("entregue");
     expect((store.get("entregador:pedidos:ent-a") as Array<{ status: string }>)[0].status).toBe("entregue");
     expect(store.get("pedidos:revision")).toBe(1);
-    expect(pontosMock).toHaveBeenCalledTimes(1);
+    expect(pontosMock).not.toHaveBeenCalled();
 
     const repetida = await POST(postRequest({ pedidoId: "ped-1", acao: "entregar" }));
     expect(repetida.status).toBe(200);
@@ -257,7 +290,7 @@ describe("POST /api/entregador-pedidos", () => {
 });
 
 describe("rastreio após a escolha do entregador", () => {
-  function doisPedidos() {
+  async function doisPedidos() {
     const filaKey = "entregador:pedidos:ent-a";
     store.set(filaKey, [
       { ...pedidoFila(), avisarAoIniciarRota: true },
@@ -267,12 +300,13 @@ describe("rastreio após a escolha do entregador", () => {
       { ...pedidoMain(), telefone: "86988880000", tipoEntrega: "delivery" },
       { ...pedidoMain(), id: "ped-2", telefone: "86977770000", tipoEntrega: "delivery" },
     ]);
+    for (const p of store.get("pedidos") as Array<ReturnType<typeof pedidoMain>>) await gravarPino(p);
     return filaKey;
   }
   const acao = (pedidoId: string, comando = "iniciar") => POST(postRequest({ pedidoId, acao: comando, telefone: "5500000000000" }));
 
   it("avisa só o escolhido, bloqueia a próxima até concluir e não repete ao retomar", async () => {
-    doisPedidos();
+    await doisPedidos();
     expect(enviarMock).not.toHaveBeenCalled();
     expect((await acao("ped-2")).status).toBe(200);
     expect(enviarMock).toHaveBeenCalledTimes(1);
@@ -294,14 +328,14 @@ describe("rastreio após a escolha do entregador", () => {
   });
 
   it("dois inícios concorrentes não avisam dois clientes", async () => {
-    doisPedidos();
+    await doisPedidos();
     const respostas = await Promise.all([acao("ped-1"), acao("ped-2")]);
     expect(respostas.map(r => r.status).sort()).toEqual([200, 409]);
     expect(enviarMock).toHaveBeenCalledTimes(1);
   });
 
   it("falha de envio não cancela o GPS nem duplica num segundo toque", async () => {
-    doisPedidos();
+    await doisPedidos();
     enviarMock.mockResolvedValueOnce({ ok: false, motivo: "timeout" });
     const r = await acao("ped-1");
     expect(r.status).toBe(200);
@@ -310,9 +344,18 @@ describe("rastreio após a escolha do entregador", () => {
     expect(enviarMock).toHaveBeenCalledTimes(1);
   });
 
+  it("retomar rota aberta antes da migração não reenvia notificação antiga", async () => {
+    store.set("entregador:pedidos:ent-a", [{ ...pedidoFila("em_rota"), avisarAoIniciarRota: true }]);
+    store.set("pedidos", [{ ...pedidoMain(), telefone: "86988880000" }]);
+    await gravarPino({ ...pedidoMain(), telefone: "86988880000" });
+    expect((await acao("ped-1")).status).toBe(200);
+    expect(enviarMock).not.toHaveBeenCalled();
+  });
+
   it("não avisa novamente pedidos que já estavam atribuídos na versão anterior", async () => {
     store.set("entregador:pedidos:ent-a", [pedidoFila()]);
     store.set("pedidos", [{ ...pedidoMain(), telefone: "86988880000" }]);
+    await gravarPino({ ...pedidoMain(), telefone: "86988880000" });
     expect((await acao("ped-1")).status).toBe(200);
     expect(enviarMock).not.toHaveBeenCalled();
   });
@@ -321,10 +364,11 @@ describe("rastreio após a escolha do entregador", () => {
 describe("desfazer uma entrega", () => {
   const k = "entregador:pedidos:ent-a";
   const request = (acao: string, sessaoGpsId?: string) => POST(postRequest({ pedidoId: "ped-1", acao, sessaoGpsId }));
-  it("recupera conclusão do painel, só uma vez, preservando pagamento e sem reaviso", async () => {
+  it("recupera confirmação reversível, só uma vez, preservando pagamento e sem reaviso", async () => {
     const valores = { total: 50, pagamento: "Pix", pixConfirmado: true, premioRankingEntregueEm: "preservar" };
     store.set(k, [{ ...pedidoFila("em_rota"), avisarAoIniciarRota: true }]);
-    store.set("pedidos", [{ ...pedidoMain("ent-a", "entregue"), ...valores, telefone: "86988880000" }]);
+    store.set("pedidos", [{ ...pedidoMain("ent-a", "entregue"), ...valores, telefone: "86988880000", entregaEfetivarDepoisDe: Date.now() + 60_000 }]);
+    await gravarPino({ ...pedidoMain(), telefone: "86988880000" });
     const anteriores = await Promise.all([request("desfazer"),request("desfazer")]);
     expect(anteriores.map(r => r.status).sort()).toEqual([200,409]);
     expect(store.get("pedidos")).toEqual([expect.objectContaining({ ...valores, status: "saiu_entrega", entregaDesfeitaEm: expect.any(String) })]);
@@ -346,5 +390,81 @@ describe("desfazer uma entrega", () => {
       expect([403,409]).toContain((await request("desfazer")).status);
       expect(store.get("pedidos")).toEqual([entry]);
     }
+  });
+});
+
+describe("recuperação de rota", () => {
+  it("não inicia, cria sessão nem avisa se o pino expirou", async () => {
+    store.set("pedidos", [pedidoMain()]);
+    store.set("entregador:pedidos:ent-a", [pedidoFila()]);
+    expect((await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar" }))).status).toBe(409);
+    expect(await (await GET(getRequest())).json()).toEqual([]);
+    expect(store.get("entregador:pedidos:ent-a")).toEqual([pedidoFila()]);
+    expect(enviarMock).not.toHaveBeenCalled();
+  });
+
+  it("recupera rota órfã para pendente ao iniciar a próxima", async () => {
+    const outro = { ...pedidoMain(), id: "ped-2" };
+    store.set("pedidos", [pedidoMain(), outro]);
+    store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila(), pedidoId: "ped-2" }]);
+    await gravarPino(outro);
+    expect((await POST(postRequest({ pedidoId: "ped-2", acao: "iniciar" }))).status).toBe(200);
+    expect(store.get("entregador:pedidos:ent-a")).toEqual([
+      expect.objectContaining({ pedidoId: "ped-1", status: "pendente" }),
+      expect.objectContaining({ pedidoId: "ped-2", status: "em_rota" }),
+    ]);
+  });
+});
+
+describe("fidelidade da confirmação reversível", () => {
+  const k = "entregador:pedidos:ent-a";
+  const acao = (acao: string, sessaoGpsId?: string) => POST(postRequest({ pedidoId: "ped-1", acao, sessaoGpsId }));
+  const filaEfeitos = "entregador:entregas:efetivar";
+
+  it("não concede no primeiro minuto; crédito único mesmo se o reconciliador repetir", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    store.set("pedidos", [pedidoMain()]);
+    store.set(k, [pedidoFila("em_rota")]);
+    expect((await acao("entregar")).status).toBe(200);
+    expect(store.get(filaEfeitos)).toEqual({ "ped-1": Date.now() + 60_000 });
+    expect(await (await GET(getRequest())).json()).toMatchObject([{ podeDesfazerEntrega: true }]);
+    expect(pontosMock).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 60_000);
+    expect((await acao("desfazer")).status).toBe(409);
+    expect(await (await GET(getRequest())).json()).toMatchObject([{ podeDesfazerEntrega: false }]);
+    expect(pontosMock).toHaveBeenCalledTimes(1);
+    await GET(getRequest());
+    expect(pontosMock).toHaveBeenCalledTimes(1);
+    expect(store.get(filaEfeitos)).toEqual({});
+  });
+
+  it("desfaz sem creditar; uma nova entrega válida concede apenas uma vez", async () => {
+    store.set("pedidos", [pedidoMain()]);
+    store.set(k, [pedidoFila("em_rota")]);
+    await gravarPino(pedidoMain());
+    expect((await acao("entregar")).status).toBe(200);
+    expect((await acao("desfazer")).status).toBe(200);
+    expect(store.get(filaEfeitos)).toEqual({});
+    expect(pontosMock).not.toHaveBeenCalled();
+    const inicio = await acao("iniciar");
+    expect(inicio.status).toBe(200);
+    const { sessaoGpsId } = await inicio.json();
+    expect((await acao("entregar", sessaoGpsId)).status).toBe(200);
+    expect(pontosMock).toHaveBeenCalledTimes(1);
+    expect((await acao("entregar", sessaoGpsId)).status).toBe(200);
+    expect(pontosMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("não concede se houve cancelamento antes do worker ou chamada do cron", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    store.set("pedidos", [pedidoMain()]);
+    store.set(k, [pedidoFila("em_rota")]);
+    expect((await acao("entregar")).status).toBe(200);
+    store.set("pedidos", (store.get("pedidos") as Array<ReturnType<typeof pedidoMain>>).map(p => ({ ...p, status: "cancelado" })));
+    vi.setSystemTime(Date.now() + 60_001);
+    const { efetivarEntregaPendente } = await import("@/lib/efetivarEntrega.server");
+    await efetivarEntregaPendente("ped-1");
+    expect(pontosMock).not.toHaveBeenCalled();
+    expect(store.get(filaEfeitos)).toEqual({});
   });
 });

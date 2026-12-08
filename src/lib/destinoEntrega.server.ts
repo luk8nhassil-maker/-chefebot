@@ -19,7 +19,7 @@ export type PedidoDestinoFonte = {
   editExpiresAt?: string;
 };
 
-const KEY = (id: string) => `destino-gps:pedido:${id}`;
+export const chaveDestinoConfirmado = (id: string) => `destino-gps:pedido:${id}`;
 type DestinoGuardado = PontoEntrega & { vinculo: string };
 
 export function elegivelParaDestino(pedido: PedidoDestinoFonte): boolean {
@@ -31,6 +31,14 @@ export function elegivelParaDestino(pedido: PedidoDestinoFonte): boolean {
 export function aceitaConfirmarDestino(pedido: PedidoDestinoFonte, agora = Date.now()): boolean {
   return elegivelParaDestino(pedido) && (pedido.status === "novo" || pedido.status === "em_preparo") &&
     !(pedido.editStatus === "editing" && Date.parse(pedido.editExpiresAt ?? "") > agora);
+}
+
+// Recuperação não autoriza mudar o endereço ou sobrescrever um pino vigente.
+export async function aceitaGravarDestino(pedido: PedidoDestinoFonte): Promise<boolean> {
+  if (aceitaConfirmarDestino(pedido)) return true;
+  return pedido.status === "saiu_entrega" && elegivelParaDestino(pedido) &&
+    !(pedido.editStatus === "editing" && Date.parse(pedido.editExpiresAt ?? "") > Date.now()) &&
+    !await lerDestinoConfirmado(pedido);
 }
 
 function marcaEndereco(pedido: PedidoDestinoFonte): string {
@@ -51,12 +59,12 @@ export function lerPontoConfirmado(body: unknown): PontoEntrega | null {
 }
 
 export async function gravarDestinoConfirmado(pedido: PedidoDestinoFonte, ponto: PontoEntrega): Promise<void> {
-  await redis.set(KEY(pedido.id), { lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido) }, { ex: 21600 });
+  await redis.set(chaveDestinoConfirmado(pedido.id), { lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido) }, { ex: 21600 });
 }
 
 async function lerPinoVinculado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
   if (!elegivelParaDestino(pedido)) return null;
-  const salvo = await redis.get<DestinoGuardado>(KEY(pedido.id));
+  const salvo = await redis.get<DestinoGuardado>(chaveDestinoConfirmado(pedido.id));
   if (!salvo || salvo.vinculo !== marcaEndereco(pedido) || !pontoNoRecorte(salvo)) return null;
   return { lat: salvo.lat, lng: salvo.lng };
 }

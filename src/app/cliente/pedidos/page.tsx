@@ -6,7 +6,7 @@ import Image from 'next/image'
 import './bilhetesAprovados.css'
 import { ChevronLeft, Clock, ChefHat, CheckCircle2, Check, X as XIcon } from 'lucide-react'
 import ClientBottomNav from '@/components/ClientBottomNav'
-import BilheteAcompanhamentoCliente, { PontoAoVivoBilhete, pedidoComRotaAoVivo } from '@/components/BilheteAcompanhamentoCliente'
+import BilheteAcompanhamentoCliente, { PontoAoVivoBilhete, pedidoComRotaAoVivo, statusAcompanhamentoBilhete } from '@/components/BilheteAcompanhamentoCliente'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
 import { fetchCliente } from '@/lib/clienteSessaoFront'
@@ -99,7 +99,7 @@ function CardPedido({ p, abrir }: { p: PedidoClienteResumo; abrir: () => void })
           </div>
 
           <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: tokens.fg }}>{aoVivo ? "Saiu para entrega" : p.status === "saiu_entrega" && p.tipoEntrega === "delivery" ? "Aguardando localização da entrega" : visual.label}</span>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: tokens.fg }}>{statusAcompanhamentoBilhete(p)}</span>
             {visual.descricao && !(p.status === "saiu_entrega" && p.tipoEntrega === "delivery" && !aoVivo) && (
               <span style={{ fontSize: 12, color: cores.textoTerciario }}>· {visual.descricao}</span>
             )}

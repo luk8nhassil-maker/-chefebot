@@ -84,6 +84,7 @@ function getInfoStatus(status: string, tipoEntrega: string): InfoStatus {
   const map: Record<string, InfoStatus> = {
     novo:         { emoji: '⏳', label: 'Pedido recebido',  desc: 'Aguardando a pizzaria começar o preparo.',  color: 'var(--foreground-secondary)' },
     em_preparo:   { emoji: '👨‍🍳', label: 'Em preparo',      desc: 'Estamos fazendo seu pedido com carinho!',  color: 'var(--brand-text)' },
+    aguardando_entregador: { emoji: '🕒', label: 'Aguardando entregador', desc: 'A entrega ainda não começou.', color: 'var(--foreground-secondary)' },
     saiu_entrega: { emoji: '🛵', label: 'A caminho',        desc: 'Seu pedido está na rua!',                   color: 'var(--brand-text)' },
     entregue:     { emoji: '✓',  label: 'Entregue',         desc: 'Bom apetite!',                              color: 'var(--success)' },
     cancelado:    { emoji: '✗',  label: 'Cancelado',        desc: 'Entre em contato com a pizzaria.',           color: 'var(--danger)' },
@@ -96,11 +97,12 @@ export default function RastrearPage({ params }: PageProps) {
   const [pedidoStatus, setPedidoStatus] = useState<PedidoStatus | null>(null)
   const [localizacao, setLocalizacao] = useState<LocalizacaoPublica | null>(null)
   const [carregando, setCarregando] = useState(true)
+  const [acessoIndisponivel, setAcessoIndisponivel] = useState(false)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const { pendente: pixPendente } = usePixPendente()
   // Token público — só presente quando o cliente chega por um link que o
-  // inclui (ex: confirmação de pedido do site). Sem ele o status básico
-  // continua visível; o GPS exige a sessão do cliente ou o link privado.
+  // inclui (ex: confirmação de pedido do site). Os detalhes e o GPS
+  // dependem da sessão do cliente ou de um link válido do mesmo pedido.
   const [statusToken, setStatusToken] = useState<string | null>(null)
   const [modoMapa, setModoMapa] = useState({ telaCheia: false, doBilhete: false, resumo: false, voltarAoResumo: '', abrirMapa: '' })
   const [edicao, setEdicao] = useState<EdicaoStatus | null>(null)
@@ -187,26 +189,33 @@ export default function RastrearPage({ params }: PageProps) {
       consulta?.abort();
       const req = new AbortController();
       consulta = req;
-      const opcoes = { signal: req.signal, cache: 'no-store' as const };
+      const headers = new Headers();
+      // Tokens das duas origens ficam em cabeçalhos ao consultar o status.
+      const rota = new URLSearchParams(window.location.hash.slice(1)).get('rota');
+      const pedidoToken = new URLSearchParams(window.location.search).get('token');
+      if (rota && /^\d{10}\.[A-Za-z0-9_-]{43}$/.test(rota)) headers.set('X-Chefe-Rota', rota);
+      if (pedidoToken && /^[A-Za-z0-9_-]{1,256}$/.test(pedidoToken)) headers.set('X-Chefe-Pedido', pedidoToken);
+      const opcoes = { signal: req.signal, cache: 'no-store' as const, headers };
       try {
-        const res = await fetch(`/api/pedido-status?pedidoId=${id}`, opcoes);
+        const res = await fetchCliente(`/api/pedido-status?pedidoId=${id}`, opcoes);
+        if (req.signal.aborted) return;
+        if (res.status === 401 || res.status === 404) {
+          setPedidoStatus(null);
+          setLocalizacao(null);
+          setAcessoIndisponivel(true);
+          return;
+        }
         if (!res.ok) throw new Error('status indisponível');
         const data: PedidoStatus = await res.json();
         if (req.signal.aborted) return;
+        setAcessoIndisponivel(false);
         setPedidoStatus(data);
         if (data.tipoEntrega !== 'delivery' || data.status !== 'saiu_entrega') {
           setLocalizacao(null);
           return;
         }
 
-        const headers = new Headers();
-        // O acesso de rastreamento fica no fragmento e no cabeçalho, nunca na
-        // URL da API, registro de acesso ou referer de páginas externas.
-        const rota = new URLSearchParams(window.location.hash.slice(1)).get('rota');
-        const pedidoToken = new URLSearchParams(window.location.search).get('token');
-        if (rota && /^\d{10}\.[A-Za-z0-9_-]{43}$/.test(rota)) headers.set('X-Chefe-Rota', rota);
-        if (pedidoToken && /^[A-Za-z0-9_-]{1,256}$/.test(pedidoToken)) headers.set('X-Chefe-Pedido', pedidoToken);
-        const mapa = await fetchCliente(`/api/localizacao?pedidoId=${id}`, { ...opcoes, headers });
+        const mapa = await fetchCliente(`/api/localizacao?pedidoId=${id}`, opcoes);
         const loc: LocalizacaoPublica | null = mapa.ok ? await mapa.json() : null;
         if (req.signal.aborted) return;
         if (expirarGps) clearTimeout(expirarGps);
@@ -238,14 +247,16 @@ export default function RastrearPage({ params }: PageProps) {
 
   const info = pedidoStatus
     ? getInfoStatus(pedidoStatus.status, pedidoStatus.tipoEntrega)
-    : { emoji: '⏳', label: 'Carregando...', desc: '', color: 'var(--foreground-secondary)' }
+    : !carregando
+      ? { emoji: '⏳', label: 'Acompanhamento indisponível', desc: acessoIndisponivel ? 'Abra o link enviado pela pizzaria ou entre nos seus bilhetes.' : 'Tente novamente em instantes.', color: 'var(--foreground-secondary)' }
+      : { emoji: '⏳', label: 'Carregando...', desc: '', color: 'var(--foreground-secondary)' }
 
   const isDelivery = pedidoStatus?.tipoEntrega === 'delivery'
   const emRota = pedidoStatus?.status === 'saiu_entrega'
   const mostrarMapa = isDelivery && emRota && localizacao?.pedidoId === pedidoId
 
   const etapas = pedidoStatus ? getEtapasTimeline(pedidoStatus.tipoEntrega) : []
-  const idxAtual = pedidoStatus ? Math.max(0, ORDEM_STATUS.indexOf(pedidoStatus.status)) : 0
+  const idxAtual = pedidoStatus ? Math.max(0, ORDEM_STATUS.indexOf(pedidoStatus.status === 'aguardando_entregador' ? 'em_preparo' : pedidoStatus.status)) : 0
   const mostrarTimeline = !carregando && !!pedidoStatus && pedidoStatus.status !== 'cancelado'
 
   if (modoMapa.telaCheia) {

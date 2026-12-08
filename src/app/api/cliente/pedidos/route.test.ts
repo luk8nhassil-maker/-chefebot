@@ -302,7 +302,7 @@ describe("Selo de entrega em rota", () => {
     ]);
     const data = await (await GET(requestComCookie("token-cliente-a"))).json();
     expect(data.pedidos).toHaveLength(1);
-    expect(data.pedidos[0]).toMatchObject({ id, rotaAoVivo: true });
+    expect(data.pedidos[0]).toMatchObject({ id, rotaAoVivo: true, rotaIniciada: true });
     expect(vi.mocked(redis.mget)).toHaveBeenLastCalledWith("entregador:pedidos:motoboy-a", "entregador:rota-gps-ativa:motoboy-a", "loc:" + id);
     const texto = JSON.stringify(data);
     for (const interno of ["lat", "entregadorId", "sessao-gps", terceiro]) expect(texto).not.toContain(interno);

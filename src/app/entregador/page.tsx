@@ -12,6 +12,41 @@ const MapaNavegacaoEntregador = dynamic(() => import('@/components/MapaNavegacao
 
 type EstadoAcesso = 'verificando' | 'trocando' | 'autenticado' | 'legado' | 'sem_sessao'
 type EntregadorMinimo = { id: string; nome: string }
+type EstadoGps = 'aguardando' | 'enviando' | 'confirmado' | 'instavel' | 'offline' | 'pausado' | 'sem_gps'
+const TEXTO_GPS: Record<EstadoGps, string> = {
+  aguardando: 'Aguardando localização do GPS',
+  enviando: 'Aguardando confirmação do envio',
+  confirmado: 'Localização recente enviada',
+  instavel: 'Envio da localização sem confirmação recente. Mantenha esta tela aberta.',
+  offline: 'Sem internet. Sua posição pode aparecer aqui sem ser enviada ao cliente.',
+  pausado: 'Envio da localização pausado enquanto a tela está em segundo plano.',
+  sem_gps: 'GPS indisponível. Confira a permissão e toque em Retomar GPS.',
+}
+const ABA_VISIVEL = () => document.visibilityState === 'visible'
+const COM_INTERNET = () => navigator.onLine !== false
+const MS_LISTA = 20000
+const MS_ENVIO = 6000
+const MS_GPS_RECENTE = 15000
+const confirmarGpsDisponivel = () => new Promise<GeolocationPosition>((resolve, reject) => {
+  // Alguns navegadores podem esperar indefinidamente pela escolha de permissão.
+  const limite = setTimeout(() => reject(Error('GPS sem resposta. Permita a localização e tente de novo.')), 14000)
+  navigator.geolocation.getCurrentPosition((p) => {
+    clearTimeout(limite)
+    const {latitude:lat,longitude:lng,accuracy}=p.coords
+    const timestamp=p.timestamp
+    if (!enviarAmostraGps(null, {lat,lng,timestamp}, Date.now()) || !(accuracy > 0 && accuracy <= 100)) {
+      reject(Error('GPS impreciso. Espere um sinal melhor antes de iniciar.'))
+      return
+    }
+    resolve(p)
+  }, (e) => {
+    clearTimeout(limite)
+    reject(Error(e.code === 1
+      ? 'Permita a localização nas configurações do navegador e tente de novo.'
+      : 'Não consegui obter sua localização. Tente novamente antes de iniciar.'))
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 })
+})
+const TEXTO_PIN = 'O pino confirmado não está disponível. Peça à atendente para confirmar ou corrigir o endereço no painel e toque em Atualizar.'
 
 export default function EntregadorPage() {
   const router = useRouter()
@@ -34,8 +69,15 @@ export default function EntregadorPage() {
   const [avisoRastreio, setAvisoRastreio] = useState('')
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
   const acaoRef = useRef(false)
-  const temEntregaEmRota = rotaSemPino || pedidos.some(p => p.status === 'em_rota')
-  const [gpsConfirmado, setGpsConfirmado] = useState(false)
+  const temEntregaEmRota = pedidos.some(p => p.status === 'em_rota')
+  const [estadoGps, setEstadoGps] = useState<EstadoGps>('aguardando')
+  const [erroLista, setErroLista] = useState('')
+  const listaRef = useRef<AbortController | null>(null)
+  const versaoLista = useRef(0)
+  const rastreandoRef = useRef<string | null>(null)
+  const envioGpsRef = useRef<AbortController | null>(null)
+  const ultimoEnvio = useRef(0)
+  const ultimaLeitura = useRef(0)
   const [rotaComPino, setRotaComPino] = useState(false)
   const [destinoManual, setDestinoManual] = useState<{ pedidoId: string; lat: number; lng: number } | null>(null)
   const [posicaoRota, setPosicaoRota] = useState<PosicaoNavegacao | null>(null)
@@ -43,27 +85,86 @@ export default function EntregadorPage() {
   const sessaoGpsRef = useRef<string | null>(null)
   const wakeLockRef = useRef<WakeLockSentinel | null>(null)
 
-  const buscarPedidos = useCallback(async () => {
-    setLoading(true)
-    setErro('')
+  const liberarWakeLock = useCallback(() => {
+    const trava = wakeLockRef.current
+    wakeLockRef.current = null
+    if (trava) void trava.release().catch(() => {})
+  }, [])
+
+  const liberarRastreamento = useCallback(() => {
+    sessaoGpsRef.current = null
+    rastreandoRef.current = null
+    envioGpsRef.current?.abort()
+    envioGpsRef.current = null
+    ultimoEnvio.current = 0
+    ultimaLeitura.current = 0
+    setEstadoGps('aguardando')
+    setMapaAberto(false)
+    setProgressoRota({ perto: false, km: null })
+    setPosicaoRota(null)
+    if (watchRef.current !== null) {
+      navigator.geolocation?.clearWatch(watchRef.current)
+      watchRef.current = null
+    }
+    liberarWakeLock()
+    setRastreando(null)
+    setDestinoManual(null)
+  }, [liberarWakeLock])
+
+  const ativarWakeLock = useCallback(async () => {
+    const sessao = sessaoGpsRef.current
+    if (!sessao || !ABA_VISIVEL() || (wakeLockRef.current && !wakeLockRef.current.released)) return
     try {
-      const res = await fetch('/api/entregador-pedidos', { cache: 'no-store' })
+      if ('wakeLock' in navigator) {
+        const trava = await navigator.wakeLock.request('screen')
+        if (sessaoGpsRef.current !== sessao || !ABA_VISIVEL()) await trava.release()
+        else if (wakeLockRef.current && !wakeLockRef.current.released) await trava.release()
+        else wakeLockRef.current = trava
+      }
+    } catch {}
+  }, [])
+
+  const buscarPedidos = useCallback(async (manual = false) => {
+    if (listaRef.current || acaoRef.current || !ABA_VISIVEL()) return
+    if (!COM_INTERNET()) { setErroLista('Sem internet. A lista exibida pode estar desatualizada.'); return }
+    const controller = new AbortController()
+    listaRef.current = controller
+    const versao = versaoLista.current
+    const timeout = setTimeout(() => controller.abort(), MS_ENVIO)
+    if (manual) setLoading(true)
+    const respostaAtual = () => listaRef.current === controller && versao === versaoLista.current
+    try {
+      const res = await fetch('/api/entregador-pedidos', { cache: 'no-store', signal: controller.signal })
+      if (!respostaAtual() || controller.signal.aborted || acaoRef.current) return
       if (res.status === 401) {
+        liberarRastreamento()
         setEntregador(null)
         setEstado('sem_sessao')
         setPedidos([])
         return
       }
       if (!res.ok) throw new Error('falha')
-      const lista = await res.json()
+      const lista: PedidoEntregador[] = await res.json()
+      if (!respostaAtual() || controller.signal.aborted || acaoRef.current) return
+      if (!Array.isArray(lista)) throw Error('lista inválida')
+      const idAtivo = rastreandoRef.current
+      if (idAtivo && !lista.some(p => p.pedidoId === idAtivo && p.status === 'em_rota')) {
+        liberarRastreamento()
+        setAvisoRastreio('A entrega ativa mudou. Confira os pedidos atualizados antes de seguir.')
+      }
       setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
-      setPedidos(lista)
+      setPedidos([...new Map(lista.map(p => [p.pedidoId, p])).values()])
+      setErroLista('')
     } catch {
-      setErro('Erro ao carregar pedidos. Tente novamente.')
+      if (respostaAtual() && ABA_VISIVEL()) setErroLista('Não consegui atualizar os pedidos. Mantive a última lista carregada.')
     } finally {
-      setLoading(false)
+      clearTimeout(timeout)
+      if (listaRef.current === controller) {
+        listaRef.current = null
+        if (manual) setLoading(false)
+      }
     }
-  }, [])
+  }, [liberarRastreamento])
 
   useEffect(() => {
     let ativo = true
@@ -103,7 +204,7 @@ export default function EntregadorPage() {
           setEntregador(data.entregador)
           setEstado('autenticado')
           router.replace('/entregador')
-          await buscarPedidos()
+          await buscarPedidos(true)
           return
         } catch {
           if (ativo) {
@@ -122,7 +223,7 @@ export default function EntregadorPage() {
           setEntregador(data.entregador)
           setEstado('autenticado')
           if (idLegado) router.replace('/entregador')
-          await buscarPedidos()
+          await buscarPedidos(true)
           return
         }
       } catch {}
@@ -138,41 +239,71 @@ export default function EntregadorPage() {
   }, [buscarPedidos, router])
 
   useEffect(() => () => {
-    if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current)
-    if (wakeLockRef.current) void wakeLockRef.current.release().catch(() => {})
-  }, [])
-
-  async function ativarWakeLock() {
-    try {
-      if ('wakeLock' in navigator) {
-        wakeLockRef.current = await (navigator as Navigator & { wakeLock: { request: (type: string) => Promise<WakeLockSentinel> } }).wakeLock.request('screen')
-      }
-    } catch {}
-  }
-
-  function liberarRastreamento() {
     sessaoGpsRef.current = null
-    setMapaAberto(false)
-    setProgressoRota({ perto: false, km: null })
-    setPosicaoRota(null)
-    if (watchRef.current !== null) {
-      navigator.geolocation.clearWatch(watchRef.current)
-      watchRef.current = null
+    versaoLista.current++
+    listaRef.current?.abort()
+    listaRef.current = null
+    envioGpsRef.current?.abort()
+    if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current)
+    liberarWakeLock()
+  }, [liberarWakeLock])
+
+  useEffect(() => {
+    if (estado !== 'autenticado') return
+    const lista = () => { if (ABA_VISIVEL()) void buscarPedidos() }
+    const visibilidade = () => {
+      if (!ABA_VISIVEL()) {
+        envioGpsRef.current?.abort()
+        ultimoEnvio.current = 0
+        liberarWakeLock()
+        if (sessaoGpsRef.current && watchRef.current !== null) setEstadoGps('pausado')
+        return
+      }
+      if (sessaoGpsRef.current && watchRef.current !== null) {
+        setEstadoGps(COM_INTERNET() ? 'aguardando' : 'offline')
+        void ativarWakeLock()
+      }
+      lista()
     }
-    if (wakeLockRef.current) {
-      void wakeLockRef.current.release().catch(() => {})
-      wakeLockRef.current = null
+    const offline = () => {
+      setErroLista('Sem internet. A lista exibida pode estar desatualizada.')
+      envioGpsRef.current?.abort()
+      ultimoEnvio.current = 0
+      if (sessaoGpsRef.current && watchRef.current !== null && ABA_VISIVEL()) setEstadoGps('offline')
     }
-    setRastreando(null)
-    setDestinoManual(null)
-  }
+    const online = () => {
+      if (sessaoGpsRef.current && watchRef.current !== null && ABA_VISIVEL()) setEstadoGps('aguardando')
+      lista()
+    }
+    const intervaloLista = setInterval(lista, MS_LISTA)
+    const intervaloGps = setInterval(() => {
+      if (!sessaoGpsRef.current || watchRef.current === null || !ABA_VISIVEL() || !COM_INTERNET()) return
+      if (ultimoEnvio.current && Date.now() - ultimoEnvio.current > MS_GPS_RECENTE) {
+        ultimoEnvio.current = 0
+        setEstadoGps('instavel')
+      } else if (ultimaLeitura.current && Date.now() - ultimaLeitura.current > MS_GPS_RECENTE) {
+        setEstadoGps('instavel')
+      }
+    }, 1000)
+    document.addEventListener('visibilitychange', visibilidade)
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    return () => {
+      clearInterval(intervaloLista)
+      clearInterval(intervaloGps)
+      document.removeEventListener('visibilitychange', visibilidade)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+    }
+  }, [estado, buscarPedidos, ativarWakeLock, liberarWakeLock])
 
   async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar' | 'desfazer') {
     const res = await fetch('/api/entregador-pedidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pedidoId, acao, ...(acao === 'entregar' && sessaoGpsRef.current ? { sessaoGpsId: sessaoGpsRef.current } : {}) }),
-    })
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => { throw new Error('A rede falhou. Toque em Atualizar para conferir o estado do pedido.') })
     const data = await res.json().catch(() => null)
     if (res.status === 401) {
       liberarRastreamento()
@@ -181,32 +312,50 @@ export default function EntregadorPage() {
       setPedidos([])
       throw new Error('Sessão expirada')
     }
-    if (!res.ok) throw new Error(data?.error || 'Não foi possível atualizar o pedido')
+    if (!res.ok) {
+      if (['PINO_EXPIRADO', 'PIN_EXPIRADO', 'PINO_INDISPONIVEL'].includes(data?.code ?? data?.codigo)) throw new Error(TEXTO_PIN)
+      throw new Error(data?.error || 'Não foi possível atualizar o pedido')
+    }
     return data
   }
 
   async function iniciarRastreamento(pedidoId: string) {
     if (acaoRef.current) return
-    if (!navigator.geolocation) {
+    if (!COM_INTERNET()) { setErro('Sem internet. A entrega não foi iniciada.'); return }
+    if (!ABA_VISIVEL()) return
+    if (!navigator.geolocation?.getCurrentPosition || !navigator.geolocation?.watchPosition) {
       setErro('GPS não disponível neste dispositivo.')
       return
     }
     acaoRef.current = true
+    const versao = ++versaoLista.current
     setAcaoEmAndamento(true)
     setErro('')
     setAvisoRastreio('')
     try {
+      const primeira = await confirmarGpsDisponivel()
+      if (versaoLista.current !== versao) return
+      if (!ABA_VISIVEL() || !COM_INTERNET()) throw new Error('A entrega não foi iniciada. Volte à tela com internet e tente de novo.')
       const resultado = await executarAcao(pedidoId, 'iniciar')
+      if (versaoLista.current !== versao) return
       if (typeof resultado?.aviso === 'string') setAvisoRastreio(resultado.aviso)
       const sessaoGpsId = resultado?.sessaoGpsId
       const destino = resultado?.destino
       if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new Error('Não consegui confirmar a rota. Atualize a página e tente de novo.')
       sessaoGpsRef.current = sessaoGpsId
-      setPosicaoRota(null)
-      setGpsConfirmado(false)
+      setPosicaoRota({
+        pedidoId, lat: primeira.coords.latitude, lng: primeira.coords.longitude, timestamp: primeira.timestamp,
+        accuracy: primeira.coords.accuracy, heading: primeira.coords.heading, speed: primeira.coords.speed,
+        ...(destino ? { destino } : {}),
+      })
+      envioGpsRef.current?.abort()
+      ultimoEnvio.current = 0
+      ultimaLeitura.current = 0
+      setEstadoGps('aguardando')
       setRotaComPino(Boolean(destino))
       setDestinoManual(null)
-      await ativarWakeLock()
+      void ativarWakeLock()
+      rastreandoRef.current = pedidoId
       setRastreando(pedidoId)
       setProgressoRota({ perto: false, km: null })
       setMapaAberto(Boolean(destino))
@@ -216,18 +365,24 @@ export default function EntregadorPage() {
       let anterior: AmostraGps | null = null, enviando = false
       watchRef.current = navigator.geolocation.watchPosition(
         async (pos) => {
-          if (sessaoGpsRef.current !== sessaoGpsId || document.visibilityState !== 'visible') return
+          if (sessaoGpsRef.current !== sessaoGpsId || !ABA_VISIVEL()) return
           const amostra = { lat: pos.coords.latitude, lng: pos.coords.longitude, timestamp: pos.timestamp }
           if (!enviarAmostraGps(null, amostra, Date.now())) return
+          ultimaLeitura.current = Date.now()
           const visual: PosicaoNavegacao = {
             ...amostra, pedidoId, accuracy: pos.coords.accuracy, heading: pos.coords.heading, speed: pos.coords.speed,
             ...(destino ? { destino } : {}),
           }
           // O mapa local não depende da resposta de rede nem muda a frequência de envio.
           setPosicaoRota(prev => !prev || prev.timestamp <= visual.timestamp ? visual : prev)
+          if (!COM_INTERNET()) { setEstadoGps('offline'); return }
           if (enviando || !enviarAmostraGps(anterior, amostra, Date.now())) return
           enviando = true
           anterior = amostra
+          const controller = new AbortController()
+          envioGpsRef.current = controller
+          const timer = setTimeout(() => controller.abort(), MS_ENVIO)
+          if (!ultimoEnvio.current) setEstadoGps('enviando')
           try {
             const res = await fetch('/api/localizacao', {
               method: 'POST',
@@ -237,10 +392,14 @@ export default function EntregadorPage() {
                 lat: pos.coords.latitude,
                 lng: pos.coords.longitude,
               }),
+              signal: controller.signal,
             })
-            if (sessaoGpsRef.current !== sessaoGpsId) return
+            if (sessaoGpsRef.current !== sessaoGpsId || !ABA_VISIVEL()) return
+            if (!COM_INTERNET()) { setEstadoGps('offline'); return }
+            if (controller.signal.aborted) { setEstadoGps('instavel'); return }
             if (res.ok) {
-              setGpsConfirmado(true)
+              ultimoEnvio.current = Date.now()
+              setEstadoGps('confirmado')
             } else if (res.status === 401) {
               liberarRastreamento()
               setEstado('sem_sessao')
@@ -249,15 +408,35 @@ export default function EntregadorPage() {
             } else if (res.status === 409) {
               liberarRastreamento()
               setErro('Esta não é a entrega ativa. Atualize sua lista antes de retomar o GPS.')
-            } else if (res.status !== 429) {
-              setGpsConfirmado(false)
+            } else if (res.status !== 429 || !ultimoEnvio.current) {
+              ultimoEnvio.current = 0
+              setEstadoGps('instavel')
             }
-          } catch { if (sessaoGpsRef.current === sessaoGpsId) setGpsConfirmado(false) } finally { enviando = false }
+          } catch {
+            if (sessaoGpsRef.current === sessaoGpsId && ABA_VISIVEL()) {
+              ultimoEnvio.current = 0
+              setEstadoGps(COM_INTERNET() ? 'instavel' : 'offline')
+            }
+          } finally {
+            clearTimeout(timer)
+            if (envioGpsRef.current === controller) envioGpsRef.current = null
+            enviando = false
+          }
         },
-        () => setErro('Não foi possível obter a localização do GPS.'),
+        (e) => {
+          if (sessaoGpsRef.current !== sessaoGpsId || !ABA_VISIVEL()) return
+          ultimoEnvio.current = 0
+          if (e.code === 1 && watchRef.current !== null) {
+            navigator.geolocation.clearWatch(watchRef.current)
+            watchRef.current = null
+          }
+          setEstadoGps('sem_gps')
+        },
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
       )
     } catch (error) {
+      if (versaoLista.current !== versao) return
+      if (rastreandoRef.current === pedidoId && watchRef.current === null) setEstadoGps('sem_gps')
       setErro(error instanceof Error ? error.message : 'Não foi possível iniciar a entrega.')
     } finally {
       acaoRef.current = false
@@ -268,6 +447,7 @@ export default function EntregadorPage() {
   async function confirmarEntrega(pedidoId: string) {
     if (acaoRef.current) return
     acaoRef.current = true
+    versaoLista.current++
     setAcaoEmAndamento(true)
     setErro('')
     try {
@@ -286,6 +466,7 @@ export default function EntregadorPage() {
   async function desfazerEntrega(pedidoId: string) {
     if (acaoRef.current || !window.confirm('Voltar este pedido para pendente? Só é possível desfazer uma vez.')) return
     acaoRef.current = true
+    versaoLista.current++
     setAcaoEmAndamento(true)
     setErro('')
     try {
@@ -321,6 +502,8 @@ export default function EntregadorPage() {
   }
 
   async function sair() {
+    versaoLista.current++
+    listaRef.current?.abort()
     liberarRastreamento()
     await fetch('/api/entregador/auth/logout', { method: 'POST' }).catch(() => null)
     setEntregador(null)
@@ -370,14 +553,15 @@ export default function EntregadorPage() {
           <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--brand-text)' }}>Meus Pedidos</div>
           <div style={{ fontSize: '12px', color: 'var(--foreground-secondary)' }}>{entregador?.nome}</div>
         </div>
-        <button onClick={buscarPedidos} style={{ marginLeft: 'auto', background: 'var(--surface-secondary)', border: 'none', color: 'var(--foreground)', padding: '8px 12px', borderRadius: '8px', fontSize: '13px', cursor: 'pointer' }}>Atualizar</button>
+        <button onClick={() => { setErro(''); void buscarPedidos(true) }} style={{ marginLeft: 'auto', background: 'var(--surface-secondary)', border: 'none', color: 'var(--foreground)', padding: '8px 12px', borderRadius: '8px', fontSize: '13px', cursor: 'pointer' }}>Atualizar</button>
         <button onClick={sair} style={{ background: 'transparent', border: '1px solid var(--surface-secondary)', color: 'var(--foreground-secondary)', padding: '8px 12px', borderRadius: '8px', fontSize: '13px', cursor: 'pointer' }}>Sair</button>
       </div>
 
       <div style={{ padding: '20px' }}>
         {erro && <div style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', color: 'var(--danger)', fontSize: '14px' }}>{erro}</div>}
+        {erroLista && <p role="status">{erroLista}</p>}
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
-        {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>Há uma entrega em andamento sem pino confirmado. Peça à atendente para resolver no painel antes de iniciar outra e depois toque em Atualizar.</div>}
+        {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}
         {loading && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
         {!loading && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido com pino confirmado.</div></div>}
 
@@ -394,7 +578,7 @@ export default function EntregadorPage() {
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
             {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>🛵 Iniciar Entrega</button>)}
-            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{gpsConfirmado ? '📡 Localização enviada' : posicaoRota ? '📡 Aguardando confirmação do envio' : '📡 Aguardando localização do GPS'}</div>{!rotaComPino && destinoManual?.pedidoId !== pedido.pedidoId && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado pelo cliente. Marque o destino se conhecer o endereço.</p>}{rotaComPino && !pedidoMapa && <button type="button" onClick={() => { setProgressoRota({ perto: false, km: null }); setMapaAberto(true) }}>Abrir mapa da entrega</button>}{!rotaComPino && posicaoRota?.pedidoId === pedido.pedidoId && <><MapaNavegacaoEntregador
+            {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{TEXTO_GPS[estadoGps]}{estadoGps === 'sem_gps' && <button type="button" disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)}>Retomar GPS</button>}</div>{!rotaComPino && destinoManual?.pedidoId !== pedido.pedidoId && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado pelo cliente. Marque o destino se conhecer o endereço.</p>}{rotaComPino && !pedidoMapa && <button type="button" onClick={() => { setProgressoRota({ perto: false, km: null }); setMapaAberto(true) }}>Abrir mapa da entrega</button>}{!rotaComPino && posicaoRota?.pedidoId === pedido.pedidoId && <><MapaNavegacaoEntregador
               key={posicaoRota.pedidoId}
               localizacao={destinoManual?.pedidoId === pedido.pedidoId && !posicaoRota.destino
                 ? { ...posicaoRota, destino: { lat: destinoManual.lat, lng: destinoManual.lng } } : posicaoRota}
@@ -415,10 +599,11 @@ export default function EntregadorPage() {
         </details>}
       </div>
       {pedidoMapa && <TelaRotaEntregador pedido={pedidoMapa} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
+        estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
         voltar={() => setMapaAberto(false)} abrirBilhete={() => setBilheteId(pedidoMapa.pedidoId)} confirmar={() => confirmarEntrega(pedidoMapa.pedidoId)}>
         {posicaoRota?.pedidoId === pedidoMapa.pedidoId
           ? <MapaNavegacaoEntregador key={pedidoMapa.pedidoId} localizacao={posicaoRota} telaCheia onProgresso={setProgressoRota} />
-          : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>Aguardando localização do GPS</p>}
+          : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>Aguardando posição no mapa</p>}
       </TelaRotaEntregador>}
       {pedidoBilhete && <BilhetePedidoEntregador pedido={pedidoBilhete} fechar={() => setBilheteId(null)} />}
     </div>
