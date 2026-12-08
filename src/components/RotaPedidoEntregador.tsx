@@ -78,12 +78,14 @@ export function BilhetePedidoEntregador({ pedido, fechar }: { pedido: PedidoEntr
 
 export type ProgressoRotaEntregador = { perto: boolean; km: number | null }
 
-export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado, voltar, abrirBilhete, confirmar }: {
+export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado, estadoGps, retomarGps, voltar, abrirBilhete, confirmar }: {
   pedido: PedidoEntregador
   children: ReactNode
   progresso: ProgressoRotaEntregador
   erro: string
   ocupado: boolean
+  estadoGps: string
+  retomarGps?: () => void
   voltar: () => void
   abrirBilhete: () => void
   confirmar: () => void
@@ -96,6 +98,7 @@ export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado,
     <button className={css.voltar} type="button" aria-label="Voltar aos pedidos" onClick={voltar}><Icone tipo="voltar" /></button>
     <div className={css.base}>
       {erro && <p className={css.alerta} role="status">{erro}</p>}
+      <div className={css.gpsStatus}><p role="status">{estadoGps}</p>{retomarGps && <button type="button" onClick={retomarGps} disabled={ocupado}>Retomar GPS</button>}</div>
       <div className={css.hud}>
         {estimativa !== null && <div className={css.tempo} aria-label={estimativa + ' minutos estimados'}><strong>{estimativa} min</strong><small>estimativa</small></div>}
         <div className={css.endereco}>

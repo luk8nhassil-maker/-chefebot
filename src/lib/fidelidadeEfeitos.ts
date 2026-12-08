@@ -57,6 +57,7 @@ export type PedidoParaEfeitosFidelidade = PedidoParaJornada & {
   premioRankingEntregueEm?: string;
   itensDetalhados?: ItemApp[];
   statusAnterior?: string;
+  entregaEfetivarDepoisDe?: number;
   tenantId?: string;
 };
 
@@ -311,11 +312,15 @@ async function reconciliarReservaOrfaIndicacao(reserva: ConversaoAtivaIndicado, 
  * retry retoma o próximo; se cair antes de persistir a marca, o consumidor
  * é chamado novamente e precisa ser idempotente.
  */
-export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFidelidade): Promise<void> {
-  if (!pedido.id || pedido.status !== "entregue") return;
+export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFidelidade, opcoes?: { verificarStatusAtual?: boolean }): Promise<void> {
+  if (!pedido.id || pedido.status !== "entregue" || (pedido.entregaEfetivarDepoisDe ?? 0) > Date.now()) return;
   const tenantId = pedido.tenantId ?? TENANT_PADRAO;
   try {
     const resultado = await comLockPedido(pedido.id, async () => {
+    if (opcoes?.verificarStatusAtual) {
+      const atual = ((await redis.get<PedidoRedis[]>("pedidos")) ?? []).find(p => p.id === pedido.id);
+      if (atual?.status !== "entregue") return;
+    }
     const chave = chaveEstado(pedido.id, "entregue");
     let estado = await redis.get<EstadoProcessamento>(chave);
     if (estado?.status === "concluido") {

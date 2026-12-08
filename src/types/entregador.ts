@@ -23,6 +23,8 @@ export interface PedidoEntregador {
   status: "pendente" | "em_rota" | "entregue"
   /** Atribuições anteriores à mudança já tentaram avisar na saída. */
   avisarAoIniciarRota?: boolean
+  /** Migração: só retoma avisos de rotas já abertas pela outbox. */
+  avisoInicioRotaOutbox?: true
   podeDesfazerEntrega?: boolean
   horarioSaida: string
 }

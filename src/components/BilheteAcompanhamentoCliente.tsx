@@ -9,6 +9,14 @@ export function pedidoComRotaAoVivo(p: PedidoClienteResumo) {
   return p.rotaAoVivo === true && p.tipoEntrega === 'delivery' && p.status === 'saiu_entrega' && !p.isArchived
 }
 
+export function statusAcompanhamentoBilhete(p: PedidoClienteResumo) {
+  if (pedidoComRotaAoVivo(p)) return 'Saiu para entrega'
+  if (!p.isArchived && p.tipoEntrega === 'delivery' && p.status === 'saiu_entrega') {
+    return p.rotaIniciada ? 'Aguardando localização da entrega' : 'Aguardando entregador'
+  }
+  return statusVisualPedido(p.status, p.tipoEntrega).label
+}
+
 export function PontoAoVivoBilhete() {
   return <i className="bilhete-live-dot" aria-hidden="true" />
 }
@@ -29,9 +37,8 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
     }
   }, [])
   const aoVivo = pedidoComRotaAoVivo(pedido)
-  const visual = statusVisualPedido(pedido.status, pedido.tipoEntrega)
   const aguardandoRota = !pedido.isArchived && pedido.status === 'saiu_entrega' && pedido.tipoEntrega === 'delivery' && !aoVivo
-  const status = aguardandoRota ? 'Aguardando localização da entrega' : visual.label
+  const status = statusAcompanhamentoBilhete(pedido)
   const faixa = !pedido.isArchived && (pedido.status === 'novo' || pedido.status === 'em_preparo' || aguardandoRota)
   const numero = pedido.numero ?? pedido.id
   return <dialog ref={ref} className="bilhete-aberto" aria-labelledby="bilhete-aberto-titulo" onCancel={e => { e.preventDefault(); fechar() }}

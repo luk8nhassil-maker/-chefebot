@@ -8,14 +8,18 @@ import Page from './page'
 const n=vi.hoisted(()=>({replace:vi.fn()}))
 vi.mock('next/navigation',()=>({useRouter:()=>n}))
 vi.mock('next/dynamic',()=>({default:()=>({localizacao,onConfirmarDestino}:{localizacao:PosicaoNavegacao,onConfirmarDestino?:(p:{lat:number;lng:number})=>void})=><div data-testid="mapa-local">{localizacao.pedidoId} {localizacao.lat}{localizacao.destino&&<span>Destino: {localizacao.destino.lat}</span>}{onConfirmarDestino&&!localizacao.destino&&<button onClick={()=>onConfirmarDestino({lat:-4.208,lng:-44.448})}>Confirmar destino de teste</button>}</div>}))
-afterEach(()=>{cleanup();vi.unstubAllGlobals();vi.restoreAllMocks()})
+afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks()})
+const leitura=(latitude=-4.212,timestamp=Date.now()) => ({
+  coords:{latitude,longitude:-44.45,accuracy:7,heading:0,speed:3,altitude:null,altitudeAccuracy:null},timestamp
+} as GeolocationPosition)
+const gpsDisponivel=(ok:PositionCallback)=>ok(leitura())
 
 it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem antecipar envio ao cliente',async()=>{
  window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
  const fila=['a','b'].map((pedidoId,i):PedidoEntregador=>({pedidoId,clienteNome:'Cliente '+i,clienteTelefone:'98999990000',endereco:'Rua '+i,ruaEntrega:'Rua '+i,bairroEntrega:'Centro',horarioPedido:'19:32',total:12,itens:[],status:'pendente',entregadorId:'motoboy',entregadorNome:'Teste',entregadorTelefone:'',horarioSaida:''}))
  let position:PositionCallback|undefined
  const watch=vi.fn((ok:PositionCallback)=>{position=ok;return 1})
- vi.stubGlobal('navigator',{geolocation:{watchPosition:watch,clearWatch:vi.fn()}})
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
@@ -71,7 +75,7 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
 it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',async()=>{
  window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
  let position:PositionCallback|undefined
- vi.stubGlobal('navigator',{geolocation:{watchPosition:(ok:PositionCallback)=>{position=ok;return 1},clearWatch:vi.fn()}})
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:(ok:PositionCallback)=>{position=ok;return 1},clearWatch:vi.fn()}})
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const row={pedidoId:'a',clienteNome:'Cliente teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'pendente'}
  vi.stubGlobal('fetch',vi.fn(async(path:string,opts?:RequestInit)=>{
@@ -87,8 +91,8 @@ it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',asy
  expect(screen.getByText(/Sem pino confirmado/)).toBeInTheDocument()
  await act(async()=>position?.({coords:{latitude:-4.211,longitude:-44.45,accuracy:7,heading:null,speed:null},timestamp:Date.now()} as GeolocationPosition))
  expect(await screen.findByTestId('mapa-local')).toHaveTextContent('a -4.211')
- expect(screen.getByText(/Aguardando confirmação do envio/)).toBeInTheDocument()
- expect(screen.queryByText(/Localização enviada/)).toBeNull()
+ expect(screen.getByText(/Envio da localização sem confirmação recente/)).toBeInTheDocument()
+ expect(screen.queryByText(/Localização recente enviada/)).toBeNull()
  expect(screen.queryByText(/Destino:/)).toBeNull()
  fireEvent.click(screen.getByRole('button',{name:'Confirmar destino de teste'}))
  expect(screen.getByText('Destino: -4.208')).toBeInTheDocument()
@@ -122,4 +126,117 @@ it('pede confirmação para desfazer e mostra o botão de iniciar só após resp
  expect(screen.queryByRole('button',{name:'Desfazer entrega'})).toBeNull()
  const envio=fetch.mock.calls.find(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST')
  expect(JSON.parse(String(envio?.[1]?.body))).toEqual({pedidoId:'a',acao:'desfazer'})
+})
+
+const corrida=(pedidoId:string, clienteNome:string)=>({pedidoId,clienteNome,clienteTelefone:'',endereco:'Rua Exemplo',total:12,itens:[],status:'pendente'})
+const sessao=()=>Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+
+it('não inicia no servidor se o GPS for negado e explica como tentar novamente',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const watch=vi.fn()
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:(_:PositionCallback,erro:PositionErrorCallback)=>erro({code:1} as GeolocationPositionError),watchPosition:watch,clearWatch:vi.fn()}})
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos'&&!opts?.method)return Response.json([corrida('a','Cliente A')])
+   throw Error('Chamada indevida')
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ expect(await screen.findByText(/Permita a localização nas configurações/)).toBeInTheDocument()
+ expect(rede.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false)
+ expect(watch).not.toHaveBeenCalled()
+ expect(screen.getByRole('button',{name:/Iniciar Entrega/})).toBeEnabled()
+})
+
+it('expira um envio preso, mostra o estado real na rota, e volta a enviar após recuperar a rede',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ let pos:PositionCallback|undefined,online=true
+ const vis=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ vi.stubGlobal('navigator',{get onLine(){return online},geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:(ok:PositionCallback)=>{pos=ok;return 1},clearWatch:vi.fn()}})
+ let tentativas=0
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos'){
+     return opts?.method==='POST'?Response.json({sessaoGpsId:'gps-a',destino:{lat:-4.209,lng:-44.45}})
+       :Response.json([{...corrida('a','Cliente A'), status:pos?'em_rota':'pendente'}])
+   }
+   if(path==='/api/localizacao'){
+     if(++tentativas===1)return new Promise<Response>((_,reject)=>opts?.signal?.addEventListener('abort',()=>reject(Error('tempo excedido'))))
+     return Response.json({ok:true})
+   }
+   throw Error('Chamada indevida')
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ const mapa=await screen.findByRole('dialog',{name:'Rota do pedido'})
+ vi.useFakeTimers()
+ await act(async()=>{pos?.(leitura(-4.211))})
+ expect(within(mapa).getByText(/Aguardando confirmação do envio/)).toBeInTheDocument()
+ await act(async()=>{await vi.advanceTimersByTimeAsync(6100)})
+ expect(within(mapa).getByText(/sem confirmação recente/)).toBeInTheDocument()
+ online=false
+ await act(async()=>{window.dispatchEvent(new Event('offline'));pos?.(leitura(-4.2112))})
+ expect(within(mapa).getByText(/Sem internet/)).toBeInTheDocument()
+ expect(tentativas).toBe(1)
+ expect(within(mapa).getByTestId('mapa-local')).toHaveTextContent('-4.2112')
+ online=true
+ await act(async()=>{window.dispatchEvent(new Event('online'));await vi.advanceTimersByTimeAsync(6100);pos?.(leitura(-4.2114))})
+ expect(tentativas).toBe(2)
+ expect(within(mapa).getByText(/Localização recente enviada/)).toBeInTheDocument()
+ vis.mockReturnValue('hidden')
+ await act(async()=>{document.dispatchEvent(new Event('visibilitychange'));await vi.advanceTimersByTimeAsync(13000);pos?.(leitura(-4.2118))})
+ expect(within(mapa).getByText(/pausado/)).toBeInTheDocument()
+ expect(tentativas).toBe(2)
+ vis.mockReturnValue('visible')
+ await act(async()=>{document.dispatchEvent(new Event('visibilitychange'));pos?.(leitura(-4.212))})
+ expect(tentativas).toBe(3)
+ expect(within(mapa).getByText(/Localização recente enviada/)).toBeInTheDocument()
+})
+
+it('ao voltar à tela, atualiza atribuições uma vez e não duplica pedidos',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ const vis=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ let consultas=0, liberar:((r:Response)=>void)|undefined
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos')return ++consultas===1?Response.json([corrida('a','Cliente A')]):new Promise<Response>(r=>{liberar=r})
+   throw Error('Chamada indevida')
+ }))
+ render(<Page/>)
+ await screen.findByText('Cliente A')
+ vis.mockReturnValue('hidden')
+ fireEvent(document,new Event('visibilitychange'));fireEvent(window,new Event('online'))
+ expect(consultas).toBe(1)
+ vis.mockReturnValue('visible')
+ fireEvent(document,new Event('visibilitychange'))
+ fireEvent(window,new Event('online'))
+ fireEvent.click(screen.getByRole('button',{name:'Atualizar'}))
+ expect(consultas).toBe(2)
+ await act(async()=>liberar?.(Response.json([corrida('a','Cliente A'),corrida('b','Cliente B'),corrida('b','Cliente B')])))
+ expect(screen.getAllByText('Cliente B')).toHaveLength(1)
+})
+
+it('explica o pino expirado sem iniciar GPS ou inventar destino',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const watch=vi.fn()
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ vi.stubGlobal('fetch',vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos')return opts?.method==='POST'
+     ?Response.json({codigo:'PINO_EXPIRADO',error:'Pino expirado'},{status:409}):Response.json([corrida('a','Cliente A')],{headers:{'X-Chefe-Rota-Sem-Pino':'1'}})
+   throw Error('Chamada indevida')
+ }))
+ render(<Page/>)
+ const iniciar=await screen.findByRole('button',{name:/Iniciar Entrega/})
+ expect(iniciar).toBeEnabled()
+ expect(screen.getByText(/Peça à atendente para confirmar ou corrigir/)).toBeInTheDocument()
+ fireEvent.click(iniciar)
+ await waitFor(()=>expect(screen.getAllByText(/Peça à atendente para confirmar ou corrigir/)).toHaveLength(2))
+ expect(screen.getByRole('button',{name:'Atualizar'})).toBeEnabled()
+ expect(watch).not.toHaveBeenCalled()
+ expect(screen.queryByTestId('mapa-local')).toBeNull()
 })

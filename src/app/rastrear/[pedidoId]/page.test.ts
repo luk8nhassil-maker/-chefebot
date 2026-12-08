@@ -47,7 +47,7 @@ describe("/rastrear/[pedidoId] — menu inferior fixo com Pedido ativo", () => {
 
   test("preserva token/polling/status/Pix/mapa: params, fetchStatus, fetchLocalizacao e intervalo continuam intactos", () => {
     expect(fonte).toContain("params.then(p => setPedidoId(p.pedidoId))");
-    expect(fonte).toContain("fetch(`/api/pedido-status?pedidoId=${id}`");
+    expect(fonte).toContain("fetchCliente(`/api/pedido-status?pedidoId=${id}`");
     expect(fonte).toContain("fetchCliente(`/api/localizacao?pedidoId=${id}`");
     expect(fonte).toContain("setInterval(talvezAtualizar, 10000)");
     expect(fonte).toContain("MapaEntregador");

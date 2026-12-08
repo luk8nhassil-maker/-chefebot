@@ -44,6 +44,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
   const [aviso, setAviso] = useState('')
   const [rotaIndisponivel, setRotaIndisponivel] = useState(false)
   const [perto, setPerto] = useState(false)
+  const [gpsPreciso, setGpsPreciso] = useState(false)
   const [restante, setRestante] = useState<number | null>(null)
 
   useEffect(() => {
@@ -76,6 +77,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
       const stale = document.hidden || Date.now() - p.timestamp > 15000 || p.timestamp > Date.now()+1000
       const aoDestino = Boolean(d && bom && metrosEntrePontos(p, d) <= Math.max(12, Math.min(accuracy!, 24)))
       setPerto(!stale && aoDestino)
+      setGpsPreciso(bom && !stale)
       if (!bom || stale) {
         const message = semManobra('Aguardando GPS preciso')
         setStep(message); setRestante(null); voz.suspend()
@@ -148,7 +150,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso }: { localizacao: Posi
 
   useEffect(() => { onProgresso?.({ perto, km: restante }) }, [onProgresso, perto, restante])
 
-  return <section className={style.nav} data-tela-cheia={telaCheia || undefined} aria-label="Navegação do entregador">
+  return <section className={style.nav} data-tela-cheia={telaCheia || undefined} data-gps-preciso={gpsPreciso} aria-label="Navegação do entregador">
     <header className={style.guia} data-direcao={step.direction}>
       <span className={style.icone} aria-hidden="true">
         <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">

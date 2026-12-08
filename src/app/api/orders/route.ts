@@ -85,6 +85,7 @@ type Pedido = PedidoComEdicao & {
   recompensaJornadaId?: string
   premioRankingId?: string
   premioRankingEntregueEm?: string
+  entregaEfetivarDepoisDe?: number
   // Campos de arquivamento
   isArchived?: boolean
   archivedAt?: string
@@ -569,6 +570,12 @@ async function aplicarMudancaDeStatus(
       return { tipo: 'erro', resposta: NextResponse.json({ error: conflito }, { status: 409 }) }
     }
 
+    // Não antecipe os efeitos de uma confirmação do motoboy ainda reversível.
+    if (status === 'entregue' && statusAnterior === 'entregue' &&
+        pedidos[index].entregaEfetivarDepoisDe !== undefined) {
+      return { tipo: 'inalterado', pedido: pedidos[index] }
+    }
+
     // Repetição de uma etapa não terminal não reinscreve a mesma atribuição,
     // não reinicia seu relógio e não envia a mesma notificação novamente.
     // Limpeza e troca explícita de entregador continuam válidas; entrega e
@@ -663,7 +670,7 @@ async function aplicarMudancaDeStatus(
       ...pedidos[index],
       status,
       statusAtualizadoEm: agoraIso,
-      ...(pedidos[index].premioRankingId && (status === 'entregue' || statusAnterior === 'entregue') ? { premioRankingEntregueEm: pedidos[index].premioRankingEntregueEm ?? agoraIso } : {}),
+      ...(pedidos[index].premioRankingId && (status === 'entregue' || (statusAnterior === 'entregue' && pedidos[index].entregaEfetivarDepoisDe === undefined)) ? { premioRankingEntregueEm: pedidos[index].premioRankingEntregueEm ?? agoraIso } : {}),
       ...(status === 'cancelado' ? { cancelamentoSolicitado: false } : {}),
       ...(status === 'em_preparo' && !pedidos[index].horarioInicio ? { horarioInicio: agora } : {}),
       ...(iniciouPreparoAgora ? { preparoIniciadoEm: agoraIso, preparoConcluidoEm: undefined } : {}),

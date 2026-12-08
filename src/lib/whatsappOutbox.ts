@@ -31,6 +31,7 @@ export type JobOutboxWhatsapp = {
   humanSenderName?: string;
   /** Efeito de histórico que o worker conclui somente após entrega confirmada. */
   history?: { autor: "bot" | "atendente"; texto: string; markOutbound?: boolean };
+  inicioRota?: { pedidoId: string; entregadorId: string };
   rankingPrize?: { id: string; revisao: number };
   result?: ResultadoTransporteWhatsapp | { motivo: string };
 };
@@ -120,7 +121,13 @@ end
 for q = 2, 4 do
   -- Não use uma janela fixa: 32 cabeças bloqueadas de uma conversa não podem
   -- ocultar uma conversa independente pronta logo depois na mesma fila.
-  local candidates = redis.call('ZRANGEBYSCORE', KEYS[q], '-inf', now)
+  local candidates = {}
+  if ARGV[11] and ARGV[11] ~= '' then
+    local score = redis.call('ZSCORE', KEYS[q], ARGV[11])
+    if score and tonumber(score) <= now then candidates = { ARGV[11] } end
+  else
+    candidates = redis.call('ZRANGEBYSCORE', KEYS[q], '-inf', now)
+  end
   for _, id in ipairs(candidates) do
     local jobKey = ARGV[5] .. id
     local raw = redis.call('GET', jobKey)
@@ -179,6 +186,12 @@ if redis.call('GET', KEYS[3]) == job.id then redis.call('DEL', KEYS[3]) end
 -- conversa. Resultado ambíguo preserva a cabeça até reconciliação explícita.
 if ARGV[2] == 'ambiguous' then
   redis.call('ZADD', KEYS[6], tonumber(ARGV[3]), job.id)
+  -- Aviso de rota não é conversa; não bloqueie mensagens posteriores.
+  -- O registro e a chave de deduplicação permanecem em quarentena.
+  if job.inicioRota then
+    redis.call('ZREM', KEYS[4], job.id)
+    redis.call('HDEL', KEYS[7], job.id)
+  end
 else
   redis.call('ZREM', KEYS[4], job.id)
   redis.call('ZREM', KEYS[6], job.id)
@@ -201,6 +214,29 @@ end
 return 1
 `;
 
+const REAGENDAR_INICIO_ROTA_LUA = `
+local raw = redis.call('GET', KEYS[1])
+if not raw then return 0 end
+local job = cjson.decode(raw)
+if job.state ~= 'leased' or job.leaseToken ~= ARGV[1] or not job.inicioRota then return 0 end
+job.state = 'pending'
+job.leaseToken = nil
+job.updatedAt = tonumber(ARGV[2])
+redis.call('SET', KEYS[1], cjson.encode(job), 'EX', ARGV[4])
+redis.call('ZADD', KEYS[2], ARGV[3], job.id)
+redis.call('ZREM', KEYS[3], job.id)
+if redis.call('GET', KEYS[4]) == job.id then redis.call('DEL', KEYS[4]) end
+return 1
+`;
+
+async function reagendarInicioRota(job: JobOutboxWhatsapp) {
+  const agora = Date.now();
+  const proxima = agora + (job.attempt === 1 ? 30_000 : 120_000);
+  return Number(await redis.eval(REAGENDAR_INICIO_ROTA_LUA,
+    [chaveJob(job.id), chaveFila(job.priority), CHAVE_LEASES, chaveConversa(job.conversationId)],
+    [job.leaseToken ?? "", String(agora), String(proxima), String(TTL_SEGUNDOS)])) === 1;
+}
+
 const RECUPERAR_LEASES_LUA = `
 local now = tonumber(ARGV[1])
 local ids = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', now, 'LIMIT', 0, tonumber(ARGV[2]))
@@ -219,6 +255,10 @@ for _, id in ipairs(ids) do
       -- Mantém a cabeça e o lock lógico da conversa: um resultado incerto
       -- não pode permitir que a mensagem seguinte ultrapasse esta.
       redis.call('ZADD', KEYS[2], now, id)
+      if job.inicioRota then
+        redis.call('ZREM', ARGV[6] .. job.conversationId, id)
+        redis.call('HDEL', KEYS[4], id)
+      end
       redis.pcall('ZADD', KEYS[6], now, id)
       redis.call('ZREM', KEYS[1], id)
       reconciled = reconciled + 1
@@ -259,7 +299,7 @@ return { reconciled, unresolved }
 export async function enfileirarMensagemWhatsapp(input: {
   phone: string; text: string; priority?: PrioridadeWhatsapp;
   opts?: JobOutboxWhatsapp["opts"]; idempotencyKey?: string; humanSenderName?: string; expiresAt?: number; history?: JobOutboxWhatsapp["history"];
-  rankingPrize?: JobOutboxWhatsapp["rankingPrize"];
+  rankingPrize?: JobOutboxWhatsapp["rankingPrize"]; inicioRota?: JobOutboxWhatsapp["inicioRota"];
 }): Promise<{ jobId: string; deduplicated: boolean }> {
   const id = randomUUID();
   const now = Date.now();
@@ -271,6 +311,7 @@ export async function enfileirarMensagemWhatsapp(input: {
     expiresAt: input.expiresAt,
     history: input.history,
     rankingPrize: input.rankingPrize,
+    inicioRota: input.inicioRota,
   };
   const dedupe = input.idempotencyKey ? chaveDedupe(input.idempotencyKey) : "";
   const resultado = await redis.eval(ENFILEIRAR_LUA,
@@ -297,11 +338,11 @@ export async function enfileirarImagemWhatsapp(input: {
   return { jobId: String(resultado), deduplicated: String(resultado) !== id };
 }
 
-async function claimProximo(): Promise<JobOutboxWhatsapp | null> {
+async function claimProximo(apenasJobId?: string): Promise<JobOutboxWhatsapp | null> {
   const now = Date.now();
   const raw = await redis.eval(CLAIM_LUA,
     [CHAVE_LEASES, chaveFila("critica"), chaveFila("normal"), chaveFila("promocional"), CHAVE_VELOCIDADE, CHAVE_CONVERSAS_POR_JOB, CHAVE_INCONSISTENCIAS],
-    [String(now), String(now + LEASE_MS), String(limiteGlobal()), randomUUID(), `${PREFIX}job:`, `${PREFIX}conversation:`, `${PREFIX}conversation-queue:`, String(LEASE_MS), String(TTL_SEGUNDOS), String(limiteVelocidadePorMinuto())]);
+    [String(now), String(now + LEASE_MS), String(limiteGlobal()), randomUUID(), `${PREFIX}job:`, `${PREFIX}conversation:`, `${PREFIX}conversation-queue:`, String(LEASE_MS), String(TTL_SEGUNDOS), String(limiteVelocidadePorMinuto()), ...(apenasJobId ? [apenasJobId] : [])]);
   if (raw == null) return null;
   // O SDK da Upstash pode devolver o JSON do Lua já desserializado.
   // JSON.parse(String(objeto)) causava HTTP 500 depois de reservar o lease,
@@ -339,6 +380,7 @@ export async function processarFilaWhatsapp(
   executar: (job: JobOutboxWhatsapp) => Promise<ResultadoTransporteWhatsapp>,
   limite = limiteGlobal(),
   limiteJobs = limite,
+  apenasJobId?: string,
 ): Promise<{ processed: number; delivered: number; failed: number; ambiguous: number }> {
   await recuperarLeasesWhatsapp();
   let processed = 0, delivered = 0, failed = 0, ambiguous = 0, remaining = Math.max(0, limiteJobs);
@@ -348,7 +390,7 @@ export async function processarFilaWhatsapp(
       // pode ultrapassar o teto de lote por passar na mesma checagem.
       if (remaining <= 0) return;
       remaining--;
-      const job = await claimProximo();
+      const job = await claimProximo(apenasJobId);
       if (!job) { remaining++; return; }
       processed++;
       try {
@@ -369,7 +411,25 @@ export async function processarFilaWhatsapp(
             continue;
           }
         }
+        if (job.inicioRota) {
+          const { autorizarAvisoInicioRota } = await import("./avisoInicioRota.server");
+          const autorizado = await autorizarAvisoInicioRota(job).catch(() => null);
+          if (autorizado === false) {
+            await finalizar(job, "suppressed", { motivo: "rota_ou_destinatario_nao_corrente" });
+            continue;
+          }
+          if (autorizado === null) {
+            // Redis falhou ANTES de qualquer I/O com o provedor: retry é seguro.
+            if (job.attempt < 3 && await reagendarInicioRota(job)) continue;
+            await finalizar(job, "failed", { motivo: "rota_nao_verificada_antes_do_envio" });
+            failed++;
+            continue;
+          }
+        }
         const resultado = await executar(job);
+        // 429 explícito é recusa do provedor, sem aceitação da mensagem.
+        if (job.inicioRota && !resultado.ok && resultado.statusHttp === 429 &&
+            job.attempt < 3 && await reagendarInicioRota(job)) continue;
         if (resultado.ok) { if (await finalizar(job, "delivered", resultado)) delivered++; }
         else if (resultado.motivo === "subscription_silenced_new_contact") { await finalizar(job, "suppressed", resultado); }
         else if (resultadoAmbiguo(resultado)) { await finalizar(job, "ambiguous", resultado); ambiguous++; }

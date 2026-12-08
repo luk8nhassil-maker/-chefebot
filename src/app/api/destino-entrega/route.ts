@@ -9,7 +9,7 @@ import mapa from "@/lib/delivery-local-fixtures/mapa-teste.json";
 import { pedidoIdValido } from "@/lib/entregadorAuth";
 import { compararAcessosGps } from "@/lib/acessoGpsPedido.server";
 import { adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
-import { aceitaConfirmarDestino, gravarDestinoConfirmado, lerDestinoConfirmado, lerPontoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
+import { aceitaConfirmarDestino, aceitaGravarDestino, elegivelParaDestino, gravarDestinoConfirmado, lerDestinoConfirmado, lerPontoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
 
 type Pedido = PedidoDestinoFonte & { statusToken?: string; acompanhamentoToken?: string };
 const semCache = { headers: { "Cache-Control": "private, no-store" } };
@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
     const id = req.nextUrl.searchParams.get("pedidoId");
     if (!pedidoIdValido(id) || !temCredencial(req)) return fechado();
     const p = await pedidoAtual(id);
-    if (!p || !aceitaConfirmarDestino(p) || !await dono(req, p)) return fechado();
+    if (!p || !(aceitaConfirmarDestino(p) || (p.status === "saiu_entrega" && elegivelParaDestino(p))) || !await dono(req, p)) return fechado();
     return resposta({ ok: true, confirmado: !!await lerDestinoConfirmado(p) });
   } catch { return resposta({ ok: false, erro: "Não consegui verificar o local." }, 503); }
 }
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
     const ponto = lerPontoConfirmado(corpo);
     if (!ponto) return resposta({ ok: false, erro: "Não consegui confirmar o ponto. Seu endereço digitado continua valendo." }, 422);
     const antes = await pedidoAtual(id);
-    if (!antes || !aceitaConfirmarDestino(antes) || !await dono(req, antes)) return fechado();
+    if (!antes || !await dono(req, antes) || !await aceitaGravarDestino(antes)) return fechado();
     // Pino é auxiliar, nunca pode redirecionar a entrega para outro bairro
     // mantendo uma taxa calculada para o bairro do endereço escrito.
     const normalizar = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     const l = await adquirirMutexPedidos();
     try {
       const p = await pedidoAtual(id);
-      if (!p || !aceitaConfirmarDestino(p) || !await dono(req, p)) return fechado();
+      if (!p || !await dono(req, p) || !await aceitaGravarDestino(p)) return fechado();
       // Não associe o ponto confirmado numa aba antiga a um endereço alterado.
       if (p.revision !== antes.revision || p.endereco !== antes.endereco || p.bairro !== antes.bairro ||
           p.enderecoNumero !== antes.enderecoNumero || p.referencia !== antes.referencia) return resposta({ ok: false, erro: "O endereço mudou. Atualize para conferir." }, 409);

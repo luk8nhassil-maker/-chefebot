@@ -43,6 +43,7 @@ export type PedidoClienteResumo = {
   bairro?: string;
   isArchived?: boolean;
   rotaAoVivo?: true;
+  rotaIniciada?: true;
 };
 
 // ==================== Telefone brasileiro canônico ====================

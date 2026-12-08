@@ -31,3 +31,6 @@
 .detalhes dt{font-size:13px;color:#425466;font-weight:650}.detalhes dd{margin:2px 0 0;overflow-wrap:anywhere}
 .detalhes h3{margin:16px 0 5px;font-size:15px}.detalhes ul{list-style:none;padding:0;margin:0 0 10px}.detalhes li{padding:4px 0}
 .total{display:flex;justify-content:space-between;padding-top:8px;border-top:1px solid #e7ebf0}
+
+.gpsStatus{background:#fff;border-radius:12px;box-shadow:0 2px 12px #18243426;padding:6px 10px;display:flex;align-items:center;justify-content:space-between;gap:6px;color:#364b61;font-size:12px}
+.gpsStatus p{margin:0}.gpsStatus button{pointer-events:auto;min-height:44px;border:1px solid #cad5e4;border-radius:8px;background:#edf3fb;color:#23466e;font-weight:700}

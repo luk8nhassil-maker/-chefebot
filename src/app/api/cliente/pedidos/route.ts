@@ -3,7 +3,7 @@ import { lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { redis } from "@/lib/redis";
 import { chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
-import { gpsPodeSerExibido } from "@/lib/rotaGpsVisivel.server";
+import { gpsPodeSerExibido, rotaCorresponde } from "@/lib/rotaGpsVisivel.server";
 import type { LocalizacaoEntregador, PedidoEntregador } from "@/types/entregador";
 import {
   filtrarPedidosDoCliente,
@@ -47,6 +47,7 @@ export async function GET(req: NextRequest) {
   const ativos = ordenados.filter(p => p.status === "saiu_entrega" && p.tipoEntrega === "delivery" &&
     !p.isArchived && p.endereco !== "Retirada na loja" && p.endereco !== "Consumo no local" && p.entregador?.id);
   const rotasVisiveis = new Set<string>();
+  const rotasIniciadas = new Set<string>();
   try {
     if (ativos.length) {
       const chaves = ativos.flatMap(p => {
@@ -59,9 +60,13 @@ export async function GET(req: NextRequest) {
       const agora = Date.now();
       for (const p of ativos) {
         const id = p.entregador!.id;
+        const fila = (porChave.get(`entregador:pedidos:${id}`) ?? null) as PedidoEntregador[] | null;
+        const rota = (porChave.get(chaveRotaGpsAtiva(id)) ?? null) as RotaGpsAtiva | null;
+        if (rotaCorresponde(rota, p.id) && Array.isArray(fila) &&
+            fila.some(item => item.pedidoId === p.id && item.status === "em_rota")) rotasIniciadas.add(p.id);
         if (gpsPodeSerExibido(
-          (porChave.get(`entregador:pedidos:${id}`) ?? null) as PedidoEntregador[] | null,
-          (porChave.get(chaveRotaGpsAtiva(id)) ?? null) as RotaGpsAtiva | null,
+          fila,
+          rota,
           (porChave.get(`loc:${p.id}`) ?? null) as LocalizacaoEntregador | null,
           p.id, id, agora,
         )) rotasVisiveis.add(p.id);
@@ -73,6 +78,7 @@ export async function GET(req: NextRequest) {
   const resumos = ordenados.map(p => ({
     ...paraResumoPublico(p),
     ...(rotasVisiveis.has(p.id) ? { rotaAoVivo: true } : {}),
+    ...(rotasIniciadas.has(p.id) ? { rotaIniciada: true } : {}),
   }));
 
   return new NextResponse(JSON.stringify({ pedidos: resumos }), {
