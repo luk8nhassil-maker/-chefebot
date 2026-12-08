@@ -23,7 +23,7 @@ describe("pino confirmado antes do Pix", () => {
     await gravarDestinoAntesDoPix(pedido, gps);
     const [, armazenado, opcoes] = redis.set.mock.calls.at(-1)!;
     expect(opcoes).toEqual({ ex: 21600 });
-    expect(Object.keys(armazenado).sort()).toEqual(["lat", "lng", "vinculo"]);
+    expect(Object.keys(armazenado).sort()).toEqual(["lat", "lng", "validadoNoCheckout", "vinculo"]);
     redis.get.mockResolvedValue(armazenado);
     await expect(lerDestinoConfirmado(pedido)).resolves.toEqual({ lat: gps.lat, lng: gps.lng });
     await expect(lerDestinoConfirmado({ ...pedido, bairro: "Tucum" })).resolves.toBeNull();
