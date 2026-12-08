@@ -278,7 +278,8 @@ export async function GET(req?: NextRequest) {
     const catalog = catalogScope === 'salao'
       ? { ...catalogInterno, sucos: catalogInterno.sucos.filter(ehSucoExclusivoSalao) }
       : catalogInterno
-    return NextResponse.json({ ...menu, esgotados, esgotadosIds, esgotadosMetadata, horario, pizzaCatalog, catalog })
+    const { bebidasComerciais, ...menuPublico } = menu
+    return NextResponse.json({ ...menuPublico, gerenciaBebidasOficiais: !!bebidasComerciais, esgotados, esgotadosLegado, esgotadosIds, esgotadosMetadata, horario, pizzaCatalog, catalog })
   } catch {
     return NextResponse.json(
       { ok: false, error: 'Cardápio temporariamente indisponível' },
@@ -302,6 +303,18 @@ export async function POST(req: NextRequest) {
     }
 
     const cardapioAnterior = await getMENUDinamico()
+    if (cardapioAnterior.bebidasComerciais) {
+      const solicitadas = resultado.cardapio.bebidas
+      const iguais = Array.isArray(solicitadas) && solicitadas.length === cardapioAnterior.bebidas.length
+        && solicitadas.every((bebida, i) => bebida?.name === cardapioAnterior.bebidas[i].name && bebida?.price === cardapioAnterior.bebidas[i].price)
+      if (solicitadas !== undefined && !iguais) {
+        return NextResponse.json({ ok: false, error: 'Altere bebidas no painel de catálogo oficial.' }, { status: 409 })
+      }
+      const legado = await getMENUDinamico({ somenteLegado: true })
+      // Mantém a seção legada original em vez de copiar preços/arquivos da
+      // nova projeção para ela. Desligar a flag não deixa alterações parciais.
+      resultado.cardapio.bebidas = legado.bebidas
+    }
     await redis.set('cardapio', resultado.cardapio)
     await registrarAuditoriaCardapio(payload.username, cardapioAnterior, resultado.cardapio)
 
@@ -320,13 +333,16 @@ export async function PATCH(req: NextRequest) {
     }
 
     const { id, nome, esgotado, revisaoHoje } = await req.json()
-    if (!nome) return NextResponse.json({ ok: false, error: 'nome obrigatorio' }, { status: 400 })
+    if (typeof nome !== 'string' || !nome.trim() || (id !== undefined && (typeof id !== 'string' || !id.trim()))) {
+      return NextResponse.json({ ok: false, error: 'Produto inválido' }, { status: 400 })
+    }
 
     if (revisaoHoje) {
-      const metadata = await marcarRevisaoHoje(nome)
+      const metadata = await marcarRevisaoHoje(nome, id)
       return NextResponse.json({ ok: true, esgotadosMetadata: metadata })
     }
 
+    if (typeof esgotado !== 'boolean') return NextResponse.json({ ok: false, error: 'Informe o estado do estoque' }, { status: 400 })
     const menu = await getMENUDinamico()
     const resultado = await definirDisponibilidade({ menu, id, nome, esgotado })
     return NextResponse.json({ ok: true, ...resultado })

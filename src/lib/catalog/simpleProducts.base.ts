@@ -1,3 +1,4 @@
+import { listarBebidasComerciais } from "./bebidasComerciais";
 // Catálogo oficial dos demais produtos configuráveis — cardápio 2026.
 //
 // Fonte comercial principal: @/lib/catalog/officialMenu2026. O bloco de
@@ -27,7 +28,6 @@
 import type { Menu } from "@/lib/menu";
 import { norm } from "@/lib/pedidoAppItens";
 import {
-  BEBIDAS,
   CALZONE_FLAVORS,
   HAMBURGUERES,
   LANCHES_FIXOS,
@@ -280,7 +280,7 @@ export function buildSimpleCatalog(
     strategy: "fixed",
   }));
 
-  const bebidas: SimpleCatalogProduct[] = BEBIDAS.map((produto) => ({
+  const bebidas: SimpleCatalogProduct[] = listarBebidasComerciais(_menu.bebidasComerciais).filter(produto => !produto.arquivada).map((produto) => ({
     id: produto.id,
     name: produto.name,
     priceCents: produto.priceCents,

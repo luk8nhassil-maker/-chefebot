@@ -28,7 +28,7 @@
   payments: ["Pix","Dinheiro","Cartao"]
 }
 
-export type Menu = typeof MENU
+export type Menu = typeof MENU & { bebidasComerciais?: import('./catalog/bebidasComerciais').CatalogoBebidasComerciais }
 
 export function getBorderPrice(size: string): number { return size === "P" || size === "M" ? 8 : 10 }
 export function getBorderByIndex(index: number, size: string): { label: string; price: number } | null { const border = MENU.borders[index]; if (!border) return null; return { label: border.label, price: size === "P" || size === "M" ? border.priceSmall : border.priceLarge } }

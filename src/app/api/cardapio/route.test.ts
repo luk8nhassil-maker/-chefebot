@@ -157,3 +157,48 @@ describe("Esgotado reflete no cardápio público (GET) após PATCH", () => {
     expect(calzone.available).toBe(false);
   });
 });
+
+it("PATCH do atendente por ID e GET público mantêm a sacola de itens homônimos coerente", async () => {
+  const { cartItemEsgotadoAtual } = await import("@/app/cardapio/liveMenu");
+  const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
+  const mudar = (esgotado: boolean) => PATCH(patchReq({ id: "addon-calabresa", nome: "Calabresa", esgotado }, token));
+  const pizza = { keys: ["Calabresa"], pizzaSelection: { flavorIds: ["flavor-calabresa"] } };
+  const pizzaComExtra = { ...pizza, pizzaSelection: { ...pizza.pizzaSelection, addOnIds: ["addon-calabresa"] } };
+
+  expect((await mudar(true)).status).toBe(200);
+  const falta = await (await GET()).json();
+  expect(falta.esgotados).toContain("Calabresa");
+  expect(falta.esgotadosLegado).not.toContain("Calabresa");
+  expect(falta.esgotadosIds).toEqual(["addon-calabresa"]);
+  expect(cartItemEsgotadoAtual(pizza, falta)).toBe(false);
+  expect(cartItemEsgotadoAtual(pizzaComExtra, falta)).toBe(true);
+
+  expect((await mudar(false)).status).toBe(200);
+  const reposto = await (await GET()).json();
+  expect(cartItemEsgotadoAtual(pizzaComExtra, reposto)).toBe(false);
+});
+
+it("lista os mesmos IDs públicos no estoque e repõe um esgotado legado sem repor os homônimos", async () => {
+  const { listarEstoqueDoCardapio } = await import("@/app/cardapio/estoqueDoCardapio");
+  const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
+  store.set("esgotados", ["CALABRESA"]);
+  const antes = await (await GET()).json();
+  const ids = new Set(listarEstoqueDoCardapio(antes).map(p => p.id));
+  for (const produtos of Object.values(antes.catalog) as { id: string; flavors?: { id: string }[]; addOnGroup?: { options: { id: string }[] } }[][]) {
+    for (const produto of produtos) {
+      for (const item of [produto, ...(produto.flavors ?? []), ...(produto.addOnGroup?.options ?? [])]) expect(ids.has(item.id), item.id).toBe(true);
+    }
+  }
+  expect(antes.pizzaCatalog.flavors.find((f: { id: string }) => f.id === "flavor-calabresa").available).toBe(false);
+  expect((await PATCH(patchReq({ nome: "Calabresa", id: "flavor-calabresa", esgotado: false }, token))).status).toBe(200);
+  const reposto = await (await GET()).json();
+  expect(reposto.pizzaCatalog.flavors.find((f: { id: string }) => f.id === "flavor-calabresa").available).toBe(true);
+  expect(reposto.pizzaCatalog.addOns.find((f: { id: string }) => f.id === "addon-calabresa").available).toBe(false);
+  expect(reposto.catalog.pastelForno.flatMap((p: { flavors?: unknown[] }) => p.flavors ?? []).find((f: { id: string }) => f.id === "pastel-feira-calabresa").available).toBe(false);
+});
+
+it("não libera estoque quando o botão não enviou o estado", async () => {
+  const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
+  expect((await PATCH(patchReq({ nome: "Calabresa", id: "flavor-calabresa" }, token))).status).toBe(400);
+  expect(redisMock.set).not.toHaveBeenCalled();
+});

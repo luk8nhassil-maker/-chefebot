@@ -213,3 +213,53 @@ describe("reverterMigracaoEstoque — rollback", () => {
     expect(resultado.ok).toBe(false);
   });
 });
+
+describe("ponte do estoque do atendente até a sacola do cliente", () => {
+  it("distingue adicional e sabor com o mesmo nome, sem ignorar bloqueio legado", async () => {
+    const { buildPizzaCatalog } = await import("@/lib/catalog/pizzas");
+    const { cartItemEsgotadoAtual, itemEsgotadoAtual } = await import("@/app/cardapio/liveMenu");
+    const pizza = { keys: ["Calabresa"], pizzaSelection: { flavorIds: ["flavor-calabresa"] } };
+    const pizzaComAdicional = { ...pizza, pizzaSelection: { ...pizza.pizzaSelection, addOnIds: ["addon-calabresa"] } };
+    const escrever = (id: string | undefined, esgotado: boolean) =>
+      definirDisponibilidade({ menu: MENU, id, nome: "Calabresa", esgotado });
+    async function menuCliente() {
+      const ids = Object.values(await obterEstoqueItens()).filter(it => it.esgotado).map(it => it.id);
+      const esgotados = await obterEsgotadosEfetivos(MENU);
+      const legado = (store.get(CHAVE_ESGOTADOS) as string[] | undefined) ?? [];
+      return { esgotados, pizzaCatalog: buildPizzaCatalog(MENU, legado, ids) };
+    }
+
+    await escrever("addon-calabresa", true);
+    const menu = await menuCliente();
+    expect(menu.esgotados).toContain("Calabresa");
+    const sabor = menu.pizzaCatalog.flavors.find(f => f.id === "flavor-calabresa")!;
+    expect(itemEsgotadoAtual(sabor, menu.esgotados)).toBe(false);
+    expect(cartItemEsgotadoAtual(pizza, menu)).toBe(false);
+    expect(cartItemEsgotadoAtual(pizzaComAdicional, menu)).toBe(true);
+    expect(cartItemEsgotadoAtual({ keys: ["Calabresa"] }, menu)).toBe(true);
+
+    await escrever("addon-calabresa", false);
+    expect(cartItemEsgotadoAtual(pizzaComAdicional, await menuCliente())).toBe(false);
+    await escrever("flavor-calabresa", true);
+    expect(cartItemEsgotadoAtual(pizza, await menuCliente())).toBe(true);
+    await escrever("flavor-calabresa", false);
+    await escrever(undefined, true);
+    expect(cartItemEsgotadoAtual(pizza, await menuCliente())).toBe(true);
+  });
+
+  it("usa IDs do produto e recheio simples; não libera IDs removidos", async () => {
+    const { buildSimpleCatalog } = await import("@/lib/catalog/simpleProducts.base");
+    const { cartItemEsgotadoAtual } = await import("@/app/cardapio/liveMenu");
+    const { esgotadosIds } = await definirDisponibilidade({
+      menu: MENU, id: "pastel-feira-calabresa", nome: "Calabresa", esgotado: true,
+    });
+    const catalog = buildSimpleCatalog(MENU, [], esgotadosIds);
+    const pastel = catalog.pastelForno.find(p => p.flavors?.some(f => f.id === "pastel-feira-calabresa"))!;
+    expect(pastel.available).toBe(true);
+    const menu = { esgotados: await obterEsgotadosEfetivos(MENU), catalog };
+    expect(cartItemEsgotadoAtual({ simpleSelection: { productId: pastel.id, flavorId: "pastel-feira-calabresa" } }, menu)).toBe(true);
+    const outroSabor = pastel.flavors!.find(f => f.available)!;
+    expect(cartItemEsgotadoAtual({ simpleSelection: { productId: pastel.id, flavorId: outroSabor.id } }, menu)).toBe(false);
+    expect(cartItemEsgotadoAtual({ simpleSelection: { productId: "item-removido" } }, menu)).toBe(true);
+  });
+});

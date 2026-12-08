@@ -56,7 +56,7 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
   const byBrand = new Map<string, Option<T>[]>();
   for (const item of items) {
     const info = drinkParts(item.name);
-    const option = { ...info, item, available: item.available !== false && !soldOut.includes(item.name) };
+    const option = { ...info, item, available: item.available ?? !soldOut.includes(item.name) };
     if (!byBrand.has(info.brand)) byBrand.set(info.brand, []);
     byBrand.get(info.brand)?.push(option);
   }

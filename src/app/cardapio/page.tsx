@@ -10,12 +10,14 @@ import { DrinkSelection } from "./DrinkSelection";
 import { HomeMenuSearch, type SearchItem } from "./HomeMenuSearch";
 import { menuIllustration } from "./menuIllustrations";
 import "./sacolaAprovada.css";
+import "./painelCardapio.css";
 import "./inicioAprovado.css";
 import "./montagemAprovada.css";
 import "./pagamentoAprovado.css";
 import "./navegacaoAprovada.css";
 import PanelShell from "@/components/PanelShell";
-import { useLiveMenu, cartItemEsgotado } from "./liveMenu";
+import { useLiveMenu, cartItemEsgotadoAtual, itemEsgotadoAtual } from "./liveMenu";
+import { listarEstoqueDoCardapio, type Produto } from "./estoqueDoCardapio";
 import { CARDAPIO_ILLUSTRATIONS, CardapioIllustration } from "@/lib/cardapioVisuals";
 import { useTheme } from "@/components/ThemeToggle";
 import ClientBottomNav, { CLIENT_BOTTOM_NAV_HEIGHT_PX } from "@/components/ClientBottomNav";
@@ -78,6 +80,8 @@ export type MenuType = {
   neighborhoods: { name: string; fee: number }[];
   payments: string[];
   esgotados?: string[];
+  esgotadosLegado?: string[];
+  gerenciaBebidasOficiais?: boolean;
   esgotadosIds?: string[];
   esgotadosMetadata?: EsgMetadata;
   horario?: { horaAbertura: number; horaFechamento: number; aberto: boolean };
@@ -103,7 +107,6 @@ export type MenuType = {
 
 // ==================== ADMIN CARDÁPIO ====================
 
-type Produto = { id?: string; nome: string; categoria: string; preco?: number }
 
 function agoraEmMs() {
   return Date.now()
@@ -115,7 +118,7 @@ function pedidoTemConversaPendente(pedido: unknown) {
   return registro.escalonado === true && registro.status === "novo"
 }
 
-function usuarioTemPapelDeEquipe() {
+function papelDeEquipeNoNavegador() {
   try {
     for (const cookie of document.cookie.split(";")) {
       const trecho = cookie.trim()
@@ -124,12 +127,16 @@ function usuarioTemPapelDeEquipe() {
       let decodificado = bruto
       try { decodificado = decodeURIComponent(bruto) } catch {}
       const usuario: unknown = JSON.parse(decodificado)
-      if (!usuario || typeof usuario !== "object") return false
+      if (!usuario || typeof usuario !== "object") return null
       const papel = (usuario as Record<string, unknown>).role
-      return papel === "admin" || papel === "atendente" || papel === "dev"
+      return papel === "admin" || papel === "atendente" || papel === "dev" ? papel : null
     }
   } catch {}
-  return false
+  return null
+}
+
+function usuarioTemPapelDeEquipe() {
+  return papelDeEquipeNoNavegador() !== null
 }
 
 function normStr(s: string) {
@@ -137,11 +144,17 @@ function normStr(s: string) {
 }
 
 function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void }) {
-  const [esgotados, setEsgotados] = useState<string[]>(menu.esgotados || [])
+  const [podeEditarBebidas, setPodeEditarBebidas] = useState(false)
+  useEffect(() => {
+    const papel = papelDeEquipeNoNavegador()
+    queueMicrotask(() => setPodeEditarBebidas(papel === "admin" || papel === "dev"))
+  }, [])
+  const [esgotados, setEsgotados] = useState<string[]>(menu.esgotadosLegado ?? menu.esgotados ?? [])
   const [esgotadosIds, setEsgotadosIds] = useState<string[]>(menu.esgotadosIds || [])
   const [esgotadosMetadata, setEsgotadosMetadata] = useState<EsgMetadata>(menu.esgotadosMetadata || {})
   const [salvando, setSalvando] = useState<Set<string>>(new Set())
   const [toast, setToast] = useState<{ msg: string; nome: string; id?: string; era: boolean } | null>(null)
+  const [erroEstoque, setErroEstoque] = useState("")
   const [busca, setBusca] = useState("")
   const [filtroStatus, setFiltroStatus] = useState<"todos" | "disponivel" | "esgotado">("todos")
   const [filtroCat, setFiltroCat] = useState("todas")
@@ -150,6 +163,19 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
   const [confirmLote, setConfirmLote] = useState<"esgotado" | "disponivel" | null>(null)
   const [conversasBadge, setConversasBadge] = useState(0)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const gravacaoEstoque = useRef(0)
+  const ultimaGravacaoEstoque = useRef(0)
+  useEffect(() => {
+    // Atualizações de outro terminal chegam pelo mesmo polling do cliente.
+    // Não sobrescreva a resposta de uma gravação com uma leitura iniciada antes.
+    if (gravacaoEstoque.current > 0 || Date.now() < ultimaGravacaoEstoque.current + 3000) return
+    queueMicrotask(() => {
+      setEsgotados(menu.esgotadosLegado ?? menu.esgotados ?? [])
+      setEsgotadosIds(menu.esgotadosIds ?? [])
+      setEsgotadosMetadata(menu.esgotadosMetadata ?? {})
+    })
+  }, [menu])
+
 
   const hojeStr = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
 
@@ -170,73 +196,28 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
     return () => clearInterval(iv)
   }, [])
 
-  // Lista "achatada" para o painel de esgotados: com o catálogo oficial
-  // 2026 presente (menu.pizzaCatalog/menu.catalog), cobre TODAS as
-  // categorias reais do cardápio — pizza (sabores por categoria, bordas,
-  // adicionais), Calzone/Pastel de Forno/Pastel de Feira (por sabor ou
-  // recheio), Hambúrguer, Macarronada (+ o grupo compartilhado Bacon/Ovo,
-  // extraído uma única vez, nunca duplicado por produto), Sucos, Vitaminas,
-  // Bebidas — nunca só os campos legados (o painel de disponibilidade
-  // precisa cobrir o mesmo cardápio que o cliente vê, senão o produto
-  // esgotado no catálogo novo não aparece pra ninguém marcar). Sem o
-  // catálogo (resposta antiga em cache), cai para a lista legada de sempre,
-  // comportamento inalterado.
-  const todos: Produto[] = (menu.pizzaCatalog || menu.catalog)
-    ? [
-        ...(menu.pizzaCatalog?.flavors || []).map(f => ({
-          id: f.id,
-          nome: f.name,
-          categoria: f.category === "tradicional" ? "Tradicionais" : f.category === "especial" ? "Especiais" : "Doces",
-        })),
-        ...(menu.pizzaCatalog?.borders || []).map(b => ({ id: b.id, nome: b.label, categoria: "Bordas" })),
-        ...(menu.pizzaCatalog?.addOns || []).map(a => ({ id: a.id, nome: a.label, categoria: "Adicionais" })),
-        ...(menu.catalog?.lanches || []).flatMap(l =>
-          l.flavors && l.flavors.length > 0
-            ? l.flavors.map(f => ({ id: f.id, nome: f.name, categoria: l.name }))
-            : [{ id: l.id, nome: l.name, categoria: "Lanches", preco: l.priceCents > 0 ? l.priceCents / 100 : undefined }]
-        ),
-        ...(menu.catalog?.calzone || []).flatMap(c => (c.flavors || []).map(f => ({ id: f.id, nome: f.name, categoria: "Calzone", preco: f.priceCents !== undefined ? f.priceCents / 100 : undefined }))),
-        ...(menu.catalog?.pastelForno || []).flatMap(p => (p.flavors || []).map(f => ({ id: f.id, nome: f.name, categoria: "Pastel de Forno" }))),
-        ...(menu.catalog?.hamburgueres || []).map(h => ({ id: h.id, nome: h.name, categoria: "Hambúrguer", preco: h.priceCents / 100 })),
-        ...(menu.catalog?.macarronadas || []).map(m => ({ id: m.id, nome: m.name, categoria: "Macarronada" })),
-        ...(menu.catalog?.macarronadas?.[0]?.addOnGroup?.options || []).map(o => ({ id: o.id, nome: o.label, categoria: "Adicionais" })),
-        ...(menu.catalog?.sucos || []).map(s => ({ id: s.id, nome: s.name, categoria: "Sucos", preco: s.priceCents / 100 })),
-        ...(menu.catalog?.vitaminas || []).map(v => ({ id: v.id, nome: v.name, categoria: "Vitaminas", preco: v.priceCents / 100 })),
-        ...(menu.catalog?.bebidas || []).map(b => ({ id: b.id, nome: b.name, categoria: "Bebidas", preco: b.priceCents / 100 })),
-      ]
-    : [
-        ...(menu.saltyFlavors || []).map(f => ({ nome: f, categoria: "Salgados" })),
-        ...(menu.sweetFlavors || []).map(f => ({ nome: f, categoria: "Doces" })),
-        ...(menu.lanches || []).map(l => ({ nome: l.name, categoria: "Lanches", preco: l.price > 0 ? l.price : undefined })),
-        ...(menu.bebidas || []).map(b => ({ nome: b.name, categoria: "Bebidas", preco: b.price })),
-        ...(menu.sucos || []).map(s => ({ nome: s.name, categoria: "Bebidas", preco: s.price })),
-        ...(menu.borders || []).map(b => ({ nome: b.label, categoria: "Bordas" })),
-      ]
+  const todos = listarEstoqueDoCardapio(menu)
 
   const CATS = [
     "todas", "Tradicionais", "Especiais", "Doces", "Bordas", "Adicionais",
     "Lanches", "Calzone", "Pastel de Forno", "Pastel de Feira", "Hambúrguer",
     "Macarronada", "Sucos", "Vitaminas", "Bebidas", "Salgados",
   ].filter(c => c === "todas" || todos.some(p => p.categoria === c))
-  const CAT_ICON: Record<string, string> = {
-    todas: "Tudo", Salgados: "🍕", Tradicionais: "🍕", Especiais: "🍕", Doces: "🍬", Bordas: "🧀", Adicionais: "➕",
-    Lanches: "🍔", Calzone: "🥟", "Pastel de Forno": "🥟", "Pastel de Feira": "🥟", Hambúrguer: "🍔",
-    Macarronada: "🍝", Sucos: "🧃", Vitaminas: "🥛", Bebidas: "🥤",
-  }
-
   const totalProd = todos.length
-  const produtoEsgotado = (produto: Produto) => esgotados.includes(produto.nome) || (!!produto.id && esgotadosIds.includes(produto.id))
+  const produtoEsgotado = (produto: Produto) => esgotados.some(nome => normStr(nome) === normStr(produto.nome)) || (!!produto.id && esgotadosIds.includes(produto.id))
   const chaveProduto = (produto: Produto) => `${produto.categoria}:${produto.id ?? produto.nome}`
   const totalEsg = todos.filter(produtoEsgotado).length
   const totalDisp = totalProd - totalEsg
 
-  const produtosParaRevisar = esgotados.filter(nome => {
-    const meta = esgotadosMetadata[nome]
-    if (!meta) return false
-    return meta.desde !== hojeStr && (!meta.ultimaRevisao || meta.ultimaRevisao !== hojeStr)
-  }).filter(nome => todos.some(p => p.nome === nome))
+  const produtosParaRevisar = todos.filter(produto => {
+    if (!produtoEsgotado(produto)) return false
+    const meta = esgotadosMetadata[produto.nome]
+    return !!meta && meta.desde !== hojeStr && meta.ultimaRevisao !== hojeStr
+  })
 
   const bNorm = normStr(busca)
+  const semCadastro = [...new Set([...(menu.esgotados ?? []), ...esgotados])]
+    .filter(nome => !todos.some(p => normStr(p.nome) === normStr(nome)) && (!bNorm || normStr(nome).includes(bNorm)))
   const lista = todos
     .filter(p => {
       if (bNorm && !normStr(p.nome).includes(bNorm)) return false
@@ -252,6 +233,8 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
 
   async function toggleEsgotado(nome: string, novoEstado: boolean, withToast = true, id?: string) {
     const chave = id ?? nome
+    gravacaoEstoque.current++
+    setErroEstoque("")
     setSalvando(prev => new Set([...prev, chave]))
     try {
       const r = await fetch("/api/cardapio", {
@@ -260,7 +243,9 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
         body: JSON.stringify({ id, nome, esgotado: novoEstado }),
       })
       const d = await r.json()
-      if (d.ok) {
+      if (!r.ok || !d.ok) throw new Error("Falha ao atualizar estoque")
+      ultimaGravacaoEstoque.current = Date.now()
+      {
         setEsgotados(d.esgotados || [])
         setEsgotadosIds(d.esgotadosIds || [])
         if (d.esgotadosMetadata) setEsgotadosMetadata(d.esgotadosMetadata)
@@ -272,9 +257,15 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
           setToast({ msg, nome, id, era: !novoEstado })
           toastTimer.current = setTimeout(() => setToast(null), 5500)
         }
+        return true
       }
-    } catch {}
-    setSalvando(prev => { const n = new Set(prev); n.delete(chave); return n })
+    } catch {
+      setErroEstoque(`Não deu para atualizar "${nome}". Tente de novo.`)
+      return false
+    } finally {
+      gravacaoEstoque.current--
+      setSalvando(prev => { const n = new Set(prev); n.delete(chave); return n })
+    }
   }
 
   async function desfazer() {
@@ -293,12 +284,12 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
     })
   }
 
-  async function revisarHoje(nome: string) {
+  async function revisarHoje(nome: string, id?: string) {
     try {
       const r = await fetch("/api/cardapio", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome, revisaoHoje: true }),
+        body: JSON.stringify({ nome, id, revisaoHoje: true }),
       })
       const d = await r.json()
       if (d.ok && d.esgotadosMetadata) setEsgotadosMetadata(d.esgotadosMetadata)
@@ -308,10 +299,14 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
   async function aplicarLote(esgotado: boolean) {
     setConfirmLote(null)
     const produtos = todos.filter(produto => selecionados.has(chaveProduto(produto)))
-    for (const produto of produtos) await toggleEsgotado(produto.nome, esgotado, false, produto.id)
-    const count = produtos.length
+    let count = 0
+    for (const produto of produtos) {
+      if (await toggleEsgotado(produto.nome, esgotado, false, produto.id)) count++
+    }
+    if (count < produtos.length) setErroEstoque(`${produtos.length - count} item(ns) não foram atualizados. Tente de novo.`)
     setSelecionados(new Set())
     setModoSel(false)
+    if (!count) return
     if (toastTimer.current) clearTimeout(toastTimer.current)
     const msg = esgotado
       ? `${count} produto${count > 1 ? "s" : ""} marcado${count > 1 ? "s" : ""} como esgotado${count > 1 ? "s" : ""}. O bot não vai vender.`
@@ -351,25 +346,6 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
         @keyframes cbToastIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:none} }
         @keyframes cbFadeIn { from{opacity:0} to{opacity:1} }
         @keyframes cbSheetUp { from{transform:translateY(100%)} to{transform:none} }
-        .cbBusca::placeholder { color: var(--surface-elevated); }
-        .cbBusca:focus { border-color: color-mix(in srgb, var(--primary) 60%, transparent) !important; outline: none; }
-        .cbScroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-        .cbScroll::-webkit-scrollbar { display: none; }
-        .cbItem:active { opacity: 0.8; }
-        .cbBtn:active { opacity: 0.75; }
-        .cb-header { background:var(--background); border-bottom:1px solid var(--surface); padding:calc(env(safe-area-inset-top) + 10px) 16px 10px; position:sticky; top:0; z-index:10; }
-        .cb-main { }
-        .cbCardGrid { display:flex; flex-direction:column; }
-        .cbGridFull {}
-        @media (min-width: 768px) {
-          .cb-header { border-bottom:1px solid var(--surface); padding:24px 28px 20px; position:static; }
-          .cb-main { padding:20px 28px; }
-          .cbCardGrid { display:grid !important; grid-template-columns:1fr 1fr !important; gap:8px !important; }
-          .cbGridFull { grid-column:1/-1; }
-        }
-        @media (min-width: 1100px) {
-          .cbCardGrid { grid-template-columns:1fr 1fr 1fr !important; }
-        }
       `}</style>
 
       <PanelShell conversasCount={conversasBadge}>
@@ -378,8 +354,9 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
         <header className="cb-header">
 
           {/* Linha 1: título + botões */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-            <span style={{ flex: 1, fontSize: 19, fontWeight: 900, letterSpacing: "-0.5px" }}>Cardápio</span>
+          <div className="cbTitleRow">
+            <h1>Cardápio</h1>
+            {menu.gerenciaBebidasOficiais && podeEditarBebidas && <a href="/cardapio/bebidas-comerciais" style={{ fontSize: 12, fontWeight: 800, color: "var(--brand-text)" }}>Gerenciar bebidas</a>}
             <button
               onClick={() => { setModoSel(!modoSel); setSelecionados(new Set()) }}
               style={{
@@ -411,109 +388,27 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
 
           <a href="/cardapio/promocoes" style={{ display: "block", textAlign: "center", padding: "9px 0", marginBottom: 10, border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface)", color: "var(--text-primary)", fontSize: 12.5, fontWeight: 800, textDecoration: "none" }}>🏷️ Gerenciar promoções</a>
 
-          {/* Linha 2: métricas compactas */}
-          <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
-            <div style={{ flex: 1, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "8px 10px", display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--success)", flexShrink: 0 }} />
-              <span style={{ fontSize: 13, fontWeight: 900, color: "var(--text-primary)" }}>{totalDisp}</span>
-              <span style={{ fontSize: 10, fontWeight: 700, color: "var(--text-secondary)", textTransform: "uppercase", letterSpacing: ".4px" }}>disponíveis</span>
-            </div>
-            <div style={{
-              flex: 1,
-              background: totalEsg > 0 ? "var(--danger-surface)" : "var(--surface)",
-              border: `1px solid ${totalEsg > 0 ? "var(--danger-border)" : "var(--border)"}`,
-              borderRadius: 10, padding: "8px 10px", display: "flex", alignItems: "center", gap: 8,
-            }}>
-              <span style={{ width: 8, height: 8, borderRadius: "50%", background: totalEsg > 0 ? "var(--danger)" : "var(--border-strong)", flexShrink: 0 }} />
-              <span style={{ fontSize: 13, fontWeight: 900, color: totalEsg > 0 ? "var(--danger-text)" : "var(--text-muted)" }}>{totalEsg}</span>
-              <span style={{ fontSize: 10, fontWeight: 700, color: totalEsg > 0 ? "var(--danger-text)" : "var(--text-muted)", textTransform: "uppercase", letterSpacing: ".4px" }}>esgotados</span>
-            </div>
-            <div style={{ flex: 0, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 10, padding: "8px 12px", display: "flex", alignItems: "center" }}>
-              <span style={{ fontSize: 13, fontWeight: 900, color: "var(--text-primary)" }}>{totalProd}</span>
-            </div>
+          <div className="cbStockSearch" role="search">
+            <Search size={18} aria-hidden="true" />
+            <input type="search" aria-label="Buscar produto" placeholder="Buscar produto…" value={busca} onChange={e => setBusca(e.target.value)} />
+            {busca && <button type="button" aria-label="Limpar busca" onClick={() => setBusca("")}>×</button>}
           </div>
 
-          {/* Aviso bot — só quando há esgotados */}
-          {totalEsg > 0 && (
-            <div style={{ background: "var(--danger-surface)", border: "1px solid var(--danger-border)", borderRadius: 9, padding: "7px 11px", marginBottom: 10, fontSize: 12, fontWeight: 700, color: "var(--danger-text)" }}>
-              Bot bloqueando {totalEsg} produto{totalEsg > 1 ? "s" : ""} — cliente{totalEsg > 1 ? "s" : ""} não {totalEsg > 1 ? "receberão" : "receberá"} esse{totalEsg > 1 ? "s" : ""} item{totalEsg > 1 ? "ns" : ""}.
-            </div>
-          )}
-
-          {/* Linha 3: busca */}
-          <div style={{ position: "relative", marginBottom: 8 }}>
-            <input
-              className="cbBusca"
-              type="text"
-              placeholder="Buscar produto..."
-              value={busca}
-              onChange={e => setBusca(e.target.value)}
-              style={{
-                width: "100%", height: 44,
-                background: "var(--surface)",
-                border: "1px solid var(--border)",
-                borderRadius: 11,
-                padding: "0 38px 0 13px",
-                color: "var(--text-primary)",
-                fontSize: 14, fontWeight: 700,
-                fontFamily: "'Archivo', sans-serif",
-                transition: "border-color .15s",
-              }}
-            />
-            {busca
-              ? <button onClick={() => setBusca("")} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", color: "var(--text-muted)", fontSize: 19, lineHeight: 1, padding: "2px 5px" }}>×</button>
-              : <svg style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="var(--text-muted)" strokeWidth="2.2"/><path d="M16.5 16.5l3.5 3.5" stroke="var(--text-muted)" strokeWidth="2.2" strokeLinecap="round"/></svg>
-            }
+          <div className="cbStatusFilters" role="group" aria-label="Disponibilidade">
+            {(["todos", "disponivel", "esgotado"] as const).map(f => (
+              <button key={f} type="button" data-filter={f} aria-pressed={filtroStatus === f} onClick={() => setFiltroStatus(f)}>
+                {{ todos: "Todos", disponivel: "Disponíveis", esgotado: "Esgotados" }[f]}
+                <span>{{ todos: totalProd, disponivel: totalDisp, esgotado: totalEsg }[f]}</span>
+              </button>
+            ))}
           </div>
 
-          {/* Linha 4: filtros status — ativo sempre em amarelo (marca), nunca
-              texto amarelo: fundo suave + borda amarela + texto navy/claro. */}
-          <div style={{ display: "flex", gap: 5, marginBottom: 7 }}>
-            {(["todos", "disponivel", "esgotado"] as const).map(f => {
-              const COUNT = { todos: totalProd, disponivel: totalDisp, esgotado: totalEsg }
-              const LABEL = { todos: "Todos", disponivel: "Disponíveis", esgotado: "Esgotados" }
-              const active = filtroStatus === f
-              return (
-                <button
-                  key={f}
-                  onClick={() => setFiltroStatus(f)}
-                  style={{
-                    flex: 1, height: 38,
-                    border: `1px solid ${active ? "var(--primary)" : "var(--border)"}`,
-                    borderRadius: 10,
-                    background: active ? "var(--primary-soft)" : "transparent",
-                    color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    fontSize: 11, fontWeight: 900,
-                    display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 0,
-                  }}
-                >
-                  <span style={{ fontSize: 15, fontWeight: 900, lineHeight: 1.1 }}>{COUNT[f]}</span>
-                  <span style={{ fontSize: 9, fontWeight: 800, letterSpacing: ".2px", opacity: .85 }}>{LABEL[f]}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Linha 5: filtros categoria — mesmo padrão amarelo ativo / neutro inativo */}
-          <div className="cbScroll">
-            {CATS.map(cat => {
-              const active = filtroCat === cat
-              return (
-                <button
-                  key={cat}
-                  onClick={() => setFiltroCat(cat)}
-                  style={{
-                    height: 29, padding: "0 11px",
-                    border: `1px solid ${active ? "var(--primary)" : "var(--border)"}`,
-                    borderRadius: 8,
-                    background: active ? "var(--primary-soft)" : "var(--surface)",
-                    color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                    fontSize: 11, fontWeight: 900,
-                    whiteSpace: "nowrap", flexShrink: 0,
-                  }}
-                >{CAT_ICON[cat] || cat}</button>
-              )
-            })}
+          <div className="cbCategories" role="group" aria-label="Categorias">
+            {CATS.map(cat => (
+              <button key={cat} type="button" aria-pressed={filtroCat === cat} onClick={() => setFiltroCat(cat)}>
+                {cat === "todas" ? "Todas" : cat}
+              </button>
+            ))}
           </div>
         </header>
 
@@ -529,8 +424,15 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
         {/* ── LISTA ── */}
         <main
           className="cb-main cbCardGrid"
-          style={{ padding: "8px 16px 28px", display: "flex", flexDirection: "column", gap: 6 }}
         >
+          {erroEstoque && <p className="cbGridFull" role="alert" style={{ color: "var(--danger-text)" }}>{erroEstoque}</p>}
+          {semCadastro.length > 0 && filtroStatus !== "disponivel" && filtroCat === "todas" && (
+            <section className="cbGridFull" style={{ borderRadius: 13, padding: 14, background: "var(--surface)" }}>
+              <strong>Registros sem produto no cardápio</strong>
+              <p>Esses itens têm registro antigo de estoque, mas não têm cadastro para voltar a vender.</p>
+              <ul>{semCadastro.map(nome => <li key={nome}>{nome}</li>)}</ul>
+            </section>
+          )}
           {/* Verificar reposição */}
           {produtosParaRevisar.length > 0 && (
             <div className="cbGridFull" style={{ background: "color-mix(in srgb, var(--primary) 4%, transparent)", border: "1px solid color-mix(in srgb, var(--primary) 20%, transparent)", borderRadius: 14, padding: "14px 16px", marginBottom: 4, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -538,18 +440,19 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
                 <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--primary)", flexShrink: 0 }} />
                 <span style={{ fontSize: 10, fontWeight: 900, color: "var(--brand-text)", textTransform: "uppercase", letterSpacing: "1px" }}>Verificar reposição hoje</span>
               </div>
-              {produtosParaRevisar.map(nome => (
-                <div key={nome} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "var(--background)", borderRadius: 10, border: "1px solid var(--surface)" }}>
+              {produtosParaRevisar.map(({ nome, id, categoria }) => (
+                <div key={id ?? nome} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", background: "var(--background)", borderRadius: 10, border: "1px solid var(--surface)" }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, fontWeight: 800, color: "var(--foreground-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{nome}</div>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: "var(--foreground-muted)", marginTop: 2 }}>Esgotado desde {esgotadosMetadata[nome]?.desde}</div>
+                    <div style={{ fontSize: 10, fontWeight: 700, color: "var(--foreground-muted)", marginTop: 2 }}>{categoria} · Esgotado desde {esgotadosMetadata[nome]?.desde}</div>
                   </div>
                   <button
-                    onClick={() => toggleEsgotado(nome, false)}
+                    disabled={salvando.has(id ?? nome)}
+                    onClick={() => toggleEsgotado(nome, false, true, id)}
                     style={{ height: 32, padding: "0 10px", border: "1px solid var(--success-border)", borderRadius: 8, background: "var(--success-surface)", color: "var(--success-text)", fontSize: 11, fontWeight: 900, flexShrink: 0 }}
                   >Voltou</button>
                   <button
-                    onClick={() => revisarHoje(nome)}
+                    onClick={() => revisarHoje(nome, id)}
                     style={{ height: 32, padding: "0 10px", border: "1px solid var(--border)", borderRadius: 8, background: "transparent", color: "var(--foreground-secondary)", fontSize: 11, fontWeight: 900, flexShrink: 0 }}
                   >Continua esgotado</button>
                 </div>
@@ -576,91 +479,37 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
             const loading = salvando.has(produto.id ?? produto.nome)
             const sel = selecionados.has(chave)
 
+            const arte = menuIllustration(produto.id)
+            const Icone = produto.categoria === "Bebidas" ? CupSoda
+              : ["Tradicionais", "Especiais", "Doces", "Salgados"].includes(produto.categoria) ? Pizza : UtensilsCrossed
             return (
-              <div
-                key={chave}
-                className="cbItem"
-                onClick={() => modoSel && toggleSel(chave)}
-                style={{
-                  background: sel ? "color-mix(in srgb, var(--primary) 5%, transparent)" : esg ? "color-mix(in srgb, var(--danger) 3%, transparent)" : "var(--surface)",
-                  border: `1px solid ${sel ? "color-mix(in srgb, var(--primary) 50%, transparent)" : esg ? "color-mix(in srgb, var(--danger) 20%, transparent)" : "var(--surface)"}`,
-                  borderRadius: 13,
-                  padding: "14px 16px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                  cursor: modoSel ? "pointer" : "default",
-                }}
-              >
-                {/* Checkbox modo seleção */}
-                {modoSel && (
-                  <div style={{
-                    width: 24, height: 24,
-                    borderRadius: 7,
-                    border: `2px solid ${sel ? "var(--primary)" : "var(--border-strong)"}`,
-                    background: sel ? "var(--primary)" : "transparent",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    flexShrink: 0, fontSize: 14, color: "var(--primary-foreground)", fontWeight: 900,
-                  }}>
-                    {sel && "✓"}
+              <article key={chave} className="cbItem" data-selected={sel || undefined}>
+                <div className="cbItemInfo">
+                  {modoSel && <input type="checkbox" aria-label={`Selecionar ${produto.nome}`} checked={sel} onChange={() => toggleSel(chave)} />}
+                  <div className="cbItemArt" aria-hidden="true">
+                    {arte ? <Image src={arte} alt="" width={56} height={56} loading="lazy" unoptimized /> : <Icone size={24} />}
                   </div>
-                )}
-
-                {/* Conteúdo do card */}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  {/* Nome — sempre texto principal, nunca amarelo (o status já é indicado no pill abaixo) */}
-                  <div style={{
-                    fontSize: 15, fontWeight: 800,
-                    color: "var(--text-primary)",
-                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-                    marginBottom: 6, lineHeight: 1.3,
-                  }}>
-                    {produto.nome}
-                  </div>
-                  {/* Metadados */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <span style={{ fontSize: 10, fontWeight: 800, color: "var(--text-muted)", background: "var(--surface-secondary)", padding: "3px 8px", borderRadius: 5, lineHeight: 1.5 }}>
-                      {produto.categoria}
-                    </span>
-                    {produto.preco != null && produto.preco > 0 && (
-                      <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", lineHeight: 1.4 }}>
-                        R$ {produto.preco.toFixed(2).replace(".", ",")}
-                      </span>
-                    )}
-                    <span style={{ fontSize: 11, fontWeight: 800, color: esg ? "var(--danger-text)" : "var(--success-text)", lineHeight: 1.4 }}>
-                      {esg ? "Esgotado" : "Vendendo"}
-                    </span>
+                  <div className="cbItemText">
+                    <p className="cbItemCategory">{produto.categoria}</p>
+                    <h2>{produto.nome}</h2>
+                    {produto.preco != null && produto.preco > 0 && <p className="cbItemPrice">{money(produto.preco)}</p>}
+                    <span className="cbItemStatus" data-sold={esg}>{esg ? "Esgotado" : "Disponível"}</span>
                   </div>
                 </div>
-
-                {/* Botão de ação — só fora do modo seleção */}
                 {!modoSel && (
-                  <button
-                    className="cbBtn"
-                    onClick={e => { e.stopPropagation(); if (!loading) toggleEsgotado(produto.nome, !esg, true, produto.id) }}
-                    disabled={loading}
-                    style={{
-                      height: 40,
-                      padding: "0 13px",
-                      border: `1px solid ${esg ? "var(--success-border)" : "var(--danger-border)"}`,
-                      borderRadius: 10,
-                      background: esg ? "var(--success-surface)" : "var(--danger-surface)",
-                      color: esg ? "var(--success-text)" : "var(--danger-text)",
-                      fontSize: 12, fontWeight: 900,
-                      flexShrink: 0,
-                      minWidth: 108,
-                      opacity: loading ? 0.5 : 1,
-                    }}
-                  >
-                    {loading ? "..." : esg ? "Voltar a vender" : "Marcar esgotado"}
-                  </button>
+                  <div className="cbItemActions">
+                    <button type="button" className="cbStockAction" data-sold={esg} onClick={() => toggleEsgotado(produto.nome, !esg, true, produto.id)} disabled={loading}>
+                      {loading ? "Salvando…" : esg ? "Voltar a vender" : "Marcar esgotado"}
+                    </button>
+                    {menu.gerenciaBebidasOficiais && podeEditarBebidas && produto.categoria === "Bebidas" && produto.id && (
+                      <a className="cbStockEdit" href={`/cardapio/bebidas-comerciais?editar=${encodeURIComponent(produto.id)}`} aria-label={`Editar preço de ${produto.nome}`} title="Editar preço"><Pencil size={18} aria-hidden="true" /></a>
+                    )}
+                  </div>
                 )}
-              </div>
+              </article>
             )
           })}
 
-          {/* Espaço extra no final para o toast não cobrir */}
-          <div style={{ height: 4, flexShrink: 0 }} />
         </main>
 
       </PanelShell>
@@ -1958,9 +1807,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   }
   // Pastel de Forno / Pastel de Feira — mesmo modal de sabores, trava em 1
   // sabor só (nunca meio a meio), mesma ideia de pickCalzone acima.
-  function pickPastel(item: { name: string; price: number; flavors?: string[] }) {
+  function pickPastel(item: { name: string; price: number; flavors?: string[]; available?: boolean }) {
     if (!item.flavors || item.flavors.length === 0) return;
-    if (esgotados.includes(item.name)) return;
+    if (itemEsgotadoAtual(item, esgotados)) return;
     setPastelPendente({ name: item.name, price: item.price, flavors: item.flavors });
     setMiniPizzaMode(false);
     setCalzoneMode(false);
@@ -2119,22 +1968,26 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   // lista de sabores/produto de origem, então a busca segue a mesma ordem
   // de prioridade que já decide quais sabores aparecem (calzone > pastel >
   // pizza/mini, ver flavorSections acima).
-  function ingredientesDoSabor(nome: string): string | undefined {
+  function saborNoCatalogo(nome: string) {
     if (calzoneMode) {
-      return menu.catalog?.calzone.find((l) => l.name === (calzoneItem?.name ?? "Calzone"))?.flavors?.find((f) => f.name === nome)?.ingredients;
+      return menu.catalog?.calzone.find((l) => l.name === (calzoneItem?.name ?? "Calzone"))?.flavors?.find((f) => f.name === nome);
     }
     if (pastelMode && pastelPendente) {
-      const produtos = pastelPendente.name === "Pastel de Forno" ? menu.catalog?.pastelForno : menu.catalog?.lanches;
-      return produtos?.find((l) => l.name === pastelPendente.name)?.flavors?.find((f) => f.name === nome)?.ingredients;
+      const produtos = [...(menu.catalog?.pastelForno ?? []), ...(menu.catalog?.lanches ?? [])];
+      return produtos.find((l) => l.name === pastelPendente.name)?.flavors?.find((f) => f.name === nome);
     }
-    return menu.pizzaCatalog?.flavors.find((f) => f.name === nome)?.ingredients;
+    if (miniPizzaMode) return undefined;
+    return menu.pizzaCatalog?.flavors.find((f) => f.name === nome);
   }
+  function ingredientesDoSabor(nome: string): string | undefined { return saborNoCatalogo(nome)?.ingredients; }
+  const saborEsgotado = (nome: string) => itemEsgotadoAtual({ name: nome, available: saborNoCatalogo(nome)?.available }, esgotados);
+  const bordaEsgotada = (nome: string) => itemEsgotadoAtual({ name: nome, available: menu.pizzaCatalog?.borders.find(b => b.label === nome)?.available }, esgotados);
   // Linha de sabor: nome (+ selos) → preço → estado. Sem o 🍕 repetido em
   // toda linha (não distingue nada entre sabores de pizza) e mais baixa, para
   // caber mais opção por tela sem apertar o alvo de toque.
   const renderFlavorRow = (f: string, section: { title: string }, keyPrefix: string) => {
     const especial = section.title === "Especiais";
-    const esg = esgotados.includes(f);
+    const esg = saborEsgotado(f);
     const precoReais = precoSaborReais(f);
     const novidade = noveltyActive && isNewCatalogItemId(menu.pizzaCatalog?.flavors.find((flavor) => flavor.name === f)?.id);
     const ingredientes = ingredientesDoSabor(f);
@@ -2600,30 +2453,32 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const enderecoErroStyle = { borderColor: "var(--danger)", background: "color-mix(in srgb, var(--danger) 8%, transparent)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--danger) 18%, transparent)" };
   const payOk = !!nome.trim() && (telefoneValido(telefone) || vinculoWhatsappAtivo) && (!!payment || premioSemCobranca);
 
-  const esgotadosKey = esgotados.join("|");
-  const cartEsgotado = cart.some((c) => cartItemEsgotado(c.keys, esgotados));
+  const primeiraEsgotada = !!f1 && saborEsgotado(f1);
+  const segundaEsgotada = !!f2 && saborEsgotado(f2);
+  const bordaSelecionadaEsgotada = !!border && bordaEsgotada(border);
+  const cartEsgotado = cart.some((c) => cartItemEsgotadoAtual(c, menu));
 
   // Reage ao cardápio atualizado pelo polling: se o sabor/borda que o cliente
   // está montando ficou esgotado, limpa só essa seleção (buildOk volta a ser
   // falso e ele não consegue continuar). Não mexe no carrinho.
   useEffect(() => {
     queueMicrotask(() => {
-      if (f1 && esgotados.includes(f1)) {
-        setF1(f2 && !esgotados.includes(f2) ? f2 : null);
+      if (f1 && primeiraEsgotada) {
+        setF1(f2 && !segundaEsgotada ? f2 : null);
         setF2(null);
         showToast("Um sabor que você escolheu ficou esgotado.");
-      } else if (f2 && esgotados.includes(f2)) {
+      } else if (f2 && segundaEsgotada) {
         setF2(null);
         showToast("Um sabor que você escolheu ficou esgotado.");
       }
-      if (border && esgotados.includes(border)) {
+      if (border && bordaSelecionadaEsgotada) {
         setBorder(null);
         setBorderPrice(0);
         showToast("A borda que você escolheu ficou esgotada.");
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [esgotadosKey]);
+  }, [f1, f2, border, primeiraEsgotada, segundaEsgotada, bordaSelecionadaEsgotada]);
 
   function getEnderecoErro() {
     const faltando = [bairroIdx === "" ? "bairro" : "", !ruaOk ? "rua" : "", !numeroOk ? "numero" : ""].filter(Boolean);
@@ -3277,7 +3132,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     <div className="flavor-search-empty">Nenhum produto encontrado para &quot;{listSearchQuery.trim()}&quot;.</div>
                   ) : cfg.data.map((it, i) => {
                       if (!matches(it)) return null;
-                      const esg = ("available" in it && it.available === false) || esgotados.includes(it.name); const ing = ingredientesDoItem(it);
+                      const esg = itemEsgotadoAtual(it, esgotados); const ing = ingredientesDoItem(it);
                       // Stepper de quantidade (objetivo 6): só para SKU único
                       // de verdade — sem sabores/tamanhos pra escolher e sem
                       // a etapa extra do suco (com/sem leite). Calzone e
@@ -3325,7 +3180,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                 <div key={secao.titulo} className="novidade-secao">
                   <div className="section-label">{secao.titulo}</div>
                   {secao.data.map((it) => {
-                    const esg = ("available" in it && it.available === false) || esgotados.includes(it.name);
+                    const esg = itemEsgotadoAtual(it, esgotados);
                     const ing = ingredientesDoItem(it);
                     return (
                       <div key={it.id || it.name} className="opt" onClick={() => !esg && addNovidadeItem(it, secao.emoji, secao.cat)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); addNovidadeItem(it, secao.emoji, secao.cat); } }}>
@@ -3395,7 +3250,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <h2>Sua sacola está vazia</h2><p>Adicione um item do cardápio para começar.</p>
                 </div>
               ) : (
-                <><div className="pilot-cart-list" role="list">{cart.map((it, i) => { let tag = null; if (it.recompensaJornadaId) { tag = <span className="ci-tag" style={{ background: "var(--secondary)", color: "var(--secondary-foreground)" }}>Presente da Jornada do Chef</span>; } const nm = it.kind === "pizza" ? it.name.replace(/^Pizza\s+([FMGP])(?=\s|$)/, (_, code: string) => "Pizza " + ({ F: "Família", G: "Grande", M: "Média", P: "Pequena" }[code] ?? code)) : it.name; const itemEsg = cartItemEsgotado(it.keys, esgotados); return (<div key={i} className="cart-item" role="listitem"><div className="ci-emoji" aria-hidden="true">{it.kind === "pizza" ? <Image src="/cardapio/ilustracoes/sacola/pizza.webp" alt="" width={40} height={40} loading="lazy" decoding="async" unoptimized /> : it.emoji}</div><div className="ci-body"><div className="ci-name">{tag}{nm}{it.qty > 1 && (it.kind !== "simple" || it.recompensaJornadaId || it.premioRanking) ? ` ×${it.qty}` : ""}{itemEsg && <span style={{ color: "var(--danger-text)", fontWeight: 800, marginLeft: 6 }}>· Esgotado</span>}</div>{it.detail && <div className="ci-detail">{it.detail}</div>}<div className="ci-price">{it.recompensaJornadaId ? <span style={{ color: "var(--success-text)", fontWeight: 800 }}>Grátis</span> : money(it.price * it.qty)}</div>{it.kind === "simple" && !it.recompensaJornadaId && (<div className="qty-pill"><button type="button" aria-label={`Diminuir quantidade de ${nm}`} onClick={() => chQty(i, -1)}>−</button><span>{it.qty}</span><button type="button" aria-label={`Aumentar quantidade de ${nm}`} onClick={() => chQty(i, 1)}>+</button></div>)}</div><button className="ci-remove" type="button" aria-label={`Remover ${nm}`} onClick={() => rmItem(i)}>{ICONS.remover}</button></div>); })}</div>{descontoResgate > 0 && (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 4px 0", fontWeight: 700, fontSize: 14, color: "var(--success-text)" }}><span>Desconto fidelidade</span><span>−{money(descontoResgate)}</span></div>)}</>
+                <><div className="pilot-cart-list" role="list">{cart.map((it, i) => { let tag = null; if (it.recompensaJornadaId) { tag = <span className="ci-tag" style={{ background: "var(--secondary)", color: "var(--secondary-foreground)" }}>Presente da Jornada do Chef</span>; } const nm = it.kind === "pizza" ? it.name.replace(/^Pizza\s+([FMGP])(?=\s|$)/, (_, code: string) => "Pizza " + ({ F: "Família", G: "Grande", M: "Média", P: "Pequena" }[code] ?? code)) : it.name; const itemEsg = cartItemEsgotadoAtual(it, menu); return (<div key={i} className="cart-item" role="listitem"><div className="ci-emoji" aria-hidden="true">{it.kind === "pizza" ? <Image src="/cardapio/ilustracoes/sacola/pizza.webp" alt="" width={40} height={40} loading="lazy" decoding="async" unoptimized /> : it.emoji}</div><div className="ci-body"><div className="ci-name">{tag}{nm}{it.qty > 1 && (it.kind !== "simple" || it.recompensaJornadaId || it.premioRanking) ? ` ×${it.qty}` : ""}{itemEsg && <span style={{ color: "var(--danger-text)", fontWeight: 800, marginLeft: 6 }}>· Esgotado</span>}</div>{it.detail && <div className="ci-detail">{it.detail}</div>}<div className="ci-price">{it.recompensaJornadaId ? <span style={{ color: "var(--success-text)", fontWeight: 800 }}>Grátis</span> : money(it.price * it.qty)}</div>{it.kind === "simple" && !it.recompensaJornadaId && (<div className="qty-pill"><button type="button" aria-label={`Diminuir quantidade de ${nm}`} onClick={() => chQty(i, -1)}>−</button><span>{it.qty}</span><button type="button" aria-label={`Aumentar quantidade de ${nm}`} onClick={() => chQty(i, 1)}>+</button></div>)}</div><button className="ci-remove" type="button" aria-label={`Remover ${nm}`} onClick={() => rmItem(i)}>{ICONS.remover}</button></div>); })}</div>{descontoResgate > 0 && (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 4px 0", fontWeight: 700, fontSize: 14, color: "var(--success-text)" }}><span>Desconto fidelidade</span><span>−{money(descontoResgate)}</span></div>)}</>
               )}
               <button type="button" className={cart.length ? "btn pilot-cart-add" : "btn pilot-cart-empty-action"} onClick={() => go("sc-start")}>{cart.length ? "+ Adicionar mais itens" : "Ver cardápio"}</button>
               {cartEsgotado && <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "color-mix(in srgb, var(--danger) 10%, transparent)", color: "var(--danger)", fontSize: 13, fontWeight: 700 }}>{ICONS.alerta} Um item do seu pedido ficou esgotado. Remova para continuar.</div>}

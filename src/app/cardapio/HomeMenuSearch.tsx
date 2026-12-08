@@ -36,7 +36,7 @@ export function HomeMenuSearch<P extends Promotion>({ groups, pizzas, promos, so
   const results = useMemo(() => {
     const unavailable = new Set(soldOut.map(normalize));
     const choices: SearchItem<P>[] = [];
-    const entry = (product: Item) => ({ name: product.name, id: product.id ?? product.name, available: product.available !== false && !unavailable.has(normalize(product.name)) });
+    const entry = (product: Item) => ({ name: product.name, id: product.id ?? product.name, available: product.available ?? !unavailable.has(normalize(product.name)) });
     for (const [kind, label, products] of groups) for (const product of products) choices.push({ ...entry(product), kind, label });
     const pizzaLabels = { tradicional: "Pizza tradicional", especial: "Pizza especial", doce: "Pizza doce" };
     for (const pizza of pizzas) choices.push({ ...entry(pizza), kind: pizza.category, label: pizzaLabels[pizza.category], aliases: pizza.aliases });

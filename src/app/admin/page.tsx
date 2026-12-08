@@ -153,6 +153,7 @@ export default function AdminPage() {
   const [limitePico, setLimitePico] = useState(0)
   const [uploadando, setUploadando] = useState<string | null>(null)
   const [novoSabor, setNovoSabor] = useState('')
+  const [bebidasComercial, setBebidasComercial] = useState(false)
   const [novaBebida, setNovaBebida] = useState({ name: '', price: '' })
   // Trava síncrona (ref, não state) contra duplo clique em "+ Adicionar bebida/suco":
   // dois cliques no mesmo tick usam o mesmo closure de `novaBebida`, então sem
@@ -254,9 +255,10 @@ export default function AdminPage() {
     setAbasEstado(prev => ({ ...prev, [destino]: 'carregando' }))
     try {
       if (destino === 'cardapio') {
-        const dados = await consultarAdmin<Cardapio>('/api/cardapio', v => temArrays(v, [
+        const dados = await consultarAdmin<Cardapio & { gerenciaBebidasOficiais?: boolean }>('/api/cardapio', v => temArrays(v, [
           'saltyFlavors', 'sweetFlavors', 'bebidas', 'sucos', 'neighborhoods', 'sizes', 'borders',
         ]) && registro(v) && (v.sizes as unknown[]).length > 0)
+        setBebidasComercial(dados.gerenciaBebidasOficiais === true)
         setCardapio({
           saltyFlavors: dados.saltyFlavors, sweetFlavors: dados.sweetFlavors, bebidas: dados.bebidas,
           sucos: dados.sucos, neighborhoods: dados.neighborhoods, sizes: dados.sizes, borders: dados.borders,
@@ -676,8 +678,13 @@ export default function AdminPage() {
   const salvarCardapio = async () => {
     setSalvandoCardapio(true)
     try {
-      await fetch('/api/cardapio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cardapio) })
-      msg('Cardapio salvo!')
+      const payload: Partial<Cardapio> = { ...cardapio }
+      if (bebidasComercial) delete payload.bebidas
+      const resposta = await fetch('/api/cardapio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+      const dados = await resposta.json()
+      if (!resposta.ok || !dados.ok) {
+        msg(dados?.error || 'Não consegui salvar o cardápio.')
+      } else msg('Cardapio salvo!')
     } catch { msg('Erro.') }
     setSalvandoCardapio(false)
   }
@@ -1167,6 +1174,7 @@ export default function AdminPage() {
 
             <div style={card}>
               <p style={sectionTitle}>Bebidas</p>
+              {bebidasComercial ? ((getUserInfo()?.role === "admin" || getUserInfo()?.role === "dev") ? <a href="/cardapio/bebidas-comerciais">Gerenciar bebidas no catálogo oficial</a> : <p>Somente a gestão altera bebidas no catálogo oficial.</p>) : <>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
                 {cardapio.bebidas.map((b, i) => (
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface)', borderRadius: 8, padding: '8px 12px' }}>
@@ -1191,6 +1199,7 @@ export default function AdminPage() {
                   }
                 }} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '10px 12px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>+</button>
               </div>
+              </>}
             </div>
 
             <div style={card}>
