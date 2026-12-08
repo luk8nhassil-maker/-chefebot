@@ -59,6 +59,18 @@ describe("GET /api/entregadores (leitura)", () => {
     expect(res.status).toBe(200);
   });
 
+  it("distingue lista vazia de falha do banco", async () => {
+    verifyTokenMock.mockResolvedValue({ role: "atendente" });
+    const vazio = await GET(reqGET());
+    expect(vazio.status).toBe(200);
+    expect(await vazio.json()).toEqual([]);
+    expect(vazio.headers.get("Cache-Control")).toBe("no-store");
+    redisMock.get.mockRejectedValueOnce(new Error("falha simulada"));
+    const erro = await GET(reqGET());
+    expect(erro.status).toBe(503);
+    expect(Array.isArray(await erro.json())).toBe(false);
+  });
+
   it("200 para admin e dev", async () => {
     for (const role of ["admin", "dev"]) {
       verifyTokenMock.mockResolvedValue({ role });
