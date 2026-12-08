@@ -1,0 +1,36 @@
+name: pino-delivery-ci
+on:
+  pull_request:
+    paths:
+      - "src/app/cardapio/**"
+      - "src/app/api/pedido-app/**"
+      - "src/lib/pinoCheckoutAntesDoPix.server*"
+      - "src/lib/destinoEntrega.server*"
+      - "src/lib/bairroPinoDeclarado.ts"
+      - "src/survival/requestFingerprint*"
+      - ".github/workflows/pino-delivery-ci.yml"
+permissions:
+  contents: read
+concurrency:
+  group: pino-delivery-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - run: npm ci
+      - name: Tipos
+        run: npx --no-install tsc --noEmit
+      - name: Checkout, permissão e pino com dados isolados
+        run: >-
+          npm test --
+          src/app/cardapio/
+          src/app/api/pedido-app/
+          src/lib/pinoCheckoutAntesDoPix.server.test.ts
+          src/lib/destinoEntrega.server.test.ts
+          src/survival/requestFingerprint.test.ts
