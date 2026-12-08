@@ -501,6 +501,7 @@ describe("reserva da cozinha com duas sessões fictícias", () => {
     vi.stubEnv("CHEFE_COZINHA_RESERVA", "1");
     vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-b");
     expect((await GET(getRequest("?cozinha=1"))).status).toBe(404);
+    expect((await GET(getRequest("?cozinha=1&pedidoId=ped-sem-pino"))).status).toBe(404);
     vi.stubEnv("CHEFE_COZINHA_RESERVA_ENTREGADORES", "ent-a, ent-b");
     expect((await GET(getRequest())).headers.get("X-Chefe-Cozinha-Reserva")).toBe("1");
     const lista = await GET(getRequest("?cozinha=1"));
@@ -513,6 +514,13 @@ describe("reserva da cozinha com duas sessões fictícias", () => {
     expect(detalhe.bilhete).toMatchObject({ clienteNome: "Cliente de Teste", endereco: "Rua 1", itens: ["Pizza"] });
     expect(detalhe.bilhete).not.toHaveProperty("clienteTelefone");
     expect(detalhe.bilhete).not.toHaveProperty("destino");
+    const detalheSemPino = await GET(getRequest("?cozinha=1&pedidoId=ped-sem-pino"));
+    expect(detalheSemPino.headers.get("cache-control")).toContain("no-store");
+    expect(await detalheSemPino.json()).toEqual({ ok: true, bilhete: {
+      pedidoId: "ped-sem-pino", numeroPedido: 104, clienteNome: "Cliente de Teste",
+      endereco: "Rua 1", itens: ["Pizza"], pinoConfirmado: false,
+    } });
+    expect(enviarMock).not.toHaveBeenCalled();
     expect((await GET(getRequest("?cozinha=1&pedidoId=ped-salao"))).status).toBe(404);
   });
 
