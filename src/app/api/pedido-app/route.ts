@@ -5,7 +5,7 @@ import { materializarPizza } from "@/lib/ranking3/domain";
 import { redis } from "@/lib/redis";
 import { gravarDestinoAntesDoPix, lerPontoConfirmado } from "@/lib/destinoEntrega.server";
 import { validarPinoAntesDoPix } from "@/lib/pinoCheckoutAntesDoPix.server";
-import { normalizarBairroDoPino } from "@/lib/bairroPinoDeclarado";
+import { normalizarBairroDoPino, pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
 import { obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
@@ -949,7 +949,7 @@ async function processarPedidoApp(
     const pinoObrigatorio = deliveryPublico && process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1";
     // Vincula apenas as coordenadas normalizadas à tentativa, guardando só o hash.
     // O formato anterior (sem pino) fica byte a byte igual para recuperar pedidos antigos.
-    const pinoDaTentativa = deliveryPublico ? lerPontoConfirmado(body.pinoCheckout) : null;
+    const pinoDaTentativa = deliveryPublico ? lerPontoConfirmado(body.pinoCheckout, pontoNaJanelaEndereco) : null;
 
     // Numa sessão administrativa, o clientRequestId é OBRIGATÓRIO — nunca
     // opcional. O componente do painel sempre gera um identificador antes de
