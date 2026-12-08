@@ -13,7 +13,7 @@ vi.mock('@/lib/navegacao/mapa.mjs',async orig=>{
  const real=await orig<typeof import('@/lib/navegacao/mapa.mjs')>()
  return {...real,mapaDestino:()=>({...m,redraw(){},retry(){}})}
 })
-vi.mock('./MapaEntregador',()=>({default:()=> <p>Mapa de endereço</p>}))
+vi.mock('./MapaEntregador',()=>({default:({rotaTracejada}:{rotaTracejada?:boolean})=> <p data-tracejada={rotaTracejada}>Mapa de endereço</p>}))
 const destino={lat:-4.209,lng:-44.449}, localizacao:PosicaoNavegacao={pedidoId:'a',lat:-4.21,lng:-44.45,timestamp:0,accuracy:8,destino}
 afterEach(()=>{cleanup();vi.clearAllMocks();vi.unstubAllGlobals();vi.useRealTimers()})
 it('mostra manobra com GPS preciso, retira instrução no sinal fraco e não abre rota sem área mapeada',async()=>{
@@ -21,12 +21,13 @@ it('mostra manobra com GPS preciso, retira instrução no sinal fraco e não abr
  const now=Date.now()
  const view=render(<Mapa localizacao={{...localizacao,timestamp:now}}/>)
  await waitFor(()=>expect(screen.getByText('Vire à direita')).toBeInTheDocument())
+ expect(view.container.querySelector('polyline[stroke="#165bd7"]')).toHaveAttribute('stroke-dasharray','14 11')
  view.rerender(<Mapa localizacao={{...localizacao,accuracy:52,timestamp:now+10}}/>)
  expect(screen.getByText('Aguardando GPS preciso')).toBeInTheDocument()
  expect(m.guideRoute).toHaveBeenLastCalledWith(null,null)
  view.rerender(<Mapa localizacao={{...localizacao,destino:{lat:0,lng:0}}}/>)
  expect(m.destroy).toHaveBeenCalledTimes(1)
- expect(screen.getByText('Mapa de endereço')).toBeInTheDocument()
+ expect(screen.getByText('Mapa de endereço')).toHaveAttribute('data-tracejada','true')
 })
 it('posição vencida não exibe curva nem ativa voz',async()=>{
  const now=Date.now()

@@ -18,7 +18,7 @@ const semManobra = (title: string): Manobra => ({ title, detail: '' })
 
 export default function MapaNavegacaoEntregador({ localizacao }: { localizacao: PosicaoNavegacao }) {
   if (!localizacao.destino || !pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
-    return <MapaEntregador localizacao={localizacao} />
+    return <MapaEntregador localizacao={localizacao} rotaTracejada />
   }
   return <MapaNaRota localizacao={localizacao} />
 }
@@ -149,7 +149,7 @@ function MapaNaRota({ localizacao }: { localizacao: PosicaoNavegacao }) {
     </header>
     <div ref={surface} className={style.mapa} tabIndex={0} role="region" aria-label="Mapa da entrega">
       <div className={style.tiles} ref={tiles} aria-hidden="true" />
-      <svg className={style.linha} aria-hidden="true"><polyline ref={casing} stroke="white" strokeWidth="10"/><polyline ref={line} stroke="#165bd7" strokeWidth="6"/></svg>
+      <svg className={style.linha} aria-hidden="true"><polyline ref={casing} stroke="white" strokeWidth="10" strokeDasharray="14 11"/><polyline ref={line} stroke="#165bd7" strokeWidth="6" strokeDasharray="14 11"/></svg>
       <span className={style.pino} ref={target} aria-hidden="true">●</span>
       <span className={style.seta} ref={arrow} aria-hidden="true"><svg viewBox="0 0 32 32" width="31" height="31"><path d="M16 3 27 26l-11-5-11 5L16 3Z" fill="#1258d3" stroke="#fff" strokeWidth="2.3" strokeLinejoin="round"/></svg></span>
       <a className={style.credito} href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>

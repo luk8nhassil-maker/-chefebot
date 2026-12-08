@@ -10,9 +10,10 @@ interface Props {
   localizacao: LocalizacaoPublica
   modo?: 'entrega' | 'pino'
   onMapaVisivel?: () => void
+  rotaTracejada?: boolean
 }
 
-export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVisivel }: Props) {
+export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVisivel, rotaTracejada = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const renderizar = useRef<((p: LocalizacaoPublica) => void) | null>(null)
   const ultimo = useRef(localizacao)
@@ -76,7 +77,7 @@ export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVi
           const trajeto = resolver(p, d)
           linha?.remove(); linha = undefined
           if (!trajeto) { setDescricao('Sem trajeto mapeado neste trecho.'); return }
-          linha = L.polyline(trajeto.shape.map(([lng,lat]) => [lat,lng]), { color: '#236be8', weight: 5, opacity: .9 }).addTo(mapa)
+          linha = L.polyline(trajeto.shape.map(([lng,lat]) => [lat,lng]), { color: '#236be8', weight: 5, opacity: .9, ...(rotaTracejada ? { dashArray: '12 10' } : {}) }).addTo(mapa)
           setDescricao(`Trajeto pelo mapa · ${trajeto.km.toLocaleString('pt-BR')} km`)
         }).catch(() => { if (ativo && seq === consulta) { linha?.remove(); linha = undefined; setDescricao('Trajeto indisponível.'); calculado = undefined; } })
       }
@@ -88,7 +89,7 @@ export default function MapaEntregador({ localizacao, modo = 'entrega', onMapaVi
       renderizar.current = null
       mapa?.remove()
     }
-  }, [modo, onMapaVisivel])
+  }, [modo, onMapaVisivel, rotaTracejada])
 
   return (
     <>
