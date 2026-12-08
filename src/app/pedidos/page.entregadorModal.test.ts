@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 const fonte=readFileSync(new URL("./page.tsx",import.meta.url),"utf8");
 it("carrega lista novamente ao abrir e distingue lista indisponível da vazia",()=>{
  const lista=fonte.slice(fonte.indexOf("async function carregarEntregadores(pedidoId: string)"),fonte.indexOf("function confirmarEscolhaEntregador"));
- expect(lista).toContain('fetch(`/api/entregadores?pedidoId=${encodeURIComponent(pedidoId)}`, { cache: "no-store" })');
+ expect(lista).toContain('fetch(`/api/entregadores?pedidoId=${encodeURIComponent(pedidoId)}`, { cache: "no-store", signal: consulta.signal })');
  expect(lista).toContain('if (!resposta.ok)');
  expect(lista).toContain('estado: "erro", lista: []');
  expect(lista).toContain('.filter((e: Entregador) => e.ativo)');
