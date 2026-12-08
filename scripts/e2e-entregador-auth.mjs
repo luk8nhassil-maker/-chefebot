@@ -244,10 +244,17 @@ async function seedEntregadores(overrides = {}) {
 }
 
 async function seedPedidosBase() {
-  await redis.set("pedidos", [
+  const pedidos = [
     pedidoMainObj(PEDIDO_A, ENTREGADOR_A, "E2E Entregador A"),
     pedidoMainObj(PEDIDO_PRESERVADO, ENTREGADOR_B, "E2E Entregador B"),
-  ]);
+  ];
+  await redis.set("pedidos", pedidos);
+  await Promise.all(pedidos.map(p => redis.set(`destino-gps:pedido:${p.id}`, {
+    lat: -4.211, lng: -44.450,
+    vinculo: createHash("sha256").update(JSON.stringify([
+      p.id, null, p.telefone, p.endereco, null, null, null, 1,
+    ])).digest("hex"),
+  }, { ex: 21600 })));
   await redis.set(`entregador:pedidos:${ENTREGADOR_A}`, [pedidoEntregadorObj(PEDIDO_A, ENTREGADOR_A, "E2E Entregador A")], {
     ex: FILA_TTL_SEGUNDOS,
   });
@@ -525,6 +532,9 @@ async function executarCenarios() {
 
   await cenario(22, "Reatribuição A→B atualiza pedido e filas atomicamente, preservando pedidos não relacionados", async () => {
     const cookieAdmin = await loginAdmin();
+    await redis.del(`destino-gps:pedido:${PEDIDO_A}`);
+    const antes = await req("/api/entregador-pedidos", { cookie: state.cookieSessaoA });
+    assert(antes.status === 200 && !antes.json.some(p => p.pedidoId === PEDIDO_A), "pedido sem pino confirmado aparece na lista");
     const dados = { id: PEDIDO_A, status: "saiu_entrega", entregador: { id: ENTREGADOR_B }, silent: true };
     const semPino = await req("/api/orders", { method: "PATCH", cookie: cookieAdmin, body: dados });
     assert(semPino.status === 409, `atribuição sem pino retornou ${semPino.status}`);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
-import { lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
+import { lerDestinoConfirmado, temPinoConfirmadoNaFila, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
 import { chaveRotaGpsAtiva, emitirAcessoGpsPedido } from "@/lib/acessoGpsPedido.server";
 import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
 import { autenticarEntregador, normalizarTelefoneEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
@@ -219,15 +219,21 @@ export async function GET(req: NextRequest) {
     const statusAtribuidos = new Map((principais ?? [])
       .filter(p => p.entregador?.id === auth.entregador.id && ["saiu_entrega", "entregue"].includes(p.status))
       .map(p => [p.id, p]));
-    const autorizados = (pedidos ?? []).flatMap(p => {
+    const resultados = await Promise.all((pedidos ?? []).map(async p => {
       const principal = statusAtribuidos.get(p.pedidoId);
-      if (!principal) return [];
+      if (!principal) return { pedido: null, rotaSemPino: false };
+      if (!await temPinoConfirmadoNaFila(principal)) {
+        return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" && p.status === "em_rota" };
+      }
       // Confirmação pelo painel também libera a próxima rota no celular.
-      return [principal.status === "entregue"
-        ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !principal.isArchived && !principal.entregaDesfeitaEm && (!principal.tipoEntrega || principal.tipoEntrega === "delivery") }
-        : p];
-    });
-    return NextResponse.json(autorizados);
+      const pedido = principal.status === "entregue"
+        ? { ...p, status: "entregue" as const, podeDesfazerEntrega: !principal.entregaDesfeitaEm }
+        : p;
+      return { pedido, rotaSemPino: false };
+    }));
+    const headers = new Headers({ "Cache-Control": "private, no-store" });
+    if (resultados.some(r => r.rotaSemPino)) headers.set("X-Chefe-Rota-Sem-Pino", "1");
+    return NextResponse.json(resultados.flatMap(r => r.pedido ? [r.pedido] : []), { headers });
   } catch {
     return NextResponse.json({ ok: false, error: "Não foi possível carregar os pedidos" }, { status: 503 });
   }
