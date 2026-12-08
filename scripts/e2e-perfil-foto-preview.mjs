@@ -47,7 +47,7 @@ try {
   await conviteRanking.click();
   const consentimento = page.getByRole("dialog", { name: "Entre no Ranking do Chefe" });
   await consentimento.waitFor({ state: "visible" });
-  await consentimento.getByText(/30 dias/).waitFor({ state: "visible" });
+  await consentimento.getByText(/^Ao entrar, você aceita a regra de exibição por 30 dias/).waitFor({ state: "visible" });
   if (await page.locator(".cf-ranking-screen").isVisible()) falhar("Ranking abriu sem o aceite explícito");
   await page.screenshot({ path: path.join(outDir, "03-convite-participar-ranking.png"), fullPage: true });
 
