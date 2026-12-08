@@ -34,3 +34,24 @@ it("a seleção manual explícita usa a localização indicada, sem fingir preci
     body: JSON.stringify({ lat: ponto.lat, lng: ponto.lng, origem: "mapa", confirmado: true }),
   }));
 });
+
+it("no fluxo novo, corrigir a rua mantém o pino e mudar o bairro não o redireciona", () => {
+  const original = { ...ponto };
+  const corrigido = { ...endereco, rua: "Rua com nome corrigido" };
+  const pino = criarConfirmacaoPinoCheckout(original, corrigido, agora, true);
+  expect(pino).toMatchObject({ lat: ponto.lat, lng: ponto.lng, bairro: "Centro" });
+  expect(pino?.endereco).toContain("Rua com nome corrigido");
+  expect(criarConfirmacaoPinoCheckout(original, { ...corrigido, bairro: "Tucum" }, agora, true)).toBeNull();
+  expect(original).toEqual(ponto);
+  const ajustado = { ...original, origem: "mapa" as const, lat: original.lat + 0.001, bairro: "Tucum" };
+  expect(criarConfirmacaoPinoCheckout(ajustado, {...corrigido, bairro: "Tucum"}, agora, true)?.lat).toBe(ajustado.lat);
+});
+
+it("no fluxo novo, preencher o endereço que o GPS não reconheceu mantém as coordenadas", () => {
+  const pinoSemEndereco = { ...ponto, bairro: "", ruaSugerida: "" };
+  const enderecoManual = { ...endereco, bairro: "Santo Antônio", rua: "Rua digitada" };
+  expect(criarConfirmacaoPinoCheckout(pinoSemEndereco, enderecoManual, agora, true))
+    .toMatchObject({ lat: ponto.lat, lng: ponto.lng, bairro: "Santo Antônio" });
+  expect(criarConfirmacaoPinoCheckout(pinoSemEndereco, { ...enderecoManual, bairro: "" }, agora, true)).toBeNull();
+  expect(pinoSemEndereco.bairro).toBe("");
+});

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
 import { toleranciaPontoEntrega } from "./toleranciaPontoEntrega";
 import { redis } from "@/lib/redis";
 import { pontoNoRecorte, type PontoEntrega } from "@/lib/trajetoEntrega";
@@ -20,7 +21,7 @@ export type PedidoDestinoFonte = {
 };
 
 export const chaveDestinoConfirmado = (id: string) => `destino-gps:pedido:${id}`;
-type DestinoGuardado = PontoEntrega & { vinculo: string };
+type DestinoGuardado = PontoEntrega & { vinculo: string; validadoNoCheckout?: true };
 
 export function elegivelParaDestino(pedido: PedidoDestinoFonte): boolean {
   return pedido.tipoEntrega === "delivery" && !pedido.isArchived &&
@@ -49,23 +50,32 @@ function marcaEndereco(pedido: PedidoDestinoFonte): string {
   ])).digest("hex");
 }
 
-export function lerPontoConfirmado(body: unknown): PontoEntrega | null {
+export function lerPontoConfirmado(body: unknown, aceitaPonto = pontoNoRecorte): PontoEntrega | null {
   if (!body || typeof body !== "object") return null;
   const { lat, lng, confirmado } = body as Record<string, unknown>;
   if (confirmado !== true || typeof lat !== "number" || typeof lng !== "number" ||
       toleranciaPontoEntrega(body, 45) === null) return null;
   const ponto = { lat, lng };
-  return pontoNoRecorte(ponto) ? ponto : null;
+  return aceitaPonto(ponto) ? ponto : null;
 }
 
 export async function gravarDestinoConfirmado(pedido: PedidoDestinoFonte, ponto: PontoEntrega): Promise<void> {
   await redis.set(chaveDestinoConfirmado(pedido.id), { lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido) }, { ex: 21600 });
 }
 
+// O pedido ainda não existe: o mesmo hash de vínculo será derivado na leitura.
+export async function gravarDestinoAntesDoPix(pedido: PedidoDestinoFonte, ponto: PontoEntrega): Promise<void> {
+  const salvo = await redis.set(chaveDestinoConfirmado(pedido.id), {
+    lat: ponto.lat, lng: ponto.lng, vinculo: marcaEndereco(pedido), validadoNoCheckout: true,
+  }, { ex: 21600 });
+  if (salvo !== "OK") throw new Error("pino_checkout_nao_confirmado");
+}
+
 async function lerPinoVinculado(pedido: PedidoDestinoFonte): Promise<PontoEntrega | null> {
   if (!elegivelParaDestino(pedido)) return null;
   const salvo = await redis.get<DestinoGuardado>(chaveDestinoConfirmado(pedido.id));
-  if (!salvo || salvo.vinculo !== marcaEndereco(pedido) || !pontoNoRecorte(salvo)) return null;
+  if (!salvo || salvo.vinculo !== marcaEndereco(pedido) ||
+      !(salvo.validadoNoCheckout === true ? pontoNaJanelaEndereco(salvo) : pontoNoRecorte(salvo))) return null;
   return { lat: salvo.lat, lng: salvo.lng };
 }
 

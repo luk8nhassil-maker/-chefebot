@@ -5,6 +5,7 @@ import Image from 'next/image'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './camadaJogo.css'
 import { criarCamadaJogo } from '@/lib/navegacao/camada-jogo'
+import { pontoNaJanelaEndereco } from '@/lib/bairroPinoDeclarado'
 import type { LocalizacaoPublica } from '@/types/entregador'
 import { metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type PontoEntrega, type RotaEntrega } from '@/lib/trajetoEntrega'
 import { mapaDestino, routeForwardBearing, rumoDeNavegacao, type Coordenada } from '@/lib/navegacao/mapa.mjs'
@@ -28,7 +29,8 @@ export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestin
   onProgresso?: (progresso: ProgressoRotaEntregador) => void
   nomeDestino?: string
 }) {
-  if (!localizacao.destino || !pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
+  const dentro = process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1" ? pontoNaJanelaEndereco : pontoNoRecorte;
+  if (!localizacao.destino || !dentro(localizacao) || !dentro(localizacao.destino)) {
     return <MapaEntregador localizacao={localizacao} rotaTracejada onConfirmarDestino={!localizacao.destino ? onConfirmarDestino : undefined} />
   }
   return <MapaNaRota localizacao={localizacao} telaCheia={telaCheia} onProgresso={onProgresso} nomeDestino={nomeDestino} />

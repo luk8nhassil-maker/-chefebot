@@ -3,6 +3,9 @@ import { randomUUID } from "crypto";
 import { ranking3, ranking3Ativo } from "@/lib/ranking3/server";
 import { materializarPizza } from "@/lib/ranking3/domain";
 import { redis } from "@/lib/redis";
+import { gravarDestinoAntesDoPix, lerPontoConfirmado } from "@/lib/destinoEntrega.server";
+import { validarPinoAntesDoPix } from "@/lib/pinoCheckoutAntesDoPix.server";
+import { normalizarBairroDoPino, pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
 import { obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
@@ -78,6 +81,7 @@ type PedidoApp = {
   behaviorSessionId?: string;
   itens: ItemApp[];
   tipoEntrega: "delivery" | "retirada" | "dine_in";
+  pinoCheckout?: unknown;
   bairro?: string;
   rua?: string;
   numero?: string;
@@ -940,6 +944,12 @@ async function processarPedidoApp(
       /^web-checkout-[a-f0-9]{32}$/.test(body.clientRequestId);
     const idempotenciaAtiva = survivalAtivo || sessaoAdmin !== null || envioInternoSalao || Boolean(premioRankingId) || checkoutWebComId;
     clientRequestId = idempotenciaAtiva ? sanitizeClientRequestId(body.clientRequestId) : null;
+    const deliveryPublico = !opts.sessaoAdministrativaPermitida && !envioInternoSalao &&
+      !pixTestePrivado && body.tipoEntrega === "delivery";
+    const pinoObrigatorio = deliveryPublico && process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1";
+    // Vincula apenas as coordenadas normalizadas à tentativa, guardando só o hash.
+    // O formato anterior (sem pino) fica byte a byte igual para recuperar pedidos antigos.
+    const pinoDaTentativa = deliveryPublico ? lerPontoConfirmado(body.pinoCheckout, pontoNaJanelaEndereco) : null;
 
     // Numa sessão administrativa, o clientRequestId é OBRIGATÓRIO — nunca
     // opcional. O componente do painel sempre gera um identificador antes de
@@ -987,6 +997,7 @@ async function processarPedidoApp(
         telefonePedido: identidadeBrutaTelefone,
         itens: body.itens,
         tipoEntrega: body.tipoEntrega,
+        ...(pinoDaTentativa ? { pinoCheckout: pinoDaTentativa } : {}),
         bairro: body.bairro,
         rua: body.rua,
         numero: body.numero,
@@ -1065,6 +1076,16 @@ async function processarPedidoApp(
     // criação genuinamente nova (ou uma recuperação de attempt, que ainda
     // assim precisa de um telefone para persistir o pedido) exige um
     // token/telefone válido agora.
+    // Nunca interromper a recuperação idempotente de um Pix antigo já iniciado.
+    // Só as novas tentativas são reavaliadas pelas áreas publicadas do mapa.
+    let pinoDoNovoPedido = attemptRecuperado ? pinoDaTentativa : null;
+    if (!attemptRecuperado && (pinoObrigatorio || pinoDaTentativa)) {
+      if (!clientRequestId) return NextResponse.json({ ok: false,
+        error: "Atualize a página antes de confirmar o ponto da entrega." }, { status: 409 });
+      pinoDoNovoPedido = validarPinoAntesDoPix(body.pinoCheckout, body.bairro ?? "");
+      if (!pinoDoNovoPedido) return NextResponse.json({ ok: false,
+        error: "O ponto não foi confirmado nesse bairro. Confira o endereço antes de prosseguir." }, { status: 422 });
+    }
     let vinculoWhatsapp: { phone: string } | null = null;
     if (body.whatsappToken) {
       try {
@@ -1189,6 +1210,10 @@ async function processarPedidoApp(
       // Criação genuinamente NOVA — avaliação sempre FRESCA do estado
       // mutável (cardápio, promoções, esgotados, resgate, recompensa).
       const menu = await getMENUDinamico();
+      if (pinoDoNovoPedido && !menu.neighborhoods.some(n => Number.isFinite(n.fee) && n.fee >= 0 &&
+          normalizarBairroDoPino(n.name) === normalizarBairroDoPino(body.bairro ?? ""))) {
+        return NextResponse.json({ ok: false, error: "Bairro não atendido. Nenhuma cobrança foi gerada." }, { status: 422 });
+      }
 
       // Itens promocionais: o preço NUNCA vem do cliente — é recalculado a
       // partir da promoção ativa salva no Redis. Promoção inexistente,
@@ -1670,6 +1695,14 @@ async function processarPedidoApp(
         : undefined;
 
     try {
+      // Mesmo vínculo que será lido pelo entregador após a criação; uma
+      // gravação incerta não pode iniciar uma cobrança. A chave expira
+      // mesmo se a criação do pedido falhar depois.
+      if (pinoDoNovoPedido) await gravarDestinoAntesDoPix({
+        id: pedidoId, status: "novo", tipoEntrega: body.tipoEntrega, endereco,
+        bairro: body.bairro, enderecoNumero: body.numero, referencia: body.referencia,
+        clienteId, telefone: telefonePedido, revision: 1,
+      }, pinoDoNovoPedido);
       const numeroNormal = pixTestePrivado ? 0 : await proximoNumeroPedido();
       statusToken = criarTokenPublicoAcompanhamento();
       const pixBase = premioRankingId && total === 0 ? undefined : criarPixMetadata(pedidoId, body.pagamento, total);
