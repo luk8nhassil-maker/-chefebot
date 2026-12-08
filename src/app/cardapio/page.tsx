@@ -29,7 +29,7 @@ import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
 import { GPS_PRAZO_MS, pedirAltaPrecisao, pontoDoDispositivo } from "./localizacaoDispositivo";
-import { pontoNoRecorte } from "@/lib/trajetoEntrega";
+import { pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
 import { lerCasaEntrega, removerCasaEntrega, salvarCasaEntrega, type CasaEntrega } from "./casaEntrega";
 import { criarConfirmacaoPinoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
 import { PREMIO_CARRINHO, validarReferenciaPremio, type ReferenciaPremio } from "@/lib/ranking3/cart";
@@ -2399,7 +2399,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       window.scrollTo(0, 0);
     };
     function fixarGpsSemEndereco(achou: { lat: number; lng: number }, precisao: number) {
-      if (!pontoNoRecorte(achou)) {
+      if (!pontoNaJanelaEndereco(achou)) {
         abrirManual("sem_sugestao", "", false, achou);
         return;
       }
@@ -2589,7 +2589,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       if (gpsPedido.current.id !== tentativa) return;
       const ajuste = preencherEnderecoGps({ rua: "" }, q, menu.neighborhoods);
       if (!ajuste) {
-        if (gpsObrigatorio && !casa && pontoNoRecorte(ponto)) {
+        if (gpsObrigatorio && !casa && pontoNaJanelaEndereco(ponto)) {
           pontoGpsEntrega.current = { ...ponto, origem: "mapa", bairro: "", ruaSugerida: "", medidoEm: agoraEmMs() };
           pinoConfirmadoCheckout.current = null;
           setMapaConfirmado(viewBoxLocalizacaoEntrega(ponto.lat, ponto.lng));
