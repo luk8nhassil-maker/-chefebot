@@ -74,13 +74,17 @@ it("alterna só o fundo e preserva o centro e a confirmação ao voltar", () => 
   const mapa=screen.getByLabelText("Mapa ajustável");
   const centro=mapa.getAttribute("viewBox");
   const sat=screen.getByRole("button", {name:"Satélite"});
+  const ruas = () => mapa.querySelector('image[href*="ruas-satelite"]');
+  expect(ruas()).toBeNull();
   expect(container.querySelector('image[href*="cbers4a"]')).toBeNull();
   fireEvent.click(sat);
   expect(sat).toHaveAttribute("aria-pressed","true");
   const imagem=container.querySelector('image[href*="cbers4a"]')!;
   expect(imagem).not.toBeNull();
+  expect(ruas()).not.toBeNull();
   expect(mapa.getAttribute("viewBox")).toBe(centro);
   fireEvent.error(imagem);
+  expect(ruas()).toBeNull();
   expect(container.querySelector('image[href*="cbers4a"]')).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent("mapa normal continua funcionando");
   fireEvent.click(screen.getByRole("button",{name:"Mapa"}));

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { ChevronLeft, MapPin } from "lucide-react";
 import BotaoGpsAjusteEntrega from "./BotaoGpsAjusteEntrega";
 import rotulos from "./rotulos-alto-alegre.json";
+import { blocosSateliteVisiveis, ZOOM_DETALHE, type BlocoSatelite } from "./sateliteDetalhes";
 import "./seletorPinoEntrega.css";
 
 const ESCALA = 25700;
@@ -49,6 +50,7 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   const [falhaSatelite, setFalhaSatelite] = useState(false);
   const [gpsBuscando, setGpsBuscando] = useState(false);
   const [gpsAviso, setGpsAviso] = useState("");
+  const [blocos, setBlocos] = useState<BlocoSatelite[]>([]);
   const dentroDoRecorte = centro.x >= SAT_X && centro.x <= SAT_X + SAT_LARGURA &&
     centro.y >= SAT_Y && centro.y <= SAT_Y + SAT_ALTURA;
   const mostrarSatelite = satelite && dentroDoRecorte && !falhaSatelite;
@@ -184,11 +186,19 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
   }
 
   const largura = LARGURA / zoom, altura = ALTURA / zoom;
+  const meiaLargura = Math.min(largura, altura * proporcao) / 2;
+  const meiaAltura = Math.min(altura, largura / proporcao) / 2;
+  useEffect(() => {
+    if (!mostrarSatelite || arrastando) return;
+    // Evita baixar blocos de pontos transitórios durante a roda ou pinça.
+    const tarefa = window.setTimeout(
+      () => setBlocos(blocosSateliteVisiveis(zoom, centro, meiaLargura, meiaAltura)), 180,
+    );
+    return () => window.clearTimeout(tarefa);
+  }, [mostrarSatelite, arrastando, zoom, centro, meiaLargura, meiaAltura]);
   // Labels have a constant visual size, with local street details at closer zoom.
   const visiveis: { nome: string; x: number; y: number; nivel: number; raio: number }[] = [];
   if (mostrarSatelite) {
-    const meiaLargura = Math.min(largura, altura * proporcao) / 2;
-    const meiaAltura = Math.min(altura, largura / proporcao) / 2;
     const relevantes = (rotulos as [string, number, number, number][]).filter(([nome, x, y, nivel]) => {
       if ((nivel === 2 && zoom < 1.6) || (nivel === 3 && zoom < 5)) return false;
       const dx = Math.abs(x - centro.x);
@@ -216,6 +226,12 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
       {mostrarSatelite && <image aria-label="Imagem de satélite de Alto Alegre do Maranhão"
         href={ORIGEM_SATELITE} x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
         preserveAspectRatio="none" pointerEvents="none" onError={() => setFalhaSatelite(true)} />}
+      {mostrarSatelite && zoom >= ZOOM_DETALHE && blocos.map(({ arquivo, x, y, largura, altura }) => <image
+        key={arquivo} href={arquivo} x={x} y={y} width={largura} height={altura}
+        preserveAspectRatio="none" pointerEvents="none" aria-hidden="true" />)}
+      {mostrarSatelite && <image href="/mapa-alto-alegre-ruas-satelite.v1.svg"
+        x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
+        preserveAspectRatio="none" pointerEvents="none" aria-hidden="true" />}
       {mostrarSatelite && <g className="checkout-pino-tela__rotulos" aria-hidden="true" pointerEvents="none">
         {visiveis.map(({nome,x,y,nivel}) => <text key={`${nome}/${x}/${y}/${nivel}`}
           x={x} y={y} fontSize={(nivel === 0 ? 14 : nivel === 3 ? 10 : 12) / zoom}
