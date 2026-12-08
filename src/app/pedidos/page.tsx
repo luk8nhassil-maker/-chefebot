@@ -2,7 +2,8 @@
 import { PAGAMENTO_SALAO_EM_ABERTO } from "@/lib/salaoCozinhaAutomatica"
 import { useEffect, useEffectEvent, useState, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { KeyRound, ReceiptText, X } from "lucide-react"
+import { KeyRound, MapPinned, ReceiptText, X } from "lucide-react"
+import Link from "next/link"
 import Image from "next/image"
 import { menuIllustration } from "@/app/cardapio/menuIllustrations"
 import type { PedidoSnapshotItem } from "@/lib/pedidoSnapshot"
@@ -2227,6 +2228,11 @@ export default function PedidosPage() {
           <button className={`${stylesAcessoSalao.atalho} cb-desktop-action`} type="button" aria-haspopup="dialog" onClick={() => setAcessoSalaoAberto(true)}>
             <KeyRound size={17} aria-hidden="true" /> Acesso do Salão
           </button>
+          {isAdmin && (
+            <Link href="/pedidos/mapa" prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
+              <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
+            </Link>
+          )}
           <ControleWhatsAppPedidos />
 
           <details className="po-historico">

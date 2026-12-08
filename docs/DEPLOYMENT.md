@@ -59,3 +59,12 @@ Executar manualmente em produção (projeto `chefebot-contingencia` na Vercel) a
 - [ ] 8. Cliente manda nova mensagem durante atendimento humano (bot não responde)
 - [ ] 9. Conversa sobe/destaca no Tempo Real ao chegar mensagem nova
 - [ ] 10. Bot não retoma sozinho dentro das 2h de atendimento manual
+
+### Editor de áreas no Atendimento
+
+Em `Pedidos → Mapa de entrega`, administradores e Dev podem abrir o editor
+privado de áreas em outra aba. Configure `EDITOR_MAPA_PILOTO_URL` no ambiente
+que deverá mostrar o acesso, usando a URL HTTPS do piloto privado com caminho
+`/bairros`, sem parâmetros nem credenciais. O piloto mantém sua própria
+autenticação. Nada é publicado no mapa da loja nem altera as taxas a partir
+desse atalho. Sem configuração válida, a tela não abre nenhum destino.
