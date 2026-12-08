@@ -518,6 +518,7 @@ async function executarCenarios() {
   });
 
   await cenario(21, "Apenas o cliente certo vê o GPS e sem dados internos", async () => {
+    await redis.del(`destino-gps:pedido:${PEDIDO_A}`);
     const caminho = `/api/localizacao?pedidoId=${PEDIDO_A}`;
     assert((await req(caminho)).status === 404, "GPS apareceu sem autenticação");
     assert((await req(caminho, { headers: { "X-Chefe-Pedido": "token-local-e2e-" + PEDIDO_PRESERVADO } })).status === 404, "GPS apareceu para outro pedido");
@@ -532,7 +533,6 @@ async function executarCenarios() {
 
   await cenario(22, "Reatribuição A→B atualiza pedido e filas atomicamente, preservando pedidos não relacionados", async () => {
     const cookieAdmin = await loginAdmin();
-    await redis.del(`destino-gps:pedido:${PEDIDO_A}`);
     const antes = await req("/api/entregador-pedidos", { cookie: state.cookieSessaoA });
     assert(antes.status === 200 && !antes.json.some(p => p.pedidoId === PEDIDO_A), "pedido sem pino confirmado aparece na lista");
     const dados = { id: PEDIDO_A, status: "saiu_entrega", entregador: { id: ENTREGADOR_B }, silent: true };
