@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import './bilhetesAprovados.css'
-import { ChevronLeft, Clock, ChefHat, CheckCircle2, Check, X as XIcon } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
+import { IlustracaoBilhete, PagamentoBilhete } from '@/components/BilheteIconesCliente'
+import { FILTROS_BILHETES, emAndamentoBilhete, filtrarBilhetes, moedaBilhete, type FiltroBilhetes } from '@/lib/bilhetesApresentacao'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import BilheteAcompanhamentoCliente, { PontoAoVivoBilhete, pedidoComRotaAoVivo, statusAcompanhamentoBilhete } from '@/components/BilheteAcompanhamentoCliente'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
@@ -15,7 +17,6 @@ import {
   filtrarPedidosPorBusca,
   statusVisualPedido,
   type PedidoClienteResumo,
-  type PedidoStatusCor,
 } from '@/lib/clientePedidos'
 
 type Tela = 'carregando' | 'ok' | 'erro' | 'sessao_expirada'
@@ -31,105 +32,48 @@ const cores = {
   amareloTexto: 'var(--primary-foreground)',
 }
 
-const ICONE_POR_COR: Record<PedidoStatusCor, typeof Clock> = {
-  info: Clock,
-  atencao: ChefHat,
-  sucesso: CheckCircle2,
-  neutro: Check,
-  perigo: XIcon,
-}
-
-const TOKENS_POR_COR: Record<PedidoStatusCor, { bg: string; fg: string }> = {
-  info: { bg: 'var(--info-soft)', fg: 'var(--info-soft-foreground)' },
-  atencao: { bg: 'var(--attention-soft)', fg: 'var(--attention-soft-foreground)' },
-  sucesso: { bg: 'var(--success-soft)', fg: 'var(--success-soft-foreground)' },
-  neutro: { bg: 'var(--surface-secondary)', fg: 'var(--foreground-muted)' },
-  perigo: { bg: 'var(--danger-soft)', fg: 'var(--danger-soft-foreground)' },
-}
-
-function money(v: number) {
-  return `R$ ${v.toFixed(2).replace('.', ',')}`
-}
-
-function CardPedido({ p, abrir }: { p: PedidoClienteResumo; abrir: () => void }) {
+function CardPedido({ p, abrir, primeiraDobra }: { p: PedidoClienteResumo; abrir: () => void; primeiraDobra: boolean }) {
   const aoVivo = pedidoComRotaAoVivo(p)
-  const visual = statusVisualPedido(p.status, p.tipoEntrega)
-  const Icone = ICONE_POR_COR[visual.cor]
-  const tokens = TOKENS_POR_COR[visual.cor]
-  const itens = p.itens ?? []
-  const preview = itens.slice(0, 3).join(', ') + (itens.length > 3 ? '...' : '')
-
+  const cor = statusVisualPedido(p.status, p.tipoEntrega).cor
+  const titulo = p.itensOficiais?.[0]?.nome || p.itens?.[0] || 'Bilhete do pedido'
+  const detalhe = [
+    p.itensOficiais?.[0]?.detalhe,
+    ...((p.itens ?? []).slice(1, 3)),
+  ].filter(Boolean).join(' · ')
   return (
-    <article
-      style={{
-        display: 'block',
-        background: cores.cardBg,
-        border: `1px solid ${cores.cardBorda}`,
-        borderRadius: 16,
-        padding: 16,
-        textDecoration: 'none',
-        color: cores.navy,
-        minHeight: 44,
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <span
-          style={{
-            flexShrink: 0,
-            width: 36,
-            height: 36,
-            borderRadius: '50%',
-            background: tokens.bg,
-            color: tokens.fg,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Icone size={18} aria-hidden="true" />
-        </span>
-
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 15, fontWeight: 800 }}>Pedido {p.numero != null ? `#${p.numero}` : `#${p.id}`}</span>
-            <span style={{ fontSize: 15, fontWeight: 800, color: cores.navy, whiteSpace: 'nowrap' }}>{money(p.total)}</span>
+    <article className="bilhete-papel-lista">
+      <div className="bilhete-papel-corpo">
+        <div className="bilhete-lista-cabeca">
+          <IlustracaoBilhete nome={titulo} tamanho={43} imediata={primeiraDobra} />
+          <div className="bilhete-lista-produto">
+            <h2>{titulo}</h2>
+            {detalhe && <p>{detalhe}</p>}
           </div>
-          <div style={{ fontSize: 12.5, color: cores.textoTerciario, marginTop: 2 }}>
-            {p.data ?? ''}{p.horario ? ` · ${p.horario}` : ''}
-          </div>
-
-          <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: tokens.fg }}>{statusAcompanhamentoBilhete(p)}</span>
-            {visual.descricao && !(p.status === "saiu_entrega" && p.tipoEntrega === "delivery" && !aoVivo) && (
-              <span style={{ fontSize: 12, color: cores.textoTerciario }}>· {visual.descricao}</span>
-            )}
-          </div>
-
-          {itens.length > 0 && (
-            <div style={{ marginTop: 8, fontSize: 12.5, color: cores.textoSecundario, lineHeight: 1.4 }}>
-              {preview}
-            </div>
-          )}
-          <div style={{ marginTop: 2, fontSize: 11.5, color: cores.textoTerciario }}>
-            {itens.length} {itens.length === 1 ? 'item' : 'itens'}
-          </div>
+          <span className="bilhete-lista-selo" data-cor={cor}>{statusAcompanhamentoBilhete(p)}</span>
         </div>
-
       </div>
-      <div style={{display:'flex',justifyContent:'flex-end',marginTop:6}}>
+      <footer className="bilhete-papel-canhoto">
+        <div className="bilhete-lista-total">
+          <span>Total</span>
+          <div><strong>{moedaBilhete.format(p.total)}</strong><PagamentoBilhete texto={p.pagamento} /></div>
+        </div>
+        <div className="bilhete-lista-meta">
+          <span>#{p.numero ?? p.id}</span>
+          {(p.data || p.horario) && <small>{[p.data, p.horario].filter(Boolean).join(' · ')}</small>}
+        </div>
         <button type="button" className="bilhete-acao-lista" onClick={abrir} aria-haspopup="dialog" aria-label={aoVivo ? 'Ver bilhete, entrega em rota' : undefined}>
           {aoVivo && <PontoAoVivoBilhete />}Ver bilhete
         </button>
-      </div>
+      </footer>
     </article>
   )
 }
-
 export default function ClientePedidosPage() {
   const [tela, setTela] = useState<Tela>('carregando')
   const { pendente: pixPendente } = usePixPendente()
   const [pedidos, setPedidos] = useState<PedidoClienteResumo[]>([])
   const [busca, setBusca] = useState('')
+  const [filtro, setFiltro] = useState<FiltroBilhetes>('todos')
   const [bilheteId, setBilheteId] = useState<string | null>(null)
   const bilhete = pedidos.find(p => p.id === bilheteId)
 
@@ -214,7 +158,8 @@ export default function ClientePedidosPage() {
     carregar()
   }
 
-  const filtrados = useMemo(() => filtrarPedidosPorBusca(pedidos, busca), [pedidos, busca])
+  const emAndamento = useMemo(() => pedidos.filter(emAndamentoBilhete).length, [pedidos])
+  const filtrados = useMemo(() => filtrarPedidosPorBusca(filtrarBilhetes(pedidos, filtro), busca), [pedidos, filtro, busca])
 
   useEffect(() => {
     const query = busca.trim()
@@ -233,24 +178,22 @@ export default function ClientePedidosPage() {
 
   return (
     <div className="pilot-bilhetes wrap-cliente-visual" style={{ background: cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
-      <header className="bilhetes-head">
-        <Link href="/pedido" className="bilhetes-back" aria-label="Voltar"><ChevronLeft size={32} aria-hidden="true" /></Link>
-        <h1>Bilhetes</h1>
-      </header>
-
-      <div
-        style={{
-          flex: 1,
-          padding: '20px 20px calc(env(safe-area-inset-bottom) + 96px)',
-          maxWidth: 540,
-          width: '100%',
-          margin: '0 auto',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 14,
-        }}
-      >
+      <div className="bilhetes-cabecalho-fixo">
+        <header className="bilhetes-head">
+          <Link href="/pedido" className="bilhetes-back" aria-label="Voltar"><ChevronLeft size={28} aria-hidden="true" /></Link>
+          <h1>Bilhetes</h1>
+        </header>
+        {(tela === 'carregando' || (tela === 'ok' && pedidos.length > 0)) && (
+          <div className="bilhetes-filtros" role="group" aria-label="Filtrar bilhetes">
+            {FILTROS_BILHETES.map(({ id, nome }) => (
+              <button key={id} type="button" aria-pressed={id === filtro} aria-controls="bilhetes-resultados" disabled={tela === 'carregando'} onClick={() => setFiltro(id)}>
+                {nome}{id === 'andamento' && emAndamento > 0 && <span className="bilhetes-filtro-contagem" aria-label={`${emAndamento} pedidos`}>{emAndamento}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <main id="bilhetes-resultados" aria-busy={tela === 'carregando'} className="bilhetes-corpo">
         {tela !== 'sessao_expirada' && !(tela === 'ok' && pedidos.length === 0) && (
           <div style={{ position: 'relative' }}>
             <svg
@@ -279,7 +222,6 @@ export default function ClientePedidosPage() {
                 fontWeight: 600,
                 fontFamily: 'Archivo, sans-serif',
                 boxShadow: '0 1px 3px rgba(0,0,0,.12) inset',
-                outline: 'none',
               }}
             />
             {busca && (
@@ -299,7 +241,7 @@ export default function ClientePedidosPage() {
         )}
 
         {tela === 'carregando' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="bilhetes-skeleton" role="status" aria-label="Carregando bilhetes">
             {[0, 1, 2].map((i) => (
               <div key={i} style={{ background: cores.cardBg, border: `1px solid ${cores.cardBorda}`, borderRadius: 16, padding: 16, height: 96, opacity: 0.5 }} />
             ))}
@@ -329,33 +271,33 @@ export default function ClientePedidosPage() {
 
         {tela === 'ok' && pedidos.length > 0 && filtrados.length === 0 && (
           <div style={{ background: cores.cardBg, border: `1px solid ${cores.cardBorda}`, borderRadius: 14, padding: 24, textAlign: 'center' }}>
-            <p style={{ margin: '0 0 12px', fontSize: 14, color: cores.textoSecundario }}>Nenhum pedido encontrado para essa busca.</p>
+            <p style={{ margin: '0 0 12px', fontSize: 14, color: cores.textoSecundario }}>{busca.trim() ? 'Nenhum pedido encontrado para essa busca.' : filtro === 'andamento' ? 'Nenhum bilhete em andamento.' : 'Nenhum bilhete entregue.'}</p>
             <button
-              onClick={() => setBusca('')}
+              onClick={() => busca.trim() ? setBusca('') : setFiltro('todos')}
               style={{ background: 'none', border: 'none', color: cores.navy, fontWeight: 700, fontSize: 13, cursor: 'pointer', textDecoration: 'underline', fontFamily: 'Archivo, sans-serif' }}
             >
-              Limpar busca
+              {busca.trim() ? 'Limpar busca' : 'Ver todos os bilhetes'}
             </button>
           </div>
         )}
 
         {tela === 'ok' && filtrados.length > 0 && (
           <>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {filtrados.map((p) => (
-                <CardPedido key={p.id} p={p} abrir={() => selecionarBilhete(p.id)} />
+            <div className="bilhetes-papeis">
+              {filtrados.map((p, indice) => (
+                <CardPedido key={p.id} p={p} primeiraDobra={indice < 4} abrir={() => selecionarBilhete(p.id)} />
               ))}
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: cores.textoTerciario, textAlign: 'center' }}>
+            <p role="status" style={{ margin: '4px 0 0', fontSize: 12, color: cores.textoTerciario, textAlign: 'center' }}>
               {filtrados.length} {filtrados.length === 1 ? 'pedido encontrado' : 'pedidos encontrados'}
             </p>
           </>
         )}
-      </div>
+      </main>
 
       {tela === "ok" && bilhete && <BilheteAcompanhamentoCliente key={bilhete.id} pedido={bilhete} fechar={() => selecionarBilhete(null)} />}
       <PixPendenteBar pendente={pixPendente} />
-      <ClientBottomNav active="pedido" onSacolaClick={abrirSacola} pixPendente={!!pixPendente} />
+      <ClientBottomNav active="pedido" onSacolaClick={abrirSacola} pixPendente={!!pixPendente} bilheteEmAndamento={tela === 'ok' && emAndamento > 0} />
     </div>
   )
 }

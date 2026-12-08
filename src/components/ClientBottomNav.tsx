@@ -31,6 +31,7 @@ type ClientBottomNavProps = {
    * o backend confirma um Pix pendente (ver usePixPendente). Nunca decide
    * isso a partir de localStorage sozinho. */
   pixPendente?: boolean;
+  bilheteEmAndamento?: boolean;
 };
 
 // Menu inferior compartilhado entre o cardápio público (/pedido e /cardapio
@@ -59,6 +60,7 @@ export default function ClientBottomNav({
   loyaltyIcon = "user",
   compactMobile = false,
   pixPendente = false,
+  bilheteEmAndamento = false,
 }: ClientBottomNavProps) {
   return (
     <>
@@ -102,12 +104,13 @@ export default function ClientBottomNav({
             type="button"
             className={`cbn-item ${active === "pedido" ? "active" : ""}`}
             onClick={onPedidoClick}
-            aria-label={pixPendente ? "Pedido — pagamento Pix pendente" : undefined}
+            aria-label={pixPendente ? "Pedido — pagamento Pix pendente" : bilheteEmAndamento ? "Bilhetes, pedido em andamento" : undefined}
           >
             <span className="cbn-icon-circle">
               <span className="cbn-icon-wrap">
                 <span className="cbn-icon"><Receipt size={20} aria-hidden="true" /></span>
                 {pixPendente && <span className="cbn-dot" aria-hidden="true" />}
+                {!pixPendente && bilheteEmAndamento && <span className="cbn-bilhete-andamento" aria-hidden="true" />}
               </span>
             </span>
             <span className="cbn-label">Pedido</span>
@@ -115,12 +118,13 @@ export default function ClientBottomNav({
             prefetch
             className={`cbn-item ${active === "pedido" ? "active" : ""}`}
             href="/cliente/pedidos"
-            aria-label={pixPendente ? "Pedido — pagamento Pix pendente" : undefined}
+            aria-label={pixPendente ? "Pedido — pagamento Pix pendente" : bilheteEmAndamento ? "Bilhetes, pedido em andamento" : undefined}
           >
             <span className="cbn-icon-circle">
               <span className="cbn-icon-wrap">
                 <span className="cbn-icon"><Receipt size={20} aria-hidden="true" /></span>
                 {pixPendente && <span className="cbn-dot" aria-hidden="true" />}
+                {!pixPendente && bilheteEmAndamento && <span className="cbn-bilhete-andamento" aria-hidden="true" />}
               </span>
             </span>
             <span className="cbn-label">Pedido</span>

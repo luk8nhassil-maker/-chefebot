@@ -3,6 +3,8 @@
 import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { X } from 'lucide-react'
+import { IlustracaoBilhete, PagamentoBilhete } from './BilheteIconesCliente'
+import { moedaBilhete } from '@/lib/bilhetesApresentacao'
 import { statusVisualPedido, type PedidoClienteResumo } from '@/lib/clientePedidos'
 
 export function pedidoComRotaAoVivo(p: PedidoClienteResumo) {
@@ -20,8 +22,6 @@ export function statusAcompanhamentoBilhete(p: PedidoClienteResumo) {
 export function PontoAoVivoBilhete() {
   return <i className="bilhete-live-dot" aria-hidden="true" />
 }
-
-const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 
 export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedido: PedidoClienteResumo; fechar: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -44,6 +44,7 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
   return <dialog ref={ref} className="bilhete-aberto" aria-labelledby="bilhete-aberto-titulo" onCancel={e => { e.preventDefault(); fechar() }}
     onClick={e => { if (e.target === e.currentTarget) fechar() }}>
     <article className="bilhete-aberto-papel">
+      <div className="bilhete-aberto-superior">
       <header className="bilhete-aberto-topo">
         <div>
           <p>Pedido #{numero}{pedido.data ? ' · ' + pedido.data : ''}{pedido.horario ? ' · ' + pedido.horario : ''}</p>
@@ -53,11 +54,20 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
         <button type="button" onClick={fechar} aria-label="Fechar bilhete"><X size={24} aria-hidden="true" /></button>
       </header>
       <ul className="bilhete-aberto-itens" aria-label="Itens do pedido">
-        {(pedido.itens ?? []).map((item, i) => <li key={i}>{item}</li>)}
+        {pedido.itensOficiais?.length ? pedido.itensOficiais.map((item, i) => (
+          <li key={i} className="bilhete-aberto-produto">
+            <IlustracaoBilhete nome={item.nome} tamanho={34} imediata />
+            <div><strong><span aria-label={`${item.quantidade} unidades`}>{item.quantidade}×</span> {item.nome}</strong>{item.detalhe && <small>{item.detalhe}</small>}</div>
+            <span>{moedaBilhete.format(item.totalCents / 100)}</span>
+          </li>
+        )) : (pedido.itens ?? []).map((item, i) => (
+          <li className="bilhete-aberto-produto" key={i}><IlustracaoBilhete nome={item} tamanho={34} imediata /><span>{item}</span></li>
+        ))}
       </ul>
       {pedido.pagamento && <p className="bilhete-aberto-pagamento">{pedido.pagamento}</p>}
+      </div>
       <footer className="bilhete-aberto-rodape" aria-label="Total e acompanhamento">
-        <div className="bilhete-aberto-total"><span>Total</span><strong>{moeda.format(pedido.total)}</strong></div>
+        <div className="bilhete-aberto-total"><span>Total</span><span className="bilhete-aberto-valor"><strong>{moedaBilhete.format(pedido.total)}</strong><PagamentoBilhete texto={pedido.pagamento} /></span></div>
         {faixa && <span className="bilhete-aberto-etapa" role="status" data-estado={pedido.status}>{status}</span>}
         {aoVivo && <Link className="bilhete-aberto-acompanhar" prefetch={false} href={`/rastrear/${encodeURIComponent(pedido.id)}?mapa=1&origem=bilhetes`}><PontoAoVivoBilhete />Acompanhar em tempo real</Link>}
       </footer>

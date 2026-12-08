@@ -78,9 +78,10 @@ describe("/cliente/pedidos — Meus pedidos", () => {
 
   test("não usa amarelo (--primary) como cor de status", () => {
     expect(fonte).not.toMatch(/cor:\s*['"]info['"][^}]*var\(--primary\)/);
-    expect(fonte).toContain("var(--info-soft)");
-    expect(fonte).toContain("var(--attention-soft)");
-    expect(fonte).toContain("var(--danger-soft)");
+    const css = readFileSync(fileURLToPath(new URL("./bilhetesAprovados.css", import.meta.url)), "utf-8");
+    expect(css).toContain("var(--info-soft)");
+    expect(css).toContain("var(--attention-soft)");
+    expect(css).toContain("var(--danger-soft)");
   });
 
   test("não reintroduz corte arbitrário (.slice(-5)/.slice(-10)) na listagem", () => {
