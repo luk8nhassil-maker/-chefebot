@@ -37,6 +37,8 @@ import { norm } from "@/lib/pedidoAppItens"
 import { gerarClientRequestId } from "@/survival/clientRequestId"
 import { descreverStatusPedidoSalao, prioridadeStatusPedidoSalao, type StatusPedidoSalao } from "@/lib/salaoOperacao"
 import { useDialogA11y } from "@/components/useDialogA11y"
+import ReceberContaSalao from "./ReceberContaSalao"
+import "./estilo-piloto.css"
 import CarregamentoChefe from "@/components/CarregamentoChefe"
 import SalaoItensPedido from "@/components/SalaoItensPedido"
 import {
@@ -108,15 +110,6 @@ type Comanda = {
 
 const money = (v: number) => "R$ " + v.toFixed(2).replace(".", ",")
 
-function tempoDecorrido(desdeIso: string): string {
-  const min = Math.max(0, Math.floor((Date.now() - new Date(desdeIso).getTime()) / 60000))
-  if (min < 1) return "agora"
-  if (min < 60) return `${min} min`
-  const h = Math.floor(min / 60)
-  const m = min % 60
-  return `${h}h${m.toString().padStart(2, "0")}`
-}
-
 function identificacaoCliente(c: Pick<Comanda, "cliente" | "mesa">): string {
   return c.cliente || "Nome pendente"
 }
@@ -143,21 +136,6 @@ function rodadaEnviadaMaisUrgente(comanda: Comanda): Rodada | undefined {
     ?.filter((rodada) => rodada.status === "enviada")
     .slice()
     .sort((a, b) => prioridadeStatusPedidoSalao(a.pedidoStatus) - prioridadeStatusPedidoSalao(b.pedidoStatus))[0]
-}
-
-function estadoHumano(comanda: Comanda): string {
-  const ativa = rodadaAtiva(comanda)
-  if (ativa?.status === "falha_envio") return "Falha ao enviar"
-  if (ativa?.status === "enviando") return "Enviando para cozinha"
-  if (ativa?.status === "rascunho" && ativa.itens.length > 0) return "Montando novo pedido"
-  const enviadaUrgente = rodadaEnviadaMaisUrgente(comanda)
-  if (enviadaUrgente) return descreverStatusPedidoSalao(enviadaUrgente.pedidoStatus).rotulo
-  return "Em atendimento"
-}
-
-function orientacaoHumana(comanda: Comanda): string | null {
-  const enviadaUrgente = rodadaEnviadaMaisUrgente(comanda)
-  return enviadaUrgente ? descreverStatusPedidoSalao(enviadaUrgente.pedidoStatus).orientacao : null
 }
 
 /** Prioriza primeiro falhas locais de envio e depois a situação REAL da
@@ -567,7 +545,7 @@ export default function SalaoPage() {
   }
 
   const comandaAtual = (id: string) => comandas.find((c) => c.id === id) || null
-  const abertasParaBadge = comandas.filter((c) => c.status !== "fechada").length
+  const abertasParaBadge = comandas.filter(visivelNasComandas).length
   const identificacaoTerminal = "Terminal do salão"
 
   if (carregando) {
@@ -1382,7 +1360,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
   const controlesBloqueados = salvandoItens || enviando
   const total = itens.reduce((s, i) => s + i.price * i.qty, 0)
   return (
-    <div className="sal-shell">
+    <div className="sal-shell sl-paridade sl-page" data-salao-page={identificando ? "customer" : "review"}>
       <EstiloSalao />
       <div className="sal-revisao-topo">
         {pedidoInicial && identificando && <button type="button" disabled={enviando} onClick={() => setIdentificando(false)}>‹ Voltar à revisão</button>}
@@ -1390,23 +1368,24 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
         <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--foreground-secondary)" }}>{identificacaoMesa(comanda)} · {rotuloRodada(rodada)}</p>
       </div>
       <div className="sal-stage-body" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-        {(!pedidoInicial || !identificando) && <div style={{ ...card, display: "grid", gap: 8 }}>
-          {itens.map((item, i) => (
-            <div key={i} className="sal-revisao-item">
-              <div className="sal-figura-item">
-                <Image src={arteSalao(categoriaDoItem(item))} alt="" width={48} height={48} loading="lazy" className="sal-arte" unoptimized />
+        {(!pedidoInicial || !identificando) && <section className="sl-summary" aria-label="Itens do pedido">
+          <h2>Itens do pedido</h2>
+          <ul>{itens.map((item, i) => (
+            <li key={i} className="sl-lineitem">
+              <div className="sl-item-info">
+                <span className="sl-review-art"><Image src={arteSalao(categoriaDoItem(item))} alt="" width={48} height={48} loading="lazy" unoptimized /></span>
                 <div><strong>{item.name}</strong><DetalhesItemSalao item={item} /><span className="sal-revisao-preco">{money(item.price * item.qty)}</span></div>
               </div>
-              <div className="sal-revisao-acoes">
+              <div className="sal-revisao-acoes sl-qty">
                 <button onClick={() => mudarQuantidade(i, -1)} disabled={controlesBloqueados} aria-label={`Diminuir ${item.name}`}>−</button>
                 <span>{item.qty}</span>
                 <button onClick={() => mudarQuantidade(i, 1)} disabled={controlesBloqueados} aria-label={`Aumentar ${item.name}`}>+</button>
                 <button onClick={() => voltarParaProdutos(i)} disabled={controlesBloqueados || alteracaoPendente} aria-label={`Substituir ${item.name}`}>Substituir</button>
                 <button onClick={() => removerItem(i)} disabled={controlesBloqueados} aria-label={`Remover ${item.name}`}>Remover</button>
               </div>
-            </div>
-          ))}
-        </div>}
+            </li>
+          ))}</ul>
+        </section>}
         {alteracaoPendente && salvandoItens && <p role="status" style={{ fontSize: 12.5, margin: 0 }}>Salvando alterações…</p>}
         {erroSalvar && <p role="alert" style={{ fontSize: 12.5, color: "var(--danger)", margin: 0 }}>{erroSalvar}</p>}
         {alteracaoPendente && !salvandoItens && <button onClick={() => void salvar(itens)} style={btnSecundario}>Tentar salvar alterações</button>}
@@ -1487,41 +1466,47 @@ function correspondeBuscaComanda(comanda: Comanda, busca: string): boolean {
   return busca.split(" ").every((palavra) => texto.includes(palavra))
 }
 
+function visivelNasComandas(comanda: Comanda): boolean {
+  // Rascunho ainda sem identificação pertence à montagem, não à fila.
+  return comanda.status !== "fechada" && Boolean(comanda.cliente?.trim())
+}
+
 function PedidosAbertosList({ comandas, filtro, onFiltrar, busca, onBuscar, onAbrirComanda }: {
   comandas: Comanda[]; filtro: FiltroComanda; onFiltrar: (filtro: FiltroComanda) => void
   busca: string; onBuscar: (busca: string) => void; onAbrirComanda: (id: string) => void
 }) {
   const abertas = useMemo(() => {
-    return comandas.filter((c) => c.status !== "fechada")
+    return comandas.filter(visivelNasComandas)
       .sort((a, b) => prioridadeOrdenacao(a) - prioridadeOrdenacao(b) || new Date(a.abertaEm).getTime() - new Date(b.abertaEm).getTime())
       .map((comanda) => ({ comanda, selo: seloComanda(comanda) }))
   }, [comandas])
   const buscaNormalizada = norm(busca.trim()).replace(/\s+/g, " ")
   const visiveis = abertas.filter(({ comanda, selo }) => (filtro === "all" || selo === filtro) && correspondeBuscaComanda(comanda, buscaNormalizada))
   return (
-    <section className="sal-comandas" aria-labelledby="sal-comandas-titulo">
-      <div className="sal-titulo-comandas"><h1 id="sal-comandas-titulo">Comandas</h1><Link href="/salao/operacao" className="sal-sec-link"><ChefHat size={16} aria-hidden="true" /> Cozinha</Link></div>
+    <section className="sl-paridade sl-page sal-comandas" aria-labelledby="sal-comandas-titulo">
+      <div className="sl-heading"><h1 id="sal-comandas-titulo">Comandas</h1><p>Abra um bilhete para conferir o pedido.</p></div>
       {(abertas.length > 0 || busca) && (
-        <div className="sal-comandas-busca">
+        <div className="sl-search sl-comanda-search">
           <Search size={17} aria-hidden="true" />
           <input type="search" maxLength={80} placeholder="Mesa, comanda ou nome" aria-label="Buscar comanda"
             value={busca} onChange={(e) => onBuscar(e.currentTarget.value)} />
         </div>
       )}
-      <nav className="sal-filtros" aria-label="Filtrar comandas">
+      <nav className="sl-filters" aria-label="Filtrar comandas">
         {FILTROS_COMANDAS.map(([id, rotulo]) => {
           const quantidade = id === "all" ? abertas.length : abertas.filter(({ selo }) => selo === id).length
           return (
-            <button key={id} type="button" data-stage={id} className="sal-filtro" aria-pressed={filtro === id}
+            <button key={id} type="button" data-stage={id} className="sl-filter" aria-pressed={filtro === id}
               aria-label={`${rotulo}, ${quantidade} ${quantidade === 1 ? "comanda" : "comandas"}`}
               onClick={() => onFiltrar(id)}>
-              <span>{rotulo}</span><strong>{quantidade}</strong>
+              <span>{rotulo}</span><strong className="sl-filter-count">{quantidade}</strong>
             </button>
           )
         })}
       </nav>
       {visiveis.length === 0 ? <p role="status" className="sal-comandas-vazio">{buscaNormalizada ? "Nenhuma comanda encontrada." : filtro === "all" ? "Nenhum pedido aberto no momento." : "Nenhuma comanda neste filtro."}</p>
-        : <div className="sal-comandas-lista">{visiveis.map(({ comanda, selo }) => <ComandaCard key={comanda.id} comanda={comanda} selo={selo} onAbrir={() => onAbrirComanda(comanda.id)} />)}</div>}
+        : <div className="sl-list">{visiveis.map(({ comanda, selo }) => <ComandaCard key={comanda.id} comanda={comanda} selo={selo} onAbrir={() => onAbrirComanda(comanda.id)} />)}</div>}
+      <p className="sl-view-switch"><Link href="/salao/operacao" className="sal-sec-link"><ChefHat size={16} aria-hidden="true" /> Abrir fila da cozinha</Link></p>
     </section>
   )
 }
@@ -1537,20 +1522,30 @@ function resumoVisualRodada(r: Rodada): { rotulo: string; orientacao: string | n
 
 function ComandaCard({ comanda, selo, onAbrir }: { comanda: Comanda; selo: SeloComanda; onAbrir: () => void }) {
   const rodadas = (comanda.rodadas ?? []).filter((r) => r.status !== "rascunho" || r.itens.length > 0).slice().sort((a, b) => a.numero - b.numero)
-  const estadoFallback = estadoHumano(comanda)
-  const orientacaoFallback = orientacaoHumana(comanda)
-  const quantidadeItens = rodadas.reduce((total, r) => total + r.itens.reduce((qtd, item) => qtd + item.qty, 0), 0)
+  const itens = rodadas.flatMap((r) => r.itens)
+  const quantidadeItens = itens.reduce((soma, item) => soma + item.qty, 0)
+  const produtos = itens.map((item) => item.name + (item.detail ? ` · ${item.detail}` : "")).join(" • ")
+  const resumoEstados = [...new Set(rodadas.map((rodada) => resumoVisualRodada(rodada).rotulo))]
+  // Estrutura visual do piloto: identidade, prévia dos itens e rodapé.
+  // Itens, contagem, preço e estado são os oficiais, não os exemplos do piloto.
   return (
-    <button onClick={onAbrir} style={{ ...card, minHeight: 48, display: "grid", gap: 10, textAlign: "left", cursor: "pointer", padding: 12, width: "100%", minWidth: 0 }}>
-      <div style={{ display: "grid", gap: 3 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}><span style={{ fontSize: 16, fontWeight: 950, color: "var(--foreground)", letterSpacing: "-.2px" }}>Comanda #{comanda.numero}</span><span className="sal-comanda-meta"><span className="sal-selo" data-stage={selo}>{ROTULOS_SELO_COMANDA[selo]}</span><span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--foreground-muted)", whiteSpace: "nowrap" }}>{tempoDecorrido(comanda.abertaEm)}</span></span></div><span style={{ fontSize: 14.5, fontWeight: 850, color: "var(--foreground)" }}>{identificacaoCliente(comanda)}</span><span style={{ fontSize: 12.5, color: "var(--foreground-secondary)" }}>{identificacaoMesa(comanda)}</span></div>
-      {rodadas.length > 0 ? <div aria-label={`Pedidos da comanda ${comanda.numero}`} style={{ display: "grid", gap: 7 }}>{rodadas.map((r) => { const visual = resumoVisualRodada(r); const horario = r.enviadaEm ? new Date(r.enviadaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null; return <div key={r.id} style={{ display: "grid", gap: 5, padding: "9px 10px", borderRadius: 10, background: "var(--background)", border: "1px solid var(--surface-secondary)" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}><span style={{ fontSize: 13.5, fontWeight: 900, color: "var(--foreground)" }}>{rotuloRodada(r)}</span><span style={{ fontSize: 10.5, fontWeight: 900, color: visual.cor, textTransform: "uppercase", letterSpacing: ".25px", textAlign: "right" }}>{visual.rotulo}</span></div><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><span style={{ fontSize: 11.5, color: "var(--foreground-muted)" }}>{r.itens.length} item(ns){horario ? ` · ${horario}` : ""}</span><span style={{ fontSize: 13, fontWeight: 900, color: "var(--brand-text)", whiteSpace: "nowrap" }}>{money(r.subtotal)}</span></div>{visual.orientacao && <span style={{ fontSize: 11.5, lineHeight: 1.35, color: "var(--foreground-secondary)" }}>{visual.orientacao}</span>}</div> })}</div> : <div style={{ padding: "8px 10px", borderRadius: 9, background: "var(--background)", display: "grid", gap: 2 }}><strong style={{ fontSize: 11.5, color: "var(--foreground-secondary)" }}>{estadoFallback}</strong>{orientacaoFallback && <span style={{ fontSize: 12, lineHeight: 1.4, color: "var(--foreground-secondary)" }}>{orientacaoFallback}</span>}</div>}
-      {quantidadeItens > 0 && <span style={{ fontSize: 12, color: "var(--foreground-secondary)" }}>{quantidadeItens} {quantidadeItens === 1 ? "item" : "itens"}</span>}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 2 }}>
-        <span style={{ display: "grid", gap: 2 }}>
-          <span style={{ fontSize: 11.5, fontWeight: 650, color: "var(--foreground-secondary)" }}>Total parcial</span>
-          <strong style={{ fontSize: 16, color: "var(--brand-text)" }}>{money(comanda.totalParcial ?? 0)}</strong>
-        </span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 10px", borderRadius: 8, background: "var(--surface-secondary)", color: "var(--foreground)", fontSize: 12, fontWeight: 800 }}><ReceiptText size={15} aria-hidden="true" /> Ver bilhete</span>
+    <button type="button" onClick={onAbrir} className="sl-comanda">
+      <div className="sl-ticket-top">
+        <div>
+          <small>Comanda #{comanda.numero}</small>
+          <strong>{identificacaoCliente(comanda)}</strong>
+          <small>{identificacaoMesa(comanda)}</small>
+        </div>
+        <span className="sl-ticket-stage" data-stage={selo}>{ROTULOS_SELO_COMANDA[selo]}</span>
+      </div>
+      {quantidadeItens > 0 && <div className="sl-ticket-body">
+        <span>{quantidadeItens} {quantidadeItens === 1 ? "item" : "itens"}</span>
+        <small className="sl-ticket-preview">{produtos}</small>
+      </div>}
+      {resumoEstados.length > 0 && <span className="sl-sr">{resumoEstados.map((estado) => <span key={estado}>{estado}</span>)}</span>}
+      <div className="sl-ticket-foot">
+        <div className="sl-ticket-amount"><small>Total parcial</small><strong>{money(comanda.totalParcial ?? 0)}</strong></div>
+        <span className="sl-card-detail"><ReceiptText size={16} aria-hidden="true" /><span>Ver bilhete</span></span>
       </div>
     </button>
   )
@@ -1571,27 +1566,52 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
   const [expandidas, setExpandidas] = useState<Set<string>>(() => { const ultima = rodadas[rodadas.length - 1]; return new Set(ultima ? [ultima.id] : []) })
   const [processandoAcao, setProcessandoAcao] = useState(false)
   const [fechando, setFechando] = useState(false)
+  const fechandoRef = useRef(false)
+  const [recebendo, setRecebendo] = useState(false)
+  const painelRecebimentoRef = useRef<HTMLDivElement>(null)
+  const botaoReceberRef = useRef<HTMLButtonElement>(null)
+  const restaurarFocoReceber = useRef(false)
+  const router = useRouter()
+  const sessaoExpirada = useCallback(() => router.replace("/salao/login"), [router])
+  useEffect(() => {
+    if (recebendo) painelRecebimentoRef.current?.focus()
+    else if (restaurarFocoReceber.current) { restaurarFocoReceber.current = false; botaoReceberRef.current?.focus() }
+  }, [recebendo])
   const [erroConta, setErroConta] = useState<string | null>(null)
   function alternarExpandido(id: string) { setExpandidas((atual) => { const novo = new Set(atual); if (novo.has(id)) novo.delete(id); else novo.add(id); return novo }) }
   const ativa = rodadaAtiva(comanda)
   async function acaoPrincipal() { if (processandoAcao) return; setProcessandoAcao(true); try { if (!ativa) { await onAdicionarItens(); return } if (ativa.status === "falha_envio") { onRevisarETentarNovamente(); return } if (ativa.status === "rascunho") { onContinuarPedido(); return } } finally { setProcessandoAcao(false) } }
-  async function fecharMesa() { if (fechando) return; setFechando(true); setErroConta(null); try { const r = await fetch(`/api/salao/comandas/${comanda.id}/fechar`, { method: "POST" }); const data = await r.json().catch(() => null); if (!r.ok || !data?.ok) { setErroConta(data?.error || "Não foi possível pedir a conta agora."); return } onAtualizado(); window.location.assign(`/salao/receber/${comanda.id}`) } catch { setErroConta("Não foi possível pedir a conta agora. Verifique a conexão.") } finally { setFechando(false) } }
+  async function pedirConta() {
+    if (fechandoRef.current) return
+    fechandoRef.current = true
+    setFechando(true)
+    setErroConta(null)
+    try {
+      const r = await fetch(`/api/salao/comandas/${encodeURIComponent(comanda.id)}/fechar`, {
+        method: "POST", credentials: "same-origin",
+      })
+      const data = await r.json().catch(() => null)
+      if (r.status === 401) { sessaoExpirada(); return }
+      if (!r.ok || !data?.ok) { setErroConta(data?.error || "Não foi possível pedir a conta agora."); return }
+      setRecebendo(true)
+    } catch { setErroConta("Não foi possível pedir a conta agora. Verifique a conexão.") }
+    finally { fechandoRef.current = false; setFechando(false) }
+  }
   const temRodadaEditavel = rodadas.some(podeEditarRodadaOficial)
   const podeReceber = comanda.status === "enviada" && seloComanda(comanda) === "served"
   const rotuloAcao = !ativa ? "Adicionar itens" : ativa.status === "enviando" ? "Enviando para cozinha…" : ativa.status === "falha_envio" ? "Revisar e tentar novamente" : ativa.itens.length ? "Editar pedido" : "Continuar pedido"
   const acaoDesabilitada = processandoAcao || ativa?.status === "enviando"
   return (
-    <div className="sal-shell">
+    <div className="sal-shell sl-paridade sl-page" data-salao-page="sent">
       <EstiloSalao />
-      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--surface)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}><button onClick={onVoltar} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }}>‹ Pedidos abertos</button></div>
+      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--surface)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}><button onClick={onVoltar} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }} disabled={recebendo || fechando}>‹ Comandas</button></div>
       <main className="sal-bilhete sal-comandas">
-        <div className="sal-bilhete-topo">
-          <span className="sal-bilhete-perfil"><Users size={20} aria-hidden="true" /></span>
-          <div>
-            <h1>{identificacaoCliente(comanda)}</h1>
-            <p>{identificacaoMesa(comanda)} · Comanda #{comanda.numero}</p>
-          </div>
-          <time dateTime={comanda.abertaEm}>{new Date(comanda.abertaEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}<br />{new Date(comanda.abertaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>
+        <header className="sl-ticket-heading"><div className="sl-heading"><h1>Bilhete da comanda</h1><p>Comanda #{comanda.numero}</p></div></header>
+        <div className="sl-summary">
+        <div className="sl-ticket-meta sl-ticket-person">
+          <span className="sl-ticket-profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.1"/><path d="M5.8 19a6.2 5.3 0 0 1 12.4 0H5.8Z"/></svg></span>
+          <div className="sl-ticket-identity"><strong>{identificacaoCliente(comanda)}</strong><span className="sl-ticket-table">{identificacaoMesa(comanda)}</span></div>
+          <time className="sl-ticket-registered" dateTime={comanda.abertaEm}>{new Date(comanda.abertaEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}<br />{new Date(comanda.abertaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>
         </div>
         <span className="sal-selo" style={{ width: "fit-content" }} data-stage={seloComanda(comanda)}>{ROTULOS_SELO_COMANDA[seloComanda(comanda)]}</span>
         {edicaoSalva && <div role="status" className="sal-registro" style={{ ...card, display: "flex", alignItems: "center", gap: 8, color: "var(--success)" }}>
@@ -1603,7 +1623,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
           const visual = resumoVisualRodada(r)
           const horario = r.enviadaEm ? new Date(r.enviadaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null
           return (
-            <section key={r.id} className="sal-bilhete-rodada" style={card}>
+            <section key={r.id} className="sl-round sal-bilhete-rodada">
               <button type="button" onClick={() => alternarExpandido(r.id)} aria-expanded={aberta}
                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer", minHeight: 44 }}>
                 <span style={{ fontSize: 14, fontWeight: 900, color: "var(--foreground)" }}>{rotuloRodada(r)}{horario ? ` · ${horario}` : ""}</span>
@@ -1613,7 +1633,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 </span>
               </button>
               {aberta && <>
-                {r.itens.map((item, i) => <div key={i} className="sal-bilhete-item"><div><strong>{item.qty}× {item.name}</strong><DetalhesItemSalao item={item} /></div><strong>{money(item.price * item.qty)}</strong></div>)}
+                <ul>{r.itens.map((item, i) => <li key={i} className="sl-lineitem"><div className="sl-item-info"><span className="sl-review-art"><Image src={arteSalao(categoriaDoItem(item))} alt="" width={48} height={48} loading="lazy" unoptimized /></span><div><strong>{item.qty}× {item.name}</strong><DetalhesItemSalao item={item} /></div></div><strong>{money(item.price * item.qty)}</strong></li>)}</ul>
                 {r.observacao && r.observacao !== comanda.observacao && <p style={{ margin: 0, fontSize: 12 }}><strong>Observação: </strong>{r.observacao}</p>}
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 900, borderTop: "1px solid var(--surface-secondary)", paddingTop: 8 }}><span style={{ color: "var(--foreground-secondary)" }}>Subtotal</span><span>{money(r.subtotal)}</span></div>
                 {visual.orientacao && <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-secondary)" }}>{visual.orientacao}</p>}
@@ -1624,17 +1644,24 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
             </section>
           )
         })}
+        </div>
+        {recebendo && <div ref={painelRecebimentoRef} tabIndex={-1}>
+          <ReceberContaSalao comandaId={comanda.id} dentroDoBilhete
+            onSessaoExpirada={sessaoExpirada}
+            onVoltar={() => { restaurarFocoReceber.current = true; setRecebendo(false); onAtualizado() }}
+            onFechada={onVoltar} />
+        </div>}
       </main>
-      <div className="sal-action-footer">
+      {!recebendo && <div className="sal-action-footer">
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total parcial</span><span>{money(comanda.totalParcial ?? 0)}</span></div>
         {(ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
         {erroConta && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0, textAlign: "center" }}>{erroConta}</p>}
-        {podeReceber && <button onClick={fecharMesa} disabled={fechando || processandoAcao} className="sal-receber"
+        {podeReceber && <button ref={botaoReceberRef} onClick={pedirConta} disabled={fechando || processandoAcao} className="sl-button sl-receive-button"
           style={{ ...btnSecundario, ...(fechando || processandoAcao ? btnDesabilitado : {}) }}>
           <Coins size={17} aria-hidden="true" />
           {fechando ? "Preparando conta…" : "Receber pagamento"}
         </button>}
-      </div>
+      </div>}
     </div>
   )
 }
