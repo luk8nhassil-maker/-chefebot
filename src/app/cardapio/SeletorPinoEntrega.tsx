@@ -216,6 +216,9 @@ export default function SeletorPinoEntrega({ inicial, ocupado, endereco, aviso, 
       {mostrarSatelite && <image aria-label="Imagem de satélite de Alto Alegre do Maranhão"
         href={ORIGEM_SATELITE} x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
         preserveAspectRatio="none" pointerEvents="none" onError={() => setFalhaSatelite(true)} />}
+      {mostrarSatelite && <image href="/mapa-alto-alegre-ruas-satelite.v1.svg"
+        x={SAT_X} y={SAT_Y} width={SAT_LARGURA} height={SAT_ALTURA}
+        preserveAspectRatio="none" pointerEvents="none" aria-hidden="true" />}
       {mostrarSatelite && <g className="checkout-pino-tela__rotulos" aria-hidden="true" pointerEvents="none">
         {visiveis.map(({nome,x,y,nivel}) => <text key={`${nome}/${x}/${y}/${nivel}`}
           x={x} y={y} fontSize={(nivel === 0 ? 14 : nivel === 3 ? 10 : 12) / zoom}
