@@ -17,14 +17,18 @@ const gpsDisponivel=(ok:PositionCallback)=>ok(leitura())
 it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem antecipar envio ao cliente',async()=>{
  window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
  const fila=['a','b'].map((pedidoId,i):PedidoEntregador=>({pedidoId,clienteNome:'Cliente '+i,clienteTelefone:'98999990000',endereco:'Rua '+i,ruaEntrega:'Rua '+i,bairroEntrega:'Centro',horarioPedido:'19:32',total:12,itens:[],status:'pendente',entregadorId:'motoboy',entregadorNome:'Teste',entregadorTelefone:'',horarioSaida:''}))
+ let liberarGps:PositionCallback|undefined
+ let confirmarInicio:(res:Response)=>void=()=>{}
+ const inicioPendente = new Promise<Response>(resolve => { confirmarInicio=resolve })
  let position:PositionCallback|undefined
  const watch=vi.fn((ok:PositionCallback)=>{position=ok;return 1})
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:(ok:PositionCallback)=>{ if (watch.mock.calls.length) gpsDisponivel(ok); else liberarGps=ok },watchPosition:watch,clearWatch:vi.fn()}})
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
    const body=JSON.parse(String(opts.body))
+   if (body.acao==='iniciar' && body.pedidoId==='b') return inicioPendente
    return Response.json(body.acao==='entregar' ? {ok:true} : {sessaoGpsId:'gps-'+body.pedidoId,destino:{lat:-4.209,lng:-44.45}})
   }
   if(path==='/api/entregador-pedidos')return Response.json(fila)
@@ -35,7 +39,17 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  render(<Page/>)
  const botoes=await screen.findAllByRole('button',{name:/Iniciar Entrega/})
  expect(watch).not.toHaveBeenCalled();expect(screen.queryByTestId('mapa-local')).toBeNull()
- fireEvent.click(botoes[1]);await waitFor(()=>expect(watch).toHaveBeenCalledTimes(1))
+ fireEvent.click(botoes[1])
+ expect(screen.getByRole('button',{name:'Buscando GPS…'})).toBeDisabled()
+ expect(fetch.mock.calls.filter(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toHaveLength(0)
+ await act(async()=>liberarGps?.(leitura()))
+ const pendente=screen.getByRole('button',{name:'Confirmando início…'})
+ expect(pendente).toBeDisabled()
+ fireEvent.click(pendente)
+ expect(fetch.mock.calls.filter(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toHaveLength(1)
+ expect(screen.queryByRole('dialog',{name:'Rota do pedido'})).not.toBeInTheDocument()
+ await act(async()=>confirmarInicio(Response.json({sessaoGpsId:'gps-b',destino:{lat:-4.209,lng:-44.45}})))
+ await waitFor(()=>expect(watch).toHaveBeenCalledTimes(1))
  const one=fetch.mock.calls.find(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')
  expect(JSON.parse(String(one?.[1]?.body))).toEqual({pedidoId:'b',acao:'iniciar'})
  const rota=await screen.findByRole('dialog',{name:'Rota do pedido'})

@@ -548,15 +548,17 @@ export default function PedidosPage() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [showInstallBanner, setShowInstallBanner] = useState(false)
   const [flashId, setFlashId] = useState<string | null>(null)
-  const [entregadores, setEntregadores] = useState<{ estado: "carregando" | "pronto" | "erro"; lista: Entregador[]; pinoPendente?: boolean }>({ estado: "carregando", lista: [] })
-  const consultaEntregadores = useRef(0)
+  const [entregadores, setEntregadores] = useState<{ estado: "carregando" | "pronto" | "erro" | "demorou"; lista: Entregador[]; pinoPendente?: boolean }>({ estado: "carregando", lista: [] })
+  const consultaEntregadores = useRef<AbortController | null>(null)
+  useEffect(() => () => consultaEntregadores.current?.abort(), [])
   const [reconciliandoPix, setReconciliandoPix] = useState(false)
   const reconciliandoPixRef = useRef(false)
   const [ultimaVerificacaoPix, setUltimaVerificacaoPix] = useState("")
   const [modalEntrega, setModalEntrega] = useState<{pedidoId: string; proxStatus: Status; estadoVisto: PedidoEstadoVisto; modo?: "avancar"; limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] }} | null>(null)
   function fecharEscolhaEntregador() {
     if (modalEntrega && atualizandoRef.current.has(modalEntrega.pedidoId)) return
-    consultaEntregadores.current++
+    consultaEntregadores.current?.abort()
+    consultaEntregadores.current = null
     setModalEntrega(null)
   }
 
@@ -1351,16 +1353,28 @@ export default function PedidosPage() {
   }
 
   async function carregarEntregadores(pedidoId: string) {
-    const consulta = ++consultaEntregadores.current
+    consultaEntregadores.current?.abort()
+    const consulta = new AbortController()
+    consultaEntregadores.current = consulta
     setEntregadores({ estado: "carregando", lista: [] })
+    const prazo = window.setTimeout(() => {
+      if (consulta !== consultaEntregadores.current || consulta.signal.aborted) return
+      consulta.abort()
+      consultaEntregadores.current = null
+      setEntregadores({ estado: "demorou", lista: [] })
+    }, 8_000)
+    consulta.signal.addEventListener("abort", () => window.clearTimeout(prazo), { once: true })
     try {
-      const resposta = await fetch(`/api/entregadores?pedidoId=${encodeURIComponent(pedidoId)}`, { cache: "no-store" })
+      const resposta = await fetch(`/api/entregadores?pedidoId=${encodeURIComponent(pedidoId)}`, { cache: "no-store", signal: consulta.signal })
       if (!resposta.ok) throw new Error("Lista indisponível")
       const lista: unknown = await resposta.json()
       if (!Array.isArray(lista) || !lista.every(e => e && typeof e.id === "string" && typeof e.nome === "string" && typeof e.telefone === "string" && typeof e.ativo === "boolean")) throw new Error("Lista inválida")
-      if (consulta === consultaEntregadores.current) setEntregadores({ estado: "pronto", lista: lista.filter((e: Entregador) => e.ativo), pinoPendente: resposta.headers.get("X-Chefe-Pino-Pendente") === "1" })
+      if (consulta === consultaEntregadores.current && !consulta.signal.aborted) setEntregadores({ estado: "pronto", lista: lista.filter((e: Entregador) => e.ativo), pinoPendente: resposta.headers.get("X-Chefe-Pino-Pendente") === "1" })
     } catch {
-      if (consulta === consultaEntregadores.current) setEntregadores({ estado: "erro", lista: [] })
+      if (consulta === consultaEntregadores.current && !consulta.signal.aborted) setEntregadores({ estado: "erro", lista: [] })
+    } finally {
+      window.clearTimeout(prazo)
+      if (consulta === consultaEntregadores.current) consultaEntregadores.current = null
     }
   }
 
@@ -2904,8 +2918,8 @@ export default function PedidosPage() {
               </div>
               <p style={{ margin: "0 0 3px", fontSize: 13, color: "var(--foreground-secondary)" }}>O link da entrega vai para o WhatsApp cadastrado da pessoa que você escolher.</p>
               {entregadores.estado === "carregando" && <p role="status">Buscando entregadores ativos…</p>}
-              {entregadores.estado === "erro" && <div role="alert" style={{ display: "grid", gap: 8 }}>
-                <p style={{ margin: 0, color: "var(--danger-text)" }}>Não consegui carregar os entregadores. O pedido não mudou.</p>
+              {(entregadores.estado === "erro" || entregadores.estado === "demorou") && <div role="alert" style={{ display: "grid", gap: 8 }}>
+                <p style={{ margin: 0, color: "var(--danger-text)" }}>{entregadores.estado === "demorou" ? "A lista demorou para carregar. O pedido não mudou." : "Não consegui carregar os entregadores. O pedido não mudou."}</p>
                 <button type="button" onClick={() => void carregarEntregadores(modalEntrega.pedidoId)} style={{ minHeight: 44, borderRadius: 11, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--foreground)", fontWeight: 800 }}>Tentar novamente</button>
               </div>}
               {entregadores.estado === "pronto" && <>
