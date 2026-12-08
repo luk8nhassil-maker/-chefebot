@@ -45,10 +45,13 @@ try {
 
   // 3) Participação explícita libera a experiência.
   await conviteRanking.click();
-  await page.getByRole("dialog", { name: "Entre no Ranking do Chefe" }).waitFor({ state: "visible" });
+  const consentimento = page.getByRole("dialog", { name: "Entre no Ranking do Chefe" });
+  await consentimento.waitFor({ state: "visible" });
+  await consentimento.getByText(/30 dias/).waitFor({ state: "visible" });
+  if (await page.locator(".cf-ranking-screen").isVisible()) falhar("Ranking abriu sem o aceite explícito");
   await page.screenshot({ path: path.join(outDir, "03-convite-participar-ranking.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "Aceitar regra e entrar no Ranking" }).click();
+  await consentimento.getByRole("button", { name: "Entrar no Ranking", exact: true }).click();
   await page.locator(".cf-ranking-screen").waitFor({ state: "visible", timeout: 15000 });
   await page.getByText("Ranking do Chefe", { exact: true }).first().waitFor({ state: "visible" });
 
