@@ -700,6 +700,11 @@ async function executarCenarios() {
     await redis.set("pedidos", [...principais, { ...pedidoMainObj(id, ENTREGADOR_A, "E2E A"),
       entregador: undefined, status: "em_preparo", numero: 106, telefone: "", criadoEm: new Date().toISOString() }]);
     const url = "/api/entregador-pedidos";
+    const ticket = await req(`${url}?cozinha=1&pedidoId=${id}`, { cookie: state.cookieSessaoA });
+    assert(ticket.status === 200 && ticket.json?.bilhete?.pinoConfirmado === false &&
+      ticket.json.bilhete.clienteNome === "Cliente E2E 222" && typeof ticket.json.bilhete.endereco === "string" &&
+      !("clienteTelefone" in ticket.json.bilhete) && !("destino" in ticket.json.bilhete) &&
+      !("total" in ticket.json.bilhete), "conferência sem pino não respeitou os dados mínimos");
     const sair = cookie => req(url, { method: "POST", cookie, body: { pedidoId:id, acao:"sair_sem_pino" } });
     const resp = await sair(state.cookieSessaoA);
     assert(resp.status === 200 && resp.json?.pedido?.status === "em_rota" &&
