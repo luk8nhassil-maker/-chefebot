@@ -240,7 +240,7 @@ export function mapaDestino({ surface, tiles, onChange, onCoverage, onDraw = () 
     }
     const centerTile=tilesOnScreen.get(centerKey);
     if(centerTile)notifyIfCentral(centerKey,centerTile);
-    onDraw(p=>{const q=pixel(p),x=q.x-middle.x,y=q.y-middle.y;return {x:w/2+x*c-y*s,y:h/2+x*s+y*c};},tracked);
+    onDraw(p=>{const q=pixel(p),x=q.x-middle.x,y=q.y-middle.y;return {x:w/2+x*c-y*s,y:h/2+x*s+y*c};},tracked,{center,zoom,bearing});
     if(positionTween||cameraTween||turnTween||guideMoving)schedule();
   }
   function schedule(){if(!frame)frame=requestAnimationFrame(draw);}

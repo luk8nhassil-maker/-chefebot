@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import './camadaJogo.css'
+import { criarCamadaJogo } from '@/lib/navegacao/camada-jogo'
 import type { LocalizacaoPublica } from '@/types/entregador'
 import { metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type PontoEntrega, type RotaEntrega } from '@/lib/trajetoEntrega'
 import { mapaDestino, routeForwardBearing, rumoDeNavegacao, type Coordenada } from '@/lib/navegacao/mapa.mjs'
@@ -34,6 +37,7 @@ export default function MapaNavegacaoEntregador({ localizacao, onConfirmarDestin
 function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { localizacao: PosicaoNavegacao; telaCheia?: boolean; onProgresso?: (progresso: ProgressoRotaEntregador) => void; nomeDestino?: string }) {
   const surface = useRef<HTMLDivElement>(null)
   const tiles = useRef<HTMLDivElement>(null)
+  const host3d = useRef<HTMLDivElement>(null)
   const arrow = useRef<HTMLSpanElement>(null)
   const moto = useRef<HTMLSpanElement>(null)
   const target = useRef<HTMLSpanElement>(null)
@@ -61,11 +65,13 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { loca
     const at = (node: HTMLElement | null, p: { x: number; y: number }) => {
       if (node) node.style.transform = `translate3d(${p.x}px,${p.y}px,0) translate(-50%,-50%)`
     }
+    let camada: ReturnType<typeof criarCamadaJogo> | undefined
     const map = mapaDestino({
       surface: surface.current, tiles: tiles.current, liveMotion: true, continuous: true, smoothZoom: true,
       onChange() {}, onPan() { following = false; setSolto(true) },
       onCoverage(ok, settled) { if (ok || settled) setProblema(!ok) },
-      onDraw(project, pos) {
+      onDraw(projetoNormal, pos, camera) {
+        const project = camera ? camada?.projetor(camera, projetoNormal) ?? projetoNormal : projetoNormal
         if (pos) at(arrow.current, project(pos))
         if (usedPosition?.destino) {
           const alvo=project(ponto(usedPosition.destino))
@@ -98,6 +104,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { loca
         casing.current?.setAttribute('points', points)
       },
     })
+    if (host3d.current) camada = criarCamadaJogo(host3d.current, surface.current, () => map.redraw(), 48)
     function guidance(p: PosicaoNavegacao) {
       const d = p.destino
       const accuracy = p.accuracy
@@ -169,7 +176,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { loca
     resize?.observe(surface.current)
     return () => {
       mounted = false; driver.current = null
-      clearTimeout(timer); voz.close(); map.destroy()
+      clearTimeout(timer); voz.close(); camada?.remover(); map.destroy()
       resize?.disconnect(); document.removeEventListener('visibilitychange', visibilidade)
     }
   }, [])
@@ -191,6 +198,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { loca
     </header>
     <div ref={surface} className={style.mapa} tabIndex={0} role="region" aria-label="Mapa da entrega">
       <div className={style.tiles} ref={tiles} aria-hidden="true" />
+      <div className="chefe-camada-jogo" ref={host3d} aria-hidden="true" />
       <svg className={style.linha} aria-hidden="true"><polyline ref={casing} stroke="white" strokeWidth="10" strokeDasharray="14 11"/><polyline ref={line} stroke="#165bd7" strokeWidth="6" strokeDasharray="14 11"/></svg>
       <span className={style.pino} ref={target} aria-hidden="true"><span className={style.destinoQuadrado} />{nomeDestino&&<small className={style.nomeDestino}>{nomeDestino}</small>}</span>
       <span className={style.seta} ref={arrow} aria-hidden="true"><span ref={moto} className={style.motoOrientada}><Image src="/mapa-entregas/moto.svg" width={52} height={52} alt="" unoptimized /></span></span>

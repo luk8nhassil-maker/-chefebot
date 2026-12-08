@@ -597,10 +597,23 @@ async function executarCenarios() {
     const cookieAdmin = await loginAdmin();
     const saida = await req("/api/orders", { method: "PATCH", cookie: cookieAdmin, body: { id, status: "saiu_entrega", silent: true } });
     assert(saida.status === 200, "pedido de teste não foi para a fila");
+    const mapaAtendimentoUrl = "/api/orders/mapa-entregas";
+    const pontoAtendimento = async () => {
+      const r = await req(mapaAtendimentoUrl, { cookie: cookieAdmin });
+      assert(r.status === 200, `mapa interno não abriu (${r.status})`);
+      return r.json?.destinos?.find(p => p.pedidoId === id);
+    };
+    const pendente = await pontoAtendimento();
+    assert(pendente?.estado === "pendente" && !pendente.localizacao, "mapa interno mostrou a rota antes de o entregador sair");
+    const semAcessoMapa = await req(mapaAtendimentoUrl, { headers: cabecalho });
+    assert(semAcessoMapa.status === 401 || semAcessoMapa.status === 403, "cliente conseguiu abrir o mapa interno");
     const inicio = await req("/api/entregador-pedidos", { method: "POST", cookie: state.cookieSessaoB, body: { pedidoId: id, acao: "iniciar" } });
     assert(inicio.status === 200 && inicio.json?.destino?.lat === dado.lat, "motoboy correto não recebeu o destino");
     const posicao = await req("/api/localizacao", { method: "POST", cookie: state.cookieSessaoB, body: { pedidoId: id, sessaoGpsId: inicio.json.sessaoGpsId, lat: -4.212, lng: -44.450 } });
     assert(posicao.status === 200 && !posicao.json?.destino, "posição deveria funcionar sem reenviar o destino");
+    const emRota = await pontoAtendimento();
+    assert(emRota?.estado === "em_rota" && emRota.localizacao?.lat === -4.212, "o GPS do entregador não apareceu na sessão do atendimento");
+    assert(Object.keys(emRota).sort().join(",") === "destino,estado,localizacao,pedidoId", "mapa interno incluiu campos além de rota e posição");
     const caminho = `/api/localizacao?pedidoId=${id}`;
     const cliente = await req(caminho, { headers: cabecalho });
     assert(cliente.status === 200 && cliente.json?.destino?.lat === dado.lat, "cliente autorizado não recebeu seu mapa");
@@ -609,6 +622,7 @@ async function executarCenarios() {
     const fim = await req("/api/entregador-pedidos", { method: "POST", cookie: state.cookieSessaoB, body: { pedidoId: id, acao: "entregar" } });
     assert(fim.status === 200, "entrega de teste não encerrou");
     assert((await req(caminho, { headers: cabecalho })).status === 404, "destino ficou visível após concluir");
+    assert(!(await pontoAtendimento()), "destino concluído ficou visível no mapa interno");
   });
 
   await cenario(24, "Bilhete da cozinha aparece em duas sessões e só uma pode reservar e partir", async () => {

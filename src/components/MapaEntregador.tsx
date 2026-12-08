@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import 'leaflet/dist/leaflet.css'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import './camadaJogo.css'
+import { montarCamadaRastreio } from '@/lib/navegacao/camada-rastreio'
 import type { CircleMarker, Map, Marker, Polyline } from 'leaflet'
 import type { LocalizacaoPublica } from '@/types/entregador'
 import { metrosEntrePontos, obterCalculadorDeRota, type PontoEntrega } from '@/lib/trajetoEntrega'
@@ -40,6 +43,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
     const container = containerRef.current
     if (!container) return
     let ativo = true, mapa: Map | undefined, marker: Marker | undefined, destinoMarker: CircleMarker | undefined, linha: Polyline | undefined
+    let camada: ReturnType<typeof montarCamadaRastreio> | undefined
     let rascunhoMarker: CircleMarker | undefined
     const animar = animarRastreio && modo === 'entrega' && !modoMarcar
     let via: PontoEntrega[] = []
@@ -47,6 +51,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
     const movimento = animar ? movimentoRastreioCliente({
       desenhar: ({ ponto, rumo }) => {
         marker?.setLatLng([ponto.lat, ponto.lng])
+        camada?.atual(ponto, rumo)
         const el = marker?.getElement()
         if (!el) return
         el.style.visibility = ''
@@ -58,7 +63,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
           seta.style.transform = `rotate(${graus}deg)`
         }
       },
-      ocultar: () => { const el = marker?.getElement(); if (el) el.style.visibility = 'hidden' },
+      ocultar: () => { camada?.atual(undefined); const el = marker?.getElement(); if (el) el.style.visibility = 'hidden' },
       reduzido: () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
       visivel: () => document.visibilityState === 'visible',
       agora: Date.now,
@@ -83,6 +88,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
       const ruas = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', opcoesMapa)
       if (modo === 'pino' && onMapaVisivel) ruas.once('tileload', () => { if (ativo) onMapaVisivel() })
       ruas.addTo(mapa)
+      if (animar) camada = montarCamadaRastreio(mapa)
       setMapaPronto(true)
       if (modoMarcar) {
         mapa.on('click', (evento) => setPinoRascunho({ lat: evento.latlng.lat, lng: evento.latlng.lng }))
@@ -118,6 +124,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
           consulta++
           calculado = undefined
           via = []
+          camada?.percurso(undefined, [])
           linha?.remove(); linha = undefined
           destinoMarker?.remove(); destinoMarker = undefined
           if (modo === 'entrega' && !modoMarcar) { mapa.panTo([p.lat,p.lng]); setDescricao('') }
@@ -127,7 +134,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
         else destinoMarker.setLatLng([d.lat,d.lng])
         const mudouDestino = !calculado || d.lat !== calculado.destino.lat || d.lng !== calculado.destino.lng
         if (!mudouDestino && calculado && (p.timestamp - calculado.em < 8000 || metrosEntrePontos(p, calculado.origem) < 20)) return
-        if (mudouDestino) { linha?.remove(); linha = undefined; via = []; }
+        if (mudouDestino) { linha?.remove(); linha = undefined; via = []; camada?.percurso(d, []) }
         if (mudouDestino || !mapa.getBounds().pad(-0.12).contains([p.lat,p.lng])) mapa.fitBounds([[p.lat,p.lng],[d.lat,d.lng]], { padding: [28,28], maxZoom: 17 });
         calculado = { origem: p, destino: d, em: p.timestamp }
         const seq = ++consulta
@@ -136,10 +143,11 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
           const trajeto = resolver(p, d)
           linha?.remove(); linha = undefined
           via = trajeto?.shape.map(([lng,lat]) => ({ lat, lng })) ?? []
+          camada?.percurso(d, via)
           if (!trajeto) { setDescricao('Sem trajeto mapeado neste trecho.'); return }
           linha = L.polyline(trajeto.shape.map(([lng,lat]) => [lat,lng]), { color: '#236be8', weight: 5, opacity: .9, ...(rotaTracejada ? { dashArray: '12 10' } : {}) }).addTo(mapa)
           setDescricao(`Trajeto pelo mapa · ${trajeto.km.toLocaleString('pt-BR')} km`)
-        }).catch(() => { if (ativo && seq === consulta) { linha?.remove(); linha = undefined; setDescricao('Trajeto indisponível.'); calculado = undefined; via = []; } })
+        }).catch(() => { if (ativo && seq === consulta) { linha?.remove(); linha = undefined; setDescricao('Trajeto indisponível.'); calculado = undefined; via = []; camada?.percurso(d, []); } })
       }
       renderizar.current(ultimo.current)
     }).catch(() => { if (ativo) setDescricao('Mapa indisponível. Use o endereço digitado.'); })
@@ -151,6 +159,7 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
       desenharRascunho.current = null
       movimento?.destruir()
       document.removeEventListener('visibilitychange', pausarOculto)
+      camada?.remover()
       mapa?.remove()
     }
   }, [modo, onMapaVisivel, rotaTracejada, modoMarcar, animarRastreio])

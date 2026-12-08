@@ -5,4 +5,10 @@
 - A resposta anterior à reserva não deve ter telefone, coordenadas nem dados de pagamento. O mapa do atendimento não deve fornecer dados pessoais nem ser acessível a clientes.
 - As taxas exibidas são as taxas dos pedidos com histórico disponível, não dinheiro repassado ao entregador.
 - O mapa interno reutiliza as vias públicas do recorte validado no piloto de Alto Alegre; atribuição visível ao OpenStreetMap. A linha vem do grafo local. Se não houver rota, não desenhar um atalho em linha reta.
-- Antes de ativar na loja: validar GPS no celular, sincronização com outro aparelho e notificação com destinatário de teste autorizado. Não usar o ambiente do cliente para preparar o teste. O visual 3D interativo do piloto ainda não é parte deste candidato.
+- Antes de ativar na loja: validar GPS no celular, sincronização com outro aparelho e notificação com destinatário de teste autorizado. Não usar o ambiente do cliente para preparar o teste. A entrega na rua é a última validação operacional, depois de conferir o fluxo em ambiente isolado.
+
+### Camada do piloto — recorte de Alto Alegre
+
+- A camada visual usa a paleta aprovada no piloto Chefe Rota Privada (aa81a8f) e a mesma versão do MapLibre (5.17.0), instalada por dependência fixa e carregada somente nos mapas de navegação/rastreio.
+- A geometria pública reproduz o recorte OSM do piloto (OpenStreetMap, ODbL, consulta de 08/12/2026). Guarda somente feições de ruas, água, construções, bosques e árvores, e os atributos de estilo. Não porta limites de área, pedidos, posições nem rotas simuladas.
+- A fonte do GPS, o grafo local, as telas e as ações de iniciar/concluir não mudam. A alternância 2D/3D mexe só na inclinação dentro do recorte. Fora dele ou sem WebGL, funciona o mapa anterior.

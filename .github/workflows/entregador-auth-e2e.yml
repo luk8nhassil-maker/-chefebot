@@ -33,6 +33,7 @@ env:
   UPSTASH_DISABLE_TELEMETRY: "1"
   CHEFEBOT_E2E: "1"
   CHEFE_COZINHA_RESERVA: "1"
+  CHEFE_MAPA_ATENDIMENTO: "1"
   CHEFE_COZINHA_RESERVA_ENTREGADORES: "e2e-entregador-222,e2e-entregador-222-b"
   # Allowlist explícita do guard de rede em instrumentation.ts — só o
   # hostname Docker do serviço SRH deste workflow, nunca internet real.
