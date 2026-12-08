@@ -16,15 +16,20 @@
   filter: drop-shadow(0 2px 5px #0005);
 }
 .checkout-pino-tela__topo {
-  position: absolute; margin: 0 auto; left: 0; right: 0; top: max(12px, env(safe-area-inset-top, 0px));
-  max-width: 550px; width: calc(100% - 24px); box-sizing: border-box; display: flex; gap: 8px;
-  padding: 10px 12px 10px 6px; border-radius: 17px; background: var(--surface, #fff);
-  box-shadow: 0 4px 18px #0002;
+  position: absolute; inset: 0 0 auto; box-sizing: border-box; display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto; align-items: start; gap: 9px;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 28px max(12px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(180deg, #101816eb 0%, #101816bc 55%, transparent 100%);
+  color: #fff; pointer-events: none;
 }
-.checkout-pino-tela__topo h2 { margin: 3px 0 4px; font-size: 16px; line-height: 1.2; }
-.checkout-pino-tela__topo p { margin: 0 0 3px; font-size: 12px; line-height: 1.35; color: var(--text-secondary, #484848); }
-.checkout-pino-tela__topo a { display: grid; place-items: start center; padding-top: 0; min-width: 44px; min-height: 44px; color: inherit; flex: none; }
+.checkout-pino-tela__topo h2 { margin: 1px 0 4px; font-size: 15px; line-height: 1.15; }
+.checkout-pino-tela__topo p { margin: 0 0 3px; font-size: 11px; line-height: 1.3; color: #fff; overflow-wrap: anywhere; }
+.checkout-pino-tela__topo a {
+  pointer-events: auto; display: grid; place-items: center; width: 44px; height: 44px;
+  border-radius: 50%; color: #161616; background: #fff; box-shadow: 0 2px 10px #0005;
+}
 .checkout-pino-tela__topo a[aria-disabled=true] { opacity: .5; }
+.checkout-pino-tela__titulo { min-width: 0; text-shadow: 0 1px 3px #101816; }
 .checkout-pino-tela__rodape {
   position: absolute; inset: auto 0 0; display: grid; gap: 6px; justify-items: center;
   padding: 18px 14px max(9px, env(safe-area-inset-bottom, 0px)); box-sizing: border-box;
@@ -46,16 +51,14 @@
 .checkout-pino-tela :focus-visible { outline: 2px solid var(--brand-text, #735400); outline-offset: 2px; }
 .checkout-pino-tela__mapa:focus-visible { outline-offset: -3px; }
 
-.checkout-pino-tela__camadas {
-  display: inline-flex; gap: 3px; margin-top: 4px; padding: 3px; border-radius: 11px;
-  background: var(--background, #f4f4f4);
-}
+.checkout-pino-tela__camadas { display: flex; gap: 6px; pointer-events: auto; }
 .checkout-pino-tela__camadas button {
-  min-height: 38px; padding: 0 11px; border: 0; border-radius: 8px; cursor: pointer;
-  background: transparent; color: var(--text-primary, #222); font: inherit; font-size: 13px;
-  white-space: nowrap;
+  width: 46px; height: 46px; padding: 2px; border: 2px solid #fff; border-radius: 12px;
+  background: #edf0ea; cursor: pointer; box-shadow: 0 3px 10px #0006;
 }
-.checkout-pino-tela__camadas button[aria-pressed=true] { background: #ffcf33; color: #161616; font-weight: 750; }
+.checkout-pino-tela__camadas button svg { display: block; width: 100%; height: 100%; border-radius: 7px; background: #26352d; pointer-events: none; }
+.checkout-pino-tela__camadas button[aria-pressed=true] { border-color: #ffcf33; background: #ffcf33; }
+.checkout-pino-tela__camadas button:focus-visible { outline-color: white; }
 
 .checkout-pino-tela__acoes-mapa {
   width: min(100%, 550px); display: flex; justify-content: flex-end; margin-bottom: 2px;
@@ -66,3 +69,9 @@
   color: var(--text-primary, #222); background: var(--surface, #fff); box-shadow: 0 3px 12px #0003;
 }
 .checkout-pino-tela__gps:disabled { cursor: default; opacity: .7; }
+
+.checkout-pino-tela__rotulos text {
+  fill: #fff; stroke: #172019; paint-order: stroke;
+  stroke-linejoin: round; font-family: system-ui, sans-serif; font-weight: 600;
+}
+.checkout-pino-tela__rotulos text[data-nivel="0"] { fill: #ffefad; font-weight: 800; }

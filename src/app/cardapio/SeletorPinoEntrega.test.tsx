@@ -88,3 +88,43 @@ it("alterna só o fundo e preserva o centro e a confirmação ao voltar", () => 
   fireEvent.click(screen.getByRole("button",{name:"Usar este ponto"}));
   expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
 });
+
+it("aproxima com rodinha até 8x sem confirmar nem mexer no ponto", () => {
+  const onUsar = vi.fn();
+  render(<SeletorPinoEntrega ocupado={false} inicial={{ lat: -4.211, lng: -44.451 }} onUsar={onUsar} onVoltar={vi.fn()} />);
+  const mapa = screen.getByLabelText("Mapa ajustável");
+  const zoomOriginal = mapa.getAttribute("viewBox");
+  for (let i = 0; i < 10; i++) fireEvent.wheel(mapa, {deltaY:-240});
+  expect(mapa).toHaveAttribute("viewBox", "170.75 348.75 52.5 72.5");
+  fireEvent.click(screen.getByRole("button", {name:"Satélite"}));
+  expect(mapa.querySelector(".checkout-pino-tela__rotulos")).not.toBeNull();
+  expect(mapa).toHaveAttribute("viewBox", "170.75 348.75 52.5 72.5");
+  expect(onUsar).not.toHaveBeenCalled();
+  for (let i = 0; i < 10; i++) fireEvent.wheel(mapa, {deltaY:240});
+  expect(mapa.getAttribute("viewBox")).toBe(zoomOriginal);
+  fireEvent.click(screen.getByRole("button", {name:"Usar este ponto"}));
+  expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
+});
+
+it("a pinça aumenta o zoom sem virar arrasto ao levantar um dedo", () => {
+  const onUsar = vi.fn();
+  render(<SeletorPinoEntrega ocupado={false} inicial={{lat:-4.211,lng:-44.451}} onUsar={onUsar} onVoltar={vi.fn()} />);
+  const mapa = screen.getByLabelText("Mapa ajustável");
+  vi.spyOn(mapa, "getBoundingClientRect").mockReturnValue({width:420,height:580} as DOMRect);
+  function toque(type: string, id: number, x: number) {
+    const evento = new MouseEvent(type, {bubbles:true, button:0, clientX:x, clientY:290});
+    Object.defineProperties(evento, {pointerId:{value:id},pointerType:{value:"touch"},isPrimary:{value:id===1}});
+    fireEvent(mapa, evento);
+  }
+  toque("pointerdown", 1, 170);
+  toque("pointerdown", 2, 250);
+  toque("pointermove", 1, 130);
+  toque("pointermove", 2, 290);
+  expect(mapa).toHaveAttribute("viewBox", "92 240 210 290");
+  toque("pointerup", 1, 130);
+  toque("pointermove", 2, 390);
+  toque("pointerup", 2, 390);
+  expect(mapa).toHaveAttribute("viewBox", "92 240 210 290");
+  fireEvent.click(screen.getByRole("button", {name:"Usar este ponto"}));
+  expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
+});
