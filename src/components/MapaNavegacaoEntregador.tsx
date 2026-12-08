@@ -17,8 +17,7 @@ const ponto = ({ lat, lng }: { lat: number; lng: number }): Coordenada => ({ lat
 const semManobra = (title: string): Manobra => ({ title, detail: '' })
 
 export default function MapaNavegacaoEntregador({ localizacao }: { localizacao: PosicaoNavegacao }) {
-  if (!localizacao.destino) return null
-  if (!pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
+  if (!localizacao.destino || !pontoNoRecorte(localizacao) || !pontoNoRecorte(localizacao.destino)) {
     return <MapaEntregador localizacao={localizacao} />
   }
   return <MapaNaRota localizacao={localizacao} />

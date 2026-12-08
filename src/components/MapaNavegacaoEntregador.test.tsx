@@ -34,3 +34,8 @@ it('posição vencida não exibe curva nem ativa voz',async()=>{
  expect(screen.getByText('Aguardando GPS preciso')).toBeInTheDocument()
  expect(screen.queryByText(/Vire/)).toBeNull()
 })
+it('sem pino confirmado mantém o mapa de posição sem inventar uma rota',()=>{
+ render(<Mapa localizacao={{...localizacao,destino:undefined,timestamp:Date.now()}}/>)
+ expect(screen.getByText('Mapa de endereço')).toBeInTheDocument()
+ expect(m.resolver).not.toHaveBeenCalled()
+})

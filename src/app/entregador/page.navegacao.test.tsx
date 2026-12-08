@@ -54,3 +54,26 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  expect(acoes).toEqual([{pedidoId:'b',acao:'iniciar'},{pedidoId:'b',acao:'entregar'},{pedidoId:'a',acao:'iniciar'}])
 
 })
+
+it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',async()=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ let position:PositionCallback|undefined
+ vi.stubGlobal('navigator',{geolocation:{watchPosition:(ok:PositionCallback)=>{position=ok;return 1},clearWatch:vi.fn()}})
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const row={pedidoId:'a',clienteNome:'Cliente teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'pendente'}
+ vi.stubGlobal('fetch',vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST')return Response.json({sessaoGpsId:'gps-a'})
+   if(path==='/api/entregador-pedidos')return Response.json([row])
+   if(path==='/api/localizacao')return Response.json({ok:false},{status:503})
+   return Response.json({}, {status:404})
+ }))
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ expect(await screen.findByText(/Aguardando localização do GPS/)).toBeInTheDocument()
+ expect(screen.getByText(/Sem pino confirmado/)).toBeInTheDocument()
+ await act(async()=>position?.({coords:{latitude:-4.211,longitude:-44.45,accuracy:7,heading:null,speed:null},timestamp:Date.now()} as GeolocationPosition))
+ expect(await screen.findByTestId('mapa-local')).toHaveTextContent('a -4.211')
+ expect(screen.getByText(/Aguardando confirmação do envio/)).toBeInTheDocument()
+ expect(screen.queryByText(/Localização enviada/)).toBeNull()
+})
