@@ -336,7 +336,7 @@ describe("/cliente — Fidelidade: painel, missões, ranking, indicação, carte
     expect(bloco).toContain("cf-preview-ranking-face-more");
     expect(bloco).toContain("+{participantesRestantes}");
     expect(bloco).not.toContain("pontos no Ranking");
-    expect(bloco).toContain("{!ranking?.participaCampanha && (");
+    expect(bloco).toContain("{!ranking?.participaCampanha ? (");
     expect(fonte).toContain("--cf-ranking-face-size:clamp(35px,9.7vw,44px)");
     expect(fonte).toContain(".cf-preview-ranking-faces{display:flex");
     expect(fonte).toContain("background:transparent;border:0;box-shadow:none");
@@ -573,11 +573,19 @@ describe("/cliente — Preview local cobre os 5 estados do selo social", () => {
     expect(blocoPreview).toContain("Compartilhamento do status simulado no Preview. Nenhum link real foi criado ou enviado.");
     expect(blocoPreview).not.toContain("navigator.share");
     expect(blocoPreview).not.toContain("fetchCliente");
-  });  test("modal do Ranking fica contido em viewport móvel até 560px", () => {
-    expect(fonte).toContain("@media(max-width:560px)");
-    expect(fonte).toContain("max-height:calc(100dvh - 16px)");
-    expect(fonte).toContain("overflow-wrap:anywhere");
-    expect(fonte).toContain("white-space:normal!important");
+  });
+
+  test("modal do Ranking se adapta à tela, tem foco e depende do consentimento", () => {
+    const css = readFileSync(fileURLToPath(new URL("./rankingConviteAprovado.css", import.meta.url)), "utf-8");
+    expect(css).toContain("width:min(calc(100vw - 24px),410px)");
+    expect(css).toContain("max-height:calc(100dvh - 28px)");
+    expect(css).toContain("overflow:auto");
+    expect(css).toContain("overflow-wrap:anywhere");
+    const consentimento = fonte.slice(fonte.indexOf("function RankingConsentModal"), fonte.indexOf("export default function ClientePage"));
+    expect(consentimento).toContain("30 dias");
+    expect(consentimento).toContain("onClick={onAceitar}");
+    expect(consentimento).toContain("disabled={!podeAceitar}");
+    expect(consentimento).toContain('role="alert"');
   });
 
   test("Story do Dia só declara bônus após abertura de outra pessoa", () => {

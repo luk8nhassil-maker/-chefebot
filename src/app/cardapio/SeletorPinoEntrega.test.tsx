@@ -132,3 +132,24 @@ it("a pinça aumenta o zoom sem virar arrasto ao levantar um dedo", () => {
   fireEvent.click(screen.getByRole("button", {name:"Usar este ponto"}));
   expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
 });
+
+it("só libera a confirmação de um ponto aproximado depois de ajuste manual", () => {
+  const onUsar = vi.fn();
+  render(<SeletorPinoEntrega inicial={{lat:-4.211,lng:-44.451}} inicialAproximado ocupado={false} onUsar={onUsar} onVoltar={vi.fn()} />);
+  const botao = screen.getByRole("button", {name:"Usar este ponto"});
+  expect(botao).toBeDisabled();
+  fireEvent.click(botao);
+  expect(onUsar).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByLabelText("Mapa ajustável"),{key:"ArrowRight"});
+  expect(botao).toBeEnabled();
+  fireEvent.click(botao);
+  expect(onUsar.mock.calls[0][0].lng).toBeCloseTo(-44.451 + 14/25700,8);
+});
+
+it("oferece o endereço digitado sem enviar as coordenadas rejeitadas", () => {
+  const onUsar = vi.fn(), onDigitar = vi.fn();
+  render(<SeletorPinoEntrega inicial={{lat:-4.211,lng:-44.451}} ocupado={false} onUsar={onUsar} onVoltar={vi.fn()} onDigitar={onDigitar} />);
+  fireEvent.click(screen.getByRole("button", {name:"Digitar endereço"}));
+  expect(onDigitar).toHaveBeenCalledOnce();
+  expect(onUsar).not.toHaveBeenCalled();
+});

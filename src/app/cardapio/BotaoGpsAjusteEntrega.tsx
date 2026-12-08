@@ -1,16 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { GPS_PRAZO_MS, pedirAltaPrecisao, pontoDoDispositivo, type PontoDispositivo } from "./localizacaoDispositivo";
 
 type Props = {
   ocupado: boolean;
-  onPonto: (p: { lat: number; lng: number }) => void;
+  onPonto: (p: PontoDispositivo) => void;
   onAviso: (msg: string) => void;
   onBuscando?: (ativo: boolean) => void;
 };
-
-const LIMITE_PRECISAO_METROS = 35;
-const TEMPO_MAXIMO_MS = 9000;
 
 export default function BotaoGpsAjusteEntrega({ ocupado, onPonto, onAviso, onBuscando }: Props) {
   const [buscando, setBuscando] = useState(false);
@@ -38,7 +36,7 @@ export default function BotaoGpsAjusteEntrega({ ocupado, onPonto, onAviso, onBus
     onBuscando?.(true);
     onAviso("");
 
-    function finalizar(ponto?: { lat: number; lng: number }, aviso?: string) {
+    function finalizar(ponto?: PontoDispositivo, aviso?: string) {
       if (tentativa.current !== id || !ativo.current) return;
       ativo.current = false;
       if (prazo.current !== null) clearTimeout(prazo.current);
@@ -52,23 +50,19 @@ export default function BotaoGpsAjusteEntrega({ ocupado, onPonto, onAviso, onBus
     // O tempo do navegador pode não incluir a espera pela permissão do usuário.
     prazo.current = setTimeout(
       () => finalizar(undefined, "O GPS demorou. Tente de novo ou ajuste o ponto no mapa."),
-      TEMPO_MAXIMO_MS,
+      GPS_PRAZO_MS,
     );
 
     try {
-      gps.getCurrentPosition(({ coords: { latitude, longitude, accuracy } }) => {
-        if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > LIMITE_PRECISAO_METROS
-          || !Number.isFinite(latitude) || Math.abs(latitude) > 90
-          || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
-          finalizar(undefined, "O GPS não foi preciso. Ajuste o ponto no mapa.");
-          return;
-        }
-        finalizar({ lat: latitude, lng: longitude });
+      gps.getCurrentPosition(({ coords }) => {
+        const ponto = pontoDoDispositivo(coords);
+        if (ponto) finalizar(ponto);
+        else finalizar(undefined, "A localização não foi precisa. Ajuste o ponto no mapa.");
       }, (erro) => {
         finalizar(undefined, erro.code === 1
           ? "Você não permitiu o acesso à localização. Ajuste o ponto no mapa."
           : "Não foi possível usar o GPS. Tente de novo ou ajuste o ponto no mapa.");
-      }, { enableHighAccuracy: true, timeout: TEMPO_MAXIMO_MS, maximumAge: 0 });
+      }, { enableHighAccuracy: pedirAltaPrecisao(), timeout: GPS_PRAZO_MS, maximumAge: 0 });
     } catch {
       finalizar(undefined, "Não foi possível usar o GPS. Ajuste o ponto no mapa.");
     }

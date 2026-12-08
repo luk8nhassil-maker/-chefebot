@@ -162,14 +162,13 @@ function FidelidadeRankingLegado({
   }
   const emit = (tipo: EventoRankingRetencao) => onTelemetria?.(tipo)
   const lista = [...ranking.lista].sort((a, b) => a.posicao - b.posicao)
-  const listaSemPodio = lista.filter((entrada) => entrada.posicao > 3)
   // Posição própria de quem "Vale prêmio": reindexada só entre participantes
   // pelo servidor (src/app/api/cliente/fidelidade/painel/route.ts), nunca a
   // posição do ranking geral — um participante pode estar no pódio aqui
   // mesmo fora do Top 3 geral, se os primeiros colocados não participarem.
   const participantes = [...ranking.participantes.lista].sort((a, b) => a.posicao - b.posicao)
   const podium = participantes.filter((entrada) => entrada.posicao <= 3)
-  const linhas = aba === 'geral' ? listaSemPodio : participantes.filter((entrada) => entrada.posicao > 3)
+  const linhas = aba === 'geral' ? lista : participantes.filter((entrada) => entrada.posicao > 3)
   const nomeSeguro = (entrada: { eVoce: boolean; participaCampanha: boolean; posicao: number; nomePublico?: string; codinomeSecreto?: string }) => {
     if (entrada.eVoce && !entrada.participaCampanha) return 'Você — fora da disputa'
     if (!entrada.participaCampanha) return 'Fora da disputa'
@@ -352,27 +351,63 @@ function FidelidadeRankingLegado({
         )}
       </header>
 
-      <section className="cf-ranking-podium" aria-label="Melhores posições">
-        {[2, 1, 3].map((posicao) => {
-          const entrada = podium.find((item) => item.posicao === posicao)
-          return (
-            <div key={posicao} className={`cf-ranking-podium-item cf-ranking-podium-${posicao} ${entrada ? "" : "pilot-rank-unfilled"}`}>
-              <div className="cf-ranking-medal">{posicao}</div>
-              <div className="cf-ranking-avatar">{avatarSeguro(entrada) ?? <Star size={16} fill="currentColor" strokeWidth={1.8} aria-hidden="true" />}</div>
-              <strong>{entrada ? nomeSeguro(entrada) : `Posição ${posicao}`} {entrada && seloSocialCompacto(entrada.statusSocial)}</strong>
-              <b>{entrada ? scoreSeguro(entrada.score) : 'Vaga aberta'}</b>
-            </div>
-          )
-        })}
-      </section>
-
-      <div className="cf-ranking-tabs" role="tablist" aria-label="Filtro do ranking">
-        {([['participantes', 'Participando'], ['minha', 'Minha posição'], ['geral', 'Todos']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={aba === id} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)}>{label}</button>
+      <div className="cf-ranking-tabs" role="tablist" aria-label="Classificação">
+        {([['minha', 'Minha posição'], ['participantes', 'Na disputa'], ['geral', 'Lista geral']] as const).map(([id, label], indice, abas) => (
+          <button key={id} id={`cf-rank-tab-${id}`} type="button" role="tab" aria-selected={aba === id} aria-controls={`cf-rank-panel-${id}`} tabIndex={aba === id ? 0 : -1} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)} onKeyDown={event => {
+            const destino = event.key === 'Home' ? 0 : event.key === 'End' ? abas.length - 1 : event.key === 'ArrowRight' ? (indice + 1) % abas.length : event.key === 'ArrowLeft' ? (indice + abas.length - 1) % abas.length : null
+            if (destino === null) return
+            event.preventDefault()
+            setAba(abas[destino][0])
+            document.getElementById(`cf-rank-tab-${abas[destino][0]}`)?.focus()
+          }}>{label}</button>
         ))}
       </div>
 
-      <section className="cf-ranking-fases" aria-label="Progresso automático da temporada">
+      {aba === 'minha' ? (
+        <section id="cf-rank-panel-minha" className="cf-ranking-personal" role="tabpanel" aria-labelledby="cf-rank-tab-minha" tabIndex={0}>
+          <section className="cf-ranking-self" aria-label="Seu status atual">
+            <div className="cf-ranking-self-metrics">
+              <div><span>Sua posição</span><strong>{posicaoParticipante ? `${posicaoParticipante}º` : 'Sem posição'}</strong></div>
+              <div><span>Seus pontos</span><strong>{scoreSeguro(ranking.score)}</strong></div>
+            </div>
+            <p><strong>Próximo passo</strong><span>{mensagemMissao ?? (proximaFase?.id === 'pedido' ? 'Tenha seu primeiro pedido entregue.' : 'Seus pontos ajudam você a subir na lista.')}</span></p>
+            {(gamificacao?.bonusCompeticao ?? 0) > 0 && <small>{gamificacao?.bonusCompeticao} de bônus no Ranking. Suas Estrelas da fidelidade não mudam.</small>}
+          </section>
+
+          {gamificacao?.movimentoRecente && gamificacao.movimentoRecente.variacao.direcao !== 'manteve' && (
+            <p className="cf-ranking-movimento-recente">
+              {gamificacao.movimentoRecente.variacao.direcao === 'subiu' ? '▲' : '▼'} {gamificacao.movimentoRecente.variacao.casas} desde sua última visita
+            </p>
+          )}
+
+          {onNovoPedido && (
+            <button
+              type="button"
+              className="cf-ranking-cta-primary"
+              onClick={() => { emit('cta_subir_clicado'); setSheetSubirAberto(true) }}
+            >
+              Como subir
+            </button>
+          )}
+
+          <details className="cf-ranking-neighbors"><summary>Ver quem está perto de mim</summary>
+          <section className="cf-ranking-list" aria-label="Pessoas próximas de você">
+            <p className="cf-ranking-footnote" style={{ marginTop: 0, fontWeight: 700, color: '#40536f' }}>PERTO DE VOCÊ</p>
+            {disputa ? (
+              <>
+                {disputa.acima && linhaDisputa(disputa.acima)}
+                {disputa.abaixo && linhaDisputa(disputa.abaixo)}
+                {disputa.sozinho && <p className="cf-ranking-empty">Você é o único participante desta temporada até agora.</p>}
+              </>
+            ) : (
+              <p className="cf-ranking-empty">Sua disputa aparece assim que você tiver uma posição entre participantes.</p>
+            )}
+          </section>
+
+          </details>
+
+          <details className="cf-ranking-neighbors"><summary>Ver suas etapas</summary>
+            <section className="cf-ranking-fases" aria-label="Progresso automático da temporada">
         <div className="cf-ranking-fases-head">
           <div>
             <small>SEU PROGRESSO</small>
@@ -393,52 +428,7 @@ function FidelidadeRankingLegado({
         </div>
         <p>O sistema atualiza sozinho quando os dados confirmam cada etapa. Você não precisa preencher nada.</p>
       </section>
-
-      {aba === 'minha' ? (
-        <section className="cf-ranking-personal" aria-label="Minha posição">
-          <section className="cf-ranking-current" aria-label="Seu status atual">
-            <div>
-              <small>SUA POSIÇÃO</small>
-              <strong>{ranking.participantes.posicao ? `#${ranking.participantes.posicao}` : '—'}</strong>
-              <span>{ranking.score} pontos no Ranking</span>
-              {(gamificacao?.bonusCompeticao ?? 0) > 0 && (
-                <span>{gamificacao?.bonusCompeticao} de bônus na competição; suas Estrelas de Fidelidade não mudam.</span>
-              )}
-            </div>
-            <div className="cf-ranking-current-goal">
-              <small>PRÓXIMO PASSO</small>
-              <strong>{mensagemMissao ?? 'Continue acumulando estrelas para subir.'}</strong>
-            </div>
-          </section>
-
-          {gamificacao?.movimentoRecente && gamificacao.movimentoRecente.variacao.direcao !== 'manteve' && (
-            <p className="cf-ranking-movimento-recente">
-              {gamificacao.movimentoRecente.variacao.direcao === 'subiu' ? '▲' : '▼'} {gamificacao.movimentoRecente.variacao.casas} desde sua última visita
-            </p>
-          )}
-
-          {onNovoPedido && (
-            <button
-              type="button"
-              className="cf-ranking-cta-primary"
-              onClick={() => { emit('cta_subir_clicado'); setSheetSubirAberto(true) }}
-            >
-              Como subir
-            </button>
-          )}
-
-          <section className="cf-ranking-list" aria-label="Pessoas próximas de você">
-            <p className="cf-ranking-footnote" style={{ marginTop: 0, fontWeight: 700, color: '#40536f' }}>PERTO DE VOCÊ</p>
-            {disputa ? (
-              <>
-                {disputa.acima && linhaDisputa(disputa.acima)}
-                {disputa.abaixo && linhaDisputa(disputa.abaixo)}
-                {disputa.sozinho && <p className="cf-ranking-empty">Você é o único participante desta temporada até agora.</p>}
-              </>
-            ) : (
-              <p className="cf-ranking-empty">Sua disputa aparece assim que você tiver uma posição entre participantes.</p>
-            )}
-          </section>
+          </details>
 
           {gamificacao?.statusSocial && (
             <section className="cf-ranking-selos" aria-label="Seu status">
@@ -471,7 +461,25 @@ function FidelidadeRankingLegado({
 
         </section>
       ) : (
-        <section className="cf-ranking-list" aria-label="Lista de posições">
+        <section id={`cf-rank-panel-${aba}`} className="cf-ranking-list" role="tabpanel" aria-labelledby={`cf-rank-tab-${aba}`} tabIndex={0}>
+          {aba === 'participantes' && (
+            <>
+              <h2 className="cf-ranking-podium-title">Pódio da temporada</h2>
+              <section className="cf-ranking-podium" aria-label="Melhores posições">
+        {[2, 1, 3].map((posicao) => {
+          const entrada = podium.find((item) => item.posicao === posicao)
+          return (
+            <div key={posicao} className={`cf-ranking-podium-item cf-ranking-podium-${posicao} ${entrada ? "" : "pilot-rank-unfilled"}`}>
+              <div className="cf-ranking-medal">{posicao}</div>
+              <div className="cf-ranking-avatar">{avatarSeguro(entrada) ?? <Star size={16} fill="currentColor" strokeWidth={1.8} aria-hidden="true" />}</div>
+              <strong>{entrada ? nomeSeguro(entrada) : `Posição ${posicao}`} {entrada && seloSocialCompacto(entrada.statusSocial)}</strong>
+              <b>{entrada ? scoreSeguro(entrada.score) : 'Vaga aberta'}</b>
+            </div>
+          )
+        })}
+      </section>
+            </>
+          )}
           {linhas.length === 0 ? <p className="cf-ranking-empty">Sua posição ainda não apareceu no ranking desta temporada.</p> : linhas.map((entrada) => (
             <div key={entrada.posicao} className={`cf-ranking-row ${entrada.eVoce ? 'voce' : ''}`}>
               <strong>{entrada.posicao}</strong>
