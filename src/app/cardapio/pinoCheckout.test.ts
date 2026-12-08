@@ -46,3 +46,12 @@ it("no fluxo novo, corrigir a rua mantém o pino e mudar o bairro não o redirec
   const ajustado = { ...original, origem: "mapa" as const, lat: original.lat + 0.001, bairro: "Tucum" };
   expect(criarConfirmacaoPinoCheckout(ajustado, {...corrigido, bairro: "Tucum"}, agora, true)?.lat).toBe(ajustado.lat);
 });
+
+it("no fluxo novo, preencher o endereço que o GPS não reconheceu mantém as coordenadas", () => {
+  const pinoSemEndereco = { ...ponto, bairro: "", ruaSugerida: "" };
+  const enderecoManual = { ...endereco, bairro: "Santo Antônio", rua: "Rua digitada" };
+  expect(criarConfirmacaoPinoCheckout(pinoSemEndereco, enderecoManual, agora, true))
+    .toMatchObject({ lat: ponto.lat, lng: ponto.lng, bairro: "Santo Antônio" });
+  expect(criarConfirmacaoPinoCheckout(pinoSemEndereco, { ...enderecoManual, bairro: "" }, agora, true)).toBeNull();
+  expect(pinoSemEndereco.bairro).toBe("");
+});
