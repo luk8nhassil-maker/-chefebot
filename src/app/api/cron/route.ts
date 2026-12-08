@@ -5,6 +5,7 @@ import { ehProjetoVercelLegado } from "@/lib/vercelProjeto";
 import { ranking3 } from "@/lib/ranking3/server";
 import { prepararPedidoFinanceiro, type PedidoFinanceiroArquivado } from "@/lib/arquivoFinanceiroPedidos.server";
 import { emPreviewVercel } from "@/lib/previewSafety";
+import { processarEntregasConfirmadasPendentes } from "@/lib/efetivarEntrega.server";
 
 type Pedido = {
   id: string;
@@ -33,6 +34,8 @@ export async function GET(req: Request) {
   }
 
   try {
+    const falhas = await processarEntregasConfirmadasPendentes().catch(() => 1);
+    if (falhas) console.warn("[ChefeBot][entregas] Há confirmações aguardando nova tentativa.");
     const agoraMs = Date.now();
 
     // Regra operacional: pedido não-resolvido nunca é arquivado/removido

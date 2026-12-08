@@ -30,3 +30,14 @@ end
 return 0
 `, [CHAVE_ENTREGAS_PENDENTES], [id, String(agora)]);
 }
+
+// Respaldo do cron diário já existente. Consulta só as entradas vencidas e
+// separa falhas por pedido; uma indisponibilidade não interrompe a retenção.
+export async function processarEntregasConfirmadasPendentes(processar = efetivarEntregaPendente): Promise<number> {
+  const ids = await redis.zrange<string[]>(CHAVE_ENTREGAS_PENDENTES, "-inf", Date.now(), { byScore: true, offset: 0, count: 15 });
+  let falhas = 0;
+  for (const id of ids) {
+    try { await processar(id); } catch { falhas++; }
+  }
+  return falhas;
+}

@@ -1,6 +1,5 @@
 {
   "crons": [
-    { "path": "/api/cron/entregas-confirmadas", "schedule": "15 5 * * *" },
     { "path": "/api/cron/ranking-temporadas", "schedule": "0 5,6 * * *" },
     {
       "path": "/api/cron",
