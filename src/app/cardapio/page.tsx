@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
+import { linhaAceitaContador, mesmaLinhaContavel, produtoAceitaContador } from "./contadorSacola";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
@@ -1073,6 +1074,23 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [screen, setScreen] = useState("sc-start");
   const [previousStepBeforeCart, setPreviousStepBeforeCart] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const produtosContador = useMemo(() => {
+    const produtos = menu.catalog ? todosOsProdutos(menu.catalog) : [];
+    return { porId: new Map(produtos.map(p => [p.id, p])), porNome: new Map(produtos.map(p => [p.name, p])) };
+  }, [menu.catalog]);
+  function linhaContavel(linha: CartItem) {
+    const produto = (linha.simpleSelection?.productId ? produtosContador.porId.get(linha.simpleSelection.productId) : undefined)
+      ?? produtosContador.porNome.get(linha.name);
+    return linhaAceitaContador(linha, produto);
+  }
+  function indiceContador(item: { id?: string; name: string }) {
+    const produto = (item.id ? produtosContador.porId.get(item.id) : undefined) ?? produtosContador.porNome.get(item.name);
+    if (produto && !produtoAceitaContador(produto)) return -1;
+    return cart.findIndex(linha => linhaContavel(linha) && mesmaLinhaContavel(linha, item));
+  }
+  function quantidadeContador(item: { id?: string; name: string }) {
+    return cart[indiceContador(item)]?.qty ?? 0;
+  }
   const premioCarregado = useRef(false);
   const premioMontado = useRef(false);
   useEffect(() => {
@@ -2210,7 +2228,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       showToast("Não foi possível confirmar esse produto. Tente novamente.");
       return;
     }
-    const ex = cart.find((c) => c.kind === "simple" && c.name === it.name);
+    const identidade = { id: simpleSelection?.productId, name: it.name };
+    const ex = cart[indiceContador(identidade)];
     if (ex) { setCart(cart.map((c) => (c === ex ? { ...c, qty: c.qty + 1 } : c))); }
     else { setCart([...cart, { emoji, kind: "simple", name: it.name, detail: "", price: it.price, qty: 1, keys: [it.name], ...(simpleSelection ? { simpleSelection } : {}) }]); }
     trackBehavior("cart_add", { source: "cardapio", screen: "sc-list", target: "cart", ...(behaviorProductId ? { productId: behaviorProductId } : {}), cartItems: cartCount + 1, cartDistinctItems: ex ? cart.length : cart.length + 1 });
@@ -2304,8 +2323,17 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     trackBehavior("cart_state", { source: "cardapio", target: "cart", cartItems: Number(items) || 0, cartDistinctItems: Number(distinct) || 0 });
   }, [cartBehaviorSignature, hydrated]);
   function chQty(idx: number, d: number) {
+    const linha = cart[idx];
+    if (!linha || !linhaContavel(linha)) return;
+    const quantidade = linha.qty + d;
+    if (quantidade <= 0) {
+      // Só linhas comuns chegam aqui; recompensas continuam no fluxo próprio do botão Remover.
+      trackBehavior("cart_remove", { source: "cardapio", screen, target: "cart", cartItems: Math.max(0, cartCount - linha.qty), cartDistinctItems: Math.max(0, cart.length - 1) });
+      setCart(cart.filter((_, i) => i !== idx));
+      return;
+    }
     trackBehavior("cart_quantity_change", { source: "cardapio", screen, target: "cart", cartItems: cartCount, cartDistinctItems: cart.length });
-    setCart(cart.map((c, i) => (i === idx ? { ...c, qty: Math.max(1, c.qty + d) } : c)));
+    setCart(cart.map((c, i) => (i === idx ? { ...c, qty: quantidade } : c)));
   }
   function rmItem(idx: number) {
     const removido = cart[idx];
@@ -3331,9 +3359,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               onReset={() => { setHomeListName(""); setListSearchQuery(""); }}
               onBack={() => go("sc-start")}
               price={simplePriceLabel}
-              quantity={(item) => cart.find((c) => c.kind === "simple" && c.name === item.name && !c.recompensaJornadaId)?.qty ?? 0}
+              quantity={quantidadeContador}
               onAdd={(item) => addSimple(item, ICONS.bebidas)}
-              onRemove={(item) => { const idx = cart.findIndex((c) => c.kind === "simple" && c.name === item.name && !c.recompensaJornadaId); if (idx >= 0) chQty(idx, -1); }}
+              onRemove={(item) => chQty(indiceContador(item), -1)}
             />
           )}
           {screen === "sc-list" && listCat !== "bebida" && (
@@ -3383,9 +3411,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       // baterem essa condição, então continuam abrindo o
                       // fluxo de escolha de sabor normalmente.
                       const semConfig = !("flavors" in it && it.flavors && it.flavors.length > 0) && !("sizes" in it && it.sizes && it.sizes.length > 0) && listCat !== "suco";
-                      const cartIdx = semConfig ? cart.findIndex((c) => c.kind === "simple" && c.name === it.name && !c.recompensaJornadaId) : -1;
+                      const cartIdx = semConfig ? indiceContador(it) : -1;
                       const cartQty = cartIdx >= 0 ? cart[cartIdx].qty : 0;
-                      return (<div key={"id" in it ? it.id : i} className="opt" onClick={() => !esg && addSimple(it, cfg.emoji)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (!esg && isActivateKey(e)) { e.preventDefault(); addSimple(it, cfg.emoji); } }}><MenuIllustration id={"id" in it && typeof it.id === "string" ? it.id : undefined} extra fallback={cfg.emoji} /><div className="opt-body"><div className="opt-title opt-title-with-badge">{it.name}{noveltyActive && isNewCatalogItemId("id" in it ? it.id : undefined) && <NoveltyBadge />}</div>{esg ? <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div> : ing ? <div className="opt-desc opt-desc-ingredients">{ing}</div> : null}</div>{!esg && semConfig && cartQty > 0 ? (
+                      return (<div key={"id" in it ? it.id : i} className="opt" onClick={() => !esg && addSimple(it, cfg.emoji)} style={{ opacity: esg ? 0.5 : 1, cursor: esg ? "not-allowed" : "pointer" }} {...optA11yAttrs(esg)} onKeyDown={(e) => { if (e.target === e.currentTarget && !esg && isActivateKey(e)) { e.preventDefault(); addSimple(it, cfg.emoji); } }}><MenuIllustration id={"id" in it && typeof it.id === "string" ? it.id : undefined} extra fallback={cfg.emoji} /><div className="opt-body"><div className="opt-title opt-title-with-badge">{it.name}{noveltyActive && isNewCatalogItemId("id" in it ? it.id : undefined) && <NoveltyBadge />}</div>{esg ? <div className="opt-desc" style={{ color: "var(--danger)" }}>Esgotado</div> : ing ? <div className="opt-desc opt-desc-ingredients">{ing}</div> : null}</div>{!esg && semConfig && cartQty > 0 ? (
                         <div className="qty-pill qty-pill-sm" onClick={(e) => e.stopPropagation()}>
                           <button type="button" aria-label={`Diminuir quantidade de ${it.name}`} onClick={() => chQty(cartIdx, -1)}><Minus size={13} aria-hidden="true" /></button>
                           <span>{cartQty}</span>
@@ -3493,7 +3521,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                   <h2>Sua sacola está vazia</h2><p>Adicione um item do cardápio para começar.</p>
                 </div>
               ) : (
-                <><div className="pilot-cart-list" role="list">{cart.map((it, i) => { let tag = null; if (it.recompensaJornadaId) { tag = <span className="ci-tag" style={{ background: "var(--secondary)", color: "var(--secondary-foreground)" }}>Presente da Jornada do Chef</span>; } const nm = it.kind === "pizza" ? it.name.replace(/^Pizza\s+([FMGP])(?=\s|$)/, (_, code: string) => "Pizza " + ({ F: "Família", G: "Grande", M: "Média", P: "Pequena" }[code] ?? code)) : it.name; const itemEsg = cartItemEsgotadoAtual(it, menu); return (<div key={i} className="cart-item" role="listitem"><div className="ci-emoji" aria-hidden="true">{it.kind === "pizza" ? <Image src="/cardapio/ilustracoes/sacola/pizza.webp" alt="" width={40} height={40} loading="lazy" decoding="async" unoptimized /> : it.emoji}</div><div className="ci-body"><div className="ci-name">{tag}{nm}{it.qty > 1 && (it.kind !== "simple" || it.recompensaJornadaId || it.premioRanking) ? ` ×${it.qty}` : ""}{itemEsg && <span style={{ color: "var(--danger-text)", fontWeight: 800, marginLeft: 6 }}>· Esgotado</span>}</div>{it.detail && <div className="ci-detail">{it.detail}</div>}<div className="ci-price">{it.recompensaJornadaId ? <span style={{ color: "var(--success-text)", fontWeight: 800 }}>Grátis</span> : money(it.price * it.qty)}</div>{it.kind === "simple" && !it.recompensaJornadaId && (<div className="qty-pill"><button type="button" aria-label={`Diminuir quantidade de ${nm}`} onClick={() => chQty(i, -1)}>−</button><span>{it.qty}</span><button type="button" aria-label={`Aumentar quantidade de ${nm}`} onClick={() => chQty(i, 1)}>+</button></div>)}</div><button className="ci-remove" type="button" aria-label={`Remover ${nm}`} onClick={() => rmItem(i)}>{ICONS.remover}</button></div>); })}</div>{descontoResgate > 0 && (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 4px 0", fontWeight: 700, fontSize: 14, color: "var(--success-text)" }}><span>Desconto fidelidade</span><span>−{money(descontoResgate)}</span></div>)}</>
+                <><div className="pilot-cart-list" role="list">{cart.map((it, i) => { let tag = null; if (it.recompensaJornadaId) { tag = <span className="ci-tag" style={{ background: "var(--secondary)", color: "var(--secondary-foreground)" }}>Presente da Jornada do Chef</span>; } const nm = it.kind === "pizza" ? it.name.replace(/^Pizza\s+([FMGP])(?=\s|$)/, (_, code: string) => "Pizza " + ({ F: "Família", G: "Grande", M: "Média", P: "Pequena" }[code] ?? code)) : it.name; const itemEsg = cartItemEsgotadoAtual(it, menu); const temContador = linhaContavel(it); return (<div key={i} className="cart-item" role="listitem"><div className="ci-emoji" aria-hidden="true">{it.kind === "pizza" ? <Image src="/cardapio/ilustracoes/sacola/pizza.webp" alt="" width={40} height={40} loading="lazy" decoding="async" unoptimized /> : it.emoji}</div><div className="ci-body"><div className="ci-name">{tag}{nm}{it.qty > 1 && !temContador ? ` ×${it.qty}` : ""}{itemEsg && <span style={{ color: "var(--danger-text)", fontWeight: 800, marginLeft: 6 }}>· Esgotado</span>}</div>{it.detail && <div className="ci-detail">{it.detail}</div>}<div className="ci-price">{it.recompensaJornadaId ? <span style={{ color: "var(--success-text)", fontWeight: 800 }}>Grátis</span> : money(it.price * it.qty)}</div>{temContador && (<div className="qty-pill"><button type="button" aria-label={`Diminuir quantidade de ${nm}`} onClick={() => chQty(i, -1)}>−</button><span>{it.qty}</span><button type="button" aria-label={`Aumentar quantidade de ${nm}`} onClick={() => chQty(i, 1)}>+</button></div>)}</div><button className="ci-remove" type="button" aria-label={`Remover ${nm}`} onClick={() => rmItem(i)}>{ICONS.remover}</button></div>); })}</div>{descontoResgate > 0 && (<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 4px 0", fontWeight: 700, fontSize: 14, color: "var(--success-text)" }}><span>Desconto fidelidade</span><span>−{money(descontoResgate)}</span></div>)}</>
               )}
               <button type="button" className={cart.length ? "btn pilot-cart-add" : "btn pilot-cart-empty-action"} onClick={() => go("sc-start")}>{cart.length ? "+ Adicionar mais itens" : "Ver cardápio"}</button>
               {cartEsgotado && <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "color-mix(in srgb, var(--danger) 10%, transparent)", color: "var(--danger)", fontSize: 13, fontWeight: 700 }}>{ICONS.alerta} Um item do seu pedido ficou esgotado. Remova para continuar.</div>}
