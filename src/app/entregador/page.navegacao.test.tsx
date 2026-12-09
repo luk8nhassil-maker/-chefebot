@@ -410,3 +410,51 @@ it('continua exibindo e movendo a rota aberta quando a internet cai',async()=>{
  fireEvent.click(within(rota).getByRole('button',{name:'Ver bilhete do pedido'}))
  expect(await screen.findByRole('dialog',{name:'Bilhete do pedido'})).toBeInTheDocument()
 })
+
+it.each([true,false])('confere a entrega após perder a resposta, sem repetir a baixa (gravou=%s)',async(gravou)=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ vi.stubGlobal('navigator',{onLine:true})
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const pedido={pedidoId:'a',clienteNome:'Cliente de teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'em_rota',saidaSemPinoId:'saida-a'}
+ let enviou=false
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+     enviou=true
+     throw new Error('conexão caiu depois do toque')
+   }
+   if(path==='/api/entregador-pedidos')return Response.json([{...pedido,status:enviou&&gravou?'entregue':'em_rota'}])
+   return Response.json({}, {status:404})
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:'Confirmar entrega'}))
+ if(gravou){
+   expect(await screen.findByText('Entrega confirmada. Você já pode seguir para a próxima.')).toBeInTheDocument()
+   expect(screen.queryByRole('button',{name:'Confirmar entrega'})).toBeNull()
+ }else{
+   expect(await screen.findByText(/A entrega ainda não foi registrada/)).toBeInTheDocument()
+   expect(screen.getByRole('button',{name:'Confirmar entrega'})).toBeEnabled()
+ }
+ expect(rede.mock.calls.filter(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toHaveLength(1)
+})
+
+it('não envia uma baixa se o aparelho já está sem internet',async()=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ const aparelho={onLine:true}
+ vi.stubGlobal('navigator',aparelho)
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const pedido={pedidoId:'a',clienteNome:'Cliente de teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'em_rota',saidaSemPinoId:'saida-a'}
+ const rede=vi.fn(async(path:string,_opts?:RequestInit)=>{
+   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+   if(path==='/api/entregador-pedidos')return Response.json([pedido])
+   return Response.json({}, {status:404})
+ })
+ vi.stubGlobal('fetch',rede)
+ render(<Page/>)
+ const botao=await screen.findByRole('button',{name:'Confirmar entrega'})
+ aparelho.onLine=false
+ fireEvent.click(botao)
+ expect(await screen.findByText(/Sem internet. A entrega ainda não foi confirmada/)).toBeInTheDocument()
+ expect(rede.mock.calls.some(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toBe(false)
+})
