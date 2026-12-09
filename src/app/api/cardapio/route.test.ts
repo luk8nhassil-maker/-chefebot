@@ -231,6 +231,7 @@ it("atendente acha o refrigerante real esgotado e repõe só o tamanho escolhido
 });
 
 it("exibe Coca-Cola Lata e 1,5 L pelos preços já cadastrados e só libera o tamanho escolhido", async () => {
+  store.set("cardapio", { bebidas: [{ name: "coca lata ", price: 6 }, { name: "coca 1,5L", price: 13 }] });
   const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
   async function bebidas() {
     return (await (await GET()).json()).catalog.bebidas as {id:string; name:string; priceCents:number; available:boolean}[];
