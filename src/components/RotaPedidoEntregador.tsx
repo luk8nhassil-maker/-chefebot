@@ -78,12 +78,13 @@ export function BilhetePedidoEntregador({ pedido, fechar }: { pedido: PedidoEntr
 
 export type ProgressoRotaEntregador = { perto: boolean; km: number | null }
 
-export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado, estadoGps, retomarGps, voltar, abrirBilhete, confirmar, previa }: {
+export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado, confirmando = false, estadoGps, retomarGps, voltar, abrirBilhete, confirmar, previa }: {
   pedido: PedidoEntregador
   children: ReactNode
   progresso: ProgressoRotaEntregador
   erro: string
   ocupado: boolean
+  confirmando?: boolean
   estadoGps: string
   retomarGps?: () => void
   voltar: () => void
@@ -113,7 +114,7 @@ export function TelaRotaEntregador({ pedido, children, progresso, erro, ocupado,
         <div className={css.identidade}><strong>{pedido.clienteNome}</strong>{pedido.clienteTelefone && <span>{pedido.clienteTelefone}</span>}</div>
         <AtalhosPedidoEntregador pedido={pedido} abrir={abrirBilhete} />
       </section>
-      {progresso.perto && <button type="button" className={css.concluir} disabled={ocupado} onClick={confirmar}>Confirmar entrega</button>}
+      {progresso.perto && <button type="button" className={css.concluir} disabled={ocupado} aria-busy={confirmando} onClick={confirmar}>{confirmando ? 'Confirmando…' : 'Confirmar entrega'}</button>}
       </>}
     </div>
   </Modal>
