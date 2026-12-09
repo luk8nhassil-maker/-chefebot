@@ -731,7 +731,7 @@ html[data-theme=dark] .pilot-ranking-client[data-pilot-ranking-look="glow-1"] {
   font-size:clamp(11px,3.4vw,13px);font-weight:780;
 }
 [data-pilot-ranking-look="glow-1"] .cf-ranking-season .pilot-rank-prize-button {
-  justify-self:end;gap:6px;padding-inline-end:2px;border:1px solid transparent;background:transparent;
+  justify-self:end;gap:6px;padding-inline-end:2px;border:0;background:transparent;
   color:var(--rank-muted);font-weight:650;cursor:pointer;
 }
 .pilot-rank-prize-button::before {
@@ -755,7 +755,8 @@ html[data-theme=dark] .pilot-ranking-client[data-pilot-ranking-look="glow-1"] {
     background:var(--rank-soft);color:var(--rank-text);
   }
 }
-.pilot-rank-prize-button:focus-visible,.pilot-rank-prize-head button:focus-visible {
+.pilot-rank-prize-button:focus-visible {outline:none;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px;}
+.pilot-rank-prize-head button:focus-visible {
   outline:2px solid var(--rank-amber-ink);outline-offset:2px;
 }
 .pilot-rank-prize-dialog {
@@ -800,7 +801,7 @@ html[data-theme=dark] [data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline
 .pilot-rank-prize-button::after {
   content:"";display:block;flex:none;width:5px;height:5px;
   border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;
-  transform:translateY(-1px) rotate(45deg);
+  transform:rotate(-45deg);
 }
 
 [data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .cf-ranking-header > button {font-size:26px;}
