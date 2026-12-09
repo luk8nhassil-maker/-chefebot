@@ -814,6 +814,11 @@ export default function PedidosPage() {
     revisaoPedidosRef.current = revisaoLida
     try { expedientePedidosRef.current = chaveExpedienteOperacional(Date.now()) } catch { expedientePedidosRef.current = null }
     setPedidos(data); setLoading(false); setJaCarregouPedidos(true)
+    // Se o motoboy reservou enquanto este bilhete estava aberto, a lista
+    // atualizada também fecha os controles que ficaram para trás.
+    setDetailId(aberto => aberto && !novosIds.includes(aberto) ? null : aberto)
+    setModalEntrega(aberto => aberto && !novosIds.includes(aberto.pedidoId) ? null : aberto)
+    setModalAlterarStatus(aberto => aberto && !novosIds.includes(aberto) ? null : aberto)
     if (!data.some((p: Pedido) => p.escalonado && p.status === "novo")) { pararPiscar(); pararSomRepetido() }
   }
 
