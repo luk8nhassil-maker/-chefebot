@@ -443,7 +443,7 @@ async function listarPedidosDoPainel(req: NextRequest, ocultarReservas: boolean)
   // persistido no pedido e nenhuma regra de status/preço/impressão muda.
   // Se a leitura das comandas falhar, o painel mantém o comportamento antigo
   // (pedidos individuais) em vez de derrubar a operação.
-  let pedidosPainel = ocultarReservas ? limpos.filter(p => !pedidoReservadoPeloEntregador(p)) : limpos
+  let pedidosPainel = ocultarReservas || url.searchParams.get('operacional') === 'true' ? limpos.filter(p => !pedidoReservadoPeloEntregador(p)) : limpos
   const precisaVinculoSalao = pedidosPainel.some(
     p => !p.isArchived && classificarEntrega(p.tipoEntrega, p.endereco) === 'dine_in'
   )
