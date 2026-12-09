@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MenuType } from "./page";
 import type { SimpleCatalogProduct } from "@/lib/catalog/simpleProducts";
 
@@ -8,53 +8,59 @@ import type { SimpleCatalogProduct } from "@/lib/catalog/simpleProducts";
 export function useLiveMenu() {
   const [menu, setMenu] = useState<MenuType | null>(null);
   const [erro, setErro] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const ultimoCardapio = useRef<string | null>(null);
 
   useEffect(() => {
     let alive = true;
+    let emAndamento: AbortController | null = null;
 
     async function load(initial: boolean) {
+      // Intervalo, retorno à aba e carga inicial não concorrem pelo mesmo GET.
+      if (emAndamento) return;
+      const consulta = new AbortController();
+      emAndamento = consulta;
+      const prazo = setTimeout(() => consulta.abort(), 10000);
       try {
-        const r = await fetch("/api/cardapio", { cache: "no-store" });
+        const r = await fetch("/api/cardapio", { cache: "no-store", signal: consulta.signal });
         if (!r.ok) throw new Error("api error");
-        const data = await r.json();
-        if (!alive) return;
-        if (data && typeof data === "object") {
-          setMenu(data);
+        const texto = await r.text();
+        if (!alive || consulta.signal.aborted) return;
+        // Estoque, preço e horário continuam atualizando. Só o corpo idêntico
+        // deixa de remontar o cardápio ou ocupar a thread com parse redundante.
+        if (texto !== ultimoCardapio.current) {
+          const data: unknown = JSON.parse(texto);
+          if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("menu inválido");
+          ultimoCardapio.current = texto;
+          setMenu(data as MenuType);
           setErro(false);
-        } else if (initial) {
-          setErro(true);
         }
       } catch {
-        // Erros durante o polling não interrompem o cliente: mantém o cardápio
-        // atual. Só mostramos erro se a primeira carga falhar.
-        if (initial && alive) setErro(true);
+        if (initial && alive && ultimoCardapio.current === null) setErro(true);
+      } finally {
+        clearTimeout(prazo);
+        emAndamento = null;
       }
     }
 
-    load(true);
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") load(false);
-    }, 3000);
-
-    // Ao voltar a ficar visível, busca imediatamente (não espera o próximo tick).
+    void load(true);
     const onVisible = () => {
-      if (document.visibilityState === "visible") load(false);
+      if (document.visibilityState === "visible") void load(false);
     };
+    const id = setInterval(onVisible, 3000);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
       alive = false;
+      emAndamento?.abort();
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, []);
+  }, [tentativa]);
 
   function retry() {
     setErro(false);
-    fetch("/api/cardapio", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => setMenu(d))
-      .catch(() => setErro(true));
+    setTentativa(n => n + 1);
   }
 
   return { menu, erro, retry };
