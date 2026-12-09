@@ -461,9 +461,15 @@ describe("/salao — catálogo e sacola do piloto no fluxo oficial", () => {
     await user.click(await screen.findByRole("button", { name: "Comandas" }));
     expect(await screen.findByText("Nenhum pedido aberto no momento.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Novo pedido" }));
-    expect(screen.queryByRole("button", { name: /^Continuar pedido/ })).not.toBeInTheDocument();
-    await user.click(await screen.findByText("Rascunhos"));
-    await user.click(await screen.findByRole("button", { name: /^Continuar pedido/ }));
+    const rascunhos = await screen.findByText("Rascunhos");
+    const detalhes = rascunhos.closest("details");
+    expect(detalhes).not.toHaveAttribute("open");
+    const continuar = screen.getByText("Continuar pedido").closest("button")!;
+    expect(detalhes).toContainElement(continuar);
+    expect(screen.queryByText("Pedidos em andamento")).not.toBeInTheDocument();
+    await user.click(rascunhos);
+    expect(detalhes).toHaveAttribute("open");
+    await user.click(continuar);
     expect(await screen.findByRole("heading", { name: "Revisar pedido" })).toBeInTheDocument();
     expect(screen.getByText("Refrigerante 2L")).toBeInTheDocument();
     expect(enviosCriados).toBe(0);
