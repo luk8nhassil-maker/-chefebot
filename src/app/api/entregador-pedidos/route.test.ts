@@ -415,7 +415,7 @@ describe("recuperação de rota", () => {
     expect(enviarMock).not.toHaveBeenCalled();
   });
 
-  it("mantém o bilhete e a sessão da rota iniciada quando o pino some", async () => {
+  it("retoma o último pino confirmado sem pedir nova ação ao cliente", async () => {
     const principal = pedidoMain();
     const outro = { ...principal, id: "ped-2" };
     store.set("pedidos", [principal, outro]);
@@ -429,14 +429,20 @@ describe("recuperação de rota", () => {
     store.delete("destino-gps:pedido:ped-1");
 
     const lista = await (await GET(getRequest())).json();
-    expect(lista[0]).toMatchObject({ pedidoId: principal.id, status: "em_rota", endereco: "Rua 1", pinoRotaIndisponivel: true });
-    expect(lista[0]).not.toHaveProperty("destino");
+    expect(lista[0]).toMatchObject({ pedidoId: principal.id, status: "em_rota", endereco: "Rua 1", destino: { lat: -4.211, lng: -44.45 } });
+    expect(lista[0]).not.toHaveProperty("pinoRotaIndisponivel");
+    expect(lista[0].destino).not.toHaveProperty("vinculo");
     expect(lista[0]).not.toHaveProperty("sessaoGpsId");
     expect((await iniciar(outro.id)).status).toBe(409);
     const retomada = await iniciar(principal.id);
     expect(retomada.status).toBe(200);
-    expect(await retomada.json()).toMatchObject({ sessaoGpsId, destino: null });
+    expect(await retomada.json()).toMatchObject({ sessaoGpsId, destino: { lat: -4.211, lng: -44.45 } });
     expect(enviarMock).not.toHaveBeenCalled();
+    // Atualizar o endereço invalida o histórico, sem ocultar o bilhete ativo.
+    store.set("pedidos", [{ ...principal, endereco: "Rua 2" }, outro]);
+    const editada = (await (await GET(getRequest())).json())[0];
+    expect(editada).toMatchObject({ pedidoId: principal.id, pinoRotaIndisponivel: true });
+    expect(editada).not.toHaveProperty("destino");
     expect((await POST(postRequest({ pedidoId: principal.id, acao: "entregar", sessaoGpsId }))).status).toBe(200);
   });
 
