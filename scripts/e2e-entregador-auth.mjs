@@ -536,8 +536,9 @@ async function executarCenarios() {
     const antes = await req("/api/entregador-pedidos", { cookie: state.cookieSessaoA });
     const ativaSemPino = antes.json?.find(p => p.pedidoId === PEDIDO_A);
     assert(antes.status === 200 && ativaSemPino?.status === "em_rota" &&
-      ativaSemPino.pinoRotaIndisponivel === true && !ativaSemPino.destino && !ativaSemPino.sessaoGpsId,
-      "a entrega iniciada perdeu o bilhete ou mostrou um pino que deixou de estar disponível");
+      ativaSemPino.destino?.lat === -4.211 && ativaSemPino.destino?.lng === -44.45 &&
+      !ativaSemPino.destino?.vinculo && !ativaSemPino.sessaoGpsId,
+      "a entrega iniciada perdeu o destino confirmado ou expôs dados internos");
     const dados = { id: PEDIDO_A, status: "saiu_entrega", entregador: { id: ENTREGADOR_B }, silent: true };
     const semPino = await req("/api/orders", { method: "PATCH", cookie: cookieAdmin, body: dados });
     assert(semPino.status === 409, `atribuição sem pino retornou ${semPino.status}`);
