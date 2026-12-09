@@ -27,7 +27,7 @@ describe("/pedido/pagamento/[token] — tela persistente de retomada do Pix", ()
   });
 
   test("verificação automática reaproveita a mesma cadência (5s) já validada no cardápio, sem nova lógica de negócio", () => {
-    expect(fonte).toContain("setInterval(() => verificar(token), 5000)");
+    expect(fonte).toContain("setInterval(atualizar, 5000)");
   });
 
   test("expõe verificação manual explícita (não só automática)", () => {
@@ -53,7 +53,7 @@ describe("/pedido/pagamento/[token] — tela persistente de retomada do Pix", ()
 
   test("limpa a referência local quando o backend confirma que não há mais pendência", () => {
     expect(fonte).toContain("deveLimparReferenciaPixPendente(data.estado)");
-    expect(fonte).toContain("limparReferenciaPixPendente(localStorage)");
+    expect(fonte).toContain("limparReferenciaPixPendente(localStorage, tokenAtual)");
   });
 
   test("token não encontrado (404) também limpa a referência local", () => {

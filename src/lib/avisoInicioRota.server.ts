@@ -62,11 +62,16 @@ export async function avisarClienteDaRota({ pedidoId, entregadorId, sessaoGpsId 
     // O worker já existente mantém a recuperação se configurado, sem exigir
     // novo serviço/variável. Em uma instalação sem agenda, retomar reencontra
     // o job durável; em hipótese nenhuma fazemos fallback de envio direto.
-    await Promise.all([
-      agendarDrenoWhatsapp(),
-      processarFilaWhatsapp(executarJobWhatsapp, 1, 1, jobId),
-    ]);
-    return (await obterJobWhatsapp(jobId))?.state === "delivered" ? undefined : avisoPendente;
+    const drenar = async () => {
+      await Promise.allSettled([
+        agendarDrenoWhatsapp(),
+        processarFilaWhatsapp(executarJobWhatsapp, 1, 1, jobId),
+      ]);
+    };
+    // Após gravar na fila durável, não espere o WhatsApp para abrir o mapa.
+    // Em execução sem contexto de requisição, mantenha o fluxo síncrono.
+    try { after(drenar); return undefined; }
+    catch { await drenar(); return (await obterJobWhatsapp(jobId))?.state === "delivered" ? undefined : avisoPendente; }
   } catch {
     return avisoPendente;
   }

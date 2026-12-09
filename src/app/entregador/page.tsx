@@ -11,6 +11,7 @@ import type { PedidoEntregador } from '@/types/entregador'
 import CozinhaEntregas, {type BilheteCozinha,type LinhaCozinha} from './CozinhaEntregas'
 import ResumoCorridas, {MenuInferiorEntregas} from './ResumoCorridas'
 import listaStyle from './ProximasEntregas.module.css'
+import { amostrarTrajeto, estadoPendente, guardarPedidoEmRota, guardarRotaOffline, lerRotaOffline, limparRotaOffline } from './rotaOffline'
 
 function ordenarPorProximidade<T extends { destino?: { lat: number; lng: number } | null }>(fila: T[], gps: GeolocationPosition | null) {
   if (!gps) return fila
@@ -110,6 +111,8 @@ export default function EntregadorPage() {
   } : null
   const pedidoBilhete = pedidos.find(p => p.pedidoId === bilheteId)
   const [avisoRastreio, setAvisoRastreio] = useState('')
+  const [baixaPendente, setBaixaPendente] = useState(false)
+  const sincronizandoRef = useRef<AbortController | null>(null)
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
   const [confirmaEntregaId, setConfirmaEntregaId] = useState<string | null>(null)
   const [inicioEntrega, setInicioEntrega] = useState<{ pedidoId: string; etapa: 'gps' | 'confirmacao' } | null>(null)
@@ -117,7 +120,7 @@ export default function EntregadorPage() {
     ? 'Buscando GPS…'
     : inicioEntrega?.etapa === 'confirmacao' ? 'Confirmando início…' : ''
   const acaoRef = useRef(false)
-  const temEntregaEmRota = pedidos.some(p => p.status === 'em_rota' && !p.saidaSemPinoId)
+  const temEntregaEmRota = pedidos.some(p => p.status === 'em_rota' && !p.saidaSemPinoId && (!p.pinoRotaIndisponivel || p.rotaGpsAtivaSemPino))
   const [estadoGps, setEstadoGps] = useState<EstadoGps>('aguardando')
   const [erroLista, setErroLista] = useState('')
   const listaRef = useRef<AbortController | null>(null)
@@ -177,6 +180,64 @@ export default function EntregadorPage() {
     } catch {}
   }, [])
 
+  const sincronizarRotaOffline = useCallback(async (lista: PedidoEntregador[]) => {
+    if (sincronizandoRef.current) return
+    const rota = lerRotaOffline()
+    if (!rota) { setBaixaPendente(false); return }
+    const pendencia = estadoPendente(rota, lista)
+    if (pendencia !== 'enviar') {
+      limparRotaOffline()
+      setBaixaPendente(false)
+      if (rota.pendente) setAvisoRastreio(pendencia === 'confirmada' ? 'Entrega confirmada na loja.' :
+        'A entrega mudou. A confirmação salva não foi enviada; confira com o Atendimento.')
+      return
+    }
+    if (!rota.pendente) return
+    setBaixaPendente(true)
+    const controller = new AbortController()
+    sincronizandoRef.current = controller
+    acaoRef.current = true
+    setAcaoEmAndamento(true)
+    try {
+      const res = await fetch('/api/entregador-pedidos', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(MS_ENVIO)]),
+        body: JSON.stringify({ pedidoId: rota.pedidoId, acao: 'entregar', ...(rota.semPino ?
+          { saidaSemPinoId: rota.versao } : { versaoConclusao: rota.versao }) }),
+      })
+      if (controller.signal.aborted) return
+      if (res.status === 401) {
+        limparRotaOffline()
+        setBaixaPendente(false)
+        liberarRastreamento()
+        setEntregador(null)
+        setEstado('sem_sessao')
+        setPedidos([])
+        return
+      }
+      if ([403, 404, 409].includes(res.status)) {
+        limparRotaOffline()
+        setBaixaPendente(false)
+        setAvisoRastreio('A entrega mudou. A confirmação salva não foi enviada; confira com o Atendimento.')
+        return
+      }
+      if (!res.ok) return
+      const data = await res.json()
+      if (controller.signal.aborted || data?.ok !== true || data.pedido?.pedidoId !== rota.pedidoId || data.pedido.status !== 'entregue') return
+      limparRotaOffline()
+      setBaixaPendente(false)
+      setErro('')
+      if (rastreandoRef.current === rota.pedidoId) liberarRastreamento()
+      setPedidos(prev => prev.map(p => p.pedidoId === rota.pedidoId ? { ...p, status: 'entregue', podeDesfazerEntrega: data.pedido.podeDesfazerEntrega === true } : p))
+      setAvisoRastreio('Entrega confirmada na loja.')
+    } catch { /* A mesma versão continua guardada até a próxima consulta autenticada. */ }
+    finally {
+      setAcaoEmAndamento(false)
+      acaoRef.current = false
+      sincronizandoRef.current = null
+    }
+  }, [liberarRastreamento])
+
   const buscarPedidos = useCallback(async (manual = false) => {
     if (listaRef.current || acaoRef.current || !ABA_VISIVEL()) return
     if (!COM_INTERNET()) { setErroLista('Sem internet. A lista exibida pode estar desatualizada.'); return }
@@ -190,6 +251,8 @@ export default function EntregadorPage() {
       const res = await fetch('/api/entregador-pedidos', { cache: 'no-store', signal: controller.signal })
       if (!respostaAtual() || controller.signal.aborted || acaoRef.current) return
       if (res.status === 401) {
+        limparRotaOffline()
+        setBaixaPendente(false)
         liberarRastreamento()
         setEntregador(null)
         setEstado('sem_sessao')
@@ -218,6 +281,11 @@ export default function EntregadorPage() {
       }
       setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
       setPedidos([...new Map(lista.map(p => [p.pedidoId, p])).values()])
+      const atualOffline = lerRotaOffline()
+      void sincronizarRotaOffline(lista)
+      const escolhaOffline = entregaAtiva ?? (atualOffline ? lista.find(p => p.pedidoId === atualOffline.pedidoId && p.status === 'em_rota') :
+        lista.find(p => p.status === 'em_rota' && !p.pinoRotaIndisponivel))
+      if (escolhaOffline && !atualOffline?.pendente) guardarPedidoEmRota(escolhaOffline)
       const entregaIncerta = entregaIncertaRef.current
       if (entregaIncerta) {
         entregaIncertaRef.current = null
@@ -271,7 +339,7 @@ export default function EntregadorPage() {
         if (manual) setLoading(false)
       }
     }
-  }, [liberarRastreamento])
+  }, [liberarRastreamento, sincronizarRotaOffline])
 
   function abrirFilaParaPegar() {
     trocarFila('pegar')
@@ -313,6 +381,7 @@ export default function EntregadorPage() {
             setEstado(idLegado ? 'legado' : 'sem_sessao')
             return
           }
+          if (lerRotaOffline()?.dono !== data.entregador.id) limparRotaOffline()
           setEntregador(data.entregador)
           setEstado('autenticado')
           router.replace('/entregador')
@@ -331,7 +400,9 @@ export default function EntregadorPage() {
         const res = await fetch('/api/entregador/auth/me', { cache: 'no-store', signal: AbortSignal.timeout(MS_ENVIO) })
         const data = await res.json().catch(() => null)
         if (!ativo) return
+        if (res.status === 401) limparRotaOffline()
         if (res.ok && data?.entregador) {
+          if (lerRotaOffline()?.dono !== data.entregador.id) limparRotaOffline()
           setEntregador(data.entregador)
           setEstado('autenticado')
           if (idLegado) router.replace('/entregador')
@@ -354,6 +425,7 @@ export default function EntregadorPage() {
 
   useEffect(() => () => {
     sessaoGpsRef.current = null
+    sincronizandoRef.current?.abort()
     versaoLista.current++
     listaRef.current?.abort()
     listaRef.current = null
@@ -412,11 +484,11 @@ export default function EntregadorPage() {
     }
   }, [estado, buscarPedidos, ativarWakeLock, liberarWakeLock])
 
-  async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar' | 'desfazer' | 'reservar' | 'sair_sem_pino', saidaSemPinoId?:string) {
+  async function executarAcao(pedidoId: string, acao: 'iniciar' | 'entregar' | 'desfazer' | 'reservar' | 'sair_sem_pino', saidaSemPinoId?:string, versaoConclusao?:string) {
     const res = await fetch('/api/entregador-pedidos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pedidoId, acao, ...(acao === 'entregar' && (saidaSemPinoId ? { saidaSemPinoId } : sessaoGpsRef.current ? { sessaoGpsId: sessaoGpsRef.current } : {})) }),
+      body: JSON.stringify({ pedidoId, acao, ...(acao === 'entregar' && (saidaSemPinoId ? { saidaSemPinoId } : versaoConclusao ? { versaoConclusao } : sessaoGpsRef.current ? { sessaoGpsId: sessaoGpsRef.current } : {})) }),
       signal: AbortSignal.timeout(10000),
     }).catch(() => {
       if (acao === 'iniciar') throw new InicioRotaSemResposta()
@@ -425,6 +497,8 @@ export default function EntregadorPage() {
     })
     const data = await res.json().catch(() => null)
     if (res.status === 401) {
+      limparRotaOffline()
+      setBaixaPendente(false)
       liberarRastreamento()
       setEstado('sem_sessao')
       setEntregador(null)
@@ -470,6 +544,7 @@ export default function EntregadorPage() {
     try {
       const r=await executarAcao(id,'sair_sem_pino')
       if(r?.pedido?.pedidoId!==id||r.pedido.status!=='em_rota'||!r.pedido.saidaSemPinoId)throw Error('Não consegui confirmar a saída. Confira a lista.')
+      if (!lerRotaOffline()) guardarPedidoEmRota(r.pedido)
       setPedidos(lista=>[...lista.filter(p=>p.pedidoId!==id),r.pedido])
       setCozinhaBilhetes(lista=>lista.filter(p=>p.pedidoId!==id))
       setAvisoManual(r.aviso ? {id,texto:r.aviso} : null)
@@ -567,7 +642,16 @@ export default function EntregadorPage() {
       setProgressoRota({ perto: false, km: null })
       setMapaAberto(Boolean(destino) || resultado?.pedido?.pinoRotaIndisponivel === true)
       setPreviaId(null);setPreviaGps(null)
-      setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota' } : p))
+      setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota', versaoConclusao: resultado.pedido?.versaoConclusao } : p))
+      const atual = pedidos.find(p => p.pedidoId === pedidoId)
+      if (atual && guardarPedidoEmRota({ ...atual, status: 'em_rota', destino, versaoConclusao: resultado.pedido?.versaoConclusao }) && destino) {
+        void obterCalculadorDeRota().then(resolver => {
+          const salvo = lerRotaOffline()
+          if (salvo?.pedidoId !== pedidoId || salvo.versao !== resultado.pedido?.versaoConclusao) return
+          const trajeto = resolver({ lat: primeira.coords.latitude, lng: primeira.coords.longitude }, destino)?.shape
+          if (trajeto) guardarRotaOffline({ ...salvo, trajeto: amostrarTrajeto(trajeto) })
+        }).catch(() => {})
+      }
 
       if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current)
       let anterior: AmostraGps | null = null, enviando = false
@@ -584,6 +668,10 @@ export default function EntregadorPage() {
           // O mapa local não depende da resposta de rede nem muda a frequência de envio.
           setPosicaoRota(prev => !prev || prev.timestamp <= visual.timestamp ? visual : prev)
           if (!COM_INTERNET()) { setEstadoGps('offline'); return }
+          if (!Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy < 0 || pos.coords.accuracy > 100) {
+            if (!ultimoEnvio.current) setEstadoGps('instavel')
+            return
+          }
           if (enviando || !enviarAmostraGps(anterior, amostra, Date.now())) return
           enviando = true
           anterior = amostra
@@ -599,6 +687,8 @@ export default function EntregadorPage() {
                 pedidoId, sessaoGpsId,
                 lat: pos.coords.latitude,
                 lng: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                timestamp: pos.timestamp,
               }),
               signal: controller.signal,
             })
@@ -609,6 +699,8 @@ export default function EntregadorPage() {
               ultimoEnvio.current = Date.now()
               setEstadoGps('confirmado')
             } else if (res.status === 401) {
+              limparRotaOffline()
+              setBaixaPendente(false)
               liberarRastreamento()
               setEstado('sem_sessao')
               setEntregador(null)
@@ -670,8 +762,12 @@ export default function EntregadorPage() {
 
   async function confirmarEntrega(pedidoId: string) {
     if (acaoRef.current) return
+    const pedido = pedidos.find(p => p.pedidoId === pedidoId)
+    if (!pedido || pedido.status !== 'em_rota') return
+    const guardou = guardarPedidoEmRota(pedido, true)
     if (!COM_INTERNET()) {
-      setErro('Sem internet. A entrega ainda não foi confirmada. Tente de novo quando a conexão voltar.')
+      if (guardou) { setBaixaPendente(true); setErro('') }
+      else setErro('Sem internet. Não consegui guardar esta confirmação; tente quando a conexão voltar.')
       return
     }
     if (entregaIncertaRef.current) {
@@ -685,14 +781,16 @@ export default function EntregadorPage() {
     setConfirmaEntregaId(pedidoId)
     setErro('')
     try {
-      const manual = pedidos.find(p => p.pedidoId === pedidoId)?.saidaSemPinoId
-      const resultado = await executarAcao(pedidoId, 'entregar', manual)
+      const manual = pedido.saidaSemPinoId
+      const resultado = await executarAcao(pedidoId, 'entregar', manual, pedido?.versaoConclusao)
       if (versaoLista.current !== versao) return
       if (!manual || rastreandoRef.current === pedidoId) {
         setAvisoRastreio('')
         liberarRastreamento()
       }
       if (avisoManual?.id === pedidoId) setAvisoManual(null)
+      if (lerRotaOffline()?.pedidoId === pedidoId) limparRotaOffline()
+      setBaixaPendente(Boolean(lerRotaOffline()?.pendente))
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'entregue', podeDesfazerEntrega: resultado?.pedido?.podeDesfazerEntrega === true } : p))
       const proximo = paraSair.find(p => p.pedidoId !== pedidoId)
       if (proximo && (!manual || !temEntregaEmRota)) {
@@ -702,8 +800,12 @@ export default function EntregadorPage() {
     } catch (error) {
       if (versaoLista.current !== versao) return
       if (error instanceof EntregaSemResposta) {
-        entregaIncertaRef.current = pedidoId
+        if (guardou) setBaixaPendente(true)
+        else entregaIncertaRef.current = pedidoId
         conferirEntrega = true
+      } else if (guardou && lerRotaOffline()?.pedidoId === pedidoId) {
+        limparRotaOffline()
+        setBaixaPendente(false)
       }
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
     } finally {
@@ -761,6 +863,9 @@ export default function EntregadorPage() {
   }
 
   async function sair() {
+    sincronizandoRef.current?.abort()
+    limparRotaOffline()
+    setBaixaPendente(false)
     inicioIncertoRef.current = null
     entregaIncertaRef.current = null
     versaoLista.current++
@@ -824,6 +929,7 @@ export default function EntregadorPage() {
         {erro && <div role="alert" style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', color: 'var(--danger)', fontSize: '14px' }}>{erro}</div>}
         {inicioEntrega && <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{textoInicio}</span>}
         {erroLista && <p role="status">{erroLista}</p>}
+        {baixaPendente && <p role="status">Entrega aguardando confirmação na loja. O envio será retomado com internet.</p>}
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
         {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}
         {loading && <div role="status" style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
@@ -835,10 +941,10 @@ export default function EntregadorPage() {
           reservados={pedidos.filter(x=>x.status!=='entregue'&&!x.saidaSemPinoId).length} indisponivel={cozinhaFalhou}
           carregar={carregarBilheteCozinha} reservar={reservarDaCozinha} sairSemPino={sairSemPino} concluir={concluirSelecaoCozinha} />}
         {cozinhaHabilitada&&visaoFila==='entregues'&&!pedidos.some(p=>p.status==='entregue')&&<p>Nenhuma entrega concluída ainda.</p>}
-        {(!cozinhaHabilitada||visaoFila==='reservados')&&!loading && !erroLista && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido com pino confirmado.</div></div>}
+        {(!cozinhaHabilitada||visaoFila==='reservados')&&!loading && !erroLista && pedidos.length === 0 && <div style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '60px 0' }}><div style={{ fontSize: '48px', marginBottom: '12px' }}>📭</div><div style={{ fontSize: '15px' }}>Nenhum pedido atribuído.</div></div>}
 
         {(!cozinhaHabilitada||visaoFila==='reservados')&&!loading && pedidos.length > 0 && pedidos.every(p => p.status === 'entregue') && <p>Não há mais entregas pendentes.</p>}
-        {pedidos.filter(p => p.status !== 'entregue' && (!cozinhaHabilitada || visaoFila==='reservados' || visaoFila==='pegar' && (temEntregaEmRota || p.saidaSemPinoId))).map(pedido => (
+        {pedidos.filter(p => p.status !== 'entregue' && (!cozinhaHabilitada || visaoFila==='reservados' || visaoFila==='pegar' && (temEntregaEmRota || p.saidaSemPinoId || p.pinoRotaIndisponivel))).map(pedido => (
           <div key={pedido.pedidoId} style={{ background: 'var(--surface)', border: `1px solid ${pedido.status === 'entregue' ? 'var(--success-border)' : pedido.status === 'em_rota' ? 'var(--primary)' : 'var(--attention-border)'}`, borderRadius: '14px', padding: '18px', marginBottom: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '20px', background: pedido.status === 'entregue' ? 'var(--success-surface)' : pedido.status === 'em_rota' ? 'var(--primary-soft)' : 'var(--attention-surface)', color: pedido.status === 'entregue' ? 'var(--success-text)' : pedido.status === 'em_rota' ? 'var(--brand-text)' : 'var(--attention-text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
@@ -849,7 +955,7 @@ export default function EntregadorPage() {
             <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",marginBottom:8}}><div><div style={{ fontSize: '17px', fontWeight: 700, marginBottom: '2px' }}>{pedido.clienteNome}</div><div style={{ color: 'var(--foreground-secondary)', fontSize: '13px' }}>📞 {pedido.clienteTelefone}</div></div><AtalhosPedidoEntregador pedido={pedido} abrir={() => setBilheteId(pedido.pedidoId)} /></div>
             <div style={{ background: 'var(--surface)', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '3px' }}>Endereço</div><div style={{ fontSize: '14px', fontWeight: 500 }}>📍 {pedido.endereco}</div></div>
             <div style={{ marginBottom: '14px' }}><div style={{ color: 'var(--foreground-secondary)', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Itens</div>{pedido.itens.map((item, i) => <div key={i} style={{ fontSize: '13px', color: 'var(--foreground)', paddingLeft: '8px', borderLeft: '2px solid var(--surface-elevated)', marginBottom: '3px' }}>{item}</div>)}</div>
-            {pedido.status === 'pendente' && (temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => cozinhaHabilitada&&pedido.reservaCozinha&&pedido.destino?void abrirPreviaEntrega(pedido.pedidoId):void iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : cozinhaHabilitada&&pedido.reservaCozinha&&pedido.destino?'Ver rota':'🛵 Iniciar Entrega'}</button>)}
+            {pedido.status === 'pendente' && (pedido.pinoRotaIndisponivel ? <small>Pino indisponível. Confira o endereço e peça ajuda ao Atendimento para iniciar.</small> : temEntregaEmRota ? <small style={{ color: 'var(--foreground-secondary)' }}>Disponível após confirmar a entrega atual.</small> : <button disabled={acaoEmAndamento} onClick={() => cozinhaHabilitada&&pedido.reservaCozinha&&pedido.destino?void abrirPreviaEntrega(pedido.pedidoId):void iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : cozinhaHabilitada&&pedido.reservaCozinha&&pedido.destino?'Ver rota':'🛵 Iniciar Entrega'}</button>)}
             {pedido.status === 'em_rota' && rastreando === pedido.pedidoId && <div><div style={{ background: 'var(--background)', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '12px', color: 'var(--brand-text)', textAlign: 'center' }}>{TEXTO_GPS[estadoGps]}{estadoGps === 'sem_gps' && <button type="button" disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : 'Retomar GPS'}</button>}</div>{!rotaComPino && destinoManual?.pedidoId !== pedido.pedidoId && <p role="status" style={{ margin: '0 0 10px', color: 'var(--foreground-secondary)', fontSize: '14px' }}>Sem pino confirmado pelo cliente. Marque o destino se conhecer o endereço.</p>}{rotaComPino && !pedidoMapa && <button type="button" onClick={() => { setProgressoRota({ perto: false, km: null }); setMapaAberto(true) }}>Abrir mapa da entrega</button>}{!rotaComPino && posicaoRota?.pedidoId === pedido.pedidoId && <><MapaNavegacaoEntregador
               key={posicaoRota.pedidoId}
               localizacao={destinoManual?.pedidoId === pedido.pedidoId && !posicaoRota.destino
@@ -862,7 +968,11 @@ export default function EntregadorPage() {
                 {avisoManual.texto.includes('pendente') && <button type="button" disabled={acaoEmAndamento} onClick={()=>void tentarAvisoSemPino(pedido.pedidoId)}>Tentar aviso novamente</button>}</>}
               <button className="min-h-11 rounded-lg bg-(--success) px-3 font-bold" type="button" disabled={acaoEmAndamento} onClick={()=>void confirmarEntrega(pedido.pedidoId)}>Confirmar entrega</button>
             </div>}
-            {pedido.status === 'em_rota' && !pedido.saidaSemPinoId && rastreando !== pedido.pedidoId && <button disabled={acaoEmAndamento} onClick={() => iniciarRastreamento(pedido.pedidoId)} style={{ width: '100%', padding: '14px', borderRadius: '10px', background: 'var(--surface-elevated)', color: 'var(--foreground)', fontSize: '15px', fontWeight: 700, border: 'none', cursor: 'pointer' }}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : 'Retomar GPS'}</button>}
+            {pedido.status === 'em_rota' && !pedido.saidaSemPinoId && rastreando !== pedido.pedidoId && <div className="grid gap-2">
+              {pedido.pinoRotaIndisponivel ? <small>Pino indisponível. A entrega continua atribuída a você.</small> :
+                <button className="min-h-11 rounded-lg bg-(--surface-elevated) px-3 font-bold" type="button" disabled={acaoEmAndamento} onClick={() => void iniciarRastreamento(pedido.pedidoId)}>{inicioEntrega?.pedidoId === pedido.pedidoId ? textoInicio : 'Retomar GPS'}</button>}
+              {pedido.versaoConclusao && <button className="min-h-11 rounded-lg bg-(--success) px-3 font-bold" type="button" disabled={acaoEmAndamento} onClick={() => void confirmarEntrega(pedido.pedidoId)}>Confirmar entrega</button>}
+            </div>}
           </div>
         ))}
         {(!cozinhaHabilitada||visaoFila==='entregues')&&pedidos.some(p => p.status === 'entregue') && <details open={cozinhaHabilitada||undefined} style={{ marginTop: 18 }}>

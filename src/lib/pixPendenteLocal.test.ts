@@ -190,3 +190,12 @@ describe("maisRecente", () => {
     expect(maisRecente([])).toBeNull();
   });
 });
+
+it("Pix antigo não apaga o atalho de outro pedido", () => {
+  const storage = memStorage();
+  salvarReferenciaPixPendente(storage, { pedidoId: "novo", statusToken: "token-novo" });
+  limparReferenciaPixPendente(storage, "token-antigo");
+  expect(lerReferenciaPixPendenteDoStorage(storage)?.pedidoId).toBe("novo");
+  limparReferenciaPixPendente(storage, "token-novo");
+  expect(lerReferenciaPixPendenteDoStorage(storage)).toBeNull();
+});

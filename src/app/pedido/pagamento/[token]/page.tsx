@@ -56,6 +56,8 @@ export default function PagamentoPixPage({ params }: PageProps) {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const tentativas = useRef(0)
+  const consultaAtual = useRef<{ token: string; controller: AbortController; resultado: Promise<boolean> } | null>(null)
+  const terminal = useRef<string | null>(null)
 
   useEffect(() => {
     params.then((p) => setToken(p.token))
@@ -72,48 +74,80 @@ export default function PagamentoPixPage({ params }: PageProps) {
     window.location.href = '/pedido'
   }
 
-  const verificar = useCallback(async (tokenAtual: string) => {
+  const verificar = useCallback((tokenAtual: string): Promise<boolean> => {
+    if (terminal.current === tokenAtual) return Promise.resolve(true)
+    if (consultaAtual.current?.token === tokenAtual) return consultaAtual.current.resultado
+    consultaAtual.current?.controller.abort()
+    const controller = new AbortController()
+    const prazo = setTimeout(() => controller.abort(), 12000)
     tentativas.current += 1
-    try {
-      const res = await fetch(`/api/pedido-app/pagamento-pix?token=${encodeURIComponent(tokenAtual)}`, { cache: 'no-store' })
-      if (res.status === 404) {
-        setTela({ tipo: 'nao_encontrado' })
-        limparReferenciaPixPendente(localStorage)
-        return
-      }
-      if (!res.ok) {
-        setTela({ tipo: 'erro_rede' })
-        return
-      }
-      const data = (await res.json()) as RespostaPagamentoPix
-      setTela({ tipo: 'dados', dados: data })
-      if (deveLimparReferenciaPixPendente(data.estado)) {
-        limparReferenciaPixPendente(localStorage)
-      }
-      if (data.estado === 'confirmado' || data.estado === 'indisponivel' || tentativas.current >= 240) {
-        if (intervalRef.current) clearInterval(intervalRef.current)
-      }
-    } catch {
-      setTela((atual) => (atual.tipo === 'dados' ? atual : { tipo: 'erro_rede' }))
+    const atual = () => consultaAtual.current?.controller === controller
+    const podeAplicar = () => atual() && !controller.signal.aborted
+    const parar = () => {
+      terminal.current = tokenAtual
+      if (intervalRef.current) clearInterval(intervalRef.current)
     }
+    const resultado = (async () => {
+      try {
+        const res = await fetch(`/api/pedido-app/pagamento-pix?token=${encodeURIComponent(tokenAtual)}`, { cache: 'no-store', signal: controller.signal })
+        if (!podeAplicar()) return false
+        if (res.status === 404) {
+          setTela({ tipo: 'nao_encontrado' })
+          limparReferenciaPixPendente(localStorage, tokenAtual)
+          parar()
+          return true
+        }
+        if (!res.ok) throw new Error('Consulta Pix indisponível')
+        const data = (await res.json()) as RespostaPagamentoPix
+        if (!podeAplicar()) return false
+        setTela({ tipo: 'dados', dados: data })
+        if (deveLimparReferenciaPixPendente(data.estado)) {
+          limparReferenciaPixPendente(localStorage, tokenAtual)
+          parar()
+        }
+        return true
+      } catch {
+        if (atual()) setTela((anterior) => anterior.tipo === 'dados' ? anterior : { tipo: 'erro_rede' })
+        return false
+      } finally {
+        clearTimeout(prazo)
+        if (atual()) {
+          consultaAtual.current = null
+          if (tentativas.current >= 240 && intervalRef.current) clearInterval(intervalRef.current)
+        }
+      }
+    })()
+    consultaAtual.current = { token: tokenAtual, controller, resultado }
+    return resultado
   }, [])
 
   useEffect(() => {
     if (!token) return
     tentativas.current = 0
-    queueMicrotask(() => { void verificar(token) })
-    intervalRef.current = setInterval(() => verificar(token), 5000)
+    terminal.current = null
+    let vivo = true
+    function atualizar() {
+      if (vivo && token && document.visibilityState === 'visible') void verificar(token)
+    }
+    queueMicrotask(atualizar)
+    intervalRef.current = setInterval(atualizar, 5000)
+    document.addEventListener('visibilitychange', atualizar)
     return () => {
+      vivo = false
       if (intervalRef.current) clearInterval(intervalRef.current)
+      document.removeEventListener('visibilitychange', atualizar)
+      const consulta = consultaAtual.current
+      consultaAtual.current = null
+      consulta?.controller.abort()
     }
   }, [token, verificar])
 
   async function handleVerificarManual() {
     if (!token || verificandoManual) return
     setVerificandoManual(true)
-    await verificar(token)
+    const ok = await verificar(token)
     setVerificandoManual(false)
-    showToast('Status atualizado')
+    showToast(ok ? 'Status atualizado' : 'Não foi possível verificar agora')
   }
 
   const dados = tela.tipo === 'dados' ? tela.dados : null

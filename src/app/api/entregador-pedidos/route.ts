@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 import { aceitaConfirmarDestino, chaveDestinoConfirmado, lerDestinoConfirmado, marcaEndereco, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
@@ -48,6 +48,15 @@ type PedidoMain = PedidoDestinoFonte & {
   entregaDesfeitaEm?: string;
   entregaEfetivarDepoisDe?: number;
 };
+
+type LinhaEntrega = PedidoEntregador & { cicloEntregaId?: string };
+
+function versaoConclusao(linha: LinhaEntrega, pedido: PedidoMain) {
+  // A sessão GPS tem TTL próprio; a conclusão pertence à saída, não ao GPS.
+  return createHash("sha256").update(JSON.stringify([pedido.id, pedido.entregador?.id,
+    linha.cicloEntregaId ?? pedido.statusAtualizadoEm ?? linha.horarioSaida,
+    pedido.entregaDesfeitaEm, marcaEndereco(pedido)])).digest("hex");
+}
 
 const ACAO_PATTERN = /^(iniciar|entregar|desfazer|reservar|sair_sem_pino)$/;
 
@@ -194,11 +203,12 @@ async function concluirEntregaAtomico(
   acao: "entregar" | "desfazer",
   sessaoGpsId: unknown,
   saidaSemPinoId: unknown,
+  versao: unknown,
 ): Promise<ResultadoConcluirEntrega> {
   const globalToken = await adquirirMutexPedidos();
   try {
     const [filaFresca, principaisFrescos] = await Promise.all([
-      redis.get<PedidoEntregador[]>(filaKey),
+      redis.get<LinhaEntrega[]>(filaKey),
       redis.get<PedidoMain[]>("pedidos"),
     ]);
     const fila = filaFresca ?? [];
@@ -227,8 +237,8 @@ async function concluirEntregaAtomico(
       // Atribuição canônica e estado principal prevalecem, e o uso é salvo no pedido.
       if (pedidoMain.status !== "entregue" || !podeDesfazer(pedidoMain))
         return { tipo: "desfazer_bloqueado" };
-      const reaberto: PedidoEntregador = {
-        ...pedidoFila, status: pedidoFila.saidaSemPinoId ? "em_rota" : "pendente", entregueEm: undefined, podeDesfazerEntrega: false,
+      const reaberto: LinhaEntrega = {
+        ...pedidoFila, cicloEntregaId: undefined, status: pedidoFila.saidaSemPinoId ? "em_rota" : "pendente", entregueEm: undefined, podeDesfazerEntrega: false,
         ...(pedidoFila.saidaSemPinoId ? { saidaSemPinoId: randomUUID() } : {}),
         // Se a rota já foi iniciada, não mande o link outra vez.
         avisarAoIniciarRota: pedidoFila.status === "pendente" && pedidoFila.avisarAoIniciarRota === true,
@@ -249,6 +259,8 @@ async function concluirEntregaAtomico(
     // pode encerrar de novo. Vale apenas a sessão de GPS iniciada depois.
     if (pedidoFila.saidaSemPinoId) {
       if (saidaSemPinoId !== pedidoFila.saidaSemPinoId || typeof sessaoGpsId === "string") return { tipo: "transicao_invalida" };
+    } else if (typeof versao === "string") {
+      if (versao !== versaoConclusao(pedidoFila, pedidoMain)) return { tipo: "transicao_invalida" };
     } else if (pedidoMain.entregaDesfeitaEm || typeof sessaoGpsId === "string") {
       const ativa = await redis.get<RotaGpsAtiva>(chaveRotaGpsAtiva(entregadorId));
       if (typeof sessaoGpsId !== "string" || ativa?.pedidoId !== pedidoId || ativa.sessaoId !== sessaoGpsId)
@@ -300,7 +312,7 @@ async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, f
   const token = await adquirirMutexPedidos();
   try {
     const [filaBruta, principaisBrutos] = await Promise.all([
-      redis.get<PedidoEntregador[]>(filaKey),
+      redis.get<LinhaEntrega[]>(filaKey),
       redis.get<PedidoMain[]>("pedidos"),
     ]);
     const fila = filaBruta ?? [];
@@ -333,16 +345,14 @@ async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, f
     }
 
     const primeira = atual.status === "pendente";
-    const orfas = new Set<string>();
     for (const candidata of fila) {
       if (candidata.status !== "em_rota" || candidata.pedidoId === pedidoId || candidata.saidaSemPinoId) continue;
       const principal = principais.find(m => m.id === candidata.pedidoId &&
         m.status === "saiu_entrega" && !m.isArchived && m.entregador?.id === entregadorId);
       if (!principal) continue;
       if (rotaAtual?.pedidoId === candidata.pedidoId || await lerDestinoConfirmado(principal)) return { tipo: "outra_em_rota" } as const;
-      // A entrega continua atribuída, mas não trava outras rotas enquanto
-      // aguarda o cliente confirmar novamente o ponto do mesmo endereço.
-      orfas.add(candidata.pedidoId);
+      // Sem rota válida para navegar: mantém o bilhete em rota pelo endereço,
+      // sem prender uma nova saída com GPS.
     }
 
     const agora = new Date();
@@ -350,14 +360,14 @@ async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, f
     const principaisAtualizados = saiDaCozinha ? principais.map(p => p.id === pedidoId
       ? { ...p, status: "saiu_entrega", statusAtualizadoEm: iso, reservaCozinhaEm: undefined,
           preparoIniciadoEm: p.preparoIniciadoEm || p.statusAtualizadoEm || iso, preparoConcluidoEm: iso } : p) : null;
-    const pedidoFila: PedidoEntregador = {
+    const pedidoFila: LinhaEntrega = {
       ...atual, status: "em_rota",
+      ...(primeira ? { cicloEntregaId: randomUUID() } : {}),
       ...(saiDaCozinha ? { horarioSaida: agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) } : {}),
       ...(primeira && atual.avisarAoIniciarRota === true ? { avisoInicioRotaOutbox: true as const } : {}),
     };
     const sessaoGpsId = randomUUID();
-    const filaAtualizada = primeira || orfas.size ? fila.map((p, pos) => pos === index ? pedidoFila
-      : orfas.has(p.pedidoId) ? { ...p, status: "pendente" as const } : p) : null;
+    const filaAtualizada = primeira ? fila.map((p, pos) => pos === index ? pedidoFila : p) : null;
     const gravou = await redis.eval(
       INICIAR_ENTREGA_LUA, [CHAVE_MUTEX_PEDIDOS, filaKey, chaveRotaGpsAtiva(entregadorId), chaveDestinoConfirmado(pedidoId), "pedidos", CHAVE_REVISAO_PEDIDOS, chaveMutexEdicaoPedido(pedidoId)],
       [token, filaAtualizada ? JSON.stringify(filaAtualizada) : "",
@@ -368,7 +378,7 @@ async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, f
     );
     if (gravou === -1) return { tipo: "sem_destino" } as const;
     if (gravou !== 1) throw new Error("Não consegui salvar a rota");
-    return { tipo: "ok", pedidoMain, pedidoFila, sessaoGpsId, destino, avisar: pedidoFila.avisoInicioRotaOutbox === true && pedidoFila.avisarAoIniciarRota === true } as const;
+    return { tipo: "ok", pedidoMain: principaisAtualizados?.find(p => p.id === pedidoId) ?? pedidoMain, pedidoFila, sessaoGpsId, destino, avisar: pedidoFila.avisoInicioRotaOutbox === true && pedidoFila.avisarAoIniciarRota === true } as const;
   } finally {
     await liberarMutexPedidos(token);
   }
@@ -411,7 +421,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, bilhetes }, { headers: privado });
     }
     const [pedidos, principais, rotaAtual] = await Promise.all([
-      redis.get<PedidoEntregador[]>(`entregador:pedidos:${auth.entregador.id}`),
+      redis.get<LinhaEntrega[]>(`entregador:pedidos:${auth.entregador.id}`),
       redis.get<PedidoMain[]>("pedidos"),
       redis.get<RotaGpsAtiva>(chaveRotaGpsAtiva(auth.entregador.id)),
     ]);
@@ -432,27 +442,28 @@ export async function GET(req: NextRequest) {
       const destino = principal.status !== "entregue" && !p.saidaSemPinoId
         ? await lerDestinoConfirmado(principal) ?? (p.status === "em_rota" ? destinoDaRota(rotaAtual, principal) : null)
         : null;
-      const preservarRota = principal.status === "saiu_entrega" && p.status === "em_rota" &&
-        rotaAtual?.pedidoId === p.pedidoId && Boolean(rotaAtual.sessaoId) && !destino && !p.saidaSemPinoId;
-      if (principal.status !== "entregue" && !destino && !p.saidaSemPinoId && !preservarRota) {
-        return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" };
-      }
+      const pinoIndisponivel = principal.status !== "entregue" && !destino && !p.saidaSemPinoId;
+      const { cicloEntregaId: _ciclo, ...linha } = p;
       // Confirmação pelo painel também libera a próxima rota no celular.
       const atualizado = {
-        ...p,
+        ...linha,
+        endereco: principal.endereco ?? p.endereco,
         ruaEntrega: principal.rua ? [principal.rua, principal.enderecoNumero].filter(Boolean).join(", ") : undefined,
         bairroEntrega: principal.bairro,
         referenciaEntrega: principal.referencia,
         horarioPedido: principal.horario,
         numeroPedido: principal.numero,
         taxaEntrega: principal.taxaEntrega,
-        ...(preservarRota ? { destino: undefined, pinoRotaIndisponivel: true as const }
+        ...(pinoIndisponivel ? { destino: undefined, pinoRotaIndisponivel: true as const,
+          ...(p.status === "em_rota" && rotaAtual?.pedidoId === p.pedidoId && rotaAtual.sessaoId ? { rotaGpsAtivaSemPino: true as const } : {}) }
           : destino && (p.reservaCozinha || p.status === "em_rota") ? { destino } : {}),
+        ...(principal.status === "saiu_entrega" && p.status === "em_rota" && !p.saidaSemPinoId
+          ? { versaoConclusao: versaoConclusao(p, principal) } : {}),
       };
       const pedido = principal.status === "entregue"
         ? { ...atualizado, status: "entregue" as const, entregueEm: principal.entregueEm ?? principal.statusAtualizadoEm, podeDesfazerEntrega: podeDesfazer(principal) }
         : atualizado;
-      return { pedido, rotaSemPino: false };
+      return { pedido, rotaSemPino: pinoIndisponivel };
     }));
     const headers = new Headers({ "Cache-Control": "private, no-store" });
     if (habilitada) headers.set("X-Chefe-Cozinha-Reserva", "1");
@@ -506,13 +517,15 @@ export async function POST(req: NextRequest) {
       if (resultado.tipo === "sem_destino")
         return NextResponse.json({ ok: false, code: "PINO_EXPIRADO", error: "O ponto de entrega precisa ser confirmado novamente pelo cliente." }, { status: 409 });
       const aviso = resultado.avisar ? await avisarClienteDaRota({ pedidoId: resultado.pedidoMain.id, entregadorId: auth.entregador.id, sessaoGpsId: resultado.sessaoGpsId }) : undefined;
+      const linha: LinhaEntrega = resultado.pedidoFila;
+      const { cicloEntregaId: _ciclo, ...pedido } = linha;
       return NextResponse.json({
-        ok: true, pedido: resultado.pedidoFila, sessaoGpsId: resultado.sessaoGpsId,
+        ok: true, pedido: { ...pedido, versaoConclusao: versaoConclusao(linha, resultado.pedidoMain) }, sessaoGpsId: resultado.sessaoGpsId,
         destino: resultado.destino, ...(aviso ? { aviso } : {}),
       }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    const resultado = await concluirEntregaAtomico(pedidoId, auth.entregador.id, filaKey, acao as "entregar" | "desfazer", body?.sessaoGpsId, body?.saidaSemPinoId);
+    const resultado = await concluirEntregaAtomico(pedidoId, auth.entregador.id, filaKey, acao as "entregar" | "desfazer", body?.sessaoGpsId, body?.saidaSemPinoId, body?.versaoConclusao);
     if (resultado.tipo === "nao_encontrado") {
       return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });
     }

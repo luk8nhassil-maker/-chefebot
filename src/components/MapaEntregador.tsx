@@ -14,16 +14,18 @@ import { movimentoRastreioCliente } from './movimentoRastreioCliente'
 interface Props {
   localizacao: LocalizacaoPublica
   animarRastreio?: boolean
+  gpsDesatualizado?: boolean
   modo?: 'entrega' | 'pino'
   onMapaVisivel?: () => void
   rotaTracejada?: boolean
   onConfirmarDestino?: (ponto: PontoEntrega) => void
 }
 
-export default function MapaEntregador({ localizacao, animarRastreio = false, modo = 'entrega', onMapaVisivel, rotaTracejada = false, onConfirmarDestino }: Props) {
+export default function MapaEntregador({ localizacao, animarRastreio = false, gpsDesatualizado = false, modo = 'entrega', onMapaVisivel, rotaTracejada = false, onConfirmarDestino }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const renderizar = useRef<((p: LocalizacaoPublica) => void) | null>(null)
   const ultimo = useRef(localizacao)
+  const gpsAntigo = useRef(gpsDesatualizado)
   const [descricao, setDescricao] = useState('')
   const [marcando, setMarcando] = useState(false)
   const [pinoRascunho, setPinoRascunho] = useState<PontoEntrega | null>(null)
@@ -36,8 +38,9 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
 
   useEffect(() => {
     ultimo.current = localizacao
+    gpsAntigo.current = gpsDesatualizado
     renderizar.current?.(localizacao)
-  }, [localizacao])
+  }, [localizacao, gpsDesatualizado])
 
   useEffect(() => {
     const container = containerRef.current
@@ -118,7 +121,13 @@ export default function MapaEntregador({ localizacao, animarRastreio = false, mo
         if (!ativo || !mapa) return
         const d = p.destino
         const mesmoDestino = d && calculado && d.lat === calculado.destino.lat && d.lng === calculado.destino.lng
-        if (movimento) movimento.mover(p, mesmoDestino ? via : [])
+        if (movimento && gpsAntigo.current) {
+          movimento.suspender()
+          marker?.setLatLng([p.lat, p.lng])
+          camada?.atual(p, null)
+          const el = marker?.getElement()
+          if (el) el.style.visibility = ''
+        } else if (movimento) movimento.mover(p, mesmoDestino ? via : [])
         else marker?.setLatLng([p.lat, p.lng])
         if (modo === 'pino' || !d) {
           consulta++

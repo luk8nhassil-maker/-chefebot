@@ -90,6 +90,15 @@ describe("POST /api/localizacao", () => {
     expect(redisMock.set).not.toHaveBeenCalled();
   });
 
+  it("GPS impreciso ou atrasado não substitui o último ponto confiável", async () => {
+    seedAutorizado();
+    const pos = { pedidoId: "ped-1", lat: -6, lng: -44, accuracy: 35, timestamp: Date.now() };
+    expect((await POST(postRequest(pos))).status).toBe(200);
+    const anterior = store.get("loc:ped-1");
+    expect((await POST(postRequest({ ...pos, accuracy: 1000 }))).status).toBe(400);
+    expect((await POST(postRequest({ ...pos, timestamp: Date.now() - 11_000 }))).status).toBe(400);
+    expect(store.get("loc:ped-1")).toEqual(anterior);
+  });
   it("limita frequência sem sobrescrever a localização anterior", async () => {
     seedAutorizado();
     expect((await POST(postRequest({ pedidoId: "ped-1", lat: -6, lng: -44 }))).status).toBe(200);
@@ -176,6 +185,16 @@ describe("GET /api/localizacao", () => {
     expect((await leitura({ "x-chefe-pedido": "token-pedido-correto" })).status).toBe(404);
   });
 
+  it("só avisa falta de leitura recente na rota ativa e com autorização atual", async () => {
+    seedAutorizado();
+    const h = { "x-chefe-pedido": "token-pedido-correto" };
+    const res = await leitura(h);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ code: "SEM_LEITURA_RECENTE", desde: expect.any(Number) });
+    expect(await (await leitura({ "x-chefe-pedido": "token-antigo" })).json()).not.toHaveProperty("code");
+    store.set("pedidos", [{ id: "ped-1", status: "cancelado", statusToken: "token-pedido-correto", entregador: { id: "ent-a" } }]);
+    expect(await (await leitura(h)).json()).not.toHaveProperty("code");
+  });
   it("GPS antigo, amostra de outro entregador ou de outra rodada ficam ocultos", async () => {
     seedAutorizado();
     const h = { "x-chefe-pedido": "token-pedido-correto" };

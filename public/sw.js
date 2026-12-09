@@ -1,8 +1,11 @@
-const CACHE_VERSION = "chefebot-pwa-v4";
+const CACHE_VERSION = "chefebot-pwa-v5";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = "/offline";
+const ENTREGADOR_OFFLINE_URL = "/entregador-offline.html";
+const ENTREGADOR_OFFLINE_ASSETS = [ENTREGADOR_OFFLINE_URL, "/entregador-offline.css", "/entregador-offline.js"];
 const PRECACHE_URLS = [
   OFFLINE_URL,
+  ...ENTREGADOR_OFFLINE_ASSETS,
   "/icon-192.png",
   "/icon-512.png",
 ];
@@ -27,6 +30,7 @@ self.addEventListener("activate", event => {
 
 function ehRecursoEstaticoSeguro(url) {
   return url.pathname.startsWith("/_next/static/") ||
+    ENTREGADOR_OFFLINE_ASSETS.includes(url.pathname) ||
     url.pathname === "/icon-192.png" ||
     url.pathname === "/icon-512.png";
 }
@@ -49,6 +53,10 @@ self.addEventListener("fetch", event => {
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).catch(async () => {
+        if (url.pathname === "/entregador") {
+          const corrida = await caches.match(ENTREGADOR_OFFLINE_URL);
+          if (corrida) return corrida;
+        }
         const offline = await caches.match(OFFLINE_URL);
         return offline || Response.error();
       })

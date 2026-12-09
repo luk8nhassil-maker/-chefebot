@@ -23,6 +23,9 @@ export interface PedidoEntregador {
   entregueEm?: string
   destino?: { lat: number; lng: number }
   pinoRotaIndisponivel?: true
+  rotaGpsAtivaSemPino?: true
+  /** Versão opaca da saída autenticada para concluir mesmo sem GPS. */
+  versaoConclusao?: string
   reservaCozinha?: boolean
   /** Saída pelo endereço, sem sessão de navegação. */
   saidaSemPinoId?: string

@@ -96,6 +96,7 @@ export default function RastrearPage({ params }: PageProps) {
   const [pedidoId, setPedidoId] = useState<string | null>(null)
   const [pedidoStatus, setPedidoStatus] = useState<PedidoStatus | null>(null)
   const [localizacao, setLocalizacao] = useState<LocalizacaoPublica | null>(null)
+  const [gpsDesatualizado, setGpsDesatualizado] = useState(false)
   const [carregando, setCarregando] = useState(true)
   const [acessoIndisponivel, setAcessoIndisponivel] = useState(false)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -182,66 +183,103 @@ export default function RastrearPage({ params }: PageProps) {
     if (!pedidoId) return;
     const id = encodeURIComponent(pedidoId);
     let consulta: AbortController | null = null;
-    let expirarGps: ReturnType<typeof setTimeout> | null = null;
+    let expirarGps: ReturnType<typeof setTimeout> | undefined;
+    let descartarGps: ReturnType<typeof setTimeout> | undefined;
+    let ativo = true;
+    function limparRelogios() {
+      clearTimeout(expirarGps);
+      clearTimeout(descartarGps);
+    }
+    function limparGps() {
+      limparRelogios();
+      setLocalizacao(null);
+      setGpsDesatualizado(false);
+    }
 
     async function consultar() {
-      if (document.visibilityState !== 'visible') return;
-      consulta?.abort();
+      if (!ativo || document.visibilityState !== 'visible' || consulta) return;
       const req = new AbortController();
       consulta = req;
+      async function etapa<T>(carregar: () => Promise<T>): Promise<T> {
+        const timer = setTimeout(() => req.abort(), 15000);
+        try { return await carregar() } finally { clearTimeout(timer) }
+      }
       const headers = new Headers();
-      // Tokens das duas origens ficam em cabeçalhos ao consultar o status.
       const rota = new URLSearchParams(window.location.hash.slice(1)).get('rota');
       const pedidoToken = new URLSearchParams(window.location.search).get('token');
       if (rota && /^\d{10}\.[A-Za-z0-9_-]{43}$/.test(rota)) headers.set('X-Chefe-Rota', rota);
       if (pedidoToken && /^[A-Za-z0-9_-]{1,256}$/.test(pedidoToken)) headers.set('X-Chefe-Pedido', pedidoToken);
       const opcoes = { signal: req.signal, cache: 'no-store' as const, headers };
       try {
-        const res = await fetchCliente(`/api/pedido-status?pedidoId=${id}`, opcoes);
-        if (req.signal.aborted) return;
-        if (res.status === 401 || res.status === 404) {
+        const { res, data } = await etapa(async () => {
+          const res = await fetchCliente(`/api/pedido-status?pedidoId=${id}`, opcoes);
+          if (req.signal.aborted) return { res, data: null };
+          return { res, data: res.ok ? await res.json() as PedidoStatus : null };
+        });
+        if (!ativo || req.signal.aborted) return;
+        if ([401, 403, 404].includes(res.status)) {
           setPedidoStatus(null);
-          setLocalizacao(null);
+          limparGps();
           setAcessoIndisponivel(true);
           return;
         }
-        if (!res.ok) throw new Error('status indisponível');
-        const data: PedidoStatus = await res.json();
-        if (req.signal.aborted) return;
+        if (!res.ok || !data) throw new Error('status indisponível');
         setAcessoIndisponivel(false);
         setPedidoStatus(data);
         if (data.tipoEntrega !== 'delivery' || data.status !== 'saiu_entrega') {
-          setLocalizacao(null);
+          limparGps();
           return;
         }
-
-        const mapa = await fetchCliente(`/api/localizacao?pedidoId=${id}`, opcoes);
-        const loc: LocalizacaoPublica | null = mapa.ok ? await mapa.json() : null;
-        if (req.signal.aborted) return;
-        if (expirarGps) clearTimeout(expirarGps);
-        const restante = loc && loc.pedidoId === pedidoId ? 30_000 - Math.max(0, Date.now() - loc.timestamp) : 0;
-        setLocalizacao(loc && restante > 0 ? loc : null);
-        if (restante > 0) expirarGps = setTimeout(() => setLocalizacao(null), restante);
+        const { mapa, loc, semLeituraDesde } = await etapa(async () => {
+          const mapa = await fetchCliente(`/api/localizacao?pedidoId=${id}`, opcoes);
+          if (req.signal.aborted) return { mapa, loc: null, semLeituraDesde: null };
+          if (mapa.ok) return { mapa, loc: await mapa.json() as LocalizacaoPublica, semLeituraDesde: null };
+          const falha = mapa.status === 404 ? await mapa.json().catch(() => null) : null;
+          const semLeituraDesde = falha?.code === 'SEM_LEITURA_RECENTE' && Number.isFinite(falha.desde) && falha.desde > 0 ? Number(falha.desde) : null;
+          return { mapa, loc: null, semLeituraDesde };
+        });
+        if (!ativo || req.signal.aborted) return;
+        if ([401, 403, 404].includes(mapa.status) && semLeituraDesde === null) { limparGps(); return }
+        if (semLeituraDesde !== null) {
+          setLocalizacao(anterior => anterior && anterior.timestamp >= semLeituraDesde ? anterior : null);
+        }
+        const idade = loc ? Date.now() - loc.timestamp : Infinity;
+        if (!loc || loc.pedidoId !== pedidoId || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lng) || idade < 0 || !(idade < 30_000)) {
+          setGpsDesatualizado(true);
+          return;
+        }
+        limparRelogios();
+        setLocalizacao(loc);
+        setGpsDesatualizado(false);
+        expirarGps = setTimeout(() => setGpsDesatualizado(true), 30_000 - idade);
+        descartarGps = setTimeout(limparGps, 120_000 - idade);
       } catch {
-        if (!req.signal.aborted) setLocalizacao(null);
+        if (ativo && document.visibilityState === 'visible') setGpsDesatualizado(true);
       } finally {
-        if (!req.signal.aborted) setCarregando(false);
+        if (consulta === req) consulta = null;
+        if (ativo && document.visibilityState === 'visible') setCarregando(false);
       }
     }
 
     function talvezAtualizar() {
       if (document.visibilityState === 'visible') void consultar();
-      else { consulta?.abort(); setLocalizacao(null); }
+      else {
+        consulta?.abort();
+        limparGps();
+      }
     }
 
     void consultar();
     intervalRef.current = setInterval(talvezAtualizar, 10000);
     document.addEventListener('visibilitychange', talvezAtualizar);
+    window.addEventListener('online', talvezAtualizar);
     return () => {
+      ativo = false;
       consulta?.abort();
-      if (expirarGps) clearTimeout(expirarGps);
+      limparRelogios();
       if (intervalRef.current) clearInterval(intervalRef.current);
       document.removeEventListener('visibilitychange', talvezAtualizar);
+      window.removeEventListener('online', talvezAtualizar);
     }
   }, [pedidoId])
 
@@ -255,6 +293,9 @@ export default function RastrearPage({ params }: PageProps) {
   const emRota = pedidoStatus?.status === 'saiu_entrega'
   const mostrarMapa = isDelivery && emRota && localizacao?.pedidoId === pedidoId
 
+  const avisoGps = mostrarMapa && localizacao && gpsDesatualizado
+    ? `Sem sinal · último ponto às ${new Date(localizacao.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+    : null;
   const etapas = pedidoStatus ? getEtapasTimeline(pedidoStatus.tipoEntrega) : []
   const idxAtual = pedidoStatus ? Math.max(0, ORDEM_STATUS.indexOf(pedidoStatus.status === 'aguardando_entregador' ? 'em_preparo' : pedidoStatus.status)) : 0
   const mostrarTimeline = !carregando && !!pedidoStatus && pedidoStatus.status !== 'cancelado'
@@ -264,12 +305,12 @@ export default function RastrearPage({ params }: PageProps) {
       ? `/cliente/pedidos?bilhete=${encodeURIComponent(pedidoId)}`
       : modoMapa.voltarAoResumo || '/cliente/pedidos'
     return <main className="chefe-track-mapa-cheio">
-      <div className="chefe-track-mapa-area">{mostrarMapa && localizacao && <MapaEntregador localizacao={localizacao} animarRastreio />}</div>
+      <div className="chefe-track-mapa-area">{mostrarMapa && localizacao && <MapaEntregador localizacao={localizacao} animarRastreio gpsDesatualizado={gpsDesatualizado} />}</div>
       <header className="chefe-track-mapa-topo">
         <a href={volta} aria-label="Voltar"><ChevronLeft size={27} aria-hidden="true" /></a>
         <div className="chefe-track-mapa-info">
           <h1>Acompanhar pedido</h1>
-          <p role="status" data-em-rota={Boolean(mostrarMapa)}>{info.label}</p>
+          <p role="status" data-em-rota={Boolean(mostrarMapa)}>{avisoGps ?? info.label}</p>
         </div>
       </header>
       {!carregando && emRota && !mostrarMapa && <p className="chefe-track-mapa-espera" role="status">Aguardando a localização do entregador.</p>}
@@ -286,7 +327,7 @@ export default function RastrearPage({ params }: PageProps) {
       {/* Área do mapa — só para delivery em rota */}
       {!modoMapa.resumo && mostrarMapa && localizacao && (
         <div style={{ flex: 1, minHeight: '50vh', position: 'relative' }}>
-          <MapaEntregador localizacao={localizacao} animarRastreio />
+          <MapaEntregador localizacao={localizacao} animarRastreio gpsDesatualizado={gpsDesatualizado} />
         </div>
       )}
 
@@ -297,6 +338,7 @@ export default function RastrearPage({ params }: PageProps) {
         <div className="chefe-track-status" role="status">
           <div className="chefe-track-status-icon" aria-hidden="true">{info.emoji}</div>
           <div style={{ fontSize: '18px', fontWeight: 800, color: info.color, marginBottom: '6px' }}>{info.label}</div>
+          {avisoGps && <div>{avisoGps}</div>}
           {info.desc && <div style={{ fontSize: '13px', color: 'var(--foreground-secondary)' }}>{info.desc}</div>}
         </div>
 
