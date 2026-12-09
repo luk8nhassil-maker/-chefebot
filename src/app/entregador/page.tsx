@@ -680,13 +680,14 @@ export default function EntregadorPage() {
     }
     let conferirEntrega = false
     acaoRef.current = true
-    versaoLista.current++
+    const versao = ++versaoLista.current
     setAcaoEmAndamento(true)
     setConfirmaEntregaId(pedidoId)
     setErro('')
     try {
       const manual = pedidos.find(p => p.pedidoId === pedidoId)?.saidaSemPinoId
       const resultado = await executarAcao(pedidoId, 'entregar', manual)
+      if (versaoLista.current !== versao) return
       if (!manual || rastreandoRef.current === pedidoId) {
         setAvisoRastreio('')
         liberarRastreamento()
@@ -699,6 +700,7 @@ export default function EntregadorPage() {
         void mostrarPrevia(proximo.pedidoId, true)
       }
     } catch (error) {
+      if (versaoLista.current !== versao) return
       if (error instanceof EntregaSemResposta) {
         entregaIncertaRef.current = pedidoId
         conferirEntrega = true
@@ -760,6 +762,7 @@ export default function EntregadorPage() {
 
   async function sair() {
     inicioIncertoRef.current = null
+    entregaIncertaRef.current = null
     versaoLista.current++
     listaRef.current?.abort()
     liberarRastreamento()
