@@ -137,6 +137,7 @@ const BEBIDAS_LEGADAS_REPOSICAO = [
   { id: "bebida-coca-cola-lata", name: "Coca-Cola Lata", nomes: ["coca lata", "coca-cola lata"] },
 ] as const;
 export const bebidaLegadaExigeLiberacao = (id: string) => BEBIDAS_LEGADAS_REPOSICAO.some(item => item.id === id);
+export const nomeLegadoDaBebida = (id: string, nome: string) => BEBIDAS_LEGADAS_REPOSICAO.some(item => item.id === id && item.nomes.some(alias => norm(alias) === norm(nome.trim())));
 
 export function buildSimpleCatalog(
   _menu: Menu,
@@ -300,7 +301,7 @@ export function buildSimpleCatalog(
   const liberados = new Set(idsLiberados);
   for (const candidata of BEBIDAS_LEGADAS_REPOSICAO) {
     if (bebidas.some(b => norm(b.name) === norm(candidata.name) || b.id === candidata.id)) continue;
-    const legado = _menu.bebidas.find(b => candidata.nomes.some(nome => norm(nome) === norm(b.name.trim())));
+    const legado = _menu.bebidas?.find(b => candidata.nomes.some(nome => norm(nome) === norm(b.name.trim())));
     if (!legado || !Number.isFinite(legado.price) || legado.price <= 0) continue;
     const bloqueioPorNome = candidata.nomes.some(nome => estaEsgotado(nome, esgotadosNorm));
     bebidas.push({
