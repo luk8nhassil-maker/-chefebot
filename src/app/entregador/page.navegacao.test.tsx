@@ -92,6 +92,36 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
 
 })
 
+it('mantém o mapa e o bilhete abertos se o pino da entrega ativa ficar indisponível',async()=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ const watchPosition=vi.fn((_ok:PositionCallback)=>1).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 10})
+ vi.stubGlobal('navigator',{geolocation:{watchPosition,clearWatch:vi.fn()}})
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const row={pedidoId:'a',clienteNome:'Cliente de teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'pendente'}
+ let iniciou=false
+ vi.stubGlobal('fetch',vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+     iniciou=true
+     return Response.json({sessaoGpsId:'gps-a',destino:{lat:-4.209,lng:-44.45}})
+   }
+   if(path==='/api/entregador-pedidos')return Response.json([iniciou?{...row,status:'em_rota',pinoRotaIndisponivel:true}:row])
+   return Response.json({}, {status:404})
+ }))
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ const rota=await screen.findByRole('dialog',{name:'Rota do pedido'})
+ expect(within(rota).getByText('Destino: -4.209')).toBeInTheDocument()
+ fireEvent.click(within(rota).getByRole('button',{name:'Ver bilhete do pedido'}))
+ const bilhete=await screen.findByRole('dialog',{name:'Bilhete do pedido'})
+ fireEvent.click(screen.getByText('Atualizar'))
+ expect(await within(rota).findByText(/Pino indisponível/)).toBeInTheDocument()
+ expect(rota).toBeInTheDocument()
+ expect(bilhete).toBeInTheDocument()
+ expect(within(rota).getByTestId('mapa-local')).toBeInTheDocument()
+ expect(within(rota).queryByText(/Destino:/)).toBeNull()
+})
+
 it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',async()=>{
  window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
  let position:PositionCallback|undefined
