@@ -1,9 +1,10 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { enviarAmostraGps, metrosEntrePontos, type AmostraGps } from '@/lib/trajetoEntrega'
+import { aguardarGpsSaida, gpsSaidaUtil } from '@/lib/gpsSaidaEntregador'
 import { AtalhosPedidoEntregador, BilhetePedidoEntregador, TelaRotaEntregador, type ProgressoRotaEntregador } from '@/components/RotaPedidoEntregador'
 import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
 import type { PedidoEntregador } from '@/types/entregador'
@@ -43,25 +44,6 @@ class InicioRotaSemResposta extends Error {
     super('Não consegui confirmar a saída. Vou conferir a lista; não inicie outro pedido até verificar.')
   }
 }
-const confirmarGpsDisponivel = () => new Promise<GeolocationPosition>((resolve, reject) => {
-  // Alguns navegadores podem esperar indefinidamente pela escolha de permissão.
-  const limite = setTimeout(() => reject(Error('GPS sem resposta. Permita a localização e tente de novo.')), 14000)
-  navigator.geolocation.getCurrentPosition((p) => {
-    clearTimeout(limite)
-    const {latitude:lat,longitude:lng,accuracy}=p.coords
-    const timestamp=p.timestamp
-    if (!enviarAmostraGps(null, {lat,lng,timestamp}, Date.now()) || !(accuracy > 0 && accuracy <= 100)) {
-      reject(Error('GPS impreciso. Espere um sinal melhor antes de iniciar.'))
-      return
-    }
-    resolve(p)
-  }, (e) => {
-    clearTimeout(limite)
-    reject(Error(e.code === 1
-      ? 'Permita a localização nas configurações do navegador e tente de novo.'
-      : 'Não consegui obter sua localização. Tente novamente antes de iniciar.'))
-  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 })
-})
 const TEXTO_PIN = 'O pino confirmado não está disponível. Peça à atendente para confirmar ou corrigir o endereço no painel e toque em Atualizar.'
 
 export default function EntregadorPage() {
@@ -78,6 +60,7 @@ export default function EntregadorPage() {
   const [cozinhaFalhou,setCozinhaFalhou] = useState(false)
   const [previaId,setPreviaId] = useState<string|null>(null)
   const [previaGps,setPreviaGps] = useState<GeolocationPosition|null>(null)
+  const buscaGpsPreviaRef = useRef<AbortController|null>(null)
   const [previaErro,setPreviaErro] = useState('')
   const [avisoManual,setAvisoManual] = useState<{id:string;texto:string}|null>(null)
   const previaVersao = useRef(0)
@@ -96,8 +79,8 @@ export default function EntregadorPage() {
   const [bilheteId, setBilheteId] = useState<string | null>(null)
   const [progressoRota, setProgressoRota] = useState<ProgressoRotaEntregador>({ perto: false, km: null })
   const pedidoMapa = mapaAberto ? pedidos.find(p => p.pedidoId === rastreando && p.status === 'em_rota') : undefined
-  const paraSair = cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&!p.saidaSemPinoId&&p.reservaCozinha&&p.destino) : []
-  const listaProximas = ordenarPorProximidade(paraSair, previaGps)
+  const paraSair = useMemo(() => cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&!p.saidaSemPinoId&&p.reservaCozinha&&p.destino) : [], [cozinhaHabilitada, pedidos])
+  const listaProximas = useMemo(() => ordenarPorProximidade(paraSair, previaGps), [paraSair, previaGps])
   const pedidoPrevia = !pedidoMapa && listaProximas.find(p=>p.pedidoId===previaId)
   const pedidoTela = pedidoMapa || pedidoPrevia
   const coordenadaPrevia = pedidoPrevia && previaGps && pedidoPrevia.destino ? {
@@ -108,6 +91,7 @@ export default function EntregadorPage() {
   const pedidoBilhete = pedidos.find(p => p.pedidoId === bilheteId)
   const [avisoRastreio, setAvisoRastreio] = useState('')
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
+  const [confirmaEntregaId, setConfirmaEntregaId] = useState<string | null>(null)
   const [inicioEntrega, setInicioEntrega] = useState<{ pedidoId: string; etapa: 'gps' | 'confirmacao' } | null>(null)
   const textoInicio = inicioEntrega?.etapa === 'gps'
     ? 'Buscando GPS…'
@@ -117,6 +101,7 @@ export default function EntregadorPage() {
   const [estadoGps, setEstadoGps] = useState<EstadoGps>('aguardando')
   const [erroLista, setErroLista] = useState('')
   const listaRef = useRef<AbortController | null>(null)
+  const ultimaConsultaCozinhaRef = useRef(0)
   const versaoLista = useRef(0)
   const inicioIncertoRef = useRef<string | null>(null)
   const rastreandoRef = useRef<string | null>(null)
@@ -154,7 +139,7 @@ export default function EntregadorPage() {
     liberarWakeLock()
     setRastreando(null)
     setDestinoManual(null)
-  }, [liberarWakeLock])
+  }, [liberarWakeLock, setMapaAberto, setProgressoRota])
 
   const ativarWakeLock = useCallback(async () => {
     const sessao = sessaoGpsRef.current
@@ -215,7 +200,7 @@ export default function EntregadorPage() {
       const habilitada=res.headers.get('X-Chefe-Cozinha-Reserva')==='1'
       setCozinhaHabilitada(habilitada)
       setErroLista('')
-      if(!habilitada) {setCozinhaBilhetes([]);setCozinhaFalhou(false)}
+      if(!habilitada) {ultimaConsultaCozinhaRef.current=0;setCozinhaBilhetes([]);setCozinhaFalhou(false)}
       else if(visaoFilaRef.current==='pegar'){
         try{
           const cozinha=await fetch('/api/entregador-pedidos?cozinha=1',{cache:'no-store',signal:controller.signal})
@@ -224,6 +209,7 @@ export default function EntregadorPage() {
           if(!body?.ok||!Array.isArray(body.bilhetes))throw Error('lista inválida')
           if(respostaAtual()&&!controller.signal.aborted&&!acaoRef.current){
            setCozinhaBilhetes(body.bilhetes.filter((p: LinhaCozinha)=>typeof p?.pedidoId==='string'&&Number.isSafeInteger(p.numeroPedido)))
+           ultimaConsultaCozinhaRef.current=Date.now()
            setCozinhaFalhou(false)
           }
         }catch{if(respostaAtual()&&ABA_VISIVEL())setCozinhaFalhou(true)}
@@ -238,6 +224,11 @@ export default function EntregadorPage() {
       }
     }
   }, [liberarRastreamento])
+
+  function abrirFilaParaPegar() {
+    trocarFila('pegar')
+    if(ultimaConsultaCozinhaRef.current===0||cozinhaFalhou)void buscarPedidos()
+  }
 
   useEffect(() => {
     let ativo = true
@@ -318,6 +309,7 @@ export default function EntregadorPage() {
     versaoLista.current++
     listaRef.current?.abort()
     listaRef.current = null
+    buscaGpsPreviaRef.current?.abort()
     envioGpsRef.current?.abort()
     if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current)
     liberarWakeLock()
@@ -442,10 +434,13 @@ export default function EntregadorPage() {
 
   async function mostrarPrevia(pedidoId: string, selecionarMaisProximo = false) {
     const versao = ++previaVersao.current
+    buscaGpsPreviaRef.current?.abort()
     setPreviaId(pedidoId);setPreviaGps(null);setPreviaErro('')
-    if(!navigator.geolocation?.getCurrentPosition){setPreviaErro('GPS indisponível. Confira a permissão.');return}
+    if(!navigator.geolocation?.watchPosition){setPreviaErro('GPS indisponível. Confira a permissão.');return}
+    const busca = new AbortController()
+    buscaGpsPreviaRef.current = busca
     try {
-      const gps = await confirmarGpsDisponivel()
+      const gps = await aguardarGpsSaida(navigator.geolocation, busca.signal)
       if (versao !== previaVersao.current) return
       setPreviaGps(gps)
       if (selecionarMaisProximo) {
@@ -453,7 +448,9 @@ export default function EntregadorPage() {
         if (primeiro) setPreviaId(atual => atual === pedidoId ? primeiro.pedidoId : atual)
       }
     } catch(e) {
-      if (versao === previaVersao.current) setPreviaErro(e instanceof Error?e.message:'Não consegui obter a localização.')
+      if (versao === previaVersao.current && !busca.signal.aborted) setPreviaErro(e instanceof Error?e.message:'Não consegui obter a localização.')
+    } finally {
+      if(buscaGpsPreviaRef.current===busca)buscaGpsPreviaRef.current=null
     }
   }
   async function abrirPreviaEntrega(pedidoId:string){
@@ -469,7 +466,7 @@ export default function EntregadorPage() {
     if (acaoRef.current) return
     if (!COM_INTERNET()) { setErro('Sem internet. A entrega não foi iniciada.'); return }
     if (!ABA_VISIVEL()) return
-    if (!navigator.geolocation?.getCurrentPosition || !navigator.geolocation?.watchPosition) {
+    if (!navigator.geolocation?.watchPosition) {
       setErro('GPS não disponível neste dispositivo.')
       return
     }
@@ -482,7 +479,7 @@ export default function EntregadorPage() {
     setErro('')
     setAvisoRastreio('')
     try {
-      const primeira = await confirmarGpsDisponivel()
+      const primeira = gpsSaidaUtil(previaGps) ? previaGps : await aguardarGpsSaida(navigator.geolocation)
       if (versaoLista.current !== versao) return
       if (!ABA_VISIVEL() || !COM_INTERNET()) throw new Error('A entrega não foi iniciada. Volte à tela com internet e tente de novo.')
       setInicioEntrega({ pedidoId, etapa: 'confirmacao' })
@@ -611,6 +608,7 @@ export default function EntregadorPage() {
     acaoRef.current = true
     versaoLista.current++
     setAcaoEmAndamento(true)
+    setConfirmaEntregaId(pedidoId)
     setErro('')
     try {
       const manual = pedidos.find(p => p.pedidoId === pedidoId)?.saidaSemPinoId
@@ -630,6 +628,7 @@ export default function EntregadorPage() {
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
     } finally {
       acaoRef.current = false
+      setConfirmaEntregaId(null)
       setAcaoEmAndamento(false)
     }
   }
@@ -740,9 +739,9 @@ export default function EntregadorPage() {
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
         {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}
         {loading && <div role="status" style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
-        {cozinhaHabilitada&&<nav className="flex flex-wrap gap-2 pb-2" aria-label="Minhas entregas">
-          <button className="min-h-11 px-3" type="button" aria-pressed={visaoFila!=='entregues'} onClick={()=>{trocarFila('pegar');void buscarPedidos()}}>Para pegar</button>
-          <button className="min-h-11 px-3" type="button" aria-pressed={visaoFila==='entregues'} onClick={()=>trocarFila('entregues')}>Entregues</button>
+        {cozinhaHabilitada&&<nav className="mx-auto mt-[10px] flex w-full max-w-[540px] gap-[6px] rounded-[11px] bg-(--surface-secondary) p-1" aria-label="Minhas entregas">
+          <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila!=='entregues'} onClick={abrirFilaParaPegar}>Para pegar</button>
+          <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila==='entregues'} onClick={()=>trocarFila('entregues')}>Entregues</button>
         </nav>}
         {cozinhaHabilitada&&visaoFila==='pegar'&&<CozinhaEntregas bilhetes={cozinhaBilhetes}
           reservados={pedidos.filter(x=>x.status!=='entregue'&&!x.saidaSemPinoId).length} indisponivel={cozinhaFalhou}
@@ -789,9 +788,9 @@ export default function EntregadorPage() {
           ))}
         </details>}
       </div>
-      {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
+      {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento} confirmando={confirmaEntregaId===pedidoTela.pedidoId}
         estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' && pedidoMapa ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
-        voltar={() => {previaVersao.current++;setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
+        voltar={() => {previaVersao.current++;buscaGpsPreviaRef.current?.abort();setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
         previa={pedidoPrevia?<div className="grid gap-2 rounded-xl bg-(--surface) p-3">
           <h2 className="font-bold">Qual é a próxima entrega?</h2>
           <div className={listaStyle.lista} role="group" aria-label="Entregas reservadas">
@@ -802,12 +801,17 @@ export default function EntregadorPage() {
             </button>)}
           </div>
           {previaErro&&<p role="status">{previaErro}</p>}
-          <button className="min-h-11 rounded-lg bg-(--primary) px-3 font-bold" type="button" disabled={acaoEmAndamento||!previaGps}
-           onClick={()=>void iniciarRastreamento(pedidoTela.pedidoId)}>{inicioEntrega?.pedidoId===pedidoTela.pedidoId?textoInicio:'Confirmar saída'}</button>
+          {previaErro
+            ? <button className="min-h-11 rounded-lg bg-(--primary) px-3 font-bold" type="button" disabled={acaoEmAndamento}
+                onClick={()=>void mostrarPrevia(pedidoTela.pedidoId)}>Tentar GPS novamente</button>
+            : <button className="min-h-11 rounded-lg bg-(--primary) px-3 font-bold disabled:bg-(--surface-secondary) disabled:text-(--foreground-secondary)" type="button"
+                disabled={acaoEmAndamento||!previaGps} onClick={()=>void iniciarRastreamento(pedidoTela.pedidoId)}>
+                {inicioEntrega?.pedidoId===pedidoTela.pedidoId?textoInicio:previaGps?'Confirmar saída':'Buscando GPS…'}
+              </button>}
         </div>:undefined}>
           {(pedidoMapa&&posicaoRota?.pedidoId===pedidoTela.pedidoId?posicaoRota:coordenadaPrevia)
             ? <MapaNavegacaoEntregador key={cozinhaHabilitada?'rota':pedidoTela.pedidoId} localizacao={(pedidoMapa?posicaoRota:coordenadaPrevia)!} telaCheia onProgresso={setProgressoRota} nomeDestino={pedidoTela.clienteNome} />
-            : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>{previaErro||'Aguardando posição no mapa'}</p>}
+            : <p role="status" style={{position:"absolute",top:"calc(max(8px, env(safe-area-inset-top)) + 55px)",left:16,right:16,textAlign:"center"}}>Aguardando posição no mapa</p>}
       </TelaRotaEntregador>}
       {pedidoBilhete && <BilhetePedidoEntregador pedido={pedidoBilhete} fechar={() => setBilheteId(null)} />}
     </div>
