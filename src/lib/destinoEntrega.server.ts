@@ -42,7 +42,7 @@ export async function aceitaGravarDestino(pedido: PedidoDestinoFonte): Promise<b
     !await lerDestinoConfirmado(pedido);
 }
 
-function marcaEndereco(pedido: PedidoDestinoFonte): string {
+export function marcaEndereco(pedido: PedidoDestinoFonte): string {
   return createHash("sha256").update(JSON.stringify([
     pedido.id, pedido.clienteId ?? null, pedido.telefone ?? null,
     pedido.endereco ?? null, pedido.enderecoNumero ?? null, pedido.bairro ?? null,
