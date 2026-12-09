@@ -1,3 +1,5 @@
+import { BEBIDAS_ILLUSTRATED_IDS } from "./bebidasAssets";
+
 // Ilustrações aprovadas no piloto, mapeadas apenas pelo ID real do catálogo.
 export const MENU_ILLUSTRATIONS: Readonly<Record<string, string>> = {
   "flavor-3-queijos": "/cardapio/ilustracoes/flavor/flavor-3-queijos.webp",
@@ -67,6 +69,7 @@ export const PRODUCT_ILLUSTRATIONS: Readonly<Record<string, string>> = {
   "suco-caja": "/cardapio/ilustracoes/produtos/suco-caja.webp",
   "suco-caju": "/cardapio/ilustracoes/produtos/suco-caju.webp",
   "product-calzone": "/cardapio/ilustracoes/produtos/product-calzone.webp",
+  "lanche-pastel-de-carne-seca": "/cardapio/ilustracoes/produtos/lanche-pastel-de-carne-seca.svg",
   "lanche-coxinha-de-frango-c-catupiry": "/cardapio/ilustracoes/produtos/lanche-coxinha-de-frango-c-catupiry.webp",
   "lanche-coxinha-de-frango": "/cardapio/ilustracoes/produtos/lanche-coxinha-de-frango.webp",
   "suco-cupuacu": "/cardapio/ilustracoes/produtos/suco-cupuacu.webp",
@@ -89,6 +92,7 @@ export const PRODUCT_ILLUSTRATIONS: Readonly<Record<string, string>> = {
 
 export function menuIllustration(id: string | undefined): string | undefined {
   if (!id) return undefined;
+  if (BEBIDAS_ILLUSTRATED_IDS.has(id)) return `/cardapio/ilustracoes/bebidas/${id}.svg`;
   if (Object.hasOwn(MENU_ILLUSTRATIONS, id)) return MENU_ILLUSTRATIONS[id];
   return Object.hasOwn(PRODUCT_ILLUSTRATIONS, id) ? PRODUCT_ILLUSTRATIONS[id] : undefined;
 }

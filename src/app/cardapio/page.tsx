@@ -1,12 +1,15 @@
 "use client";
-import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
+import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentativaPedido";
 import { preencherEnderecoGps, ruaDepoisDeAjustarPino } from "./enderecoGps";
 import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
 import Image from "next/image";
-import { DrinkSelection, opcoesBebidasSemCadastro } from "./DrinkSelection";
+import { DrinkSelection } from "./DrinkSelection";
+import { bebidasControleInterno } from "@/lib/catalog/variantesBebidas";
+import { EstoqueInternoBebidas } from "./EstoqueInternoBebidas";
 import { HomeMenuSearch, type SearchItem } from "./HomeMenuSearch";
 import { menuIllustration } from "./menuIllustrations";
 import "./sacolaAprovada.css";
@@ -87,7 +90,7 @@ export type MenuType = {
   gerenciaBebidasOficiais?: boolean;
   esgotadosIds?: string[];
   esgotadosMetadata?: EsgMetadata;
-  horario?: { horaAbertura: number; horaFechamento: number; aberto: boolean };
+  horario?: { horaAbertura: number; horaFechamento: number; aberto: boolean; economiaCliente?: AgendaEconomicaCliente };
   // Catálogo oficial de pizzas com IDs estáveis (Fase 2) — aditivo, vem de
   // GET /api/cardapio. Usado só para montar `pizzaSelection` no carrinho
   // (ver finalizarPizza); ausência (ex.: resposta antiga em cache) faz o
@@ -208,7 +211,6 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
     "Lanches", "Calzone", "Pastel de Forno", "Pastel de Feira", "Hambúrguer",
     "Macarronada", "Sucos", "Vitaminas", "Bebidas", "Salgados",
   ].filter(c => c === "todas" || todos.some(p => p.categoria === c))
-  const bebidasSemCadastro = opcoesBebidasSemCadastro(menu.catalog?.bebidas ?? [])
   const totalProd = todos.length
   const produtoEsgotado = (produto: Produto) => esgotados.some(nome => normStr(nome) === normStr(produto.nome)) || (!!produto.id && esgotadosIds.includes(produto.id))
   const chaveProduto = (produto: Produto) => `${produto.categoria}:${produto.id ?? produto.nome}`
@@ -222,6 +224,8 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
   })
 
   const bNorm = normalizarBuscaEstoque(busca)
+  const bebidasParaContar = bebidasControleInterno(menu.catalog?.bebidas ?? [])
+    .filter(({ nome }) => !bNorm || normalizarBuscaEstoque(nome).includes(bNorm))
   const semCadastro = [...new Set([...(menu.esgotados ?? []), ...esgotados])]
     .filter(nome => !todos.some(p => normStr(p.nome) === normStr(nome)) && (!bNorm || normalizarBuscaEstoque(nome).includes(bNorm)))
   const lista = todos
@@ -440,14 +444,9 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
               <ul>{semCadastro.map(nome => <li key={nome}>{nome}</li>)}</ul>
             </section>
           )}
-          {bebidasSemCadastro.length > 0 && filtroStatus !== "disponivel" && (filtroCat === "todas" || filtroCat === "Bebidas") &&
-            bebidasSemCadastro.some(nome => !bNorm || normalizarBuscaEstoque(nome).includes(bNorm)) && (
-              <details className="cbGridFull">
-                <summary>Bebidas que ainda precisam de cadastro</summary>
-                <p>Esses tamanhos aparecem no cardápio, mas não podem ser vendidos antes de cadastrar o preço.</p>
-                <ul>{bebidasSemCadastro.filter(nome => !bNorm || normalizarBuscaEstoque(nome).includes(bNorm)).map(nome => <li key={nome}>{nome}</li>)}</ul>
-              </details>
-            )}
+          {bebidasParaContar.length > 0 && filtroStatus !== "disponivel" && (filtroCat === "todas" || filtroCat === "Bebidas") && (
+            <EstoqueInternoBebidas itens={bebidasParaContar} />
+          )}
           {/* Verificar reposição */}
           {produtosParaRevisar.length > 0 && (
             <div className="cbGridFull" style={{ background: "color-mix(in srgb, var(--primary) 4%, transparent)", border: "1px solid color-mix(in srgb, var(--primary) 20%, transparent)", borderRadius: 14, padding: "14px 16px", marginBottom: 4, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1726,15 +1725,23 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   // de sempre, nunca virou aba própria); Hambúrguer/Pastel de
   // Forno/Vitaminas são categorias novas sem equivalente legado — sem o
   // catálogo, ficam vazias (categoria não aparece), nunca quebram.
-  const lanchesEfetivos = menu.catalog
-    ? [...menu.catalog.calzone.map(catalogParaListagem), ...menu.catalog.lanches.map(catalogParaListagem)]
-    : (menu.lanches || []).filter((it) => !isMacarronada(it));
-  const macarronadasEfetivas = menu.catalog ? menu.catalog.macarronadas.map(catalogParaListagem) : (menu.lanches || []).filter(isMacarronada);
-  const bebidasEfetivas = menu.catalog ? menu.catalog.bebidas.map(catalogParaListagem) : (menu.bebidas || []);
-  const sucosEfetivos = menu.catalog ? menu.catalog.sucos.map(catalogParaListagem) : (menu.sucos || []);
-  const hamburguesEfetivos = menu.catalog ? menu.catalog.hamburgueres.map(catalogParaListagem) : [];
-  const pastelFornoEfetivo = menu.catalog ? menu.catalog.pastelForno.map(catalogParaListagem) : [];
-  const vitaminasEfetivas = menu.catalog ? menu.catalog.vitaminas.map(catalogParaListagem) : [];
+  const {
+    lanchesEfetivos, macarronadasEfetivas, bebidasEfetivas, sucosEfetivos,
+    hamburguesEfetivos, pastelFornoEfetivo, vitaminasEfetivas,
+  } = useMemo(() => {
+    const { catalog } = menu;
+    return {
+      lanchesEfetivos: catalog
+        ? [...catalog.calzone.map(catalogParaListagem), ...catalog.lanches.map(catalogParaListagem)]
+        : (menu.lanches || []).filter((it) => !isMacarronada(it)),
+      macarronadasEfetivas: catalog ? catalog.macarronadas.map(catalogParaListagem) : (menu.lanches || []).filter(isMacarronada),
+      bebidasEfetivas: catalog ? catalog.bebidas.map(catalogParaListagem) : (menu.bebidas || []),
+      sucosEfetivos: catalog ? catalog.sucos.map(catalogParaListagem) : (menu.sucos || []),
+      hamburguesEfetivos: catalog ? catalog.hamburgueres.map(catalogParaListagem) : [],
+      pastelFornoEfetivo: catalog ? catalog.pastelForno.map(catalogParaListagem) : [],
+      vitaminasEfetivas: catalog ? catalog.vitaminas.map(catalogParaListagem) : [],
+    };
+  }, [menu]);
 
   // ESC, armadilha de foco e devolução do foco nos dois modais do cliente —
   // antes só dava para sair clicando no × ou no fundo, e o Tab passeava pela
@@ -4111,25 +4118,29 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
 // ==================== ROOT ====================
 
 export default function CardapioPage() {
-  const { menu, erro, retry } = useLiveMenu();
-  const [isAdmin, setIsAdmin] = useState(false);
+  // O domínio principal também renderiza esta tela. Só aplica economia
+  // depois de distinguir a vitrine pública do painel de estoque.
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const { menu, erro, retry } = useLiveMenu({
+    respeitarExpediente: isAdmin === false, habilitado: isAdmin !== null,
+  });
 
   useEffect(() => {
+    let ehEquipe = false;
     try {
-      const cookies = document.cookie.split(";")
-      for (const c of cookies) {
-        const t = c.trim()
+      for (const cookie of document.cookie.split(";")) {
+        const t = cookie.trim();
         if (t.startsWith("auth-user=")) {
-          const raw = t.substring("auth-user=".length)
-          let decoded = raw
-          try { decoded = decodeURIComponent(raw) } catch {}
-          const user = JSON.parse(decoded)
-          if (user && (user.role === "admin" || user.role === "atendente" || user.role === "dev")) {
-            queueMicrotask(() => setIsAdmin(true))
-          }
+          const raw = t.substring("auth-user=".length);
+          let decoded = raw;
+          try { decoded = decodeURIComponent(raw); } catch {}
+          const user = JSON.parse(decoded);
+          ehEquipe = !!user && ["admin", "atendente", "dev"].includes(user.role);
+          break;
         }
       }
     } catch {}
+    queueMicrotask(() => setIsAdmin(ehEquipe));
   }, []);
 
   if (erro) return (

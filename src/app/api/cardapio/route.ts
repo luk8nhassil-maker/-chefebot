@@ -1,6 +1,7 @@
 import { idsBebidasLegadasLiberadas, idsEsgotadosParaCardapio } from '@/lib/estoque'
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
+import { agendaEconomicaCliente } from '@/lib/expedienteEconomicoCliente'
 import { getMENUDinamico } from '@/lib/menu.server'
 import { buildPizzaCatalog } from '@/lib/catalog/pizzas'
 import { buildSimpleCatalog, ehSucoExclusivoSalao } from '@/lib/catalog/simpleProducts'
@@ -21,7 +22,7 @@ export const dynamic = 'force-dynamic'
 
 const ROLES_PERMITIDAS = ['admin', 'atendente', 'dev']
 
-type ConfigHorario = { horaAbertura: number; horaFechamento: number }
+type ConfigHorario = { horaAbertura: number; horaFechamento: number; modoEconomicoCliente?: boolean; diasExpedienteCliente?: number[] }
 
 const HORARIO_PADRAO: ConfigHorario = { horaAbertura: 18, horaFechamento: 23 }
 
@@ -241,10 +242,12 @@ export async function GET(req?: NextRequest) {
     const esgotadosIds = idsEsgotadosParaCardapio(menu, estoqueItens)
     const esgotadosMetadata = await obterEsgotadosMetadataEfetiva()
     const config = (await redis.get<ConfigHorario>('config:pizzaria')) || HORARIO_PADRAO
+    const economiaCliente = agendaEconomicaCliente(config, Date.now())
     const horario = {
       horaAbertura: config.horaAbertura,
       horaFechamento: config.horaFechamento,
       aberto: estaAbertoAgora(config),
+      ...(economiaCliente && { economiaCliente }),
     }
     // O catálogo exclusivo do Salão só é entregue quando DUAS condições são
     // verdadeiras: a requisição veio da interface `/salao` (ou pediu o escopo

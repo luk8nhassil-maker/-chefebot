@@ -1,60 +1,119 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MenuType } from "./page";
 import type { SimpleCatalogProduct } from "@/lib/catalog/simpleProducts";
 
 // Polling leve do cardápio público: rebusca /api/cardapio a cada 3s enquanto a
 // aba estiver visível, sempre sem cache. Mantém o cardápio atual entre buscas
 // (sem piscar) e só sinaliza erro se a carga inicial falhar.
-export function useLiveMenu() {
+export function useLiveMenu({ respeitarExpediente = false, habilitado = true }: {
+  respeitarExpediente?: boolean;
+  habilitado?: boolean;
+} = {}) {
   const [menu, setMenu] = useState<MenuType | null>(null);
   const [erro, setErro] = useState(false);
+  const [tentativa, setTentativa] = useState(0);
+  const ultimoCardapio = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!habilitado) return;
     let alive = true;
+    let emAndamento: AbortController | null = null;
 
+    let intervalo: ReturnType<typeof setInterval> | null = null;
+    let mudanca: ReturnType<typeof setTimeout> | null = null;
+    let agendaLida = false;
+
+    const visivel = () => document.visibilityState === "visible";
+    const onVisible = () => { if (visivel()) void load(false); };
+    function iniciarIntervalo() {
+      if (intervalo === null) intervalo = setInterval(onVisible, 3000);
+    }
+    function pararIntervalo() {
+      if (intervalo !== null) clearInterval(intervalo);
+      intervalo = null;
+    }
+    function aoMudarExpediente() {
+      mudanca = null;
+      pararIntervalo();
+      if (visivel()) void load(false);
+    }
+    function reagendar(menu: MenuType, horaServidor: number) {
+      if (mudanca !== null) clearTimeout(mudanca);
+      mudanca = null;
+      const agenda = menu.horario?.economiaCliente;
+      const limite = agenda?.proximaMudancaEm;
+      if (agenda?.emExpediente === false && typeof limite === "number" && Number.isFinite(limite)) {
+        pararIntervalo();
+      } else {
+        iniciarIntervalo();
+      }
+      if (typeof limite === "number" && Number.isFinite(limite)) {
+        // O relógio do dispositivo pode estar errado; preferir o Date HTTP.
+        const restante = limite - (Number.isFinite(horaServidor) ? horaServidor : Date.now());
+        mudanca = setTimeout(aoMudarExpediente, restante > 0 ? Math.min(restante, 8 * 86_400_000) : 30_000);
+      }
+    }
     async function load(initial: boolean) {
+      // Intervalo, retorno à aba e carga inicial não concorrem pelo mesmo GET.
+      if (emAndamento) return;
+      const consulta = new AbortController();
+      emAndamento = consulta;
+      const prazo = setTimeout(() => consulta.abort(), 10000);
       try {
-        const r = await fetch("/api/cardapio", { cache: "no-store" });
+        const r = await fetch("/api/cardapio", { cache: "no-store", signal: consulta.signal });
         if (!r.ok) throw new Error("api error");
-        const data = await r.json();
-        if (!alive) return;
-        if (data && typeof data === "object") {
-          setMenu(data);
-          setErro(false);
-        } else if (initial) {
-          setErro(true);
+        const texto = await r.text();
+        if (!alive || consulta.signal.aborted) return;
+        // Estoque, preço e horário continuam atualizando. Só o corpo idêntico
+        // deixa de remontar o cardápio ou ocupar a thread com parse redundante.
+        const mudou = texto !== ultimoCardapio.current;
+        if (mudou || (respeitarExpediente && !agendaLida)) {
+          const data: unknown = JSON.parse(texto);
+          if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("menu inválido");
+          const menuAtual = data as MenuType;
+          if (respeitarExpediente) {
+            reagendar(menuAtual, Date.parse(r.headers.get("date") ?? ""));
+            agendaLida = true;
+          }
+          if (mudou) {
+            ultimoCardapio.current = texto;
+            setMenu(menuAtual);
+            setErro(false);
+          }
+        } else if (respeitarExpediente && intervalo === null && mudanca === null) {
+          // O limite chegou, mas a fonte ainda retorna a mesma janela.
+          mudanca = setTimeout(aoMudarExpediente, 30_000);
         }
       } catch {
-        // Erros durante o polling não interrompem o cliente: mantém o cardápio
-        // atual. Só mostramos erro se a primeira carga falhar.
-        if (initial && alive) setErro(true);
+        if (initial && alive && ultimoCardapio.current === null) setErro(true);
+        if (alive && respeitarExpediente && intervalo === null && mudanca === null && visivel()) {
+          // Não reviva consultas de 3 s após uma falha ao abrir/fechar.
+          mudanca = setTimeout(aoMudarExpediente, 30_000);
+        }
+      } finally {
+        clearTimeout(prazo);
+        emAndamento = null;
       }
     }
 
-    load(true);
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") load(false);
-    }, 3000);
-
-    // Ao voltar a ficar visível, busca imediatamente (não espera o próximo tick).
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load(false);
-    };
+    iniciarIntervalo();
+    void load(true);
     document.addEventListener("visibilitychange", onVisible);
+    if (respeitarExpediente) window.addEventListener("online", onVisible);
 
     return () => {
       alive = false;
-      clearInterval(id);
+      emAndamento?.abort();
+      pararIntervalo();
+      if (mudanca !== null) clearTimeout(mudanca);
       document.removeEventListener("visibilitychange", onVisible);
+      if (respeitarExpediente) window.removeEventListener("online", onVisible);
     };
-  }, []);
+  }, [habilitado, respeitarExpediente, tentativa]);
 
   function retry() {
     setErro(false);
-    fetch("/api/cardapio", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d) => setMenu(d))
-      .catch(() => setErro(true));
+    setTentativa(n => n + 1);
   }
 
   return { menu, erro, retry };
