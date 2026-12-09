@@ -2894,6 +2894,18 @@ describe("Delivery com pino antes do Pix, sem enviar cobrança real", () => {
     expect((store.get("pedidos") as PedidoSalvo[])).toHaveLength(1);
   });
 
+  it("aceita o pino escolhido no mapa sem precisão de GPS e mantém a taxa oficial", async () => {
+    const pinoCheckout = { lat: semArea.lat, lng: semArea.lng, origem: "mapa", confirmado: true };
+    const bairro = "Santo Antonio";
+    store.set("cardapio", { neighborhoods: [{ name: bairro, fee: 5 }] });
+    const resposta = await POST(postReq({ ...dados, bairro, pinoCheckout }));
+    expect(resposta.status).toBe(200);
+    const { pedidoId } = await resposta.json();
+    expect(store.get("destino-gps:pedido:" + pedidoId)).toMatchObject({ lat: semArea.lat, lng: semArea.lng });
+    expect(store.get("pedidos")).toMatchObject([{ id: pedidoId, taxaEntrega: 5 }]);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+  });
+
   it("se a gravação privada do pino falhar, não chama Pix nem cria pedido", async () => {
     redisMock.set.mockImplementation(async (chave, valor, opts) =>
       chave.startsWith("destino-gps:pedido:") ? null : defaultSetImpl(chave, valor, opts));
