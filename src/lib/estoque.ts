@@ -27,6 +27,7 @@ import { buildCatalog } from "./catalog/adapter";
 import { nomesBebidasComerciaisArquivadas } from "./catalog/bebidasComerciais";
 import { buildPizzaCatalog } from "./catalog/pizzas";
 import { buildSimpleCatalog, todosOsProdutos } from "./catalog/simpleProducts";
+import { bebidaLegadaExigeLiberacao } from "./catalog/simpleProducts.base";
 import type { Menu } from "./menu";
 
 export const CHAVE_ESGOTADOS = "esgotados";
@@ -47,6 +48,16 @@ export interface EstoqueItemState {
 }
 
 export type EstoqueItens = Record<string, EstoqueItemState>;
+
+export function idsBebidasLegadasLiberadas(estoque: EstoqueItens): string[] {
+  return Object.values(estoque).filter(item => item.esgotado === false && bebidaLegadaExigeLiberacao(item.id)).map(item => item.id);
+}
+
+export function idsEsgotadosParaCardapio(menu: Menu, estoque: EstoqueItens): string[] {
+  const esgotados = Object.values(estoque).filter(item => item.esgotado).map(item => item.id);
+  const bebidas = buildSimpleCatalog(menu, [], esgotados, 'public', idsBebidasLegadasLiberadas(estoque)).bebidas;
+  return [...new Set([...esgotados, ...bebidas.filter(item => bebidaLegadaExigeLiberacao(item.id) && !item.available).map(item => item.id)])];
+}
 
 function hoje(): string {
   return new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -208,6 +219,8 @@ export async function definirDisponibilidade(params: {
     if (esgotado) {
       const existente = estoque[id];
       estoque[id] = { id, nome: nomeOficial, esgotado: true, desde: existente?.desde ?? agora, ultimaRevisao: agora };
+    } else if (bebidaLegadaExigeLiberacao(id)) {
+      estoque[id] = { id, nome: nomeOficial, esgotado: false, ultimaRevisao: agora };
     } else {
       delete estoque[id];
     }
@@ -221,7 +234,7 @@ export async function definirDisponibilidade(params: {
     return {
       esgotados: nomesLegadosRestantes,
       esgotadosMetadata: await obterEsgotadosMetadataEfetiva(),
-      esgotadosIds: Object.values(estoque).filter((item) => item.esgotado).map((item) => item.id),
+      esgotadosIds: idsEsgotadosParaCardapio(menu, estoque),
     };
   }
 
@@ -255,7 +268,7 @@ export async function definirDisponibilidade(params: {
   return {
     esgotados: novaLista,
     esgotadosMetadata: metadata,
-    esgotadosIds: Object.values(estoqueFinal).filter((item) => item.esgotado).map((item) => item.id),
+    esgotadosIds: idsEsgotadosParaCardapio(menu, estoqueFinal),
   };
 }
 
