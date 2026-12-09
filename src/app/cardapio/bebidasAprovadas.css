@@ -84,3 +84,45 @@ body .wrap .pilot-drink-screen .pilot-drink-unavailable .pilot-choice-art {
 body .wrap .pilot-drink-screen .pilot-drink-unavailable .pilot-bebida-arte-interna {
   opacity: .86;
 }
+
+/* A área de compra inteira é um botão nativo; o contador é independente. */
+body .wrap .pilot-drink-screen .pilot-drink-purchasable {
+  display: flex;
+  align-items: stretch;
+  padding: 0;
+  gap: 0;
+}
+.pilot-drink-add-area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 62px;
+  flex: 1;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.pilot-drink-add-area .opt-title, .pilot-drink-row .opt-desc { display: block; }
+.pilot-drink-add-area .opt-desc:empty { display: none; }
+.pilot-drink-add-area:focus-visible { outline: 2px solid var(--foreground, currentColor); outline-offset: -3px; }
+.pilot-drink-price {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--foreground, currentColor);
+  font-size: .875rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.pilot-drink-purchasable > .qty-pill { flex: none; align-self: center; margin-inline-end: 8px; }
+.pilot-cart-drink-art { display: block; object-fit: contain; }
+@media (max-width: 380px) {
+  .pilot-drink-add-area { gap: 6px; padding-inline: 8px; }
+  .pilot-drink-purchasable > .qty-pill { margin-inline-end: 5px; }
+}
