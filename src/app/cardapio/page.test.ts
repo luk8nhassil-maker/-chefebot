@@ -1511,7 +1511,7 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('onClick={selecionarDelivery}');
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
     const escolha = fonte.split('{pedeLocalizacao ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
-    expect(escolha.match(/<button /g)).toHaveLength(1);
+    expect(escolha).toContain('{oferecerPinoManual && <button');
     expect(escolha).not.toContain("Escolher no mapa");
     expect(escolha).not.toContain("Usar Casa");
     expect(escolha).toContain('Usar minha localização');
@@ -1555,20 +1555,14 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('{bairroGpsConfirmado && bairroSelecionado ? (');
     expect(fonte).toContain('medirLocalizacao("avancou_pagamento")');
   });
-  test("com a opção em teste, exige permissão e só permite ajustar o pino depois", () => {
+  test("a permissão do GPS não substitui a validação do pino escolhido", () => {
     const gps = fonte.split('function buscarLocalizacao()')[1]?.split('function abrirMapaEntrega')[0] ?? '';
     expect(fonte).toContain('process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1"');
-    expect(gps).toContain('const informarBloqueioGps');
-    expect(gps).toContain('setGpsPermitido(false);');
-    expect(gps).toContain('setEnderecoAberto(false);');
-    expect(gps).toContain('if (mostrarMapa) abrirMapaEntrega();');
-    expect(gps).toContain('if (!negou)');
-    expect(gps).toContain('permissao?.state === "granted"');
-    expect(gps).toContain('void gpsFalhou(erro.code === 1');
-    expect(fonte).toContain('!enderecoAberto || (gpsObrigatorio && !gpsPermitido)');
+    expect(gps).toContain('setOferecerPinoManual(true)');
+    expect(gps).not.toContain('navigator.permissions');
     expect(fonte).toContain('mapaSemArea && !gpsObrigatorio');
     expect(fonte).toContain('gpsObrigatorio && !pinoConfirmadoCheckout.current');
-    expect(fonte).toContain('if (!gpsPermitido || !confirmado)');
+    expect(fonte).toContain('if (!confirmado)');
   });
   test("Voltar preserva o endereço, e confirmar mantém o checkout existente", () => {
     const voltar = fonte.split('function voltarEndereco()')[1]?.split('function buscarLocalizacao()')[0] ?? '';

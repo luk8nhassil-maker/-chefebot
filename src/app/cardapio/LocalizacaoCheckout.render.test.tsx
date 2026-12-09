@@ -1,0 +1,108 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { PublicCardapio, type MenuType } from "./page";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/pedido",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const menu: MenuType = {
+  sizes: [], saltyFlavors: [], sweetFlavors: [], lanches: [], bebidas: [], sucos: [],
+  borders: [], neighborhoods: [{ name: "Centro", fee: 3 }], payments: ["Dinheiro"],
+  horario: { horaAbertura: 18, horaFechamento: 23, aberto: true },
+};
+
+function abrirEntrega() {
+  return render(<PublicCardapio menu={menu} />);
+}
+
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO", "1");
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, op?: RequestInit) =>
+    op?.method === "POST" && String(_url) === "/api/localizacao-endereco"
+      ? Response.json({ status: "endereco", bairro: "Centro", rua: "Rua de teste" })
+      : new Response("{}", { status: 503 })));
+  sessionStorage.setItem("cf_draft", JSON.stringify({
+    cart: [{ kind: "simple", name: "Pepsi Lata", price: 5, qty: 1 }],
+    screen: "sc-delivery", delType: "delivery", numero: "25",
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "geolocation");
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+it.each([1, 2, 3, null])("após falha do GPS (%s), permite escolher um ponto sem nova permissão", async (codigo) => {
+  const buscar = vi.fn((_ok: PositionCallback, falha: PositionErrorCallback) => falha({ code: codigo } as GeolocationPositionError));
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: codigo === null ? undefined : { getCurrentPosition: buscar } });
+  abrirEntrega();
+  const gps = await screen.findByRole("button", { name: "Usar minha localização" });
+  expect(screen.queryByRole("button", { name: "Marcar no mapa" })).not.toBeInTheDocument();
+  fireEvent.click(gps);
+  fireEvent.click(screen.getByRole("button", { name: "Marcar no mapa" }));
+  const usar = screen.getByRole("button", { name: "Usar este ponto" });
+  expect(usar).toBeDisabled();
+  fireEvent.keyDown(screen.getByLabelText("Mapa ajustável"), { key: "ArrowRight" });
+  fireEvent.click(usar);
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("group", { name: "Ponto selecionado para a entrega" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar endereço" }));
+  expect(screen.queryByRole("button", { name: "Confirmar endereço" })).not.toBeInTheDocument();
+  expect(buscar).toHaveBeenCalledTimes(codigo === null ? 0 : 1);
+  expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
+});
+
+it("mantém o caminho direto de GPS já autorizado, sem abrir o seletor", async () => {
+  const buscar = vi.fn((ok: PositionCallback) => ok({ coords: { latitude: -4.2109, longitude: -44.451, accuracy: 12 } } as GeolocationPosition));
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition: buscar } });
+  abrirEntrega();
+  const gps = await screen.findByRole("button", { name: "Usar minha localização" });
+  await act(async () => { fireEvent.click(gps); });
+  expect(await screen.findByRole("group", { name: "Ponto selecionado para a entrega" })).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirmar endereço" })).toBeVisible();
+});
+
+
+it("não deixa ir para o pagamento sem um ponto confirmado", async () => {
+  const rascunho = JSON.parse(sessionStorage.getItem("cf_draft")!);
+  sessionStorage.setItem("cf_draft", JSON.stringify({ ...rascunho, enderecoAberto: true, bairroIdx: "0", rua: "Rua de teste" }));
+  abrirEntrega();
+  const confirmar = await screen.findByRole("button", { name: "Confirmar endereço" });
+  fireEvent.click(confirmar);
+  expect(confirmar).toBeVisible();
+  expect(screen.getByText(/para conferir e confirmar o ponto antes de continuar/)).toBeVisible();
+  expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
+});
+
+it("oferece o mapa se o navegador não responder e ignora uma leitura atrasada", async () => {
+  let responder!: PositionCallback;
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
+    getCurrentPosition: vi.fn((ok: PositionCallback) => { responder = ok; }),
+  } });
+  abrirEntrega();
+  const gps = await screen.findByRole("button", { name: "Usar minha localização" });
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(gps);
+    expect(screen.getByRole("button", { name: /Buscando localização/ })).toBeDisabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    expect(screen.getByRole("button", { name: "Marcar no mapa" })).toBeVisible();
+    await act(async () => { responder({ coords: { latitude: -4.21, longitude: -44.451, accuracy: 12 } } as GeolocationPosition); });
+    expect(screen.getByRole("button", { name: "Marcar no mapa" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Ponto selecionado para a entrega" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
