@@ -313,7 +313,13 @@ async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, f
       return { tipo: "transicao_invalida" } as const;
 
     const destino = await lerDestinoConfirmado(pedidoMain);
-    if (!destino) return { tipo: "sem_destino" } as const;
+    const rotaAtual = await redis.get<{ pedidoId: string; sessaoId: string }>(chaveRotaGpsAtiva(entregadorId));
+    if (!destino) {
+      // Retomar uma saída já confirmada não inicia outra rota nem manda outro aviso.
+      if (atual.status === "em_rota" && rotaAtual?.pedidoId === pedidoId && rotaAtual.sessaoId)
+        return { tipo: "ok", pedidoMain, pedidoFila: { ...atual, destino: undefined, pinoRotaIndisponivel: true }, sessaoGpsId: rotaAtual.sessaoId, destino: null, avisar: false } as const;
+      return { tipo: "sem_destino" } as const;
+    }
 
     const primeira = atual.status === "pendente";
     const orfas = new Set<string>();
@@ -322,7 +328,7 @@ async function iniciarEntregaComEdicao(pedidoId: string, entregadorId: string, f
       const principal = principais.find(m => m.id === candidata.pedidoId &&
         m.status === "saiu_entrega" && !m.isArchived && m.entregador?.id === entregadorId);
       if (!principal) continue;
-      if (await lerDestinoConfirmado(principal)) return { tipo: "outra_em_rota" } as const;
+      if (rotaAtual?.pedidoId === candidata.pedidoId || await lerDestinoConfirmado(principal)) return { tipo: "outra_em_rota" } as const;
       // A entrega continua atribuída, mas não trava outras rotas enquanto
       // aguarda o cliente confirmar novamente o ponto do mesmo endereço.
       orfas.add(candidata.pedidoId);
@@ -390,9 +396,10 @@ export async function GET(req: NextRequest) {
       }));
       return NextResponse.json({ ok: true, bilhetes }, { headers: privado });
     }
-    const [pedidos, principais] = await Promise.all([
+    const [pedidos, principais, rotaAtual] = await Promise.all([
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${auth.entregador.id}`),
       redis.get<PedidoMain[]>("pedidos"),
+      redis.get<{ pedidoId: string; sessaoId: string }>(chaveRotaGpsAtiva(auth.entregador.id)),
     ]);
     // A tela já consulta a fila enquanto está aberta. Após a janela,
     // efetive em segundo plano lógico sem depender de outra ação do motoboy.
@@ -409,7 +416,9 @@ export async function GET(req: NextRequest) {
       if (!principal) return { pedido: null, rotaSemPino: false };
       if (principal.status === "em_preparo" && !p.reservaCozinha) return { pedido: null, rotaSemPino: false };
       const destino = principal.status !== "entregue" && !p.saidaSemPinoId ? await lerDestinoConfirmado(principal) : null;
-      if (principal.status !== "entregue" && !destino && !p.saidaSemPinoId) {
+      const preservarRota = principal.status === "saiu_entrega" && p.status === "em_rota" &&
+        rotaAtual?.pedidoId === p.pedidoId && Boolean(rotaAtual.sessaoId) && !destino && !p.saidaSemPinoId;
+      if (principal.status !== "entregue" && !destino && !p.saidaSemPinoId && !preservarRota) {
         return { pedido: null, rotaSemPino: !principal.isArchived && principal.status === "saiu_entrega" };
       }
       // Confirmação pelo painel também libera a próxima rota no celular.
@@ -421,7 +430,8 @@ export async function GET(req: NextRequest) {
         horarioPedido: principal.horario,
         numeroPedido: principal.numero,
         taxaEntrega: principal.taxaEntrega,
-        ...(destino && p.reservaCozinha ? { destino } : {}),
+        ...(preservarRota ? { destino: undefined, pinoRotaIndisponivel: true as const }
+          : destino && (p.reservaCozinha || p.status === "em_rota") ? { destino } : {}),
       };
       const pedido = principal.status === "entregue"
         ? { ...atualizado, status: "entregue" as const, entregueEm: principal.entregueEm ?? principal.statusAtualizadoEm, podeDesfazerEntrega: podeDesfazer(principal) }
