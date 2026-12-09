@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentativaPedido";
@@ -1726,15 +1726,23 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   // de sempre, nunca virou aba própria); Hambúrguer/Pastel de
   // Forno/Vitaminas são categorias novas sem equivalente legado — sem o
   // catálogo, ficam vazias (categoria não aparece), nunca quebram.
-  const lanchesEfetivos = menu.catalog
-    ? [...menu.catalog.calzone.map(catalogParaListagem), ...menu.catalog.lanches.map(catalogParaListagem)]
-    : (menu.lanches || []).filter((it) => !isMacarronada(it));
-  const macarronadasEfetivas = menu.catalog ? menu.catalog.macarronadas.map(catalogParaListagem) : (menu.lanches || []).filter(isMacarronada);
-  const bebidasEfetivas = menu.catalog ? menu.catalog.bebidas.map(catalogParaListagem) : (menu.bebidas || []);
-  const sucosEfetivos = menu.catalog ? menu.catalog.sucos.map(catalogParaListagem) : (menu.sucos || []);
-  const hamburguesEfetivos = menu.catalog ? menu.catalog.hamburgueres.map(catalogParaListagem) : [];
-  const pastelFornoEfetivo = menu.catalog ? menu.catalog.pastelForno.map(catalogParaListagem) : [];
-  const vitaminasEfetivas = menu.catalog ? menu.catalog.vitaminas.map(catalogParaListagem) : [];
+  const {
+    lanchesEfetivos, macarronadasEfetivas, bebidasEfetivas, sucosEfetivos,
+    hamburguesEfetivos, pastelFornoEfetivo, vitaminasEfetivas,
+  } = useMemo(() => {
+    const { catalog } = menu;
+    return {
+      lanchesEfetivos: catalog
+        ? [...catalog.calzone.map(catalogParaListagem), ...catalog.lanches.map(catalogParaListagem)]
+        : (menu.lanches || []).filter((it) => !isMacarronada(it)),
+      macarronadasEfetivas: catalog ? catalog.macarronadas.map(catalogParaListagem) : (menu.lanches || []).filter(isMacarronada),
+      bebidasEfetivas: catalog ? catalog.bebidas.map(catalogParaListagem) : (menu.bebidas || []),
+      sucosEfetivos: catalog ? catalog.sucos.map(catalogParaListagem) : (menu.sucos || []),
+      hamburguesEfetivos: catalog ? catalog.hamburgueres.map(catalogParaListagem) : [],
+      pastelFornoEfetivo: catalog ? catalog.pastelForno.map(catalogParaListagem) : [],
+      vitaminasEfetivas: catalog ? catalog.vitaminas.map(catalogParaListagem) : [],
+    };
+  }, [menu]);
 
   // ESC, armadilha de foco e devolução do foco nos dois modais do cliente —
   // antes só dava para sair clicando no × ou no fundo, e o Tab passeava pela
