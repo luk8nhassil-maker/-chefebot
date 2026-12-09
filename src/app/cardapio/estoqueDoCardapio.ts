@@ -53,3 +53,11 @@ export function listarEstoqueDoCardapio(menu: Pick<MenuType, 'pizzaCatalog' | 'c
     : item)
 
 }
+
+/** Aceita a escrita que o cliente vê no seletor de bebidas (ex.: «1 L», «Antarctica»). */
+export function normalizarBuscaEstoque(texto: string): string {
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/\bguarana\s+antarctica\b/g, 'guarana')
+    .replace(/(\d)\s+(ml|l)\b/g, '$1$2')
+    .replace(/\s+/g, ' ').trim()
+}
