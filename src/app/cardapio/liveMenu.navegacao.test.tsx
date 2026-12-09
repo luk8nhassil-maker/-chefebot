@@ -86,3 +86,56 @@ it("aborta uma consulta travada e volta a atualizar sem acumular chamadas", asyn
   expect(result.current.menu).toEqual(cardapio);
   expect(result.current.erro).toBe(false);
 });
+
+it("no link do cliente hiberna com a aba aberta, acorda no expediente e pausa no fechamento", async () => {
+  const agora = Date.parse("2026-12-09T20:55:00Z");
+  vi.setSystemTime(agora);
+  const economico = (emExpediente: boolean, proximaMudancaEm: number) =>
+    new Response(JSON.stringify({ ...cardapio, horario: { aberto: emExpediente, economiaCliente: { emExpediente, proximaMudancaEm } } }));
+  const abrir = agora + 300_000;
+  const fechar = abrir + 9_000;
+  const amanha = agora + 86_400_000;
+  const fetch = vi.fn().mockImplementationOnce(() => economico(false, abrir))
+    .mockImplementationOnce(() => economico(true, fechar))
+    .mockImplementationOnce(() => economico(true, fechar))
+    .mockImplementationOnce(() => economico(true, fechar))
+    .mockImplementation(() => economico(false, amanha));
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => useLiveMenu({ respeitarExpediente: true }));
+  await tick();
+  await tick(299_999);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await tick(1);
+  expect(result.current.menu?.horario?.aberto).toBe(true);
+  await tick(6_000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  await tick(3_000);
+  expect(result.current.menu?.horario?.aberto).toBe(false);
+  await tick(600_000);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it("painel e edição mantêm atualização antiga mesmo com economia ligada", async () => {
+  const fetch = vi.fn(() => new Response(JSON.stringify({
+    ...cardapio,
+    horario: { aberto: false, economiaCliente: { emExpediente: false, proximaMudancaEm: Date.now() + 60_000 } },
+  })));
+  vi.stubGlobal("fetch", fetch);
+  renderHook(() => useLiveMenu());
+  await tick(9000);
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("ao voltar à aba, revisa horário e estoque mesmo em hibernação", async () => {
+  const fetch = vi.fn().mockImplementationOnce(() => new Response(JSON.stringify({
+    ...cardapio,
+    horario: { aberto: false, economiaCliente: { emExpediente: false, proximaMudancaEm: Date.now() + 60_000 } },
+  }))).mockImplementation(() => resposta(esgotado));
+  vi.stubGlobal("fetch", fetch);
+  const { result } = renderHook(() => useLiveMenu({ respeitarExpediente: true }));
+  await tick(15_000);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(result.current.menu).toEqual(esgotado);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

@@ -177,3 +177,19 @@ describe("PATCH /api/configuracoes — horario instantaneo", () => {
     expect(redis.set).not.toHaveBeenCalled();
   });
 });
+
+describe("modo econômico do cliente no horário do expediente", () => {
+  test("salva a opção e os dias sem alterar o Pix da loja", async () => {
+    const agenda = { modoEconomicoCliente: true, diasExpedienteCliente: [0, 5, 6] };
+    const res = await POST(postRequestComCookie("token-atendente", { ...CONFIG_MOCK, ...agenda }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).config).toMatchObject(agenda);
+    expect(vi.mocked(redis.set).mock.calls.at(-1)?.[1]).toMatchObject({ ...agenda, chavePix: CONFIG_MOCK.chavePix });
+  });
+  test.each([{ dias: [] }, { dias: [7] }, { dias: [1, 1] }, { dias: ["1"] }])("rejeita dias inválidos sem gravar", async ({ dias }) => {
+    vi.mocked(redis.set).mockClear();
+    const res = await POST(postRequestComCookie("token-admin", { ...CONFIG_MOCK, modoEconomicoCliente: true, diasExpedienteCliente: dias }));
+    expect(res.status).toBe(400);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+});

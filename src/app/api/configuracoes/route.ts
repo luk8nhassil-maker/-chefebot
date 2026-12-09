@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 import { verifyToken } from "@/lib/auth";
+import { diasExpedienteValidos } from "@/lib/expedienteEconomicoCliente";
 
 export type ConfigPizzaria = {
   nomePizzaria: string;
   horaAbertura: number;
   horaFechamento: number;
+  modoEconomicoCliente?: boolean;
+  diasExpedienteCliente?: number[];
   chavePix: string;
   nomeTitularPix: string;
   limitePico: number;
@@ -58,12 +61,18 @@ export async function POST(req: NextRequest) {
 
   const podeEditarPix = auth.role === "admin" || auth.role === "dev";
   const body = await req.json();
+  if ((body.modoEconomicoCliente !== undefined && typeof body.modoEconomicoCliente !== "boolean") ||
+      (body.diasExpedienteCliente !== undefined && !diasExpedienteValidos(body.diasExpedienteCliente))) {
+    return NextResponse.json({ error: "Selecione pelo menos um dia válido para o modo econômico." }, { status: 400 });
+  }
   const existing = await redis.get<ConfigPizzaria>("config:pizzaria");
   const config: ConfigPizzaria = {
     ...existing,
     nomePizzaria: body.nomePizzaria || CONFIG_PADRAO.nomePizzaria,
     horaAbertura: Number(body.horaAbertura) ?? CONFIG_PADRAO.horaAbertura,
     horaFechamento: Number(body.horaFechamento) ?? CONFIG_PADRAO.horaFechamento,
+    ...(body.modoEconomicoCliente !== undefined && { modoEconomicoCliente: body.modoEconomicoCliente }),
+    ...(body.diasExpedienteCliente !== undefined && { diasExpedienteCliente: body.diasExpedienteCliente }),
     // atendente nao pode alterar dados de Pix: preserva o valor ja salvo, ignorando o body
     chavePix: podeEditarPix ? (body.chavePix || "") : (existing?.chavePix ?? ""),
     nomeTitularPix: podeEditarPix ? (body.nomeTitularPix || "") : (existing?.nomeTitularPix ?? ""),

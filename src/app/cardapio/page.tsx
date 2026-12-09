@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
+import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentativaPedido";
 import { preencherEnderecoGps, ruaDepoisDeAjustarPino } from "./enderecoGps";
@@ -87,7 +88,7 @@ export type MenuType = {
   gerenciaBebidasOficiais?: boolean;
   esgotadosIds?: string[];
   esgotadosMetadata?: EsgMetadata;
-  horario?: { horaAbertura: number; horaFechamento: number; aberto: boolean };
+  horario?: { horaAbertura: number; horaFechamento: number; aberto: boolean; economiaCliente?: AgendaEconomicaCliente };
   // Catálogo oficial de pizzas com IDs estáveis (Fase 2) — aditivo, vem de
   // GET /api/cardapio. Usado só para montar `pizzaSelection` no carrinho
   // (ver finalizarPizza); ausência (ex.: resposta antiga em cache) faz o
