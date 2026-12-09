@@ -76,7 +76,7 @@ describe("Salão — receber pagamento no terminal", () => {
     expect(screen.queryByRole("radio", { name: "Vale inventado" })).toBeNull();
 
     await user.click(screen.getByRole("radio", { name: "Cartão" }));
-    await user.click(screen.getByRole("button", { name: /Receber.*66,00.*fechar mesa/i }));
+    await user.click(screen.getByRole("button", { name: /Receber.*66,00.*fechar comanda/i }));
 
     await waitFor(() => expect(screen.getByText("Pagamento confirmado")).toBeTruthy());
     expect(fechamentoBody).toMatchObject({
@@ -152,14 +152,14 @@ it("não assume 200 incompleto e reaproveita o identificador após recarregar", 
   const user = userEvent.setup();
   const primeiro = render(<ReceberContaSalaoPage />);
   await user.click(await screen.findByRole("radio", { name: "Cartão" }));
-  await user.click(screen.getByRole("button", { name: /Receber.*fechar mesa/i }));
+  await user.click(screen.getByRole("button", { name: /Receber.*fechar comanda/i }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível confirmar o fechamento");
   expect(screen.queryByText("Pagamento confirmado")).toBeNull();
   primeiro.unmount();
 
   render(<ReceberContaSalaoPage />);
   await user.click(await screen.findByRole("radio", { name: "Cartão" }));
-  await user.click(screen.getByRole("button", { name: /Receber.*fechar mesa/i }));
+  await user.click(screen.getByRole("button", { name: /Receber.*fechar comanda/i }));
   expect(await screen.findByText("Pagamento confirmado")).toBeTruthy();
   expect(bodies).toHaveLength(2);
   expect(bodies[1].requestId).toBe(bodies[0].requestId);

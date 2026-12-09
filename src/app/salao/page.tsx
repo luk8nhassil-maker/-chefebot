@@ -37,8 +37,11 @@ import { norm } from "@/lib/pedidoAppItens"
 import { gerarClientRequestId } from "@/survival/clientRequestId"
 import { descreverStatusPedidoSalao, prioridadeStatusPedidoSalao, type StatusPedidoSalao } from "@/lib/salaoOperacao"
 import { useDialogA11y } from "@/components/useDialogA11y"
+import ReceberContaSalao from "./ReceberContaSalao"
+import "./estilo-piloto.css"
 import CarregamentoChefe from "@/components/CarregamentoChefe"
-import SalaoItensPedido from "@/components/SalaoItensPedido"
+import { menuIllustration } from "@/app/cardapio/menuIllustrations"
+import "@/app/salao/catalogo-piloto.css"
 import {
   CATEGORIAS,
   listarProdutosManuais,
@@ -108,15 +111,6 @@ type Comanda = {
 
 const money = (v: number) => "R$ " + v.toFixed(2).replace(".", ",")
 
-function tempoDecorrido(desdeIso: string): string {
-  const min = Math.max(0, Math.floor((Date.now() - new Date(desdeIso).getTime()) / 60000))
-  if (min < 1) return "agora"
-  if (min < 60) return `${min} min`
-  const h = Math.floor(min / 60)
-  const m = min % 60
-  return `${h}h${m.toString().padStart(2, "0")}`
-}
-
 function identificacaoCliente(c: Pick<Comanda, "cliente" | "mesa">): string {
   return c.cliente || "Nome pendente"
 }
@@ -143,21 +137,6 @@ function rodadaEnviadaMaisUrgente(comanda: Comanda): Rodada | undefined {
     ?.filter((rodada) => rodada.status === "enviada")
     .slice()
     .sort((a, b) => prioridadeStatusPedidoSalao(a.pedidoStatus) - prioridadeStatusPedidoSalao(b.pedidoStatus))[0]
-}
-
-function estadoHumano(comanda: Comanda): string {
-  const ativa = rodadaAtiva(comanda)
-  if (ativa?.status === "falha_envio") return "Falha ao enviar"
-  if (ativa?.status === "enviando") return "Enviando para cozinha"
-  if (ativa?.status === "rascunho" && ativa.itens.length > 0) return "Montando novo pedido"
-  const enviadaUrgente = rodadaEnviadaMaisUrgente(comanda)
-  if (enviadaUrgente) return descreverStatusPedidoSalao(enviadaUrgente.pedidoStatus).rotulo
-  return "Em atendimento"
-}
-
-function orientacaoHumana(comanda: Comanda): string | null {
-  const enviadaUrgente = rodadaEnviadaMaisUrgente(comanda)
-  return enviadaUrgente ? descreverStatusPedidoSalao(enviadaUrgente.pedidoStatus).orientacao : null
 }
 
 /** Prioriza primeiro falhas locais de envio e depois a situação REAL da
@@ -190,24 +169,6 @@ function urlEnviarRodada(comandaId: string, rodada: Rodada): string {
 
 const FONT = "'Archivo', sans-serif"
 const COR_TEXTO_CTA = "#374151"
-const EMOJI_CATEGORIA_PEDIDO: Record<CategoriaManual, string> = {
-  pizza: "🍕",
-  calzone: "🥟",
-  pastelForno: "🥟",
-  lanches: "🍔",
-  hamburgueres: "🍔",
-  macarronada: "🍝",
-  bebidas: "🥤",
-  sucos: "🧃",
-  vitaminas: "🥛",
-}
-
-function emojiOpcaoMontagem(tipo: string | undefined, categoria: CategoriaManual): string {
-  if (tipo === "borda") return "🧀"
-  if (tipo === "adicionais" || tipo === "adicional_opcional") return "➕"
-  if (tipo === "leite") return "🥛"
-  return EMOJI_CATEGORIA_PEDIDO[categoria]
-}
 const card: React.CSSProperties = { background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 14, padding: 14 }
 const input: React.CSSProperties = { width: "100%", height: 48, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderRadius: 10, padding: "0 14px", color: "var(--foreground)", fontSize: 15, fontWeight: 600, fontFamily: FONT, outline: "none", boxSizing: "border-box" }
 const btnPrimario: React.CSSProperties = { height: 48, borderRadius: 12, fontSize: 15, fontWeight: 800, cursor: "pointer", fontFamily: FONT, border: "none", background: "var(--primary)", color: COR_TEXTO_CTA }
@@ -567,7 +528,8 @@ export default function SalaoPage() {
   }
 
   const comandaAtual = (id: string) => comandas.find((c) => c.id === id) || null
-  const abertasParaBadge = comandas.filter((c) => c.status !== "fechada").length
+  const comandasRegistradas = comandas.filter(foiRegistradaNoSalao)
+  const abertasParaBadge = comandasRegistradas.filter((c) => c.status !== "fechada").length
   const identificacaoTerminal = "Terminal do salão"
 
   if (carregando) {
@@ -672,7 +634,12 @@ export default function SalaoPage() {
               onComecarNovoAtendimento={comecarPedido}
               abrindo={abrindoRascunho}
               erro={erroRascunho}
-              onContinuarPedido={(comandaId) => setTela({ tipo: "comanda", comandaId })}
+              onContinuarPedido={(comandaId) => {
+                const comanda = comandaAtual(comandaId)
+                if (comanda && !foiRegistradaNoSalao(comanda)) {
+                  setTela({ tipo: rodadaAtiva(comanda)?.itens.length ? "revisao" : "catalogo", comandaId })
+                } else setTela({ tipo: "comanda", comandaId })
+              }}
             />
           )}
           {aba === "abertos" && (
@@ -681,7 +648,7 @@ export default function SalaoPage() {
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <strong>Pedido registrado na comanda{registro.numero == null ? "" : ` · #${registro.numero}`}</strong>
               </div>}
-              <PedidosAbertosList comandas={comandas} filtro={filtroComandas} onFiltrar={setFiltroComandas} busca={buscaComanda} onBuscar={setBuscaComanda} onAbrirComanda={(id) => setTela({ tipo: "comanda", comandaId: id })} />
+              <PedidosAbertosList comandas={comandasRegistradas} filtro={filtroComandas} onFiltrar={setFiltroComandas} busca={buscaComanda} onBuscar={setBuscaComanda} onAbrirComanda={(id) => setTela({ tipo: "comanda", comandaId: id })} />
             </>
           )}
         </div>
@@ -724,6 +691,13 @@ function TelaSemDados({ onVoltar }: { onVoltar: () => void }) {
   )
 }
 
+/** Um rascunho sem identificação só reaparece em Novo pedido. Comandas
+ *  enviadas antigas continuam recuperáveis, mesmo se o nome veio vazio. */
+function foiRegistradaNoSalao(comanda: Comanda) {
+  return !!comanda.cliente?.trim() || comanda.status === "enviada"
+    || !!comanda.rodadas?.some((rodada) => rodada.status === "enviada")
+}
+
 const ARTES_SALAO: Record<CategoriaManual, string> = {
   pizza: "home/pizza.webp", calzone: "produtos/product-calzone.webp", pastelForno: "home/pastel-forno.webp",
   lanches: "home/lanche.webp", hamburgueres: "home/hamburguer.webp", macarronada: "home/macarronada.webp",
@@ -742,6 +716,39 @@ function categoriaDoItem(item: ItemApp): CategoriaManual {
   if (/suco/.test(nome)) return "sucos"
   if (/coca|refrigerante|agua|guarana|fanta|cerveja|sprite|pepsi/.test(nome)) return "bebidas"
   return "lanches"
+}
+
+function imagemSkuSalao(id: string | undefined) {
+  if (id?.startsWith("salao-suco-")) return menuIllustration(id) || menuIllustration(id.slice("salao-".length))
+  return menuIllustration(id)
+}
+
+function imagemEscolhaSalao(menu: MenuManual, tipo: string, valor: string, categoria: CategoriaManual) {
+  if (categoria !== "pizza") return imagemSkuSalao(valor)
+  const id = tipo === "sabores" ? menu.pizzaCatalog?.flavors.find((sabor) => sabor.name === valor)?.id
+    : tipo === "borda" ? menu.pizzaCatalog?.borders.find((borda) => borda.label === valor)?.id
+      : tipo === "adicionais" ? menu.pizzaCatalog?.addOns.find((adicional) => adicional.label === valor)?.id : undefined
+  return menuIllustration(id)
+}
+
+function imagensDaSacolaSalao(item: ItemApp) {
+  const fotosDosSabores = item.pizzaSelection?.flavorIds.slice(0, 2).flatMap((id) => menuIllustration(id) || []) ?? []
+  if (fotosDosSabores.length) return fotosDosSabores
+  return [imagemSkuSalao(item.simpleSelection?.productId) || arteSalao(categoriaDoItem(item))]
+}
+
+function SalaoArteSacola({ item }: { item: ItemApp }) {
+  const imagens = imagensDaSacolaSalao(item)
+  return <span className="sal-sacola-arte" data-dupla={imagens.length > 1 || undefined}>
+    {imagens.map((src, index) => <Image key={src + index} className="sal-arte" src={src} alt="" width={50} height={50} loading="lazy" unoptimized />)}
+  </span>
+}
+
+function SalaoResumoSacola({ total, children }: { total: number; children: React.ReactNode }) {
+  return <div className="sal-sacola-dock">
+    <div className="sal-sacola-total" aria-label={`Total: ${money(total)}`}><ShoppingBag size={19} aria-hidden="true" /><strong>{money(total)}</strong></div>
+    {children}
+  </div>
 }
 
 function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuarPedido, abrindo, erro }: { comandas: Comanda[]; menu: MenuManual; onComecarNovoAtendimento: (categoria?: CategoriaManual) => void; onContinuarPedido: (comandaId: string) => void; abrindo: boolean; erro: string }) {
@@ -1062,9 +1069,9 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
   const [salvandoItem, setSalvandoItem] = useState(false)
   const salvandoItemRef = useRef(false)
 
-  const salvar = useCallback(async (novosItens: ItemApp[]): Promise<boolean> => {
+  const salvar = useCallback(async (novosItens: ItemApp[]): Promise<ItemApp[] | null> => {
     setErroSalvar(null)
-    if (onMudarRascunhoOficial) { onMudarRascunhoOficial(novosItens); return true }
+    if (onMudarRascunhoOficial) { onMudarRascunhoOficial(novosItens); return novosItens }
     try {
       const r = await fetch(urlItensRodada(comanda.id, rodada), {
         method: "PATCH",
@@ -1072,12 +1079,13 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
         body: JSON.stringify({ tokenEdicao, itens: novosItens.map((i) => ({ kind: i.kind, name: i.name, detail: i.detail, price: i.price, qty: i.qty, ...(i.pizzaSelection ? { pizzaSelection: i.pizzaSelection } : {}), ...(i.simpleSelection ? { simpleSelection: i.simpleSelection } : {}) })) }),
       })
       const data = await r.json().catch(() => null)
-      if (!r.ok || !data?.ok) { setErroSalvar(data?.error || "Não foi possível salvar agora."); return false }
+      if (!r.ok || !data?.ok) { setErroSalvar(data?.error || "Não foi possível salvar agora."); return null }
       if (data.comanda) onAtualizado?.(data.comanda)
-      return true
+      const confirmados = data.rodada?.itens ?? data.comanda?.itens
+      return Array.isArray(confirmados) ? confirmados as ItemApp[] : novosItens
     } catch {
       setErroSalvar("Não foi possível salvar agora. Verifique a conexão.")
-      return false
+      return null
     }
   }, [comanda.id, rodada, tokenEdicao, onAtualizado, onMudarRascunhoOficial])
 
@@ -1118,7 +1126,7 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
     try {
       const persistiu = await salvar(novos)
       if (!persistiu) return false
-      setItens(novos)
+      setItens(persistiu)
       if (substituindo) { onRevisar(); return true }
       setConfirmacao(`${item.name} adicionado`)
       window.setTimeout(() => setConfirmacao(null), 1600)
@@ -1207,32 +1215,46 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px 0" }}>
         <button onClick={onVoltarInicio} disabled={salvandoItem} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }}>{substituindo ? "‹ Cancelar troca" : onMudarRascunhoOficial ? "‹ Voltar à edição" : "‹ Início"}</button>
       </div>
-      <ContextoAtendimento comanda={comanda} />
+      {foiRegistradaNoSalao(comanda) && <ContextoAtendimento comanda={comanda} />}
       {substituindo && <p style={{ margin: "10px 16px 0", fontSize: 14, fontWeight: 800, color: "var(--brand-text)" }}>Substituir {anterior?.name || "produto"}</p>}
-      <div className="sal-stage-body" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-        <SalaoItensPedido itens={itens} />
-        <div style={{ position: "relative" }}>
-          <Search size={16} aria-hidden="true" style={{ position: "absolute", left: 12, top: 16, color: "var(--foreground-muted)" }} />
-          <input style={{ ...input, paddingLeft: 36 }} placeholder="Buscar produto…" value={termo} onChange={(e) => setTermo(e.target.value)} aria-label="Buscar produto" />
-        </div>
-        <div style={{ display: "flex", gap: 6, overflowX: "auto" }}>
-          {CATEGORIAS.map((c) => <button key={c.id} onClick={() => { setCategoria(c.id); onMudarCategoria?.(c.id) }} style={{ height: 40, padding: "0 14px", flexShrink: 0, borderRadius: 12, fontFamily: FONT, cursor: "pointer", border: "1px solid " + (categoria === c.id && !buscando ? "var(--primary)" : "var(--surface-secondary)"), background: categoria === c.id && !buscando ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent", color: "var(--foreground)", fontSize: 13 }}>{EMOJI_CATEGORIA_PEDIDO[c.id]} {c.label}</button>)}
-        </div>
-        <div style={{ display: "grid", gap: 8 }}>
-          {resultados.map((p) => (
-            <button key={p.id} onClick={() => abrirProduto(p)} disabled={p.esgotado || salvandoItem} style={{ ...card, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", cursor: p.esgotado || salvandoItem ? "not-allowed" : "pointer", opacity: p.esgotado ? 0.5 : salvandoItem ? 0.7 : 1 }}>
-              <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 800, color: "var(--foreground)" }}>{EMOJI_CATEGORIA_PEDIDO[p.categoria]} {p.nome}{p.esgotado ? " · esgotado" : ""}</span>{!p.esgotado && p.ingredients ? <span style={{ display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical", overflow: "hidden", fontSize: 11.5, color: "var(--foreground-muted)" }}>{p.ingredients}</span> : null}</span>
-              <span style={{ fontSize: 13, fontWeight: 900, color: "var(--brand-text)", flexShrink: 0 }}>{p.precoBase === null ? "" : money(p.precoBase)}</span>
-            </button>
-          ))}
-          {resultados.length === 0 && <p style={{ fontSize: 13, color: "var(--foreground-muted)", textAlign: "center" }}>Nenhum produto encontrado.</p>}
-        </div>
-        <p role="status" aria-live="polite" style={{ margin: 0, fontSize: 12.5, fontWeight: 700, color: "var(--success)", minHeight: 16 }}>{confirmacao || ""}</p>
+      <div className="sal-stage-body sal-catalogo-piloto">
+        <header className="sal-catalogo-intro"><h1>Escolha os produtos</h1><p>Consumo no local</p></header>
+        <label className="sal-catalogo-busca">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" placeholder="Buscar produto…" value={termo} onChange={(e) => setTermo(e.target.value)} aria-label="Buscar produto" />
+        </label>
+        <section className="sal-catalogo-secao" aria-labelledby="sal-catalogo-categorias">
+          <h2 id="sal-catalogo-categorias">Categorias</h2>
+          <div className="sal-catalogo-grade-categorias">
+            {CATEGORIAS.filter((c) => produtos.some((produto) => produto.categoria === c.id)).map((c) => (
+              <button key={c.id} type="button" aria-pressed={categoria === c.id && !buscando}
+                onClick={() => { setCategoria(c.id); setTermo(""); onMudarCategoria?.(c.id) }}>
+                <strong>{c.label}</strong><Image className="sal-arte" src={arteSalao(c.id)} alt="" height={44} width={44} loading="lazy" unoptimized />
+              </button>
+            ))}
+          </div>
+        </section>
+        <section className="sal-catalogo-secao" aria-labelledby="sal-catalogo-produtos">
+          <h2 id="sal-catalogo-produtos">Produtos</h2>
+          <div className="sal-catalogo-produtos">
+            {resultados.map((p) => (
+              <button key={p.id} type="button" onClick={() => abrirProduto(p)} disabled={p.esgotado || salvandoItem}>
+                <Image className="sal-arte" src={imagemSkuSalao(p.catalogProductId) || arteSalao(p.categoria)} alt="" height={48} width={48} loading="lazy" unoptimized />
+                <span className="sal-catalogo-item-texto"><strong>{p.nome}</strong>{p.esgotado ? <small>Esgotado</small> : p.ingredients ? <small>{p.ingredients}</small> : null}</span>
+                {p.precoBase !== null && <span className="sal-catalogo-preco">{money(p.precoBase)}</span>}
+              </button>
+            ))}
+            {resultados.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
+          </div>
+        </section>
+        <p role="status" aria-live="polite" className="sal-catalogo-feedback">{confirmacao || ""}</p>
         {erroSalvar && !produtoAberto && <p role="alert" style={{ fontSize: 12.5, color: "var(--danger)", margin: 0 }}>{erroSalvar}</p>}
       </div>
-      {!substituindo && <div className="sal-action-footer">
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>{itens.length} item(ns)</span><span>{money(total)}</span></div>
-        <button onClick={onRevisar} disabled={itens.length === 0 || salvandoItem} style={{ ...btnPrimario, ...(itens.length === 0 || salvandoItem ? btnDesabilitado : {}) }}>{salvandoItem ? "Salvando item…" : itens.length === 0 ? "Adicione pelo menos um produto" : "Revisar pedido"}</button>
+      {!substituindo && <div className="sal-action-footer sal-sacola-footer">
+        <span className="sal-sacola-contagem">{itens.reduce((s, item) => s + item.qty, 0)} item(ns)</span>
+        <SalaoResumoSacola total={total}>
+          <button onClick={onRevisar} disabled={itens.length === 0 || salvandoItem} style={{ ...btnPrimario, ...(itens.length === 0 || salvandoItem ? btnDesabilitado : {}) }}>{salvandoItem ? "Salvando item…" : itens.length === 0 ? "Adicione pelo menos um produto" : "Revisar pedido"}</button>
+        </SalaoResumoSacola>
       </div>}
       {produtoAberto && etapaAtual && (
         <div ref={produtoAbertoRef} role="dialog" aria-modal="true" aria-label={`Montar ${produtoAberto.nome}`} style={{ position: "fixed", inset: 0, zIndex: 2900, background: "var(--background)", display: "flex", flexDirection: "column", fontFamily: FONT }}>
@@ -1260,7 +1282,8 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
                 {opcoesEtapaFiltradas.map((o) => {
                   const sel = estaEscolhida(o.valor)
                   const noLimite = etapaAtual.tipo === "borda" && !sel && (selecao.bordas?.length ?? 0) >= etapaAtual.maxEscolhas
-                  return <button key={o.valor || "__sem__"} onClick={() => !o.esgotado && escolher(o.valor)} disabled={o.esgotado || noLimite} aria-pressed={sel} style={{ ...card, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", cursor: o.esgotado ? "not-allowed" : "pointer", opacity: o.esgotado ? 0.45 : 1, borderColor: sel ? "var(--primary)" : "var(--surface-secondary)", background: sel ? "color-mix(in srgb, var(--primary) 12%, transparent)" : "var(--surface)" }}><span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 800, color: "var(--foreground)" }}>{emojiOpcaoMontagem(etapaAtual.tipo, produtoAberto.categoria)} {o.label}{o.esgotado ? " · esgotado" : ""}</span>{!o.esgotado && o.ingredientes ? <span style={{ fontSize: 11.5, color: "var(--foreground-muted)", lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{o.ingredientes}</span> : null}</span><span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>{o.extra ? <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)" }}>+{money(o.extra)}</span> : null}{sel ? <span style={{ fontSize: 14, color: "var(--primary)" }}>✓</span> : null}</span></button>
+                  const imagem = imagemEscolhaSalao(menu, etapaAtual.tipo, o.valor, produtoAberto.categoria)
+                  return <button className="sal-catalogo-escolha" key={o.valor || "__sem__"} onClick={() => !o.esgotado && escolher(o.valor)} disabled={o.esgotado || noLimite} aria-pressed={sel} style={{ ...card, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", cursor: o.esgotado ? "not-allowed" : "pointer", opacity: o.esgotado ? 0.45 : 1, borderColor: sel ? "var(--primary)" : "var(--surface-secondary)", background: sel ? "color-mix(in srgb, var(--primary) 12%, transparent)" : "var(--surface)" }}>{imagem && <Image className="sal-arte" src={imagem} alt="" height={44} width={44} loading="lazy" unoptimized />}<span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 800, color: "var(--foreground)" }}>{o.label}{o.esgotado ? " · esgotado" : ""}</span>{!o.esgotado && o.ingredientes ? <span style={{ fontSize: 11.5, color: "var(--foreground-muted)", lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{o.ingredientes}</span> : null}</span><span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>{o.extra ? <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)" }}>+{money(o.extra)}</span> : null}{sel ? <span style={{ fontSize: 14, color: "var(--primary)" }}>✓</span> : null}</span></button>
                 })}
               </div>
             </>
@@ -1384,9 +1407,9 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
   return (
     <div className="sal-shell">
       <EstiloSalao />
-      <div className="sal-revisao-topo">
+      <div className="sal-revisao-topo sal-sacola-topo">
         {pedidoInicial && identificando && <button type="button" disabled={enviando} onClick={() => setIdentificando(false)}>‹ Voltar à revisão</button>}
-        <p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "var(--foreground)" }}>{pedidoInicial && identificando ? "Identificar cliente" : "Revisar pedido"}</p>
+        <h1>{pedidoInicial && identificando ? "Identificar cliente" : "Revisar pedido"}</h1>
         <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--foreground-secondary)" }}>{identificacaoMesa(comanda)} · {rotuloRodada(rodada)}</p>
       </div>
       <div className="sal-stage-body" style={{ flex: 1, overflowY: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -1394,7 +1417,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
           {itens.map((item, i) => (
             <div key={i} className="sal-revisao-item">
               <div className="sal-figura-item">
-                <Image src={arteSalao(categoriaDoItem(item))} alt="" width={48} height={48} loading="lazy" className="sal-arte" unoptimized />
+                <SalaoArteSacola item={item} />
                 <div><strong>{item.name}</strong><DetalhesItemSalao item={item} /><span className="sal-revisao-preco">{money(item.price * item.qty)}</span></div>
               </div>
               <div className="sal-revisao-acoes">
@@ -1435,12 +1458,13 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
           </>}
         </div>}
       </div>
-      <div className="sal-action-footer">
-        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total</span><span>{money(total)}</span></div>
+      <div className="sal-action-footer sal-sacola-footer">
         {erroEnviar && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0 }}>{erroEnviar}</p>}
+        <SalaoResumoSacola total={total}>
         {pedidoInicial && !identificando
           ? <button type="button" onClick={() => setIdentificando(true)} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente ? btnDesabilitado : {}) }}>Confirmar pedido</button>
           : <button onClick={enviarParaCozinha} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0 ? btnDesabilitado : {}) }}>{enviando ? "Registrando…" : erroEnviar ? "Tentar novamente" : pedidoInicial ? "Concluir pedido" : "Enviar para cozinha"}</button>}
+        </SalaoResumoSacola>
       </div>
     </div>
   )
@@ -1492,36 +1516,37 @@ function PedidosAbertosList({ comandas, filtro, onFiltrar, busca, onBuscar, onAb
   busca: string; onBuscar: (busca: string) => void; onAbrirComanda: (id: string) => void
 }) {
   const abertas = useMemo(() => {
-    return comandas.filter((c) => c.status !== "fechada")
+    return comandas.filter((comanda) => comanda.status !== "fechada")
       .sort((a, b) => prioridadeOrdenacao(a) - prioridadeOrdenacao(b) || new Date(a.abertaEm).getTime() - new Date(b.abertaEm).getTime())
       .map((comanda) => ({ comanda, selo: seloComanda(comanda) }))
   }, [comandas])
   const buscaNormalizada = norm(busca.trim()).replace(/\s+/g, " ")
   const visiveis = abertas.filter(({ comanda, selo }) => (filtro === "all" || selo === filtro) && correspondeBuscaComanda(comanda, buscaNormalizada))
   return (
-    <section className="sal-comandas" aria-labelledby="sal-comandas-titulo">
-      <div className="sal-titulo-comandas"><h1 id="sal-comandas-titulo">Comandas</h1><Link href="/salao/operacao" className="sal-sec-link"><ChefHat size={16} aria-hidden="true" /> Cozinha</Link></div>
+    <section className="sl-paridade sl-page sal-comandas" aria-labelledby="sal-comandas-titulo">
+      <div className="sl-heading"><h1 id="sal-comandas-titulo">Comandas</h1><p>Abra um bilhete para conferir o pedido.</p></div>
       {(abertas.length > 0 || busca) && (
-        <div className="sal-comandas-busca">
+        <div className="sl-search sl-comanda-search">
           <Search size={17} aria-hidden="true" />
           <input type="search" maxLength={80} placeholder="Mesa, comanda ou nome" aria-label="Buscar comanda"
             value={busca} onChange={(e) => onBuscar(e.currentTarget.value)} />
         </div>
       )}
-      <nav className="sal-filtros" aria-label="Filtrar comandas">
+      <nav className="sl-filters" aria-label="Filtrar comandas">
         {FILTROS_COMANDAS.map(([id, rotulo]) => {
           const quantidade = id === "all" ? abertas.length : abertas.filter(({ selo }) => selo === id).length
           return (
-            <button key={id} type="button" data-stage={id} className="sal-filtro" aria-pressed={filtro === id}
+            <button key={id} type="button" data-stage={id} className="sl-filter" aria-pressed={filtro === id}
               aria-label={`${rotulo}, ${quantidade} ${quantidade === 1 ? "comanda" : "comandas"}`}
               onClick={() => onFiltrar(id)}>
-              <span>{rotulo}</span><strong>{quantidade}</strong>
+              <span>{rotulo}</span><strong className="sl-filter-count">{quantidade}</strong>
             </button>
           )
         })}
       </nav>
       {visiveis.length === 0 ? <p role="status" className="sal-comandas-vazio">{buscaNormalizada ? "Nenhuma comanda encontrada." : filtro === "all" ? "Nenhum pedido aberto no momento." : "Nenhuma comanda neste filtro."}</p>
-        : <div className="sal-comandas-lista">{visiveis.map(({ comanda, selo }) => <ComandaCard key={comanda.id} comanda={comanda} selo={selo} onAbrir={() => onAbrirComanda(comanda.id)} />)}</div>}
+        : <div className="sl-list">{visiveis.map(({ comanda, selo }) => <ComandaCard key={comanda.id} comanda={comanda} selo={selo} onAbrir={() => onAbrirComanda(comanda.id)} />)}</div>}
+      <p className="sl-view-switch"><Link href="/salao/operacao" className="sal-sec-link"><ChefHat size={16} aria-hidden="true" /> Abrir fila da cozinha</Link></p>
     </section>
   )
 }
@@ -1537,20 +1562,30 @@ function resumoVisualRodada(r: Rodada): { rotulo: string; orientacao: string | n
 
 function ComandaCard({ comanda, selo, onAbrir }: { comanda: Comanda; selo: SeloComanda; onAbrir: () => void }) {
   const rodadas = (comanda.rodadas ?? []).filter((r) => r.status !== "rascunho" || r.itens.length > 0).slice().sort((a, b) => a.numero - b.numero)
-  const estadoFallback = estadoHumano(comanda)
-  const orientacaoFallback = orientacaoHumana(comanda)
-  const quantidadeItens = rodadas.reduce((total, r) => total + r.itens.reduce((qtd, item) => qtd + item.qty, 0), 0)
+  const itens = rodadas.flatMap((r) => r.itens)
+  const quantidadeItens = itens.reduce((soma, item) => soma + item.qty, 0)
+  const produtos = itens.map((item) => item.name + (item.detail ? ` · ${item.detail}` : "")).join(" • ")
+  const resumoEstados = [...new Set(rodadas.map((rodada) => resumoVisualRodada(rodada).rotulo))]
+  // Estrutura visual do piloto: identidade, prévia dos itens e rodapé.
+  // Itens, contagem, preço e estado são os oficiais, não os exemplos do piloto.
   return (
-    <button onClick={onAbrir} style={{ ...card, minHeight: 48, display: "grid", gap: 10, textAlign: "left", cursor: "pointer", padding: 12, width: "100%", minWidth: 0 }}>
-      <div style={{ display: "grid", gap: 3 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}><span style={{ fontSize: 16, fontWeight: 950, color: "var(--foreground)", letterSpacing: "-.2px" }}>Comanda #{comanda.numero}</span><span className="sal-comanda-meta"><span className="sal-selo" data-stage={selo}>{ROTULOS_SELO_COMANDA[selo]}</span><span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--foreground-muted)", whiteSpace: "nowrap" }}>{tempoDecorrido(comanda.abertaEm)}</span></span></div><span style={{ fontSize: 14.5, fontWeight: 850, color: "var(--foreground)" }}>{identificacaoCliente(comanda)}</span><span style={{ fontSize: 12.5, color: "var(--foreground-secondary)" }}>{identificacaoMesa(comanda)}</span></div>
-      {rodadas.length > 0 ? <div aria-label={`Pedidos da comanda ${comanda.numero}`} style={{ display: "grid", gap: 7 }}>{rodadas.map((r) => { const visual = resumoVisualRodada(r); const horario = r.enviadaEm ? new Date(r.enviadaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null; return <div key={r.id} style={{ display: "grid", gap: 5, padding: "9px 10px", borderRadius: 10, background: "var(--background)", border: "1px solid var(--surface-secondary)" }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}><span style={{ fontSize: 13.5, fontWeight: 900, color: "var(--foreground)" }}>{rotuloRodada(r)}</span><span style={{ fontSize: 10.5, fontWeight: 900, color: visual.cor, textTransform: "uppercase", letterSpacing: ".25px", textAlign: "right" }}>{visual.rotulo}</span></div><div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}><span style={{ fontSize: 11.5, color: "var(--foreground-muted)" }}>{r.itens.length} item(ns){horario ? ` · ${horario}` : ""}</span><span style={{ fontSize: 13, fontWeight: 900, color: "var(--brand-text)", whiteSpace: "nowrap" }}>{money(r.subtotal)}</span></div>{visual.orientacao && <span style={{ fontSize: 11.5, lineHeight: 1.35, color: "var(--foreground-secondary)" }}>{visual.orientacao}</span>}</div> })}</div> : <div style={{ padding: "8px 10px", borderRadius: 9, background: "var(--background)", display: "grid", gap: 2 }}><strong style={{ fontSize: 11.5, color: "var(--foreground-secondary)" }}>{estadoFallback}</strong>{orientacaoFallback && <span style={{ fontSize: 12, lineHeight: 1.4, color: "var(--foreground-secondary)" }}>{orientacaoFallback}</span>}</div>}
-      {quantidadeItens > 0 && <span style={{ fontSize: 12, color: "var(--foreground-secondary)" }}>{quantidadeItens} {quantidadeItens === 1 ? "item" : "itens"}</span>}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 2 }}>
-        <span style={{ display: "grid", gap: 2 }}>
-          <span style={{ fontSize: 11.5, fontWeight: 650, color: "var(--foreground-secondary)" }}>Total parcial</span>
-          <strong style={{ fontSize: 16, color: "var(--brand-text)" }}>{money(comanda.totalParcial ?? 0)}</strong>
-        </span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "8px 10px", borderRadius: 8, background: "var(--surface-secondary)", color: "var(--foreground)", fontSize: 12, fontWeight: 800 }}><ReceiptText size={15} aria-hidden="true" /> Ver bilhete</span>
+    <button type="button" onClick={onAbrir} className="sl-comanda">
+      <div className="sl-ticket-top">
+        <div>
+          <small>Comanda #{comanda.numero}</small>
+          <strong>{identificacaoCliente(comanda)}</strong>
+          <small>{identificacaoMesa(comanda)}</small>
+        </div>
+        <span className="sl-ticket-stage" data-stage={selo}>{ROTULOS_SELO_COMANDA[selo]}</span>
+      </div>
+      {quantidadeItens > 0 && <div className="sl-ticket-body">
+        <span>{quantidadeItens} {quantidadeItens === 1 ? "item" : "itens"}</span>
+        <small className="sl-ticket-preview">{produtos}</small>
+      </div>}
+      {resumoEstados.length > 0 && <span className="sl-sr">{resumoEstados.map((estado) => <span key={estado}>{estado}</span>)}</span>}
+      <div className="sl-ticket-foot">
+        <div className="sl-ticket-amount"><small>Total parcial</small><strong>{money(comanda.totalParcial ?? 0)}</strong></div>
+        <span className="sl-card-detail"><ReceiptText size={16} aria-hidden="true" /><span>Ver bilhete</span></span>
       </div>
     </button>
   )
@@ -1571,27 +1606,67 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
   const [expandidas, setExpandidas] = useState<Set<string>>(() => { const ultima = rodadas[rodadas.length - 1]; return new Set(ultima ? [ultima.id] : []) })
   const [processandoAcao, setProcessandoAcao] = useState(false)
   const [fechando, setFechando] = useState(false)
+  const fechandoRef = useRef(false)
+  const [recebendo, setRecebendo] = useState(false)
+  const painelRecebimentoRef = useRef<HTMLDivElement>(null)
+  const botaoReceberRef = useRef<HTMLButtonElement>(null)
+  const restaurarFocoReceber = useRef(false)
+  const router = useRouter()
+  const sessaoExpirada = useCallback(() => router.replace("/salao/login"), [router])
+  useEffect(() => {
+    if (recebendo) painelRecebimentoRef.current?.focus()
+    else if (restaurarFocoReceber.current) { restaurarFocoReceber.current = false; botaoReceberRef.current?.focus() }
+  }, [recebendo])
   const [erroConta, setErroConta] = useState<string | null>(null)
   function alternarExpandido(id: string) { setExpandidas((atual) => { const novo = new Set(atual); if (novo.has(id)) novo.delete(id); else novo.add(id); return novo }) }
   const ativa = rodadaAtiva(comanda)
   async function acaoPrincipal() { if (processandoAcao) return; setProcessandoAcao(true); try { if (!ativa) { await onAdicionarItens(); return } if (ativa.status === "falha_envio") { onRevisarETentarNovamente(); return } if (ativa.status === "rascunho") { onContinuarPedido(); return } } finally { setProcessandoAcao(false) } }
-  async function fecharMesa() { if (fechando) return; setFechando(true); setErroConta(null); try { const r = await fetch(`/api/salao/comandas/${comanda.id}/fechar`, { method: "POST" }); const data = await r.json().catch(() => null); if (!r.ok || !data?.ok) { setErroConta(data?.error || "Não foi possível pedir a conta agora."); return } onAtualizado(); window.location.assign(`/salao/receber/${comanda.id}`) } catch { setErroConta("Não foi possível pedir a conta agora. Verifique a conexão.") } finally { setFechando(false) } }
+  async function pedirConta() {
+    if (fechandoRef.current) return
+    fechandoRef.current = true
+    setFechando(true)
+    setErroConta(null)
+    try {
+      const r = await fetch(`/api/salao/comandas/${encodeURIComponent(comanda.id)}/fechar`, {
+        method: "POST", credentials: "same-origin",
+      })
+      const data = await r.json().catch(() => null)
+      if (r.status === 401) { sessaoExpirada(); return }
+      if (r.status === 409) {
+        // Outro aparelho pode já ter registrado o pagamento. Só leitura aqui:
+        // retomada no bilhete usa a forma e o valor que o servidor já guardou.
+        const consulta = await fetch(`/api/salao/comandas/${encodeURIComponent(comanda.id)}/pagamento`, {
+          cache: "no-store", credentials: "same-origin",
+        })
+        if (consulta.status === 401) { sessaoExpirada(); return }
+        const atual = await consulta.json().catch(() => null)
+        const estado = atual?.comanda?.conta?.status
+        if (consulta.ok && atual?.ok === true && atual.comanda.id === comanda.id
+            && (estado === "conta_solicitada" || estado === "fechando" || estado === "fechada")) {
+          setRecebendo(true)
+          return
+        }
+      }
+      if (!r.ok || data?.ok !== true) { setErroConta(data?.error || "Não foi possível pedir a conta agora."); return }
+      setRecebendo(true)
+    } catch { setErroConta("Não foi possível pedir a conta agora. Verifique a conexão.") }
+    finally { fechandoRef.current = false; setFechando(false) }
+  }
   const temRodadaEditavel = rodadas.some(podeEditarRodadaOficial)
   const podeReceber = comanda.status === "enviada" && seloComanda(comanda) === "served"
   const rotuloAcao = !ativa ? "Adicionar itens" : ativa.status === "enviando" ? "Enviando para cozinha…" : ativa.status === "falha_envio" ? "Revisar e tentar novamente" : ativa.itens.length ? "Editar pedido" : "Continuar pedido"
   const acaoDesabilitada = processandoAcao || ativa?.status === "enviando"
   return (
-    <div className="sal-shell">
+    <div className="sal-shell sl-paridade sl-page" data-salao-page="sent">
       <EstiloSalao />
-      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--surface)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}><button onClick={onVoltar} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }}>‹ Pedidos abertos</button></div>
+      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--surface)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}><button onClick={onVoltar} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }} disabled={recebendo || fechando}>‹ Comandas</button></div>
       <main className="sal-bilhete sal-comandas">
-        <div className="sal-bilhete-topo">
-          <span className="sal-bilhete-perfil"><Users size={20} aria-hidden="true" /></span>
-          <div>
-            <h1>{identificacaoCliente(comanda)}</h1>
-            <p>{identificacaoMesa(comanda)} · Comanda #{comanda.numero}</p>
-          </div>
-          <time dateTime={comanda.abertaEm}>{new Date(comanda.abertaEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}<br />{new Date(comanda.abertaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>
+        <header className="sl-ticket-heading"><div className="sl-heading"><h1>Bilhete da comanda</h1><p>Comanda #{comanda.numero}</p></div></header>
+        <div className="sl-summary">
+        <div className="sl-ticket-meta sl-ticket-person">
+          <span className="sl-ticket-profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.1"/><path d="M5.8 19a6.2 5.3 0 0 1 12.4 0H5.8Z"/></svg></span>
+          <div className="sl-ticket-identity"><strong>{identificacaoCliente(comanda)}</strong><span className="sl-ticket-table">{identificacaoMesa(comanda)}</span></div>
+          <time className="sl-ticket-registered" dateTime={comanda.abertaEm}>{new Date(comanda.abertaEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}<br />{new Date(comanda.abertaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</time>
         </div>
         <span className="sal-selo" style={{ width: "fit-content" }} data-stage={seloComanda(comanda)}>{ROTULOS_SELO_COMANDA[seloComanda(comanda)]}</span>
         {edicaoSalva && <div role="status" className="sal-registro" style={{ ...card, display: "flex", alignItems: "center", gap: 8, color: "var(--success)" }}>
@@ -1603,7 +1678,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
           const visual = resumoVisualRodada(r)
           const horario = r.enviadaEm ? new Date(r.enviadaEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null
           return (
-            <section key={r.id} className="sal-bilhete-rodada" style={card}>
+            <section key={r.id} className="sl-round sal-bilhete-rodada">
               <button type="button" onClick={() => alternarExpandido(r.id)} aria-expanded={aberta}
                 style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, background: "none", border: "none", padding: 0, textAlign: "left", cursor: "pointer", minHeight: 44 }}>
                 <span style={{ fontSize: 14, fontWeight: 900, color: "var(--foreground)" }}>{rotuloRodada(r)}{horario ? ` · ${horario}` : ""}</span>
@@ -1613,28 +1688,35 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 </span>
               </button>
               {aberta && <>
-                {r.itens.map((item, i) => <div key={i} className="sal-bilhete-item"><div><strong>{item.qty}× {item.name}</strong><DetalhesItemSalao item={item} /></div><strong>{money(item.price * item.qty)}</strong></div>)}
+                <ul>{r.itens.map((item, i) => <li key={i} className="sl-lineitem"><div className="sl-item-info"><SalaoArteSacola item={item} /><div><strong>{item.qty}× {item.name}</strong><DetalhesItemSalao item={item} /></div></div><strong>{money(item.price * item.qty)}</strong></li>)}</ul>
                 {r.observacao && r.observacao !== comanda.observacao && <p style={{ margin: 0, fontSize: 12 }}><strong>Observação: </strong>{r.observacao}</p>}
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 900, borderTop: "1px solid var(--surface-secondary)", paddingTop: 8 }}><span style={{ color: "var(--foreground-secondary)" }}>Subtotal</span><span>{money(r.subtotal)}</span></div>
                 {visual.orientacao && <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-secondary)" }}>{visual.orientacao}</p>}
                 {podeEditarRodadaOficial(r) && <button type="button" onClick={() => onEditarOficial(r.id)}
-                  disabled={processandoAcao || fechando} style={btnSecundario}>Editar pedido</button>}
+                  disabled={processandoAcao || fechando || recebendo} style={btnSecundario}>Editar pedido</button>}
                 {r.pedidoId && <a href={`/pedidos/${r.pedidoId}/imprimir`} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)", display: "flex", alignItems: "center", gap: 4, minHeight: 42 }}><Printer size={14} aria-hidden="true" /> Imprimir</a>}
               </>}
             </section>
           )
         })}
+        </div>
+        {recebendo && <div ref={painelRecebimentoRef} tabIndex={-1}>
+          <ReceberContaSalao comandaId={comanda.id} dentroDoBilhete
+            onSessaoExpirada={sessaoExpirada}
+            onVoltar={() => { restaurarFocoReceber.current = true; setRecebendo(false); onAtualizado() }}
+            onFechada={onVoltar} />
+        </div>}
       </main>
-      <div className="sal-action-footer">
+      {!recebendo && <div className="sal-action-footer">
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total parcial</span><span>{money(comanda.totalParcial ?? 0)}</span></div>
         {(ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
         {erroConta && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0, textAlign: "center" }}>{erroConta}</p>}
-        {podeReceber && <button onClick={fecharMesa} disabled={fechando || processandoAcao} className="sal-receber"
+        {podeReceber && <button ref={botaoReceberRef} onClick={pedirConta} disabled={fechando || processandoAcao} className="sl-button sl-receive-button"
           style={{ ...btnSecundario, ...(fechando || processandoAcao ? btnDesabilitado : {}) }}>
           <Coins size={17} aria-hidden="true" />
           {fechando ? "Preparando conta…" : "Receber pagamento"}
         </button>}
-      </div>
+      </div>}
     </div>
   )
 }
