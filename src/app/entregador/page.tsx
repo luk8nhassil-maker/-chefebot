@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import { enviarAmostraGps, metrosEntrePontos, type AmostraGps } from '@/lib/trajetoEntrega'
+import { enviarAmostraGps, metrosEntrePontos, obterCalculadorDeRota, pontoNoRecorte, type AmostraGps } from '@/lib/trajetoEntrega'
 import { aguardarGpsSaida, gpsSaidaUtil } from '@/lib/gpsSaidaEntregador'
 import { AtalhosPedidoEntregador, BilhetePedidoEntregador, TelaRotaEntregador, type ProgressoRotaEntregador } from '@/components/RotaPedidoEntregador'
 import type { PosicaoNavegacao } from '@/components/MapaNavegacaoEntregador'
@@ -21,6 +21,11 @@ function ordenarPorProximidade<T extends { destino?: { lat: number; lng: number 
 }
 
 const MapaNavegacaoEntregador = dynamic(() => import('@/components/MapaNavegacaoEntregador'), { ssr: false, loading: () => <p role="status">Carregando mapa…</p> })
+
+// Carrega os mesmos arquivos da navegação, sem pedir GPS nem iniciar o pedido.
+function carregarMapaAntecipadamente() {
+  void import('@/components/MapaNavegacaoEntregador').catch(() => {})
+}
 
 type EstadoAcesso = 'verificando' | 'trocando' | 'autenticado' | 'legado' | 'sem_sessao'
 type EntregadorMinimo = { id: string; nome: string }
@@ -80,6 +85,16 @@ export default function EntregadorPage() {
   const [progressoRota, setProgressoRota] = useState<ProgressoRotaEntregador>({ perto: false, km: null })
   const pedidoMapa = mapaAberto ? pedidos.find(p => p.pedidoId === rastreando && p.status === 'em_rota') : undefined
   const paraSair = useMemo(() => cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&!p.saidaSemPinoId&&p.reservaCozinha&&p.destino) : [], [cozinhaHabilitada, pedidos])
+  const temMapaDisponivel = paraSair.length > 0 || pedidos.some(p => p.status !== 'entregue' && p.destino)
+  useEffect(() => {
+    if (estado !== 'autenticado' || !temMapaDisponivel || !ABA_VISIVEL() || !COM_INTERNET()) return
+    const rede = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (rede?.saveData || rede?.effectiveType?.includes('2g')) return
+    // Dá prioridade à primeira pintura da fila; nunca espera esse download para abrir o painel.
+    const tarefa = setTimeout(carregarMapaAntecipadamente, 300)
+    return () => clearTimeout(tarefa)
+  }, [estado, temMapaDisponivel])
+
   const listaProximas = useMemo(() => ordenarPorProximidade(paraSair, previaGps), [paraSair, previaGps])
   const pedidoPrevia = !pedidoMapa && listaProximas.find(p=>p.pedidoId===previaId)
   const pedidoTela = pedidoMapa || pedidoPrevia
@@ -437,6 +452,9 @@ export default function EntregadorPage() {
     buscaGpsPreviaRef.current?.abort()
     setPreviaId(pedidoId);setPreviaGps(null);setPreviaErro('')
     if(!navigator.geolocation?.watchPosition){setPreviaErro('GPS indisponível. Confira a permissão.');return}
+    carregarMapaAntecipadamente()
+    const destino = paraSair.find(p => p.pedidoId === pedidoId)?.destino
+    if (destino && pontoNoRecorte(destino)) void obterCalculadorDeRota().catch(() => {})
     const busca = new AbortController()
     buscaGpsPreviaRef.current = busca
     try {
@@ -469,6 +487,11 @@ export default function EntregadorPage() {
     if (!navigator.geolocation?.watchPosition) {
       setErro('GPS não disponível neste dispositivo.')
       return
+    }
+    const destinoInicial = pedidos.find(p => p.pedidoId === pedidoId)?.destino
+    if (destinoInicial) {
+      carregarMapaAntecipadamente()
+      if (pontoNoRecorte(destinoInicial)) void obterCalculadorDeRota().catch(() => {})
     }
     acaoRef.current = true
     const versao = ++versaoLista.current
