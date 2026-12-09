@@ -675,7 +675,10 @@ async function executarCenarios() {
     const reservado = await ler();
     assert(!!reservado?.reservaCozinhaEm &&
       reservado.entregador?.id === [ENTREGADOR_A, ENTREGADOR_B][vencedor], "a reserva não ficou com o entregador vencedor");
-    assert(!(await lerPainel()), "bilhete reservado permaneceu no painel do Atendimento");
+    assert(!(await lerPainel()), "bilhete reservado permaneceu na projeção do Atendimento");
+    const painelEmUso = await req("/api/orders?operacional=true", { cookie: cookieAtendimento });
+    assert(painelEmUso.status === 200 && Array.isArray(painelEmUso.json) && !painelEmUso.json.some(p => p.id === id),
+      "bilhete reservado permaneceu na fila que a tela realmente usa");
     const busca = await req("/api/orders/busca", { method: "POST", cookie: cookieAtendimento, body: { consulta: "#104" } });
     assert(busca.status === 200 && !busca.json?.resultados?.some(p => p.id === id), "busca mostrou o bilhete reservado");
     const mapa = await req("/api/orders/mapa-entregas", { cookie: cookieAtendimento });
