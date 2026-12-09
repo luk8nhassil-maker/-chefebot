@@ -380,3 +380,33 @@ it('após entregar, abre as reservas em ordem de proximidade sem iniciar outra s
  expect(botao[1]).toHaveAttribute('aria-pressed','true')
  expect(rede.mock.calls.filter(([,o])=>o?.method==='POST').map(([,o])=>JSON.parse(String(o?.body)).acao)).toEqual(['iniciar','entregar'])
 })
+
+it('continua exibindo e movendo a rota aberta quando a internet cai',async()=>{
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ let pos:PositionCallback|undefined
+ const watchPosition=vi.fn((ok:PositionCallback)=>{pos=ok;return 1}).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 10})
+ const aparelho={onLine:true,geolocation:{watchPosition,clearWatch:vi.fn()}}
+ vi.stubGlobal('navigator',aparelho)
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ const row={pedidoId:'a',clienteNome:'Cliente de teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'pendente'}
+ const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST')return Response.json({sessaoGpsId:'gps-a',destino:{lat:-4.209,lng:-44.45}})
+   if(path==='/api/entregador-pedidos')return Response.json([row])
+   return Response.json({}, {status:404})
+ })
+ vi.stubGlobal('fetch',fetch)
+ render(<Page/>)
+ fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
+ const rota=await screen.findByRole('dialog',{name:'Rota do pedido'})
+ aparelho.onLine=false
+ await act(async()=>{
+   window.dispatchEvent(new Event('offline'))
+   pos?.(leitura(-4.211))
+ })
+ expect(within(rota).getByTestId('mapa-local')).toHaveTextContent('a -4.211')
+ expect(within(rota).getByText('Destino: -4.209')).toBeInTheDocument()
+ expect(fetch.mock.calls.some(([path])=>path==='/api/localizacao')).toBe(false)
+ fireEvent.click(within(rota).getByRole('button',{name:'Ver bilhete do pedido'}))
+ expect(await screen.findByRole('dialog',{name:'Bilhete do pedido'})).toBeInTheDocument()
+})
