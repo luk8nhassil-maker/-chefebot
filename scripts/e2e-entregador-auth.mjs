@@ -625,7 +625,7 @@ async function executarCenarios() {
     assert(!(await pontoAtendimento()), "destino concluído ficou visível no mapa interno");
   });
 
-  await cenario(24, "Atendimento envia para a cozinha, só um motoboy reserva, e o painel recebe a reserva e a saída", async () => {
+  await cenario(24, "Após reserva, bilhete sai do Atendimento; só o entregador vencedor inicia", async () => {
     const id = "e2e-pedido-222-cozinha";
     const pedido = { ...pedidoMainObj(id, ENTREGADOR_A, "E2E A"), entregador: undefined,
       status: "novo", numero: 104, bairro: "Centro", taxaEntrega: 4, telefone: "", criadoEm: new Date().toISOString() };
@@ -672,16 +672,31 @@ async function executarCenarios() {
     const vencedor = reservas.findIndex(r => r.status === 200);
     const ler = async () => (await redis.get("pedidos")).find(p => p.id === id);
     assert((await ler())?.status === "em_preparo", "reservar avançou etapa cedo");
-    const reservado = await lerPainel();
-    assert(reservado?.status === "em_preparo" && !!reservado.reservaCozinhaEm &&
-      reservado.entregador?.id === [ENTREGADOR_A, ENTREGADOR_B][vencedor] && !!reservado.entregador?.nome,
-      "a reserva não apareceu no bilhete consultado pelo Atendimento");
+    const reservado = await ler();
+    assert(!!reservado?.reservaCozinhaEm &&
+      reservado.entregador?.id === [ENTREGADOR_A, ENTREGADOR_B][vencedor], "a reserva não ficou com o entregador vencedor");
+    assert(!(await lerPainel()), "bilhete reservado permaneceu na projeção do Atendimento");
+    const painelEmUso = await req("/api/orders?operacional=true", { cookie: cookieAtendimento });
+    assert(painelEmUso.status === 200 && Array.isArray(painelEmUso.json) && !painelEmUso.json.some(p => p.id === id),
+      "bilhete reservado permaneceu na fila que a tela realmente usa");
+    const busca = await req("/api/orders/busca", { method: "POST", cookie: cookieAtendimento, body: { consulta: "#104" } });
+    assert(busca.status === 200 && !busca.json?.resultados?.some(p => p.id === id), "busca mostrou o bilhete reservado");
+    const mapa = await req("/api/orders/mapa-entregas", { cookie: cookieAtendimento });
+    assert(mapa.status === 200 && !mapa.json?.destinos?.some(p => p.pedidoId === id), "mapa mostrou o destino reservado");
+    const remover = await req(`/api/orders?id=${id}`, { method: "DELETE", cookie: cookieAtendimento });
+    assert(remover.status === 409 && remover.json?.code === "reserva_entregador", "bilhete reservado pôde ser excluído");
     assert((await req(`${url}?cozinha=1&pedidoId=${id}`, { cookie: sessoes[1 - vencedor] })).status === 404,
       "o bilhete continuou visível à sessão perdedora");
     assert((await acao(sessoes[1 - vencedor], "iniciar")).status === 403, "a sessão perdedora abriu a rota");
     const painel = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
       body: { id, status: "saiu_entrega", silent: true } });
     assert(painel.status === 409 && painel.json?.code === "reserva_entregador", "painel adiantou a saída da reserva");
+    const reatribuir = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
+      body: { id, status: "saiu_entrega", entregador: { id: [ENTREGADOR_A, ENTREGADOR_B][1 - vencedor] }, silent: true } });
+    assert(reatribuir.status === 409 && reatribuir.json?.code === "reserva_entregador", "atendimento tirou o pedido do entregador vencedor pela reatribuição");
+    const cancelar = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
+      body: { id, status: "cancelado", silent: true } });
+    assert(cancelar.status === 409 && cancelar.json?.code === "reserva_entregador", "painel cancelou uma reserva aberta");
     const inicio = await acao(sessoes[vencedor], "iniciar");
     assert(inicio.status === 200 && inicio.json?.sessaoGpsId &&
       inicio.json?.destino?.lat === -4.211 && (await ler())?.status === "saiu_entrega",

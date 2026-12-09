@@ -7,6 +7,7 @@ import Page from './page'
 
 const n=vi.hoisted(()=>({replace:vi.fn()}))
 vi.mock('next/navigation',()=>({useRouter:()=>n}))
+vi.mock('@/components/MapaNavegacaoEntregador',()=>({default:()=>null}))
 vi.mock('next/dynamic',()=>({default:()=>({localizacao,onConfirmarDestino}:{localizacao:PosicaoNavegacao,onConfirmarDestino?:(p:{lat:number;lng:number})=>void})=><div data-testid="mapa-local">{localizacao.pedidoId} {localizacao.lat}{localizacao.destino&&<span>Destino: {localizacao.destino.lat}</span>}{onConfirmarDestino&&!localizacao.destino&&<button onClick={()=>onConfirmarDestino({lat:-4.208,lng:-44.448})}>Confirmar destino de teste</button>}</div>}))
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks()})
 const leitura=(latitude=-4.212,timestamp=Date.now()) => ({
@@ -22,7 +23,12 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  const inicioPendente = new Promise<Response>(resolve => { confirmarInicio=resolve })
  let position:PositionCallback|undefined
  const watch=vi.fn((ok:PositionCallback)=>{position=ok;return 1})
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:(ok:PositionCallback)=>{ if (watch.mock.calls.length) gpsDisponivel(ok); else liberarGps=ok },watchPosition:watch,clearWatch:vi.fn()}})
+ const watchPosition=vi.fn((ok:PositionCallback)=>{
+   if(watchPosition.mock.calls.length===1){liberarGps=ok;return 10}
+   if(watchPosition.mock.calls.length===3){gpsDisponivel(ok);return 11}
+   return watch(ok)
+ })
+ vi.stubGlobal('navigator',{geolocation:{watchPosition,clearWatch:vi.fn()}})
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const fetch=vi.fn(async(path:string,opts?:RequestInit)=>{
   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
@@ -38,7 +44,7 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  vi.stubGlobal('fetch',fetch)
  render(<Page/>)
  const botoes=await screen.findAllByRole('button',{name:/Iniciar Entrega/})
- expect(watch).not.toHaveBeenCalled();expect(screen.queryByTestId('mapa-local')).toBeNull()
+ expect(watchPosition).not.toHaveBeenCalled();expect(screen.queryByTestId('mapa-local')).toBeNull()
  fireEvent.click(botoes[1])
  expect(screen.getByRole('button',{name:'Buscando GPS…'})).toBeDisabled()
  expect(fetch.mock.calls.filter(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toHaveLength(0)
@@ -89,7 +95,8 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
 it('mostra a posição local sem pino, sem alegar que o GPS já foi enviado',async()=>{
  window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
  let position:PositionCallback|undefined
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:(ok:PositionCallback)=>{position=ok;return 1},clearWatch:vi.fn()}})
+ const watchPosition=vi.fn((ok:PositionCallback)=>{position=ok;return 1}).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 10})
+ vi.stubGlobal('navigator',{geolocation:{watchPosition,clearWatch:vi.fn()}})
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const row={pedidoId:'a',clienteNome:'Cliente teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'pendente'}
  vi.stubGlobal('fetch',vi.fn(async(path:string,opts?:RequestInit)=>{
@@ -148,8 +155,8 @@ const sessao=()=>Response.json({entregador:{id:'motoboy',nome:'Teste'}})
 it('não inicia no servidor se o GPS for negado e explica como tentar novamente',async()=>{
  window.history.replaceState(null,'','/entregador')
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
- const watch=vi.fn()
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:(_:PositionCallback,erro:PositionErrorCallback)=>erro({code:1} as GeolocationPositionError),watchPosition:watch,clearWatch:vi.fn()}})
+ const watch=vi.fn((_:PositionCallback,erro:PositionErrorCallback)=>{erro({code:1} as GeolocationPositionError);return 10})
+ vi.stubGlobal('navigator',{geolocation:{watchPosition:watch,clearWatch:vi.fn()}})
  const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
    if(path.endsWith('/me'))return sessao()
    if(path==='/api/entregador-pedidos'&&!opts?.method)return Response.json([corrida('a','Cliente A')])
@@ -158,9 +165,9 @@ it('não inicia no servidor se o GPS for negado e explica como tentar novamente'
  vi.stubGlobal('fetch',rede)
  render(<Page/>)
  fireEvent.click(await screen.findByRole('button',{name:/Iniciar Entrega/}))
- expect(await screen.findByText(/Permita a localização nas configurações/)).toBeInTheDocument()
+ expect(await screen.findByText(/Libere a localização nas configurações/)).toBeInTheDocument()
  expect(rede.mock.calls.some(([,o])=>o?.method==='POST')).toBe(false)
- expect(watch).not.toHaveBeenCalled()
+ expect(watch).toHaveBeenCalledTimes(1)
  expect(screen.getByRole('button',{name:/Iniciar Entrega/})).toBeEnabled()
 })
 
@@ -168,7 +175,8 @@ it('reconcilia a saída já gravada com um GET e só retoma GPS após toque', as
  window.history.replaceState(null,'','/entregador')
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const watch=vi.fn(()=>1)
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ const watchPosition=vi.fn((ok:PositionCallback)=>{gpsDisponivel(ok);return 10}).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 10}).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 11}).mockImplementationOnce(()=>watch())
+ vi.stubGlobal('navigator',{geolocation:{watchPosition,clearWatch:vi.fn()}})
  let acoes=0
  const row=corrida('a','Cliente A')
  const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
@@ -195,7 +203,8 @@ it('não confirma o pedido escolhido se a reconsulta só mostrar outra rota', as
  window.history.replaceState(null,'','/entregador')
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
  const watch=vi.fn(()=>1)
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ const watchPosition=vi.fn((_ok:PositionCallback)=>watch()).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 10})
+ vi.stubGlobal('navigator',{geolocation:{watchPosition,clearWatch:vi.fn()}})
  let acoes=0
  const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
    if(path.endsWith('/me'))return sessao()
@@ -220,7 +229,8 @@ it('expira um envio preso, mostra o estado real na rota, e volta a enviar após 
  window.history.replaceState(null,'','/entregador')
  let pos:PositionCallback|undefined,online=true
  const vis=vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
- vi.stubGlobal('navigator',{get onLine(){return online},geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:(ok:PositionCallback)=>{pos=ok;return 1},clearWatch:vi.fn()}})
+ const watchPosition=vi.fn((ok:PositionCallback)=>{pos=ok;return 1}).mockImplementationOnce(ok=>{gpsDisponivel(ok);return 10})
+ vi.stubGlobal('navigator',{get onLine(){return online},geolocation:{watchPosition,clearWatch:vi.fn()}})
  let tentativas=0
  const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
    if(path.endsWith('/me'))return sessao()
@@ -288,8 +298,8 @@ it('ao voltar à tela, atualiza atribuições uma vez e não duplica pedidos',as
 it('explica o pino expirado sem iniciar GPS ou inventar destino',async()=>{
  window.history.replaceState(null,'','/entregador')
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
- const watch=vi.fn()
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:watch,clearWatch:vi.fn()}})
+ const watch=vi.fn((ok:PositionCallback)=>{gpsDisponivel(ok);return 10})
+ vi.stubGlobal('navigator',{geolocation:{watchPosition:watch,clearWatch:vi.fn()}})
  vi.stubGlobal('fetch',vi.fn(async(path:string,opts?:RequestInit)=>{
    if(path.endsWith('/me'))return sessao()
    if(path==='/api/entregador-pedidos')return opts?.method==='POST'
@@ -303,14 +313,16 @@ it('explica o pino expirado sem iniciar GPS ou inventar destino',async()=>{
  fireEvent.click(iniciar)
  await waitFor(()=>expect(screen.getAllByText(/Peça à atendente para confirmar ou corrigir/)).toHaveLength(2))
  expect(screen.getByRole('button',{name:'Atualizar'})).toBeEnabled()
- expect(watch).not.toHaveBeenCalled()
+ expect(watch).toHaveBeenCalledTimes(1)
  expect(screen.queryByTestId('mapa-local')).toBeNull()
 })
 
 it('após entregar, abre as reservas em ordem de proximidade sem iniciar outra saída',async()=>{
  window.history.replaceState(null,'','/entregador')
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
- vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:gpsDisponivel,watchPosition:vi.fn(()=>1),clearWatch:vi.fn()}})
+ const watchPosition=vi.fn((ok:PositionCallback)=>{gpsDisponivel(ok);return 10})
+   .mockImplementationOnce(ok=>{gpsDisponivel(ok);return 11}).mockImplementationOnce(()=>12)
+ vi.stubGlobal('navigator',{geolocation:{watchPosition,clearWatch:vi.fn()}})
  const fila=[{...corrida('atual','Atual'),status:'em_rota'},
    ...[-4.231,-4.215,-4.213,-4.216,-4.214].map((lat,i)=>({...corrida('r'+i,'Reserva '+i),reservaCozinha:true,destino:{lat,lng:-44.45}}))]
  const rede=vi.fn(async(path:string,opts?:RequestInit)=>{

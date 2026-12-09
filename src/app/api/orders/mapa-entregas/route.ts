@@ -5,6 +5,7 @@ import { lerDestinoConfirmado, type PedidoDestinoFonte } from "@/lib/destinoEntr
 import { chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { entregadorIdValido, pedidoIdValido } from "@/lib/entregadorAuth";
 import { gpsPodeSerExibido, rotaCorresponde } from "@/lib/rotaGpsVisivel.server";
+import { pedidoReservadoPeloEntregador } from '@/lib/pedidosPainelOperacional';
 import { CHAVE_REVISAO_PEDIDOS } from "@/lib/pedidosConcorrencia";
 import type { EntregadorCadastro, LocalizacaoEntregador, PedidoEntregador } from "@/types/entregador";
 
@@ -16,6 +17,7 @@ type PedidoMapa = PedidoDestinoFonte & {
   entregador?: { id?: string };
   cancelamentoSolicitado?: boolean;
   saidaSemPino?: true;
+  reservaCozinhaEm?: string;
 };
 
 type Ponto = { lat: number; lng: number };
@@ -27,7 +29,7 @@ type DestinoMapa = {
 };
 
 function elegivel(p: PedidoMapa) {
-  return pedidoIdValido(p.id) && !p.isArchived && !p.cancelamentoSolicitado && !p.saidaSemPino &&
+  return pedidoIdValido(p.id) && !p.isArchived && !p.cancelamentoSolicitado && !p.saidaSemPino && !pedidoReservadoPeloEntregador(p) &&
     p.tipoEntrega === "delivery" && (p.status === "em_preparo" || p.status === "saiu_entrega");
 }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyToken } from '@/lib/auth'
 import { redis } from '@/lib/redis'
+import { pedidoReservadoPeloEntregador } from '@/lib/pedidosPainelOperacional'
 import { lerComRetry } from '@/lib/datastoreRetry'
 import { buscarPedidosPainel, consultaPedidoValida, MAX_CONSULTA_PEDIDOS, type PedidoFonteBusca } from '@/lib/buscaPedidosPainel'
 
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
   try {
     const pedidos = await lerPedidos()
     if (pedidos != null && !Array.isArray(pedidos)) throw new Error('Formato do histórico inválido')
-    return responder(buscarPedidosPainel(pedidos ?? [], consulta, deslocamento))
+    return responder(buscarPedidosPainel((pedidos ?? []).filter(p => !pedidoReservadoPeloEntregador(p)), consulta, deslocamento))
   } catch {
     return responder({ erro: 'Não consegui buscar os pedidos. Tente de novo.' }, 503)
   }

@@ -30,3 +30,9 @@ describe("/pedidos — economia sem perder responsividade", () => {
     expect(fonte).not.toContain("setInterval(() => carregarHistoricoConversa(sessaoAtiva), 3000)");
   });
 });
+
+test("usa a fila operacional e libera os controles de bilhete retirado da lista", () => {
+  expect(fonte).toContain('fetch("/api/orders?operacional=true")');
+  expect(fonte).toContain("setDetailId(aberto => aberto && !novosIds.includes(aberto) ? null : aberto)");
+  expect(fonte).toContain("setModalEntrega(aberto => aberto && !novosIds.includes(aberto.pedidoId) ? null : aberto)");
+});

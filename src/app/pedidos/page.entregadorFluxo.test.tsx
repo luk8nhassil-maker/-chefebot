@@ -24,7 +24,7 @@ it.each(["HTTP", "timeout"] as const)("não avança ao falhar (%s); tenta novame
   const fetchMock=vi.fn(async (p:string,opt?:RequestInit)=>{
     if(p.startsWith("/api/orders?revisao=true"))return Response.json({revisao:1});
     if(p==="/api/orders"&&opt?.method==="PATCH")return Response.json({status:"saiu_entrega",statusAtualizadoEm:pedido.statusAtualizadoEm});
-    if(p==="/api/orders")return Response.json([pedido]);
+    if(p==="/api/orders?operacional=true")return Response.json([pedido]);
     if(p.startsWith("/api/entregadores?pedidoId="))return ++lookup===1?consulta:Response.json([ativo,inativo]);
     return Response.json({});
   });
