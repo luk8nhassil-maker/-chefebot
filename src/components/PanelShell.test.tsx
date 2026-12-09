@@ -13,12 +13,6 @@ vi.mock("next/navigation", () => ({
 
 import PanelShell from "./PanelShell";
 
-// Sem jsdom neste repo: renderToStaticMarkup + checagem do HTML gerado (ver
-// ClientBottomNav.test.tsx). Cobre o requisito da Etapa "Acesso do salão":
-// o item só existe na árvore quando a página o habilita via showGestaoNav
-// (mesmo portão já usado por Dashboard/Configurações/Financeiro/Relatórios),
-// nunca para páginas operacionais comuns (/pedidos, /cardapio, /conversas).
-
 beforeEach(() => {
   pushMock.mockClear();
   pathnameRef.current = "/pedidos";
@@ -83,25 +77,43 @@ describe("PanelShell — item 'Acesso do salão' na sidebar", () => {
 });
 
 describe("PanelShell — barra operacional aprovada", () => {
-  test.each(["/pedidos", "/conversas", "/cardapio"])("mantém cinco atalhos na barra de %s", pathname => {
+  test.each(["/pedidos", "/conversas", "/cardapio"])("mantém quatro atalhos na barra de %s", pathname => {
     pathnameRef.current = pathname;
     const html = renderToStaticMarkup(<PanelShell>{null}</PanelShell>);
     const barra = html.split('aria-label="Navegação do atendimento"')[1]?.split("</nav>")[0] ?? "";
-    for (const label of ["Pedidos", "Conversas", "Novo pedido", "Cardápio", "Salão"]) {
+    for (const label of ["Pedidos", "Conversas", "Novo pedido", "Cardápio"]) {
       expect(barra).toContain(`aria-label="${label}"`);
     }
-    for (const href of ["/pedidos", "/conversas", "/pedidos?abrir=novo", "/cardapio", "/pedidos?abrir=salao"]) {
+    for (const href of ["/pedidos", "/conversas", "/pedidos?abrir=novo", "/cardapio"]) {
       expect(barra).toContain(`href="${href}"`);
     }
+    expect(barra).not.toContain("Salão");
     expect(barra.match(/aria-current="page"/g)).toHaveLength(1);
     expect(barra.match(/class="ops-mobile-nav__label"/g)).toHaveLength(1);
   });
 
-  test("modal do Salão deixa os cinco atalhos renderizados e destaca só seu botão", () => {
-    const html = renderToStaticMarkup(<PanelShell acaoAberta="salao" onNovoPedido={vi.fn()} onAcessoSalao={vi.fn()}>{null}</PanelShell>);
+  test("modal de novo pedido mantém quatro atalhos e destaca seu botão", () => {
+    const html = renderToStaticMarkup(<PanelShell acaoAberta="novo" onNovoPedido={vi.fn()}>{null}</PanelShell>);
     const barra = html.split('aria-label="Navegação do atendimento"')[1]?.split("</nav>")[0] ?? "";
-    expect(barra).toMatch(/aria-label="Salão" aria-haspopup="dialog" aria-expanded="true"/);
-    expect(barra.match(/class="ops-mobile-nav__tab"/g)).toHaveLength(5);
+    expect(barra).toMatch(/aria-label="Novo pedido" aria-haspopup="dialog" aria-expanded="true"/);
+    expect(barra.match(/class="ops-mobile-nav__tab"/g)).toHaveLength(4);
     expect(barra.match(/class="ops-mobile-nav__label"/g)).toHaveLength(1);
+  });
+});
+
+describe("PanelShell — atalho do Salão no Atendimento desktop", () => {
+  test("abre o Salão em nova aba sem iniciar o cadastro de equipe", () => {
+    const html = renderToStaticMarkup(<PanelShell showSalaoNav>{null}</PanelShell>);
+    const sidebar = html.split('class="ps-sidebar"')[1]?.split("</nav>")[0] ?? "";
+    const barra = html.split('aria-label="Navegação do atendimento"')[1]?.split("</nav>")[0] ?? "";
+    expect(sidebar).toMatch(/<a href="\/salao" target="_blank" rel="noopener"/);
+    expect(sidebar).not.toContain("Acesso do salão");
+    expect(barra).not.toContain("Salão");
+    expect(html).toMatch(/\.ps-sidebar \{ display: none; \}/);
+    expect(html).toMatch(/@media \(min-width: 768px\)[\s\S]*?\.ps-sidebar \{\s*display: flex/);
+  });
+
+  test("não acrescenta o atalho a uma página que não o solicita", () => {
+    expect(renderToStaticMarkup(<PanelShell>{null}</PanelShell>)).not.toContain('href="/salao"');
   });
 });
