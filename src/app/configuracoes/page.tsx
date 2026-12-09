@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import PanelShell from '@/components/PanelShell'
+import { DIAS_EXPEDIENTE_CLIENTE } from '@/lib/expedienteEconomicoCliente'
 
 // O catálogo comercial 2026 é versionado em código. O editor legado fica
 // preservado apenas para rollback técnico, nunca exposto como controle ativo.
@@ -12,6 +13,8 @@ type Config = {
   nomePizzaria: string
   horaAbertura: number
   horaFechamento: number
+  modoEconomicoCliente?: boolean
+  diasExpedienteCliente?: number[]
   chavePix: string
   nomeTitularPix: string
   limitePico: number
@@ -558,6 +561,30 @@ export default function ConfiguracoesPage() {
                     <FieldGroup label="Fecha às (h)">
                       <input type="number" min={0} max={24} value={config.horaFechamento} onChange={e => setConfig(prev => ({ ...prev, horaFechamento: Number(e.target.value) }))} style={{ ...inputStyle, width: 90 }} />
                     </FieldGroup>
+                  </div>
+                  <div style={{ display: 'grid', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: TEXT, fontWeight: 800 }}>
+                      <input type="checkbox" checked={config.modoEconomicoCliente === true}
+                        onChange={e => setConfig(prev => ({ ...prev, modoEconomicoCliente: e.target.checked }))} />
+                      Modo econômico do link do cliente
+                    </label>
+                    {config.modoEconomicoCliente && (
+                      <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+                        <legend style={{ color: TEXT2, fontSize: 13, marginBottom: 8 }}>Dias de expediente</legend>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {DIAS_EXPEDIENTE_CLIENTE.map((rotulo, dia) => {
+                            const dias = config.diasExpedienteCliente ?? DIAS_EXPEDIENTE_CLIENTE.map((_, i) => i)
+                            const marcado = dias.includes(dia)
+                            return <button key={dia} type="button" aria-pressed={marcado} disabled={marcado && dias.length === 1}
+                              onClick={() => setConfig(prev => ({ ...prev, diasExpedienteCliente: marcado ? dias.filter(d => d !== dia) : [...dias, dia].sort((a, b) => a - b) }))}
+                              style={{ minHeight: 44, minWidth: 42, padding: 6, border: '1px solid var(--border)', borderRadius: 10, background: marcado ? 'var(--primary)' : 'var(--surface)', color: marcado ? 'var(--primary-foreground)' : TEXT }}>
+                              {rotulo}
+                            </button>
+                          })}
+                        </div>
+                        <p style={{ color: TEXT2, fontSize: 12, margin: '8px 0 0' }}>Fora desses dias e horários, o cardápio para as consultas automáticas. Pedidos e atendimento não mudam.</p>
+                      </fieldset>
+                    )}
                   </div>
                 </SectionCard>
 

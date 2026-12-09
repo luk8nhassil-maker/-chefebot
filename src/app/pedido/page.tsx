@@ -5,7 +5,7 @@ import { PublicCardapio } from "@/app/cardapio/page";
 import { useLiveMenu } from "@/app/cardapio/liveMenu";
 
 export default function PedidoPage() {
-  const { menu, erro, retry } = useLiveMenu();
+  const { menu, erro, retry } = useLiveMenu({ respeitarExpediente: true });
 
   // Captura ?ref= de indicação na abertura do link. Removido da URL imediatamente
   // para não vazar em prints/histórico. Armazenado em cf_ref (sessionStorage) para
