@@ -227,7 +227,7 @@ export default function EntregadorPage() {
 
   function abrirFilaParaPegar() {
     trocarFila('pegar')
-    if(Date.now()-ultimaConsultaCozinhaRef.current>=MS_LISTA)void buscarPedidos()
+    if(ultimaConsultaCozinhaRef.current===0||cozinhaFalhou)void buscarPedidos()
   }
 
   useEffect(() => {
