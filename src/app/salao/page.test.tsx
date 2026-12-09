@@ -461,7 +461,15 @@ describe("/salao — catálogo e sacola do piloto no fluxo oficial", () => {
     await user.click(await screen.findByRole("button", { name: "Comandas" }));
     expect(await screen.findByText("Nenhum pedido aberto no momento.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Novo pedido" }));
-    await user.click(await screen.findByRole("button", { name: /^Continuar pedido/ }));
+    const rascunhos = await screen.findByText("Rascunhos");
+    const detalhes = rascunhos.closest("details");
+    expect(detalhes).not.toHaveAttribute("open");
+    const continuar = screen.getByText("Continuar pedido").closest("button")!;
+    expect(detalhes).toContainElement(continuar);
+    expect(screen.queryByText("Pedidos em andamento")).not.toBeInTheDocument();
+    await user.click(rascunhos);
+    expect(detalhes).toHaveAttribute("open");
+    await user.click(continuar);
     expect(await screen.findByRole("heading", { name: "Revisar pedido" })).toBeInTheDocument();
     expect(screen.getByText("Refrigerante 2L")).toBeInTheDocument();
     expect(enviosCriados).toBe(0);
@@ -683,12 +691,14 @@ describe("/salao — pedidos abertos e continuidade", () => {
     expect(screen.queryByText("Comanda #7")).not.toBeInTheDocument();
   }, 12000);
 
-  it("mantém rascunho sem nome retomável, sem poluir a fila e o contador de Comandas", async () => {
+  it("oculta rascunho vazio no cardápio, na fila e no contador de Comandas", async () => {
     const agora = new Date().toISOString();
     comandas.push({ id: "provisorio", numero: 17, cliente: "  ", itens: [], status: "aberta", abertaEm: agora,
       rodadas: [{ id: "r", numero: 1, status: "rascunho", itens: [], subtotal: 0, criadaEm: agora, atualizadaEm: agora }] });
     render(<SalaoPage />);
-    expect(await screen.findByRole("button", { name: /Continuar pedido/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Buscar no cardápio" })).toBeInTheDocument();
+    expect(screen.queryByText("Rascunhos")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Continuar pedido/ })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: /^Comandas$/ }));
     expect(screen.getByRole("button", { name: "Todas, 0 comandas" })).toBeInTheDocument();
     expect(screen.queryByText("Comanda #17")).not.toBeInTheDocument();

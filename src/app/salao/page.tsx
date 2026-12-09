@@ -752,11 +752,26 @@ function SalaoResumoSacola({ total, children }: { total: number; children: React
 }
 
 function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuarPedido, abrindo, erro }: { comandas: Comanda[]; menu: MenuManual; onComecarNovoAtendimento: (categoria?: CategoriaManual) => void; onContinuarPedido: (comandaId: string) => void; abrindo: boolean; erro: string }) {
-  const emAndamento = comandas.filter((c) => c.status === "aberta")
+  const rascunhosComItens = comandas.flatMap((c) => {
+    const rodada = rodadaAtiva(c)
+    return c.status === "aberta" && rodada?.itens.length ? [{ comanda: c, itens: rodada.itens, atualizadaEm: rodada.atualizadaEm || c.abertaEm || "" }] : []
+  }).sort((a, b) => b.atualizadaEm.localeCompare(a.atualizadaEm))
   const categoriasAtivas = useMemo(() => new Set(listarProdutosManuais(menu).map((p) => p.categoria)), [menu])
   return (
     <section className="sal-inicio" aria-labelledby="sal-novo-pedido">
-      <div><h1 id="sal-novo-pedido">Novo pedido</h1><p>Consumo no local</p></div>
+      <div className="sal-inicio-cabecalho">
+        <div><h1 id="sal-novo-pedido">Novo pedido</h1><p>Consumo no local</p></div>
+        {rascunhosComItens.length > 0 && <details className="sal-rascunhos">
+          <summary>Rascunhos</summary>
+          <ul aria-label="Rascunhos com itens">
+            {rascunhosComItens.map(({ comanda, itens }) => <li key={comanda.id}>
+              <button type="button" disabled={abrindo} className="sal-sec-link" onClick={() => onContinuarPedido(comanda.id)}>
+                <strong>Continuar pedido</strong><span>{identificacaoCliente(comanda)} · #{comanda.numero}</span><span>{itens[0].name}</span>
+              </button>
+            </li>)}
+          </ul>
+        </details>}
+      </div>
       {erro && <p role="alert" style={{ color: "var(--danger-text)" }}>{erro}</p>}
       {abrindo && <p role="status">Abrindo pedido…</p>}
       <div className="sal-grade-categorias" aria-label="Categorias do cardápio">
@@ -766,12 +781,7 @@ function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuar
         </button>)}
       </div>
       <button type="button" className="sal-sec-link" disabled={abrindo} onClick={() => onComecarNovoAtendimento()}><Search size={18} aria-hidden="true" /> Buscar no cardápio</button>
-      {emAndamento.length > 0 && <section aria-label="Pedidos em andamento" style={{ ...card, display: "grid", gap: 6 }}>
-        <p style={rotulo}>Pedidos em andamento</p>
-        {emAndamento.map((c) => <button type="button" key={c.id} disabled={abrindo} className="sal-sec-link" onClick={() => onContinuarPedido(c.id)}>
-          Continuar pedido <span style={{ fontWeight: 650 }}>· {identificacaoCliente(c)} · #{c.numero}</span>
-        </button>)}
-      </section>}
+
     </section>
   )
 }
