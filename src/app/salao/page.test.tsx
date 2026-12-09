@@ -281,6 +281,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 import SalaoPage from "./page";
@@ -417,6 +418,57 @@ describe("/salao — pedido primeiro, nome no final", () => {
 
 });
 
+describe("/salao — catálogo e sacola do piloto no fluxo oficial", () => {
+  it("usa a mesma arte oficial na lista e na sacola, e opção esgotada não grava", async () => {
+    const rascunhoPublico = JSON.stringify({ cart: [{ name: "Pedido do link do cliente", qty: 2 }] });
+    sessionStorage.setItem("cf_draft", rascunhoPublico);
+    cardapioAtual = {
+      ...CARDAPIO_TESTE,
+      catalog: {
+        ...CARDAPIO_PRODUTO_ADICIONAL.catalog,
+        bebidas: [
+          { id: "bebida-pepsi-lata", name: "Pepsi Lata", priceCents: 600, available: true, strategy: "fixed" },
+          { id: "bebida-jesus-1l", name: "Jesus 1L", priceCents: 800, available: false, strategy: "fixed" },
+        ],
+      },
+    };
+    const user = userEvent.setup();
+    render(<SalaoPage />);
+    await user.click(await screen.findByRole("button", { name: "Bebidas" }));
+    expect(await screen.findByRole("heading", { name: "Escolha os produtos" })).toBeInTheDocument();
+    const esgotado = screen.getByRole("button", { name: /Jesus 1L/ });
+    expect(esgotado).toBeDisabled();
+    await user.click(esgotado);
+    expect(comandas[0].itens).toHaveLength(0);
+    const produto = screen.getByRole("button", { name: /Pepsi Lata/ });
+    const imagem = produto.querySelector("img")?.getAttribute("src");
+    expect(imagem).toContain("/ilustracoes/bebidas/bebida-pepsi-lata.svg");
+    await user.click(produto);
+    await screen.findByText("Pepsi Lata adicionado");
+    await user.click(screen.getByRole("button", { name: "Revisar pedido" }));
+    expect(await screen.findByRole("heading", { name: "Revisar pedido" })).toBeInTheDocument();
+    expect(screen.getByText("Pepsi Lata").closest(".sal-revisao-item")?.querySelector("img")?.getAttribute("src")).toBe(imagem);
+    expect(screen.queryByLabelText("Nome do cliente")).not.toBeInTheDocument();
+    expect(enviosCriados).toBe(0);
+    expect(sessionStorage.getItem("cf_draft")).toBe(rascunhoPublico);
+  });
+
+  it("não conta rascunho sem nome em Comandas e permite retomá-lo com os itens", async () => {
+    const user = userEvent.setup();
+    await iniciarAtendimento(user);
+    await adicionarRefrigerante(user);
+    await user.click(screen.getByRole("button", { name: "‹ Início" }));
+    await user.click(await screen.findByRole("button", { name: "Comandas" }));
+    expect(await screen.findByText("Nenhum pedido aberto no momento.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Novo pedido" }));
+    await user.click(await screen.findByRole("button", { name: /^Continuar pedido/ }));
+    expect(await screen.findByRole("heading", { name: "Revisar pedido" })).toBeInTheDocument();
+    expect(screen.getByText("Refrigerante 2L")).toBeInTheDocument();
+    expect(enviosCriados).toBe(0);
+    expect(comandas).toHaveLength(1);
+  });
+});
+
 describe("/salao — montagem e revisão", () => {
   it("adiciona produto simples, mostra confirmação e total", async () => {
     const user = userEvent.setup();
@@ -509,7 +561,7 @@ describe("/salao — montagem e revisão", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Substituir Refrigerante 2L" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Substituir Refrigerante 2L" }));
     expect(await screen.findByText("Substituir Refrigerante 2L")).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: "Buscar produto" }), { target: { value: "Água" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar produto" }), { target: { value: "Água" } });
     fireEvent.click(screen.getByRole("button", { name: /Água com gás/ }));
     expect(await screen.findByRole("button", { name: "Substituir Água com gás" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Confirmar pedido" }));
@@ -631,6 +683,17 @@ describe("/salao — pedidos abertos e continuidade", () => {
     expect(screen.queryByText("Comanda #7")).not.toBeInTheDocument();
   }, 12000);
 
+  it("mantém rascunho sem nome retomável, sem poluir a fila e o contador de Comandas", async () => {
+    const agora = new Date().toISOString();
+    comandas.push({ id: "provisorio", numero: 17, cliente: "  ", itens: [], status: "aberta", abertaEm: agora,
+      rodadas: [{ id: "r", numero: 1, status: "rascunho", itens: [], subtotal: 0, criadaEm: agora, atualizadaEm: agora }] });
+    render(<SalaoPage />);
+    expect(await screen.findByRole("button", { name: /Continuar pedido/ })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Comandas$/ }));
+    expect(screen.getByRole("button", { name: "Todas, 0 comandas" })).toBeInTheDocument();
+    expect(screen.queryByText("Comanda #17")).not.toBeInTheDocument();
+  });
+
   it("busca nome sem acento, mesa com zero, e número exato de comanda", async () => {
     const agora = new Date().toISOString();
     comandas.push(...[
@@ -715,6 +778,59 @@ describe("/salao — pedidos abertos e continuidade", () => {
     comandas[0].rodadas[0].pedidoStatus = "em_preparo";
     await user.click(receber);
     expect(await screen.findByRole("alert")).toHaveTextContent("Todos os pedidos ativos precisam estar servidos antes de pedir a conta.");
+  });
+
+  it.each(["primeiro fechamento", "retomada após conflito"])("recebe pelo mesmo bilhete: %s, com o total e os métodos oficiais", async (cenario) => {
+    const retomar = cenario === "retomada após conflito";
+    const agora = new Date().toISOString();
+    comandas.push({
+      id: "mesa-inline", numero: 82, cliente: "Cliente Teste", itens: [], status: "enviada", abertaEm: agora,
+      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus: "entregue" }],
+    });
+    cardapioAtual = { ...CARDAPIO_TESTE, payments: ["Pix", "Cartão"] };
+    let contaSolicitada = false;
+    let fechamento: unknown;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/salao/comandas/mesa-inline/fechar" && opts?.method === "POST") {
+        contaSolicitada = true;
+        return retomar ? jsonRes(409, { ok: false, error: "Pagamento em processamento" }) : jsonRes(200, { ok: true });
+      }
+      if (url === "/api/salao/comandas/mesa-inline/pagamento" && opts?.method === "POST") {
+        fechamento = JSON.parse(String(opts.body));
+        comandas[0].status = "fechada";
+        return jsonRes(200, { ok: true, estado: { status: "fechada" } });
+      }
+      if (url === "/api/salao/comandas/mesa-inline/pagamento") {
+        expect(contaSolicitada).toBe(true);
+        return jsonRes(200, { ok: true, comanda: {
+          id: "mesa-inline", numero: 82, cliente: "Cliente Teste", conta: { status: retomar ? "fechando" : "conta_solicitada" }, totalAtivoCentavos: 1200,
+        } });
+      }
+      return mockFetch(url, opts);
+    }));
+    const user = userEvent.setup();
+    render(<SalaoPage />);
+    await user.click(await screen.findByRole("button", { name: /^Comandas/ }));
+    await user.click(await screen.findByText("Cliente Teste"));
+    await user.click(screen.getByRole("button", { name: "Receber pagamento" }));
+    const painel = await screen.findByRole("region", { name: "Receber pagamento da comanda" });
+    expect(screen.getByRole("heading", { name: "Bilhete da comanda" })).toBeInTheDocument();
+    expect(screen.getByText("Cliente Teste")).toBeInTheDocument();
+    expect(within(painel).queryByRole("radio", { name: "Dinheiro" })).not.toBeInTheDocument();
+    if (retomar) {
+      const botao = await within(painel).findByRole("button", { name: "Retomar fechamento" });
+      expect(within(painel).queryByRole("radio")).toBeNull();
+      await user.click(botao);
+    } else {
+      await user.click(await within(painel).findByRole("radio", { name: "Pix" }));
+      await user.click(within(painel).getByRole("button", { name: /Receber.*12,00/ }));
+    }
+    expect(await within(painel).findByText("Pagamento confirmado")).toBeInTheDocument();
+    if (retomar) expect(fechamento).toEqual({ retomar: true });
+    else expect(fechamento).toMatchObject({ totalEsperadoCentavos: 1200, pagamento: "Pix" });
+    await user.click(within(painel).getByRole("button", { name: "Voltar às comandas" }));
+    expect(await screen.findByRole("heading", { name: "Comandas" })).toBeInTheDocument();
+    expect(screen.queryByText("Cliente Teste")).not.toBeInTheDocument();
   });
 
   it("atualiza estado quando a janela volta ao foco", async () => {
