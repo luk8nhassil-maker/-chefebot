@@ -6,7 +6,9 @@ import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentati
 import { preencherEnderecoGps, ruaDepoisDeAjustarPino } from "./enderecoGps";
 import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
 import Image from "next/image";
-import { DrinkSelection, opcoesBebidasSemCadastro } from "./DrinkSelection";
+import { DrinkSelection } from "./DrinkSelection";
+import { bebidasControleInterno } from "@/lib/catalog/variantesBebidas";
+import { EstoqueInternoBebidas } from "./EstoqueInternoBebidas";
 import { HomeMenuSearch, type SearchItem } from "./HomeMenuSearch";
 import { menuIllustration } from "./menuIllustrations";
 import "./sacolaAprovada.css";
@@ -208,7 +210,6 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
     "Lanches", "Calzone", "Pastel de Forno", "Pastel de Feira", "Hambúrguer",
     "Macarronada", "Sucos", "Vitaminas", "Bebidas", "Salgados",
   ].filter(c => c === "todas" || todos.some(p => p.categoria === c))
-  const bebidasSemCadastro = opcoesBebidasSemCadastro(menu.catalog?.bebidas ?? [])
   const totalProd = todos.length
   const produtoEsgotado = (produto: Produto) => esgotados.some(nome => normStr(nome) === normStr(produto.nome)) || (!!produto.id && esgotadosIds.includes(produto.id))
   const chaveProduto = (produto: Produto) => `${produto.categoria}:${produto.id ?? produto.nome}`
@@ -222,6 +223,8 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
   })
 
   const bNorm = normalizarBuscaEstoque(busca)
+  const bebidasParaContar = bebidasControleInterno(menu.catalog?.bebidas ?? [])
+    .filter(({ nome }) => !bNorm || normalizarBuscaEstoque(nome).includes(bNorm))
   const semCadastro = [...new Set([...(menu.esgotados ?? []), ...esgotados])]
     .filter(nome => !todos.some(p => normStr(p.nome) === normStr(nome)) && (!bNorm || normalizarBuscaEstoque(nome).includes(bNorm)))
   const lista = todos
@@ -440,14 +443,9 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
               <ul>{semCadastro.map(nome => <li key={nome}>{nome}</li>)}</ul>
             </section>
           )}
-          {bebidasSemCadastro.length > 0 && filtroStatus !== "disponivel" && (filtroCat === "todas" || filtroCat === "Bebidas") &&
-            bebidasSemCadastro.some(nome => !bNorm || normalizarBuscaEstoque(nome).includes(bNorm)) && (
-              <details className="cbGridFull">
-                <summary>Bebidas que ainda precisam de cadastro</summary>
-                <p>Esses tamanhos aparecem no cardápio, mas não podem ser vendidos antes de cadastrar o preço.</p>
-                <ul>{bebidasSemCadastro.filter(nome => !bNorm || normalizarBuscaEstoque(nome).includes(bNorm)).map(nome => <li key={nome}>{nome}</li>)}</ul>
-              </details>
-            )}
+          {bebidasParaContar.length > 0 && filtroStatus !== "disponivel" && (filtroCat === "todas" || filtroCat === "Bebidas") && (
+            <EstoqueInternoBebidas itens={bebidasParaContar} />
+          )}
           {/* Verificar reposição */}
           {produtosParaRevisar.length > 0 && (
             <div className="cbGridFull" style={{ background: "color-mix(in srgb, var(--primary) 4%, transparent)", border: "1px solid color-mix(in srgb, var(--primary) 20%, transparent)", borderRadius: 14, padding: "14px 16px", marginBottom: 4, display: "flex", flexDirection: "column", gap: 10 }}>
