@@ -415,6 +415,31 @@ describe("recuperação de rota", () => {
     expect(enviarMock).not.toHaveBeenCalled();
   });
 
+  it("mantém o bilhete e a sessão da rota iniciada quando o pino some", async () => {
+    const principal = pedidoMain();
+    const outro = { ...principal, id: "ped-2" };
+    store.set("pedidos", [principal, outro]);
+    store.set("entregador:pedidos:ent-a", [pedidoFila(), { ...pedidoFila(), pedidoId: "ped-2" }]);
+    await gravarPino(principal);
+    await gravarPino(outro);
+    const iniciar = (pedidoId: string) => POST(postRequest({ pedidoId, acao: "iniciar" }));
+    const saida = await iniciar(principal.id);
+    expect(saida.status).toBe(200);
+    const { sessaoGpsId } = await saida.json();
+    store.delete("destino-gps:pedido:ped-1");
+
+    const lista = await (await GET(getRequest())).json();
+    expect(lista[0]).toMatchObject({ pedidoId: principal.id, status: "em_rota", endereco: "Rua 1", pinoRotaIndisponivel: true });
+    expect(lista[0]).not.toHaveProperty("destino");
+    expect(lista[0]).not.toHaveProperty("sessaoGpsId");
+    expect((await iniciar(outro.id)).status).toBe(409);
+    const retomada = await iniciar(principal.id);
+    expect(retomada.status).toBe(200);
+    expect(await retomada.json()).toMatchObject({ sessaoGpsId, destino: null });
+    expect(enviarMock).not.toHaveBeenCalled();
+    expect((await POST(postRequest({ pedidoId: principal.id, acao: "entregar", sessaoGpsId }))).status).toBe(200);
+  });
+
   it("recupera rota órfã para pendente ao iniciar a próxima", async () => {
     const outro = { ...pedidoMain(), id: "ped-2" };
     store.set("pedidos", [pedidoMain(), outro]);
