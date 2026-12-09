@@ -770,7 +770,7 @@ export default function PedidosPage() {
   const carregarPedidosCompleto = async (revisaoLida: number | null) => {
     let resultado: ResultadoCargaPedidos<Pedido>
     try {
-      resultado = await interpretarRespostaPedidos<Pedido>(await fetch("/api/orders"))
+      resultado = await interpretarRespostaPedidos<Pedido>(await fetch("/api/orders?operacional=true"))
     } catch {
       resultado = { tipo: "erro", motivo: "sem_resposta", status: null }
     }
