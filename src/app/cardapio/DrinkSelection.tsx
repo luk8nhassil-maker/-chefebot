@@ -6,7 +6,7 @@ import "./bebidasAprovadas.css";
 
 type SKU = { id?: string; name: string; price: number; available?: boolean };
 type Parts = { brand: string; line: string; label: string; ml: number };
-export type Option<T> = Parts & { item: T | null; available: boolean };
+export type Option<T> = Parts & { item: T; available: boolean };
 const clean = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
 const ROOT = "/cardapio/ilustracoes/bebidas/";
 const LOGOS: Readonly<Record<string, string>> = {
@@ -40,7 +40,7 @@ export function drinkGrid<T>(brand: string, options: Option<T>[]): Option<T>[] {
     const rows = VOLUMES.flatMap(([ml, label]) => {
       const found = group.filter((option) => option.ml === ml || ml === 350 && /\blata\b/i.test(option.label) && !option.ml);
       found.forEach((option) => matched.add(option));
-      return found.length ? found.map((option) => ({ ...option, ml, label: ml !== 350 || /lata/i.test(option.label) ? label : option.label })) : [{ brand, item: null, line, ml, label, available: false }];
+      return found.length ? found.map((option) => ({ ...option, ml, label: ml !== 350 || /lata/i.test(option.label) ? label : option.label })) : [];
     });
     return [...rows, ...group.filter((option) => !matched.has(option))];
   }));
@@ -74,7 +74,7 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
     const item = option.item;
     return <div key={item?.id ?? item?.name ?? `${option.line}:${option.ml}`} className={`opt pilot-drink-row ${option.available ? "" : "pilot-drink-unavailable"}`} aria-disabled={!option.available || undefined}>
       {item && art(item, brandName)}
-      <div className="opt-body"><div className="opt-title">{label}</div><div className="opt-desc">{!item ? "Indisponível" : !option.available ? "Esgotado" : detail}</div></div>
+      <div className="opt-body"><div className="opt-title">{label}</div><div className="opt-desc">{!option.available ? "Esgotado" : detail}</div></div>
       {item && option.available && (
         <div className="qty-pill qty-pill-sm" aria-label={label}>
           {quantity(item) > 0 && <><button type="button" aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => onRemove(item)}><Minus size={13} aria-hidden="true" /></button><span>{quantity(item)}</span></>}
