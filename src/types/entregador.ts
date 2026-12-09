@@ -22,6 +22,7 @@ export interface PedidoEntregador {
   taxaEntrega?: number
   entregueEm?: string
   destino?: { lat: number; lng: number }
+  pinoRotaIndisponivel?: true
   reservaCozinha?: boolean
   /** Saída pelo endereço, sem sessão de navegação. */
   saidaSemPinoId?: string
