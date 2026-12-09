@@ -1,8 +1,9 @@
 "use client"
 import MapaEntregasAtendimento, { useMapaEntregasAtendimento } from "./MapaEntregasAtendimento";
 import { PAGAMENTO_SALAO_EM_ABERTO } from "@/lib/salaoCozinhaAutomatica"
-import { useEffect, useEffectEvent, useState, useRef } from "react"
+import { useEffect, useEffectEvent, useState, useRef, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
+import { leituraComPrazo } from "./leituraComPrazo"
 import { KeyRound, MapPinned, ReceiptText, X } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
@@ -487,8 +488,19 @@ function imprimirPedidoSilencioso(id: string) {
   setTimeout(remover, 30000)
 }
 
+const consultaDesktopPedidos = "(min-width: 1024px)"
+const desktopPedidos = () => typeof window.matchMedia === "function" && window.matchMedia(consultaDesktopPedidos).matches
+const inscreverDesktopPedidos = (atualizar: () => void) => {
+  if (typeof window.matchMedia !== "function") return () => {}
+  const consulta = window.matchMedia(consultaDesktopPedidos)
+  consulta.addEventListener?.("change", atualizar)
+  return () => consulta.removeEventListener?.("change", atualizar)
+}
+const escritorioNaoConfirmado = () => false
+
 export default function PedidosPage() {
   const mapaEntregasHabilitado = useMapaEntregasAtendimento()
+  const mostraMapa = useSyncExternalStore(inscreverDesktopPedidos, desktopPedidos, escritorioNaoConfirmado)
   const [semPinoNoMapa,setSemPinoNoMapa] = useState<readonly string[]>([])
   const router = useRouter()
   const [pedidos, setPedidos] = useState<Pedido[]>([])
@@ -596,7 +608,9 @@ export default function PedidosPage() {
   const [modalLimpar, setModalLimpar] = useState(false)
   const [limpando, setLimpando] = useState(false)
   const [pedidosArquivados, setPedidosArquivados] = useState<Pedido[]>([])
-  const [carregandoArquivados, setCarregandoArquivados] = useState(false)
+  const [carregandoArquivados, setCarregandoArquivados] = useState(true)
+  const [erroArquivados, setErroArquivados] = useState(false)
+  const [tentativaArquivados, setTentativaArquivados] = useState(0)
   const [modalArquivarExpediente, setModalArquivarExpediente] = useState(false)
   const [arquivandoExpediente, setArquivandoExpediente] = useState(false)
   const [modalAlterarStatus, setModalAlterarStatus] = useState<string | null>(null)
@@ -770,7 +784,7 @@ export default function PedidosPage() {
   const carregarPedidosCompleto = async (revisaoLida: number | null) => {
     let resultado: ResultadoCargaPedidos<Pedido>
     try {
-      resultado = await interpretarRespostaPedidos<Pedido>(await fetch("/api/orders?operacional=true"))
+      resultado = await leituraComPrazo(async signal => interpretarRespostaPedidos<Pedido>(await fetch("/api/orders?operacional=true", { signal })))
     } catch {
       resultado = { tipo: "erro", motivo: "sem_resposta", status: null }
     }
@@ -827,12 +841,13 @@ export default function PedidosPage() {
     let revisaoAtual: number | null = null
 
     try {
-      const respostaRevisao = await fetch("/api/orders?revisao=true", { cache: "no-store" })
-      if (respostaRevisao.ok) {
+      revisaoAtual = await leituraComPrazo(async signal => {
+        const respostaRevisao = await fetch("/api/orders?revisao=true", { cache: "no-store", signal })
+        if (!respostaRevisao.ok) return null
         const payload: unknown = await respostaRevisao.json()
         const valor = (payload as { revisao?: unknown } | null)?.revisao
-        if (typeof valor === "number" && Number.isFinite(valor)) revisaoAtual = valor
-      }
+        return typeof valor === "number" && Number.isFinite(valor) ? valor : null
+      }, 4000)
     } catch {
       // Fallback abaixo: se a sonda leve falhar, fazemos o GET completo.
     }
@@ -902,12 +917,24 @@ export default function PedidosPage() {
 
   useEffect(() => {
     if (filtro !== "arquivados") return
-    queueMicrotask(() => setCarregandoArquivados(true))
-    fetch("/api/orders?arquivados=true")
-      .then(r => r.ok ? r.json() : [])
-      .then(d => { setPedidosArquivados(Array.isArray(d) ? d : []); setCarregandoArquivados(false) })
-      .catch(() => setCarregandoArquivados(false))
-  }, [filtro])
+    let atual = true
+    queueMicrotask(() => {
+      if (!atual) return
+      setCarregandoArquivados(true)
+      setErroArquivados(false)
+    })
+    void leituraComPrazo(async signal => {
+      const resposta = await fetch("/api/orders?arquivados=true", { signal, cache: "no-store" })
+      if (!resposta.ok) throw new Error("Arquivados indisponíveis")
+      const dados: unknown = await resposta.json()
+      if (!Array.isArray(dados)) throw new Error("Arquivados inválidos")
+      return dados as Pedido[]
+    }).then(
+      pedidos => { if (atual) setPedidosArquivados(pedidos) },
+      () => { if (atual) setErroArquivados(true) },
+    ).finally(() => { if (atual) setCarregandoArquivados(false) })
+    return () => { atual = false }
+  }, [filtro, tentativaArquivados])
 
   useEffect(() => {
     if (filtro !== "tempo_real") return
@@ -2089,7 +2116,7 @@ export default function PedidosPage() {
         @keyframes cbCancelGlow { 0%,100%{border-color:color-mix(in srgb, var(--danger) 30%, transparent)} 50%{border-color:color-mix(in srgb, var(--danger) 70%, transparent)} }
         @keyframes cbShimmer { 0%{background-position:-200% 0} 100%{background-position:200% 0} }
         @keyframes cbWait { 0%,100%{opacity:1} 50%{opacity:.35} }
-        .cb-header { background:var(--background); border-bottom:1px solid var(--surface); padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; position:sticky; top:0; z-index:10; }
+        .cb-header { background:var(--background); border-bottom:1px solid var(--surface); padding:calc(env(safe-area-inset-top) + 12px) 16px 12px; }
         @media (max-width: 767px) { .cb-header .cb-desktop-action { display: none; } }
         .cb-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-bottom:10px; }
         .cb-main { padding:12px 16px; display:flex; flex-direction:column; gap:14px; }
@@ -2102,9 +2129,19 @@ export default function PedidosPage() {
         .cb-list-col { flex:1; overflow-y:auto; padding:12px 16px; display:flex; flex-direction:column; gap:10px; }
         .cb-list-col.cb-chat-mode { padding:0 !important; gap:0 !important; overflow:hidden !important; }
         .cb-detail-col { display:none; }
-        .po-painel-rota{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;--po-largura-bilhete:clamp(310px,31vw,420px)}
-        .po-painel-rota .po-painel-mapa{width:min(100%,480px);justify-self:end}
-        @media(min-width:1024px){.po-painel-rota{grid-template-columns:minmax(0,1fr) var(--po-largura-bilhete);align-items:start;gap:12px}.po-painel-rota .po-painel-mapa{width:100%}}
+        .po-fila{--po-largura-bilhete:clamp(310px,31vw,420px);display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+        .po-fila .po-controles{grid-column:1;grid-row:1;position:sticky;top:env(safe-area-inset-top,0px);z-index:10;min-width:0;background:var(--background);padding:8px 16px}
+        .po-fila .cb-workspace{grid-column:1/-1;grid-row:2}
+        .po-fila .po-painel-mapa{display:none}
+        .po-fila--conversas{display:flex;flex-direction:column;flex:1;min-height:0;align-items:stretch}
+        .po-fila--conversas .po-controles{position:static;flex:none}
+        .po-erro-arquivados{background:var(--surface);padding:16px;border-radius:12px}
+        .po-erro-arquivados button{padding:8px;color:var(--brand-text);font-weight:750}
+        @media(min-width:768px){.po-fila .po-controles{padding-inline:24px}}
+        @media(min-width:1024px){
+          .po-fila.po-painel-rota:not(.po-fila--conversas){grid-template-columns:minmax(0,1fr) var(--po-largura-bilhete)}
+          .po-fila.po-painel-rota:not(.po-fila--conversas) .po-painel-mapa{display:block;grid-column:2;grid-row:1;margin:8px 24px 0 0}
+        }
         .cb-mob-sheet-wrap { display:block; }
         .cb-row:active { opacity:.85; }
         /* ── Chat layout ── */
@@ -2292,8 +2329,9 @@ export default function PedidosPage() {
             </div>
           </details>
 
-          <div className={mapaEntregasHabilitado?"po-painel-rota":undefined}>
-          <div className="min-w-0">
+        </header>
+        <div className={`po-fila${mapaEntregasHabilitado ? " po-painel-rota" : ""}${filtro === "tempo_real" ? " po-fila--conversas" : ""}`}>
+          <div className="po-controles">
           {/* Busca */}
           <div style={{ position: "relative", marginBottom: 8 }}>
             <input className="cbBusca" type="search" aria-label="Buscar pedidos" maxLength={80} placeholder="Buscar por nome, telefone, bairro ou #número..." value={busca} onChange={e => setBusca(e.target.value)} style={{ width: "100%", height: 44, background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 12, padding: "0 40px 0 14px", color: "var(--foreground)", fontSize: 13, fontWeight: 700, fontFamily: "'Archivo', sans-serif", outline: "none", boxSizing: "border-box" }} />
@@ -2313,10 +2351,7 @@ export default function PedidosPage() {
             <button type="button" aria-pressed={filtro === "arquivados"} onClick={() => setFiltro("arquivados")}>Arquivados</button>
           </nav>
           </div>
-          {mapaEntregasHabilitado && <div className="po-painel-mapa"><MapaEntregasAtendimento numeros={new Map(pedidos.filter(p=>typeof p.numero==="number").map(p=>[p.id,p.numero!]))} informarSemPino={setSemPinoNoMapa} /></div>}
-          </div>
-
-        </header>
+          {mapaEntregasHabilitado && <div className="po-painel-mapa"><MapaEntregasAtendimento numeros={new Map(pedidos.filter(p=>typeof p.numero==="number").map(p=>[p.id,p.numero!]))} informarSemPino={setSemPinoNoMapa} somenteSemPino={!mostraMapa || filtro === "tempo_real"} /></div>}
 
         {/* ── CONTEÚDO ── */}
         <div className="cb-workspace">
@@ -2358,6 +2393,11 @@ export default function PedidosPage() {
             {carregandoArquivados ? (
               <div style={{ background: "var(--surface)", border: "1px dashed var(--border)", borderRadius: 20, padding: "36px 20px", textAlign: "center" }}>
                 <span style={{ fontSize: 13, fontWeight: 700, color: "var(--foreground-muted)" }}>Carregando...</span>
+              </div>
+            ) : erroArquivados ? (
+              <div role="alert" className="po-erro-arquivados">
+                <p>Não consegui carregar os pedidos arquivados.</p>
+                <button type="button" onClick={() => { setCarregandoArquivados(true); setTentativaArquivados(n => n + 1) }}>Tentar de novo</button>
               </div>
             ) : pedidosArquivados.length === 0 ? (
               <div style={{ background: "var(--surface)", border: "1px dashed var(--border)", borderRadius: 20, padding: "36px 20px", textAlign: "center" }}>
@@ -2914,6 +2954,7 @@ export default function PedidosPage() {
         )}
         </div>
 
+        </div>
       </PanelShell>
       {acessoSalaoAberto && <AcessoSalaoDialog onFechar={() => setAcessoSalaoAberto(false)} />}
 

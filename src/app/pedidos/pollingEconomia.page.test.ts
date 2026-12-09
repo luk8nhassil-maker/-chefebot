@@ -7,7 +7,7 @@ const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url))
 describe("/pedidos — economia sem perder responsividade", () => {
   test("mantém 3s em segundo plano, mas consulta revisão leve antes do array completo", () => {
     expect(fonte).toContain('import { iniciarPollingVisivel } from "@/lib/pollingVisivel"');
-    expect(fonte).toContain('fetch("/api/orders?revisao=true", { cache: "no-store" })');
+    expect(fonte).toContain('fetch("/api/orders?revisao=true", { cache: "no-store", signal })');
     expect(fonte).toContain("revisaoAtual !== revisaoPedidosRef.current");
     expect(fonte).toContain("await carregarPedidosCompleto(revisaoAtual)");
     expect(fonte).toContain("executar: carregarPedidos");
@@ -32,7 +32,7 @@ describe("/pedidos — economia sem perder responsividade", () => {
 });
 
 test("usa a fila operacional e libera os controles de bilhete retirado da lista", () => {
-  expect(fonte).toContain('fetch("/api/orders?operacional=true")');
+  expect(fonte).toContain('fetch("/api/orders?operacional=true", { signal })');
   expect(fonte).toContain("setDetailId(aberto => aberto && !novosIds.includes(aberto) ? null : aberto)");
   expect(fonte).toContain("setModalEntrega(aberto => aberto && !novosIds.includes(aberto.pedidoId) ? null : aberto)");
 });

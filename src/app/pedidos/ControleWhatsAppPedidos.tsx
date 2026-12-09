@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import styles from "./controle-whatsapp.module.css";
 
@@ -110,25 +111,24 @@ export default function ControleWhatsAppPedidos() {
   return <>
     <section className={styles.card} aria-labelledby={titulo}>
       <div className={styles.linha}>
-        <span aria-hidden="true" className={styles.ponto} data-ativo={estado.tipo === "confirmado" ? String(estado.ativo) : "desconhecido"} />
         <div className={styles.texto}>
-          <h2 id={titulo}>Atendimento automático</h2>
-          <p role="status">{estadoTexto}</p>
-          <p>Conexão do WhatsApp não verificada.</p>
+          <h2 id={titulo}>WhatsApp</h2>
+          <span aria-hidden="true" className={styles.ponto} title={estadoTexto} data-ativo={estado.tipo === "confirmado" ? String(estado.ativo) : "desconhecido"} />
+          <span role="status" className={styles.sr}>{estadoTexto}</span>
         </div>
-        {estado.tipo === "confirmado" ? (
-          <>
-            <button
-              type="button"
-              className={styles.acao}
-              disabled={salvando}
-              onClick={() => { setRetorno(null); setConfirmar(!estado.ativo); }}
-            >{estado.ativo ? "Pausar automação" : "Ativar automação"}</button>
-            <button type="button" className={styles.acao} disabled={salvando} onClick={recarregar}>Atualizar estado</button>
-          </>
-        ) : estado.tipo === "indisponivel" ? (
-          <button type="button" className={styles.acao} onClick={recarregar}>Atualizar estado</button>
-        ) : null}
+        {estado.tipo === "confirmado" && (
+          <button
+            type="button"
+            className={styles.acao}
+            aria-label={estado.ativo ? "Pausar automação" : "Ativar automação"}
+            disabled={salvando}
+            onClick={() => { setRetorno(null); setConfirmar(!estado.ativo); }}
+          >{estado.ativo ? "Pausar" : "Ativar"}</button>
+        )}
+        <button type="button" className={`${styles.acao} ${styles.atualizar}`} disabled={salvando || estado.tipo === "carregando"} aria-label="Atualizar estado" title="Atualiza a automação, não verifica a conexão do WhatsApp." onClick={recarregar}>
+          <RefreshCw size={17} aria-hidden="true" />
+        </button>
+        <span className={styles.sr}>Conexão do WhatsApp não verificada.</span>
       </div>
       {erro && <p className={styles.erro} role="alert">{erro}</p>}
       {retorno && <p className={styles.retorno} role="status">{retorno}</p>}

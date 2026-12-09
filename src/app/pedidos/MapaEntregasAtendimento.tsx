@@ -27,7 +27,7 @@ function estaRecente(p:Alvo,agora:number){
 }
 const emLinha=(a:Par[],projetar:(p:Par)=>Par)=>a.map(projetar).map(p=>p.map(n=>n.toFixed(1)).join(',')).join(' ')
 
-export default function MapaEntregasAtendimento({numeros, informarSemPino}:{numeros:ReadonlyMap<string,number>; informarSemPino?:(ids:readonly string[])=>void}) {
+export default function MapaEntregasAtendimento({numeros, informarSemPino, somenteSemPino=false}:{numeros:ReadonlyMap<string,number>; informarSemPino?:(ids:readonly string[])=>void; somenteSemPino?:boolean}) {
  const enabled=useMapaEntregasAtendimento()
  const cartao=useRef<HTMLElement>(null)
  const [destinos,setDestinos]=useState<Alvo[]|null>(null)
@@ -35,9 +35,9 @@ export default function MapaEntregasAtendimento({numeros, informarSemPino}:{nume
  const [aviso,setAviso]=useState('')
  const [agora,setAgora]=useState(0)
  const [semPino,setSemPino]=useState(0)
- const [rotas,setRotas]=useState<Map<string,Par[]>>(new Map())
+ const [rotas,setRotas]=useState<{origem:Alvo[];caminhos:Map<string,Par[]>}|null>(null)
  useEffect(()=>{
-  if(!enabled)return
+  if(!enabled||somenteSemPino)return
   const ctrl=new AbortController()
   void fetch('/mapa-entregas/alto-alegre.geojson',{cache:'force-cache',signal:ctrl.signal}).then(r=>r.ok?r.json():null).then(data=>{
    if(ctrl.signal.aborted||!Array.isArray(data?.features))return
@@ -48,9 +48,9 @@ export default function MapaEntregasAtendimento({numeros, informarSemPino}:{nume
    }).slice(0,600))
   }).catch(()=>undefined)
   return()=>ctrl.abort()
- },[enabled])
+ },[enabled,somenteSemPino])
  useEffect(()=>{
-  if(!enabled||!cartao.current)return
+  if(!enabled||(!cartao.current&&!somenteSemPino))return
   let ativo=true,visivel=true,emCurso:AbortController|null=null,espera:ReturnType<typeof setTimeout>|undefined,paro=false
   let semPinoAnterior = ''
   function anotarSemPino(val:unknown) {
@@ -72,7 +72,7 @@ export default function MapaEntregasAtendimento({numeros, informarSemPino}:{nume
     if(!r.ok){anotarSemPino([]);setAviso('Aguardando atualização');return}
     const corpo=await r.json()
     const lista=corpo?.ok===true?alvos(corpo.destinos):null
-    if(ativo&&!ctrl.signal.aborted&&lista){setDestinos(lista);anotarSemPino(corpo.semPino);setAgora(Date.now());setAviso('')}
+    if(ativo&&!ctrl.signal.aborted&&lista){anotarSemPino(corpo.semPino);if(!somenteSemPino){setDestinos(lista);setAgora(Date.now());setAviso('')}}
    }catch{if(ativo&&!ctrl.signal.aborted){anotarSemPino([]);setAviso('Sem atualização do mapa')}}
    finally{
     clearTimeout(abortar);if(emCurso===ctrl)emCurso=null
@@ -81,28 +81,28 @@ export default function MapaEntregasAtendimento({numeros, informarSemPino}:{nume
   }
   const parar=()=>{clearTimeout(espera);emCurso?.abort()}
   const visibilidade=()=>{if(document.hidden)parar();else{clearTimeout(espera);void solicitar()}}
-  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  const observer=!somenteSemPino&&typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
    visivel=entries[0]?.isIntersecting??true
    if(!visivel)parar();else void solicitar()
   }):null
-  if(observer){visivel=false;observer.observe(cartao.current)}else void solicitar()
+  if(observer){visivel=false;observer.observe(cartao.current!)}else void solicitar()
   document.addEventListener('visibilitychange',visibilidade)
-  const relogio=setInterval(()=>{if(visivel&&!document.hidden)setAgora(Date.now())},3000)
+  const relogio=somenteSemPino?undefined:setInterval(()=>{if(visivel&&!document.hidden)setAgora(Date.now())},3000)
   return()=>{ativo=false;parar();clearInterval(relogio);observer?.disconnect();document.removeEventListener('visibilitychange',visibilidade)}
- },[enabled,informarSemPino])
+ },[enabled,informarSemPino,somenteSemPino])
  useEffect(()=>{
   let ok=true
-  if(!destinos?.some(p=>estaRecente(p,Date.now()))){setRotas(new Map());return}
+  if(somenteSemPino||!destinos?.some(p=>estaRecente(p,Date.now())))return
   void obterCalculadorDeRota().then(resolver=>{
    if(!ok)return
-   setRotas(new Map(destinos.flatMap(p=>{
+   setRotas({origem:destinos,caminhos:new Map(destinos.flatMap(p=>{
     if(!estaRecente(p,Date.now())||!p.localizacao)return []
     const caminho=resolver(p.localizacao,p.destino)
     return caminho?.shape.length?[[p.pedidoId,caminho.shape] as const]:[]
-   })))
-  }).catch(()=>{if(ok)setRotas(new Map())})
+   }))})
+  }).catch(()=>{if(ok)setRotas(null)})
   return()=>{ok=false}
- },[destinos])
+ },[destinos,somenteSemPino])
  const projetar=useMemo(()=>{
   const ps=destinos?.flatMap(p=>[p.destino,...(estaRecente(p,agora)&&p.localizacao?[p.localizacao]:[])])??[]
   const lngs=ps.map(p=>p.lng),lats=ps.map(p=>p.lat)
@@ -112,14 +112,14 @@ export default function MapaEntregasAtendimento({numeros, informarSemPino}:{nume
   const escala=Math.min(246/Math.max(x1-x0,.0014),65/Math.max(y1-y0,.0010))
   return ([lon,lat]:Par):Par=>[191+(lon-centroX)*escala,65-(lat-centroY)*escala]
  },[destinos,agora])
- if(!enabled)return null
+ if(!enabled||somenteSemPino)return null
  const fila=destinos??[]
  const ativas=fila.filter(p=>p.estado==='em_rota')
  const etiqueta=aviso||(!destinos?'Carregando mapa…':ativas.length?ativas.length===1?'1 em rota':ativas.length+' em rota':fila.length?'Aguardando saída':'Sem entregas pendentes')
  return <section ref={cartao} className={css.card} aria-label="Mapa de entregas">
   <svg className={css.mapa} viewBox="0 0 350 125" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
    <g className={css.vias}>{ruas.map((linha,i)=><polyline key={i} points={emLinha(linha,projetar)}/>)}</g>
-   {ativas.filter(p=>estaRecente(p,agora)).map(p=>rotas.get(p.pedidoId)).filter((l):l is Par[]=>!!l).map((l,i)=><polyline className={css.rota} key={i} points={emLinha(l,projetar)}/>)}
+   {ativas.filter(p=>estaRecente(p,agora)).map(p=>rotas?.origem===destinos?rotas?.caminhos.get(p.pedidoId):undefined).filter((l):l is Par[]=>!!l).map((l,i)=><polyline className={css.rota} key={i} points={emLinha(l,projetar)}/>)}
    {fila.map(p=>{
     const [x,y]=projetar([p.destino.lng,p.destino.lat]),n=numeros.get(p.pedidoId)
     return <g key={p.pedidoId} transform={`translate(${x} ${y})`} className={p.estado==='em_rota'?css.ativo:css.pendente}>
