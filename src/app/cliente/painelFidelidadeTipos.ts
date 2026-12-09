@@ -10,6 +10,7 @@ export type PainelFidelidade = {
     nome: string | null
     diasRestantes: number | null
     fimEm: string | null
+    duracaoDias?: number | null
     estado: string
     // `null` sem aprovação explícita do admin — nunca promete prêmio.
     premio?: { descricao: string | null; quantidadePremiados: number } | null
