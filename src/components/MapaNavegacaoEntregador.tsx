@@ -130,8 +130,15 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { loca
       map.guideRoute(rota && !aoDestino && state.title !== 'Confira o trajeto' && (!Number.isFinite(p.speed) || p.speed! >= 1.5) ? shape : null, rumbo)
     }
     function atualizar(p: PosicaoNavegacao) {
-      if (!p.destino || (usedPosition && p.timestamp < usedPosition.timestamp)) return
+      if (usedPosition && p.timestamp < usedPosition.timestamp) return
+      if (!p.destino && usedPosition?.destino) {
+        // O endereço foi invalidado: não continue desenhando o pino antigo.
+        ++seq; consulta = null; rota = null; shape = []
+        setRotaIndisponivel(false); voz.reset()
+      }
       usedPosition = p
+      if (target.current) target.current.style.visibility = p.destino ? '' : 'hidden'
+      if (!p.destino) map.redraw()
       const accuracy = p.accuracy
       if (typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy <= 45 && accuracy >= 0) {
         sensor.observe({ ...ponto(p), accuracy, heading: p.heading, speed: p.speed, at: p.timestamp })
@@ -159,7 +166,7 @@ function MapaNaRota({ localizacao, telaCheia, onProgresso, nomeDestino }: { loca
         guidance(usedPosition); map.redraw()
       }).catch(() => {
         if (!mounted || id !== seq || !usedPosition) return
-        consulta = null; rota = null; shape = []; setRotaIndisponivel(true)
+        consulta = null; rota = null; setRotaIndisponivel(true)
         guidance(usedPosition); map.redraw()
       })
     }
