@@ -6,7 +6,7 @@ import { redis } from "@/lib/redis";
 import { gravarDestinoAntesDoPix, lerPontoConfirmado } from "@/lib/destinoEntrega.server";
 import { validarPinoAntesDoPix } from "@/lib/pinoCheckoutAntesDoPix.server";
 import { normalizarBairroDoPino, pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
-import { obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
+import { idsBebidasLegadasLiberadas, obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
 import { getMENUDinamico } from "@/lib/menu.server";
@@ -1251,7 +1251,7 @@ async function processarPedidoApp(
       const esgotadosIds = Object.values(estoqueItens).filter((item) => item.esgotado).map((item) => item.id);
       const pizzaCatalog = temSelecaoPizzaEstruturada ? buildPizzaCatalog(menu, esgotadosLegado, esgotadosIds) : null;
       const simpleCatalog = temSelecaoSimplesEstruturadaAlgumItem
-        ? buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds, sessaoSalao ? "salao" : "public")
+        ? buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds, sessaoSalao ? "salao" : "public", idsBebidasLegadasLiberadas(estoqueItens))
         : null;
 
       let itensResolvidos: { itemCanonico: ItemApp; linha: string; unitPrice: number | null; qty: number; motivo?: string }[];
