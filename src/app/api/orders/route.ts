@@ -505,7 +505,6 @@ async function aplicarMudancaDeStatus(
   tokenEdicao: string,
   inicioAutomaticoLegado: boolean,
   avisarAoIniciarRota: boolean,
-  podeReatribuirReserva: boolean,
 ): Promise<ResultadoAplicarStatus> {
   const globalToken = await adquirirMutexPedidos()
   try {
@@ -516,7 +515,7 @@ async function aplicarMudancaDeStatus(
     }
 
     const original = pedidos[index]
-    if (pedidoReservadoPeloEntregador(original) && !(podeReatribuirReserva && status === 'saiu_entrega' && entregador)) {
+    if (pedidoReservadoPeloEntregador(original)) {
       return { tipo: 'erro', resposta: NextResponse.json(
         { error: 'O motoboy já pegou esse pedido. Confirme a saída pelo painel dele.', code: 'reserva_entregador' },
         { status: 409 }
@@ -812,7 +811,6 @@ export async function PATCH(req: NextRequest) {
       mutexToken,
       status === 'em_preparo' && silent === true && estado === null,
       silent !== true,
-      auth.role === 'admin',
     )
     if (resultado.tipo === 'erro') return resultado.resposta
     if (resultado.tipo === 'inalterado') return NextResponse.json(sanitizarPedidoPixResposta(resultado.pedido))
