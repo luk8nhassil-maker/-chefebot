@@ -60,3 +60,14 @@ it("troca de aba sem esperar rede e só renova uma lista da cozinha desatualizad
   expect(trecho).not.toContain("await");
   expect(fonte).toContain("setInterval(lista, MS_LISTA)");
 });
+
+it("começa a carregar mapa e ruas em paralelo com o GPS, sem antecipar a saída", () => {
+  const previa = fonte.slice(fonte.indexOf("async function mostrarPrevia"), fonte.indexOf("async function abrirPreviaEntrega"));
+  expect(previa).toMatch(/carregarMapaAntecipadamente\(\)[\s\S]+obterCalculadorDeRota\(\)[\s\S]+await aguardarGpsSaida/);
+  expect(previa).not.toContain("executarAcao");
+  const saida = fonte.slice(fonte.indexOf("async function iniciarRastreamento"));
+  expect(saida).toMatch(/carregarMapaAntecipadamente\(\)[\s\S]+await aguardarGpsSaida[\s\S]+await executarAcao\(pedidoId, 'iniciar'\)/);
+  const preload = fonte.slice(fonte.indexOf("const temMapaDisponivel"), fonte.indexOf("const listaProximas"));
+  expect(preload).toContain("estado !== 'autenticado'");
+  expect(preload).toContain("rede?.saveData");
+});
