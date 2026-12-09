@@ -206,3 +206,26 @@ it("não libera estoque quando o botão não enviou o estado", async () => {
   expect((await PATCH(patchReq({ nome: "Calabresa", id: "flavor-calabresa" }, token))).status).toBe(400);
   expect(redisMock.set).not.toHaveBeenCalled();
 });
+
+it("atendente acha o refrigerante real esgotado e repõe só o tamanho escolhido, sem vender opções sem cadastro", async () => {
+  const { listarEstoqueDoCardapio, normalizarBuscaEstoque } = await import("@/app/cardapio/estoqueDoCardapio");
+  const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
+  const mudar = async (id: string, nome: string, esgotado: boolean) => PATCH(patchReq({ id, nome, esgotado }, token));
+  expect((await mudar("bebida-jesus-1l", "Jesus 1L", true)).status).toBe(200);
+  expect((await mudar("bebida-jesus-2l", "Jesus 2L", true)).status).toBe(200);
+  const antes = await (await GET()).json();
+  const bebidas = antes.catalog.bebidas as { id: string; name: string; available: boolean }[];
+  const painel = listarEstoqueDoCardapio(antes).filter(p => p.categoria === "Bebidas");
+  expect(painel.map(p => p.id)).toEqual(bebidas.map(p => p.id));
+  const achado = painel.find(p => normalizarBuscaEstoque(p.nome) === normalizarBuscaEstoque("Jesus 1 L"));
+  expect(achado?.id).toBe("bebida-jesus-1l");
+  expect(normalizarBuscaEstoque("Guaraná Antarctica 1,5 L")).toBe(normalizarBuscaEstoque("Guaraná 1,5L"));
+  expect(bebidas.find(b => b.id === achado?.id)?.available).toBe(false);
+  expect((await mudar("bebida-jesus-600ml", "Jesus 600 ml", false)).status).toBe(400);
+  expect((await mudar(achado!.id!, achado!.nome, false)).status).toBe(200);
+  const reposto = await (await GET()).json();
+  const estado = new Map((reposto.catalog.bebidas as typeof bebidas).map(b => [b.id, b.available]));
+  expect(estado.get("bebida-jesus-1l")).toBe(true);
+  expect(estado.get("bebida-jesus-2l")).toBe(false);
+  expect(estado.has("bebida-jesus-600ml")).toBe(false);
+});
