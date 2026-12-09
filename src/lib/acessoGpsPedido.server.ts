@@ -3,7 +3,12 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 const VALIDADE_SEGUNDOS = 6 * 60 * 60;
 export const IDADE_MAXIMA_GPS_MS = 30_000;
 
-export type RotaGpsAtiva = { pedidoId: string; iniciouEm: number; sessaoId: string };
+export type RotaGpsAtiva = {
+  pedidoId: string;
+  iniciouEm: number;
+  sessaoId: string;
+  destinoConfirmado?: { lat: number; lng: number; vinculo: string };
+};
 
 export function chaveRotaGpsAtiva(entregadorId: string): string {
   return `entregador:rota-gps-ativa:${entregadorId}`;
