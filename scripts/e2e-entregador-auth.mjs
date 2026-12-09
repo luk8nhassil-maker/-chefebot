@@ -534,7 +534,10 @@ async function executarCenarios() {
   await cenario(22, "Reatribuição A→B atualiza pedido e filas atomicamente, preservando pedidos não relacionados", async () => {
     const cookieAdmin = await loginAdmin();
     const antes = await req("/api/entregador-pedidos", { cookie: state.cookieSessaoA });
-    assert(antes.status === 200 && !antes.json.some(p => p.pedidoId === PEDIDO_A), "pedido sem pino confirmado aparece na lista");
+    const ativaSemPino = antes.json?.find(p => p.pedidoId === PEDIDO_A);
+    assert(antes.status === 200 && ativaSemPino?.status === "em_rota" &&
+      ativaSemPino.pinoRotaIndisponivel === true && !ativaSemPino.destino && !ativaSemPino.sessaoGpsId,
+      "a entrega iniciada perdeu o bilhete ou mostrou um pino que deixou de estar disponível");
     const dados = { id: PEDIDO_A, status: "saiu_entrega", entregador: { id: ENTREGADOR_B }, silent: true };
     const semPino = await req("/api/orders", { method: "PATCH", cookie: cookieAdmin, body: dados });
     assert(semPino.status === 409, `atribuição sem pino retornou ${semPino.status}`);
