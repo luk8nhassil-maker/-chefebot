@@ -113,6 +113,7 @@ jobs:
           src/app/api/localizacao/route.test.ts
           src/app/api/orders/route.entregador.test.ts
           src/app/entregador/page.test.ts
+          src/app/entregador/page.navegacao.test.tsx
           src/app/entregador/CozinhaEntregas.test.tsx
           src/lib/gpsSaidaEntregador.test.ts
 
@@ -137,6 +138,7 @@ jobs:
           src/app/api/orders/route.entregador.test.ts
           src/app/entregador/page.tsx
           src/app/entregador/page.test.ts
+          src/app/entregador/page.navegacao.test.tsx
           src/types/entregador.ts
           scripts/e2e-entregador-auth.mjs
 
