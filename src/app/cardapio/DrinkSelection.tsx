@@ -2,7 +2,7 @@ import Image from "next/image";
 import { ChevronLeft, ChevronRight, Minus, Plus, Search } from "lucide-react";
 import { useRef, useState } from "react";
 import { ArteBebidaSemCadastro } from "./ArteBebidaSemCadastro";
-import { BEBIDAS_ILLUSTRATED_IDS } from "./bebidasAssets";
+import { BEBIDAS_ART_ROOT as ROOT, imagemBebida } from "./bebidasAssets";
 import "./bebidasAprovadas.css";
 
 import { drinkGrid, drinkParts, idBebidaControleInterno, type Option } from "@/lib/catalog/variantesBebidas";
@@ -10,7 +10,6 @@ export { drinkGrid, drinkParts, opcoesBebidasSemCadastro, type Option } from "@/
 
 const clean = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
 type SKU = { id?: string; name: string; price: number; available?: boolean };
-const ROOT = "/cardapio/ilustracoes/bebidas/";
 const LOGOS: Readonly<Record<string, string>> = {
   "Coca-Cola": "coca-cola", "Fanta Laranja": "fanta-laranja", "Fanta Uva": "fanta-uva",
   Jesus: "jesus", Kuat: "kuat", Pepsi: "pepsi", "Guaraná Antarctica": "guarana-antarctica",
@@ -35,24 +34,31 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
   const scopedQuery = clean(query).toLowerCase().replace(/(\d)\s+(ml|l)\b/g, "$1$2").trim();
   const logo = (name: string) => Object.hasOwn(LOGOS, name) ? LOGOS[name] : "";
   const art = (item: T | null, brandName?: string) => {
-    const file = brandName && logo(brandName) ? logo(brandName) + ".webp" :
-      item?.id && BEBIDAS_ILLUSTRATED_IDS.has(item.id) ? item.id + ".svg" : "bebida.webp";
-    return <span className={brandName && logo(brandName) ? "pilot-drink-logo" : "pilot-choice-art"} aria-hidden="true"><Image src={ROOT+file} alt="" width={44} height={44} loading="lazy" decoding="async" unoptimized /></span>;
+    const brandLogo = brandName ? logo(brandName) : "";
+    return <span className={brandLogo ? "pilot-drink-logo" : "pilot-choice-art"} aria-hidden="true"><Image src={brandLogo ? ROOT + brandLogo + ".webp" : imagemBebida(item?.id)} alt="" width={44} height={44} loading="lazy" decoding="async" unoptimized /></span>;
   };
-  const row = (option: Option<T>, label: string, detail = "", brandName?: string) => {
+  const row = (option: Option<T>, label: string, detail = "") => {
     const item = option.item;
-    return <div key={item?.id ?? item?.name ?? `${option.line}:${option.ml}`} className={`opt pilot-drink-row ${option.available ? "" : "pilot-drink-unavailable"}`} aria-disabled={!option.available || undefined}>
-      {item ? art(item, brandName) : (
+    const available = Boolean(item && option.available);
+    const count = item && available ? quantity(item) : 0;
+    const content = <>
+      {item ? art(item) : (
         <ArteBebidaSemCadastro varianteId={idBebidaControleInterno([option.brand, option.line, option.label].filter(Boolean).join(" "))} />
       )}
-      <div className="opt-body"><div className="opt-title">{label}</div><div className="opt-desc">{!item ? "Sem cadastro" : !option.available ? "Esgotado" : detail}</div></div>
-      {item && option.available && (
-        <div className="qty-pill qty-pill-sm" aria-label={label}>
-          {quantity(item) > 0 && <><button type="button" aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => onRemove(item)}><Minus size={13} aria-hidden="true" /></button><span>{quantity(item)}</span></>}
-          <button type="button" aria-label={`Adicionar ${item.name}`} onClick={() => onAdd(item)}><Plus size={13} aria-hidden="true" /></button>
-          <span>{price(item)}</span>
-        </div>
-      )}
+      <span className="opt-body"><span className="opt-title">{label}</span><span className="opt-desc">{!item ? "Sem cadastro" : !available ? "Esgotado" : detail}</span></span>
+    </>;
+    return <div key={item?.id ?? item?.name ?? `${option.line}:${option.ml}`} className={`opt pilot-drink-row ${available ? "pilot-drink-purchasable" : "pilot-drink-unavailable"}`} aria-disabled={!available || undefined}>
+      {item && available ? <>
+        <button className="pilot-drink-add-area" type="button" aria-label={`Adicionar ${item.name} à sacola, ${price(item)}`} onClick={() => onAdd(item)}>
+          {content}
+          <span className="pilot-drink-price">{price(item)}</span>
+        </button>
+        {count > 0 && <div className="qty-pill qty-pill-sm" role="group" aria-label={`Quantidade de ${item.name}`}>
+          <button type="button" aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => onRemove(item)}><Minus size={13} aria-hidden="true" /></button>
+          <span>{count}</span>
+          <button type="button" aria-label={`Aumentar quantidade de ${item.name}`} onClick={() => onAdd(item)}><Plus size={13} aria-hidden="true" /></button>
+        </div>}
+      </> : content}
     </div>;
   };
   const shown = [...byBrand.entries()].filter(([name, choices]) => !scopedQuery || [name, ...choices.map((option) => option.item?.name ?? "")].some((value) => clean(value).toLowerCase().replace(/(\d)\s+(ml|l)\b/g, "$1$2").includes(scopedQuery)));
@@ -73,7 +79,7 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
         {query && <button type="button" aria-label="Limpar busca de bebidas" onClick={() => { setQuery(""); input.current?.focus(); }}>×</button>}
       </div>}
       {options ? options.map((option) => row(option, [option.label || option.item?.name, option.line].filter(Boolean).join(" · "))) :
-        shown.length ? shown.map(([name, choices]) => drinkGrid(name, choices).length === 1 ? row(choices[0], name, choices[0].label, name) :
+        shown.length ? shown.map(([name, choices]) => drinkGrid(name, choices).length === 1 ? row(choices[0], name, choices[0].label) :
           <button type="button" className="opt pilot-drink-row pilot-drink-brand" key={name} onClick={() => { setSelected(name); window.scrollTo(0, 0); }}>
             {art(choices.find((option) => option.available)?.item ?? choices[0].item, name)}
             <div className="opt-body"><div className="opt-title">{name}</div>{!choices.some((option) => option.available) && <div className="opt-desc">Indisponível</div>}</div>
