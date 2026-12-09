@@ -631,6 +631,17 @@ describe("/salao — pedidos abertos e continuidade", () => {
     expect(screen.queryByText("Comanda #7")).not.toBeInTheDocument();
   }, 12000);
 
+  it("mantém rascunho sem nome retomável, sem poluir a fila e o contador de Comandas", async () => {
+    const agora = new Date().toISOString();
+    comandas.push({ id: "provisorio", numero: 17, cliente: "  ", itens: [], status: "aberta", abertaEm: agora,
+      rodadas: [{ id: "r", numero: 1, status: "rascunho", itens: [], subtotal: 0, criadaEm: agora, atualizadaEm: agora }] });
+    render(<SalaoPage />);
+    expect(await screen.findByRole("button", { name: /Continuar pedido/ })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^Comandas$/ }));
+    expect(screen.getByRole("button", { name: "Todas, 0 comandas" })).toBeInTheDocument();
+    expect(screen.queryByText("Comanda #17")).not.toBeInTheDocument();
+  });
+
   it("busca nome sem acento, mesa com zero, e número exato de comanda", async () => {
     const agora = new Date().toISOString();
     comandas.push(...[
@@ -715,6 +726,51 @@ describe("/salao — pedidos abertos e continuidade", () => {
     comandas[0].rodadas[0].pedidoStatus = "em_preparo";
     await user.click(receber);
     expect(await screen.findByRole("alert")).toHaveTextContent("Todos os pedidos ativos precisam estar servidos antes de pedir a conta.");
+  });
+
+  it("recebe pelo mesmo bilhete, com o total e os métodos oficiais", async () => {
+    const agora = new Date().toISOString();
+    comandas.push({
+      id: "mesa-inline", numero: 82, cliente: "Cliente Teste", itens: [], status: "enviada", abertaEm: agora,
+      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus: "entregue" }],
+    });
+    cardapioAtual = { ...CARDAPIO_TESTE, payments: ["Pix", "Cartão"] };
+    let contaSolicitada = false;
+    let fechamento: unknown;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === "/api/salao/comandas/mesa-inline/fechar" && opts?.method === "POST") {
+        contaSolicitada = true;
+        return jsonRes(200, { ok: true });
+      }
+      if (url === "/api/salao/comandas/mesa-inline/pagamento" && opts?.method === "POST") {
+        fechamento = JSON.parse(String(opts.body));
+        comandas[0].status = "fechada";
+        return jsonRes(200, { ok: true, estado: { status: "fechada" } });
+      }
+      if (url === "/api/salao/comandas/mesa-inline/pagamento") {
+        expect(contaSolicitada).toBe(true);
+        return jsonRes(200, { ok: true, comanda: {
+          id: "mesa-inline", numero: 82, cliente: "Cliente Teste", conta: { status: "conta_solicitada" }, totalAtivoCentavos: 1200,
+        } });
+      }
+      return mockFetch(url, opts);
+    }));
+    const user = userEvent.setup();
+    render(<SalaoPage />);
+    await user.click(await screen.findByRole("button", { name: /^Comandas/ }));
+    await user.click(await screen.findByText("Cliente Teste"));
+    await user.click(screen.getByRole("button", { name: "Receber pagamento" }));
+    const painel = await screen.findByRole("region", { name: "Receber pagamento da comanda" });
+    expect(screen.getByRole("heading", { name: "Bilhete da comanda" })).toBeInTheDocument();
+    expect(screen.getByText("Cliente Teste")).toBeInTheDocument();
+    expect(within(painel).queryByRole("radio", { name: "Dinheiro" })).not.toBeInTheDocument();
+    await user.click(await within(painel).findByRole("radio", { name: "Pix" }));
+    await user.click(within(painel).getByRole("button", { name: /Receber.*12,00/ }));
+    expect(await within(painel).findByText("Pagamento confirmado")).toBeInTheDocument();
+    expect(fechamento).toMatchObject({ totalEsperadoCentavos: 1200, pagamento: "Pix" });
+    await user.click(within(painel).getByRole("button", { name: "Voltar às comandas" }));
+    expect(await screen.findByRole("heading", { name: "Comandas" })).toBeInTheDocument();
+    expect(screen.queryByText("Cliente Teste")).not.toBeInTheDocument();
   });
 
   it("atualiza estado quando a janela volta ao foco", async () => {
