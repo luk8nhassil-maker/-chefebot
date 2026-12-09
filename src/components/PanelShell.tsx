@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react"
 import Image from "next/image"
 import OperacaoMobileNav from "./OperacaoMobileNav"
-import { Pizza } from "lucide-react"
+import { Pizza, Utensils } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
 
 interface PanelShellProps {
@@ -10,9 +10,9 @@ interface PanelShellProps {
   pedidosCount?: number
   conversasCount?: number
   conversasUrgent?: boolean
-  acaoAberta?: "novo" | "salao"
+  acaoAberta?: "novo"
   onNovoPedido?: () => void
-  onAcessoSalao?: () => void
+  showSalaoNav?: boolean
   carregandoNovo?: boolean
   /** Mostra o grupo "Gestão" (Dashboard, Configurações, Financeiro, Relatórios) na sidebar desktop.
    *  Desligado por padrão para não alterar o comportamento atual de /pedidos, /cardapio e /conversas. */
@@ -28,7 +28,8 @@ export default function PanelShell({
   pedidosCount = 0,
   conversasCount = 0,
   conversasUrgent = false,
-  acaoAberta, onNovoPedido, onAcessoSalao, carregandoNovo,
+  acaoAberta, onNovoPedido, carregandoNovo,
+  showSalaoNav = false,
   showGestaoNav = false,
   showEquipeNav = false,
 }: PanelShellProps) {
@@ -113,6 +114,7 @@ export default function PanelShell({
             border-radius: 10px; cursor: pointer; transition: background .15s;
             text-align: left; width: 100%;
           }
+          .ps-sidebar-link { box-sizing: border-box; text-decoration: none; }
           .ps-sidebar-btn:hover { background: rgba(var(--overlay-rgb), 0.04); }
           .ps-sidebar-btn.ps-active { color: var(--text-primary); background: var(--primary-soft); }
           .ps-bottom-nav { display: none; }
@@ -163,6 +165,13 @@ export default function PanelShell({
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><rect x="4" y="4" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="2.2"/><rect x="13" y="4" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="2.2"/><rect x="4" y="13" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="2.2"/><rect x="13" y="13" width="7" height="7" rx="2" stroke="currentColor" strokeWidth="2.2"/></svg>
           Cardápio
         </button>
+
+        {showSalaoNav && (
+          <a href="/salao" target="_blank" rel="noopener" className="ps-sidebar-btn ps-sidebar-link" aria-label="Salão (abre em nova aba)">
+            <Utensils size={17} aria-hidden="true" />
+            Salão
+          </a>
+        )}
 
         {showGestaoNav && (
           <>
@@ -231,7 +240,7 @@ export default function PanelShell({
       {/* Mobile: fixed bottom nav — ícone amarelo quando ativo, mas o label
           NUNCA fica amarelo (texto sempre --text-primary/--text-muted). */}
       {abaOperacao ? <OperacaoMobileNav atual={abaOperacao} acaoAberta={acaoAberta}
-        onNovo={onNovoPedido} onSalao={onAcessoSalao} carregandoNovo={carregandoNovo}
+        onNovo={onNovoPedido} carregandoNovo={carregandoNovo}
         pedidosCount={pedidosCount} conversasCount={conversasCount} conversasUrgent={conversasUrgent}
       /> : <nav className="ps-bottom-nav">
         <button className="ps-nav-btn" onClick={() => router.push("/pedidos")}>

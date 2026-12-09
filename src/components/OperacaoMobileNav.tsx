@@ -1,6 +1,6 @@
 "use client"
 
-// Same five Lucide-derived glyphs approved in the private ChefBot pilot.
+// Lucide-derived glyphs approved in the private ChefBot pilot.
 import Link from "next/link"
 import "./operacaoMobileNav.css"
 
@@ -9,16 +9,14 @@ const icones = {
   conversas: <><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719Z"/><path d="M8 12h.01m3.99 0h.01m3.99 0h.01"/></>,
   novo: <><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/></>,
   cardapio: <><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3zM12 7v14M6 9h2m8 0h2"/></>,
-  salao: <><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r="1.12"/></>,
 } as const
 
 type Aba = keyof typeof icones
-type Acao = "novo" | "salao"
+type Acao = "novo"
 type Props = {
-  atual: Exclude<Aba, "novo" | "salao">
+  atual: Exclude<Aba, "novo">
   acaoAberta?: Acao
   onNovo?: () => void
-  onSalao?: () => void
   carregandoNovo?: boolean
   pedidosCount?: number
   conversasCount?: number
@@ -29,21 +27,20 @@ const abas = [
   { id: "conversas", label: "Conversas", href: "/conversas" },
   { id: "novo", label: "Novo pedido", href: "/pedidos?abrir=novo" },
   { id: "cardapio", label: "Cardápio", href: "/cardapio" },
-  { id: "salao", label: "Salão", href: "/pedidos?abrir=salao" },
 ] as const
 
 export default function OperacaoMobileNav({
-  atual, acaoAberta, onNovo, onSalao, carregandoNovo,
+  atual, acaoAberta, onNovo, carregandoNovo,
   pedidosCount = 0, conversasCount = 0, conversasUrgent,
 }: Props) {
   return (
     <nav className="ops-mobile-nav" aria-label="Navegação do atendimento">
       <div className="ops-mobile-nav__inner">
         {abas.map(({ id, label, href }) => {
-          const acao = id === "novo" || id === "salao"
+          const acao = id === "novo"
           const ativo = acaoAberta ? acaoAberta === id : atual === id
           const contador = id === "pedidos" ? pedidosCount : id === "conversas" ? conversasCount : 0
-          const onClick = id === "novo" ? onNovo : id === "salao" ? onSalao : undefined
+          const onClick = id === "novo" ? onNovo : undefined
           const title = contador > 0 ? `${label} (${contador})` : label
           const miolo = <>
             <span className="ops-mobile-nav__icon" aria-hidden="true">
