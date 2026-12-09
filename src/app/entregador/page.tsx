@@ -128,6 +128,7 @@ export default function EntregadorPage() {
   const [posicaoRota, setPosicaoRota] = useState<PosicaoNavegacao | null>(null)
   const watchRef = useRef<number | null>(null)
   const sessaoGpsRef = useRef<string | null>(null)
+  const destinoAtivoRef = useRef<PedidoEntregador['destino']>(undefined)
   const wakeLockRef = useRef<WakeLockSentinel | null>(null)
 
   const liberarWakeLock = useCallback(() => {
@@ -138,6 +139,7 @@ export default function EntregadorPage() {
 
   const liberarRastreamento = useCallback(() => {
     sessaoGpsRef.current = null
+    destinoAtivoRef.current = undefined
     rastreandoRef.current = null
     envioGpsRef.current?.abort()
     envioGpsRef.current = null
@@ -193,9 +195,20 @@ export default function EntregadorPage() {
       if (!respostaAtual() || controller.signal.aborted || acaoRef.current) return
       if (!Array.isArray(lista)) throw Error('lista inválida')
       const idAtivo = rastreandoRef.current
-      if (idAtivo && !lista.some(p => p.pedidoId === idAtivo && p.status === 'em_rota')) {
+      const entregaAtiva = idAtivo ? lista.find(p => p.pedidoId === idAtivo && p.status === 'em_rota') : undefined
+      if (idAtivo && !entregaAtiva) {
         liberarRastreamento()
         setAvisoRastreio('A entrega ativa mudou. Confira os pedidos atualizados antes de seguir.')
+      }
+      if (entregaAtiva?.pinoRotaIndisponivel || entregaAtiva?.destino) {
+        const ponto = entregaAtiva.pinoRotaIndisponivel ? undefined : entregaAtiva.destino
+        const anterior = destinoAtivoRef.current
+        if (ponto?.lat !== anterior?.lat || ponto?.lng !== anterior?.lng) {
+          destinoAtivoRef.current = ponto
+          setRotaComPino(Boolean(ponto))
+          setProgressoRota({ perto: false, km: null })
+          setPosicaoRota(prev => prev && prev.pedidoId === idAtivo ? { ...prev, destino: ponto } : prev)
+        }
       }
       setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
       setPedidos([...new Map(lista.map(p => [p.pedidoId, p])).values()])
@@ -513,6 +526,7 @@ export default function EntregadorPage() {
       const destino = resultado?.destino
       if (typeof sessaoGpsId !== 'string' || !sessaoGpsId) throw new InicioRotaSemResposta()
       sessaoGpsRef.current = sessaoGpsId
+      destinoAtivoRef.current = destino ?? undefined
       setPosicaoRota({
         pedidoId, lat: primeira.coords.latitude, lng: primeira.coords.longitude, timestamp: primeira.timestamp,
         accuracy: primeira.coords.accuracy, heading: primeira.coords.heading, speed: primeira.coords.speed,
@@ -528,7 +542,7 @@ export default function EntregadorPage() {
       rastreandoRef.current = pedidoId
       setRastreando(pedidoId)
       setProgressoRota({ perto: false, km: null })
-      setMapaAberto(Boolean(destino))
+      setMapaAberto(Boolean(destino) || resultado?.pedido?.pinoRotaIndisponivel === true)
       setPreviaId(null);setPreviaGps(null)
       setPedidos(prev => prev.map(p => p.pedidoId === pedidoId ? { ...p, status: 'em_rota' } : p))
 
@@ -542,7 +556,7 @@ export default function EntregadorPage() {
           ultimaLeitura.current = Date.now()
           const visual: PosicaoNavegacao = {
             ...amostra, pedidoId, accuracy: pos.coords.accuracy, heading: pos.coords.heading, speed: pos.coords.speed,
-            ...(destino ? { destino } : {}),
+            ...(destinoAtivoRef.current ? { destino: destinoAtivoRef.current } : {}),
           }
           // O mapa local não depende da resposta de rede nem muda a frequência de envio.
           setPosicaoRota(prev => !prev || prev.timestamp <= visual.timestamp ? visual : prev)
@@ -577,8 +591,13 @@ export default function EntregadorPage() {
               setEntregador(null)
               setPedidos([])
             } else if (res.status === 409) {
-              liberarRastreamento()
-              setErro('Esta não é a entrega ativa. Atualize sua lista antes de retomar o GPS.')
+              if (watchRef.current !== null) {
+                navigator.geolocation.clearWatch(watchRef.current)
+                watchRef.current = null
+              }
+              ultimoEnvio.current = 0
+              setEstadoGps('sem_gps')
+              void buscarPedidos()
             } else if (res.status !== 429 || !ultimoEnvio.current) {
               ultimoEnvio.current = 0
               setEstadoGps('instavel')
@@ -812,7 +831,7 @@ export default function EntregadorPage() {
         </details>}
       </div>
       {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento} confirmando={confirmaEntregaId===pedidoTela.pedidoId}
-        estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' && pedidoMapa ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
+        estadoGps={pedidoMapa?.pinoRotaIndisponivel ? 'Pino indisponível. Confira o endereço no bilhete.' : TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' && pedidoMapa ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
         voltar={() => {previaVersao.current++;buscaGpsPreviaRef.current?.abort();setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
         previa={pedidoPrevia?<div className="grid gap-2 rounded-xl bg-(--surface) p-3">
           <h2 className="font-bold">Qual é a próxima entrega?</h2>
