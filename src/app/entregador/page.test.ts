@@ -52,3 +52,11 @@ describe("/entregador — autenticação e sessão", () => {
     expect(fonte).toContain(">Sair</button>");
   });
 });
+
+it("troca de aba sem esperar rede e só renova uma lista da cozinha desatualizada", () => {
+  const trecho = fonte.slice(fonte.indexOf("onClick={()=>{\n            trocarFila('pegar')"), fonte.indexOf(">Para pegar</button>"));
+  expect(trecho).toContain("Date.now()-ultimaConsultaCozinhaRef.current>=MS_LISTA");
+  expect(trecho.indexOf("trocarFila")).toBeLessThan(trecho.indexOf("buscarPedidos"));
+  expect(trecho).not.toContain("await");
+  expect(fonte).toContain("setInterval(lista, MS_LISTA)");
+});
