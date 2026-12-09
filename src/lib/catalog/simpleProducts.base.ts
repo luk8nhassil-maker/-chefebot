@@ -130,11 +130,20 @@ function estaEsgotado(nome: string, esgotadosNorm: string[]): boolean {
  * para compatibilidade de validação, os IDs públicos antigos. A resposta de
  * GET /api/cardapio remove esses IDs antigos antes de chegar à UI do Salão.
  */
+// Estes tamanhos já têm cadastro e preço no Menu legado. Não criamos
+// tamanhos artificiais nem usamos o preço de outra marca/volume.
+const BEBIDAS_LEGADAS_REPOSICAO = [
+  { id: "bebida-coca-cola-15l", name: "Coca-Cola 1,5L", nomes: ["coca 1,5l", "coca-cola 1,5l"] },
+  { id: "bebida-coca-cola-lata", name: "Coca-Cola Lata", nomes: ["coca lata", "coca-cola lata"] },
+] as const;
+export const bebidaLegadaExigeLiberacao = (id: string) => BEBIDAS_LEGADAS_REPOSICAO.some(item => item.id === id);
+
 export function buildSimpleCatalog(
   _menu: Menu,
   esgotados: readonly string[] = [],
   idsEsgotados: readonly string[] = [],
-  scope: SimpleCatalogScope = "public"
+  scope: SimpleCatalogScope = "public",
+  idsLiberados: readonly string[] = [],
 ): SimpleCatalog {
   const esgotadosNorm = esgotados.map(norm);
   const esgotadosIds = new Set(idsEsgotados);
@@ -287,6 +296,18 @@ export function buildSimpleCatalog(
     available: disponivel(produto.name, produto.id),
     strategy: "fixed",
   }));
+
+  const liberados = new Set(idsLiberados);
+  for (const candidata of BEBIDAS_LEGADAS_REPOSICAO) {
+    if (bebidas.some(b => norm(b.name) === norm(candidata.name) || b.id === candidata.id)) continue;
+    const legado = _menu.bebidas.find(b => candidata.nomes.some(nome => norm(nome) === norm(b.name.trim())));
+    if (!legado || !Number.isFinite(legado.price) || legado.price <= 0) continue;
+    const bloqueioPorNome = candidata.nomes.some(nome => estaEsgotado(nome, esgotadosNorm));
+    bebidas.push({
+      id: candidata.id, name: candidata.name, priceCents: Math.round(legado.price * 100), strategy: "fixed",
+      available: liberados.has(candidata.id) && !bloqueioPorNome && disponivel(candidata.name, candidata.id),
+    });
+  }
 
   return { lanches, hamburgueres, calzone, pastelForno, macarronadas, sucos, vitaminas, bebidas };
 }
