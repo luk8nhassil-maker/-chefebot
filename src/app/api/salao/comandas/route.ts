@@ -109,7 +109,9 @@ export async function POST(req: NextRequest) {
     if (resultado === "mesa_ocupada") {
       return NextResponse.json({ ok: false, error: "Esta mesa já tem uma comanda aberta" }, { status: 409 });
     }
-    return NextResponse.json({ ok: true, comanda: resultado });
+    // A abertura pelo cardápio precisa da rodada inicial imediatamente.
+    // Use a mesma normalização da listagem sem escrever de novo no Redis.
+    return NextResponse.json({ ok: true, comanda: comRodadasNormalizadas(resultado) });
   } catch {
     return NextResponse.json({ ok: false, error: "Não foi possível abrir o atendimento agora. Tente novamente." }, { status: 503 });
   }
