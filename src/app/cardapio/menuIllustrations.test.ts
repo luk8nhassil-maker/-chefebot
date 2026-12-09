@@ -23,16 +23,33 @@ describe("ilustrações aprovadas do cardápio", () => {
     expect(menuIllustration("__proto__")).toBeUndefined();
     expect(menuIllustration("flavor-sem-imagem")).toBeUndefined();
   });
-  it("associa 25 artes de outros produtos pelos IDs públicos oficiais", () => {
+  it("associa as 26 artes de outros produtos pelos IDs públicos oficiais", () => {
     const ids = new Set(todosOsProdutos(buildSimpleCatalog(MENU)).map(({ id }) => id));
-    expect(Object.keys(PRODUCT_ILLUSTRATIONS)).toHaveLength(25);
+    expect(Object.keys(PRODUCT_ILLUSTRATIONS)).toHaveLength(26);
     for (const [id, path] of Object.entries(PRODUCT_ILLUSTRATIONS)) {
       expect(ids.has(id), id).toBe(true);
       expect(menuIllustration(id)).toBe(path);
       const file = readFileSync(`public${path}`);
-      expect(file.toString("ascii", 8, 12)).toBe("WEBP");
+      if (id === "lanche-pastel-de-carne-seca") {
+        expect(path).toBe("/cardapio/ilustracoes/produtos/lanche-pastel-de-carne-seca.svg");
+        expect(file.toString("utf8")).toMatch(/^<svg[\s>]/);
+      } else {
+        expect(file.toString("ascii", 8, 12)).toBe("WEBP");
+      }
       expect(file.length).toBeLessThan(11 * 1024);
     }
   });
 
+  it("cobre os 51 produtos da vitrine com arquivos dedicados, incluindo as duas Coca-Colas", () => {
+    const cardapio = { ...MENU, bebidas: [...MENU.bebidas, { name: "coca lata ", price: 6 }, { name: "coca 1,5L", price: 13 }] };
+    const produtos = todosOsProdutos(buildSimpleCatalog(cardapio));
+    expect(produtos).toHaveLength(51);
+    for (const produto of produtos) {
+      const caminho = menuIllustration(produto.id);
+      expect(caminho, produto.id).toBeDefined();
+      expect(readFileSync(`public${caminho}`).length, produto.id).toBeGreaterThan(0);
+    }
+    expect(readFileSync(`public${menuIllustration("bebida-coca-cola-15l")}`, "utf8")).toContain('data-packaging="1.5l"');
+    expect(readFileSync(`public${menuIllustration("bebida-coca-cola-lata")}`, "utf8")).toContain('data-packaging="can-350ml"');
+  });
 });
