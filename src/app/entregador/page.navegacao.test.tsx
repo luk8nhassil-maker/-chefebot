@@ -9,7 +9,7 @@ const n=vi.hoisted(()=>({replace:vi.fn()}))
 vi.mock('next/navigation',()=>({useRouter:()=>n}))
 vi.mock('@/components/MapaNavegacaoEntregador',()=>({default:()=>null}))
 vi.mock('next/dynamic',()=>({default:()=>({localizacao,onConfirmarDestino}:{localizacao:PosicaoNavegacao,onConfirmarDestino?:(p:{lat:number;lng:number})=>void})=><div data-testid="mapa-local">{localizacao.pedidoId} {localizacao.lat}{localizacao.destino&&<span>Destino: {localizacao.destino.lat}</span>}{onConfirmarDestino&&!localizacao.destino&&<button onClick={()=>onConfirmarDestino({lat:-4.208,lng:-44.448})}>Confirmar destino de teste</button>}</div>}))
-afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks()})
+afterEach(()=>{cleanup();window.localStorage.clear();vi.useRealTimers();vi.unstubAllGlobals();vi.restoreAllMocks()})
 const leitura=(latitude=-4.212,timestamp=Date.now()) => ({
   coords:{latitude,longitude:-44.45,accuracy:7,heading:0,speed:3,altitude:null,altitudeAccuracy:null},timestamp
 } as GeolocationPosition)
@@ -79,7 +79,7 @@ it('abre a lista sem GPS, inicia só o pedido escolhido e anima localmente sem a
  expect(screen.getByTestId('mapa-local')).toHaveTextContent('b -4.21097')
  const gps=fetch.mock.calls.filter(([p])=>p==='/api/localizacao')
  expect(gps).toHaveLength(1)
- expect(JSON.parse(String(gps[0][1]?.body))).toEqual({pedidoId:'b',sessaoGpsId:'gps-b',lat:-4.211,lng:-44.45})
+ expect(JSON.parse(String(gps[0][1]?.body))).toEqual({pedidoId:'b',sessaoGpsId:'gps-b',lat:-4.211,lng:-44.45,accuracy:7,timestamp:expect.any(Number)})
  expect(screen.queryByRole('button',{name:/Iniciar Entrega/})).toBeNull()
  expect(screen.getByText('Disponível após confirmar a entrega atual.')).toBeInTheDocument()
  fireEvent.click(within(rota).getByRole('button',{name:'Voltar aos pedidos'}))
@@ -439,22 +439,39 @@ it.each([true,false])('confere a entrega após perder a resposta, sem repetir a 
  expect(rede.mock.calls.filter(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toHaveLength(1)
 })
 
-it('não envia uma baixa se o aparelho já está sem internet',async()=>{
- window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+it('guarda a baixa sem rede e reabre para enviar só depois de conferir a versão no servidor',async()=>{
+ window.history.replaceState(null,'','/entregador')
  const aparelho={onLine:true}
  vi.stubGlobal('navigator',aparelho)
  vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
- const pedido={pedidoId:'a',clienteNome:'Cliente de teste',clienteTelefone:'',endereco:'Rua de teste',total:12,itens:[],status:'em_rota',saidaSemPinoId:'saida-a'}
- const rede=vi.fn(async(path:string,_opts?:RequestInit)=>{
-   if(path.endsWith('/trocar-acesso'))return Response.json({entregador:{id:'motoboy',nome:'Teste'}})
-   if(path==='/api/entregador-pedidos')return Response.json([pedido])
+ const saidaSemPinoId='12345678-1234-1234-1234-123456789abc'
+ const pedido={...corrida('a','Cliente de teste'),status:'em_rota',saidaSemPinoId,entregadorId:'motoboy'}
+ let entregue=false
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+   if(path.endsWith('/me'))return sessao()
+   if(path==='/api/entregador-pedidos'&&opts?.method==='POST'){
+     expect(JSON.parse(String(opts.body))).toEqual({pedidoId:'a',acao:'entregar',saidaSemPinoId})
+     entregue=true
+     return Response.json({ok:true,pedido:{...pedido,status:'entregue'}})
+   }
+   if(path==='/api/entregador-pedidos')return Response.json([{...pedido,status:entregue?'entregue':'em_rota'}])
    return Response.json({}, {status:404})
  })
  vi.stubGlobal('fetch',rede)
- render(<Page/>)
+ const tela=render(<Page/>)
  const botao=await screen.findByRole('button',{name:'Confirmar entrega'})
  aparelho.onLine=false
  fireEvent.click(botao)
- expect(await screen.findByText(/Sem internet. A entrega ainda não foi confirmada/)).toBeInTheDocument()
- expect(rede.mock.calls.some(([path,opts])=>path==='/api/entregador-pedidos'&&opts?.method==='POST')).toBe(false)
+ expect(await screen.findByText(/Entrega aguardando confirmação na loja/)).toBeInTheDocument()
+ expect(rede.mock.calls.filter(([,opts])=>opts?.method==='POST')).toHaveLength(0)
+ const salvo=window.localStorage.getItem('chefe_entrega_ativa_v1')
+ expect(salvo).not.toContain('Cliente de teste')
+ expect(salvo).not.toContain('total')
+ expect(salvo).not.toContain('sessaoGpsId')
+ tela.unmount()
+ aparelho.onLine=true
+ render(<Page/>)
+ expect(await screen.findByText('Entrega confirmada na loja.')).toBeInTheDocument()
+ expect(rede.mock.calls.filter(([,opts])=>opts?.method==='POST')).toHaveLength(1)
+ expect(window.localStorage.getItem('chefe_entrega_ativa_v1')).toBeNull()
 })

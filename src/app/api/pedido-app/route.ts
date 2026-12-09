@@ -217,7 +217,7 @@ function respostaConflitoFingerprint(): NextResponse {
 
 function respostaAindaProcessando(): NextResponse {
   return NextResponse.json(
-    { ok: false, error: "Este pedido já está sendo processado. Aguarde alguns segundos e verifique antes de tentar de novo." },
+    { ok: false, unresolved: true, error: "Este pedido já está sendo processado. Aguarde alguns segundos e verifique antes de tentar de novo." },
     { status: 409 }
   );
 }

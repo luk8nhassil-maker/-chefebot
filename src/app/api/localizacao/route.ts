@@ -37,10 +37,14 @@ export async function POST(req: NextRequest) {
     const pedidoId = body?.pedidoId;
     const lat = body?.lat;
     const lng = body?.lng;
+    const temQualidade = body?.accuracy !== undefined || body?.timestamp !== undefined;
+    const agora = Date.now();
     if (
       !pedidoIdValido(pedidoId) ||
       !coordenadaValida(lat, -90, 90) ||
-      !coordenadaValida(lng, -180, 180)
+      !coordenadaValida(lng, -180, 180) ||
+      (temQualidade && (!coordenadaValida(body.accuracy, 0, 100) ||
+        !coordenadaValida(body.timestamp, agora - 10_000, agora + 1_000)))
     ) {
       return NextResponse.json({ ok: false, error: "Localização inválida" }, { status: 400 });
     }
@@ -78,7 +82,7 @@ export async function POST(req: NextRequest) {
       pedidoId,
       lat,
       lng,
-      timestamp: Date.now(),
+      timestamp: temQualidade ? Math.min(agora, body.timestamp) : agora,
       sessaoGpsId: ativa.sessaoId,
     };
     await redis.set(`loc:${pedidoId}`, localizacao, { ex: 45 });
@@ -119,7 +123,7 @@ export async function GET(req: NextRequest) {
       lerDestinoConfirmado(pedido).catch(() => null),
     ]);
     const agora = Date.now();
-    if (!gpsPodeSerExibido(fila, ativa, localizacao, pedidoId, entregadorId, agora) ||
+    if (!Array.isArray(fila) || !fila.some(p => p.pedidoId === pedidoId && p.status === "em_rota") ||
         !rotaCorresponde(ativa, pedidoId)) return mapaIndisponivel();
 
     // Revalida o estado após as leituras paralelas antes de entregar a amostra.
@@ -134,6 +138,14 @@ export async function GET(req: NextRequest) {
         confirmado.statusToken !== pedido.statusToken || confirmado.acompanhamentoToken !== pedido.acompanhamentoToken ||
         !rotaCorresponde(ativaConfirmada, pedidoId) || ativaConfirmada.sessaoId !== ativa.sessaoId) return mapaIndisponivel();
 
+    // Não autorize reaproveitar uma amostra de outro vínculo ou rodada.
+    if (localizacao && (localizacao.entregadorId !== entregadorId || localizacao.pedidoId !== pedidoId ||
+        localizacao.sessaoGpsId !== ativa.sessaoId || !Number.isFinite(localizacao.timestamp) ||
+        localizacao.timestamp < ativa.iniciouEm || localizacao.timestamp > agora)) return mapaIndisponivel();
+    if (!gpsPodeSerExibido(fila, ativa, localizacao, pedidoId, entregadorId, agora)) {
+      return NextResponse.json({ ok: false, code: "SEM_LEITURA_RECENTE", desde: ativa.iniciouEm },
+        { status: 404, headers: semCache });
+    }
     const destino = ponto && confirmado.endereco === pedido.endereco && confirmado.revision === pedido.revision &&
       confirmado.bairro === pedido.bairro && confirmado.enderecoNumero === pedido.enderecoNumero &&
       confirmado.referencia === pedido.referencia ? ponto : null;

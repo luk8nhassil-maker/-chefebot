@@ -196,7 +196,7 @@ describe("GET /api/entregador-pedidos", () => {
     expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila("em_rota"), status: "entregue", podeDesfazerEntrega: false }]);
   });
 
-  it("filtra toda a fila pelo pino vinculado e não altera nenhum pedido", async () => {
+  it("preserva a fila atribuída sem pino válido e não altera nenhum pedido", async () => {
     const principal = pedidoMain();
     const sem = { ...principal, id: "sem-pino" };
     const alterado = { ...principal, id: "alterado" };
@@ -210,7 +210,10 @@ describe("GET /api/entregador-pedidos", () => {
     const resposta = await GET(getRequest());
     expect(resposta.headers.get("Cache-Control")).toContain("no-store");
     expect(resposta.headers.get("X-Chefe-Rota-Sem-Pino")).toBe("1");
-    expect(await resposta.json()).toEqual([pedidoFila()]);
+    expect(await resposta.json()).toEqual([pedidoFila(),
+      expect.objectContaining({ pedidoId: "sem-pino", status: "em_rota", pinoRotaIndisponivel: true, versaoConclusao: expect.any(String) }),
+      expect.objectContaining({ pedidoId: "alterado", status: "pendente", pinoRotaIndisponivel: true, endereco: "Outro endereço" }),
+    ]);
     expect(store.get("pedidos")).toEqual(principais);
     expect(store.get("entregador:pedidos:ent-a")).toEqual(fila);
     expect(redisMock.set).not.toHaveBeenCalled();
@@ -410,7 +413,7 @@ describe("recuperação de rota", () => {
     store.set("pedidos", [pedidoMain()]);
     store.set("entregador:pedidos:ent-a", [pedidoFila()]);
     expect((await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar" }))).status).toBe(409);
-    expect(await (await GET(getRequest())).json()).toEqual([]);
+    expect(await (await GET(getRequest())).json()).toEqual([{ ...pedidoFila(), pinoRotaIndisponivel: true }]);
     expect(store.get("entregador:pedidos:ent-a")).toEqual([pedidoFila()]);
     expect(enviarMock).not.toHaveBeenCalled();
   });
@@ -441,19 +444,46 @@ describe("recuperação de rota", () => {
     // Atualizar o endereço invalida o histórico, sem ocultar o bilhete ativo.
     store.set("pedidos", [{ ...principal, endereco: "Rua 2" }, outro]);
     const editada = (await (await GET(getRequest())).json())[0];
-    expect(editada).toMatchObject({ pedidoId: principal.id, pinoRotaIndisponivel: true });
+    expect(editada).toMatchObject({ pedidoId: principal.id, pinoRotaIndisponivel: true, rotaGpsAtivaSemPino: true });
     expect(editada).not.toHaveProperty("destino");
     expect((await POST(postRequest({ pedidoId: principal.id, acao: "entregar", sessaoGpsId }))).status).toBe(200);
   });
 
-  it("recupera rota órfã para pendente ao iniciar a próxima", async () => {
+  it("confirma uma única vez pelo bilhete ativo após expiração do pino e da sessão GPS", async () => {
+    const principal = pedidoMain();
+    store.set("pedidos", [principal]);
+    store.set("entregador:pedidos:ent-a", [pedidoFila()]);
+    await gravarPino(principal);
+    const saida = await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar" }));
+    const { pedido } = await saida.json();
+    expect(pedido.versaoConclusao).toMatch(/^[a-f0-9]{64}$/);
+    store.delete("destino-gps:pedido:ped-1");
+    const { chaveRotaGpsAtiva } = await import("@/lib/acessoGpsPedido.server");
+    store.delete(chaveRotaGpsAtiva("ent-a"));
+    expect(await (await GET(getRequest())).json()).toEqual([expect.objectContaining({
+      pedidoId: "ped-1", status: "em_rota", pinoRotaIndisponivel: true, versaoConclusao: pedido.versaoConclusao,
+    })]);
+    const concluir = (versaoConclusao: string) => POST(postRequest({ pedidoId: "ped-1", acao: "entregar", versaoConclusao }));
+    expect((await concluir("antiga")).status).toBe(409);
+    expect((await concluir(pedido.versaoConclusao)).status).toBe(200);
+    const revisao = store.get("pedidos:revision");
+    expect((await concluir(pedido.versaoConclusao)).status).toBe(200);
+    expect(store.get("pedidos:revision")).toBe(revisao);
+    expect((await POST(postRequest({ pedidoId: "ped-1", acao: "desfazer" }))).status).toBe(200);
+    await gravarPino(principal);
+    const novaSaida = await POST(postRequest({ pedidoId: "ped-1", acao: "iniciar" }));
+    expect(novaSaida.status).toBe(200);
+    expect((await concluir(pedido.versaoConclusao)).status).toBe(409);
+  });
+
+  it("preserva rota sem pino em andamento ao iniciar a próxima", async () => {
     const outro = { ...pedidoMain(), id: "ped-2" };
     store.set("pedidos", [pedidoMain(), outro]);
     store.set("entregador:pedidos:ent-a", [pedidoFila("em_rota"), { ...pedidoFila(), pedidoId: "ped-2" }]);
     await gravarPino(outro);
     expect((await POST(postRequest({ pedidoId: "ped-2", acao: "iniciar" }))).status).toBe(200);
     expect(store.get("entregador:pedidos:ent-a")).toEqual([
-      expect.objectContaining({ pedidoId: "ped-1", status: "pendente" }),
+      expect.objectContaining({ pedidoId: "ped-1", status: "em_rota" }),
       expect.objectContaining({ pedidoId: "ped-2", status: "em_rota" }),
     ]);
   });

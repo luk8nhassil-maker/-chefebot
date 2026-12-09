@@ -94,7 +94,7 @@ describe("/rastrear/[pedidoId] — [bloqueio] WhatsApp dinâmico, sem número fi
 
 describe("/rastrear/[pedidoId] — polling pausado com aba oculta", () => {
   test("polling de status/localização só consulta com document.visibilityState visible", () => {
-    expect(fonte).toContain("if (document.visibilityState !== 'visible') return");
+    expect(fonte).toContain("document.visibilityState !== 'visible' || consulta");
     expect(fonte).toContain("if (document.visibilityState === 'visible') void consultar()");
     expect(fonte).toContain("headers.set('X-Chefe-Rota', rota)");
   });

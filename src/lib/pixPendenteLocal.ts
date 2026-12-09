@@ -71,8 +71,9 @@ export function salvarReferenciaPixPendente(
   }
 }
 
-export function limparReferenciaPixPendente(storage: StorageLike): void {
+export function limparReferenciaPixPendente(storage: StorageLike, statusToken?: string): void {
   try {
+    if (statusToken && lerReferenciaPixPendenteDoStorage(storage)?.statusToken !== statusToken) return;
     storage.removeItem(PIX_PENDENTE_KEY);
   } catch {}
 }

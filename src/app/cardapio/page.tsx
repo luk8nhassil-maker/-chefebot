@@ -4,7 +4,7 @@ import { linhaAceitaContador, mesmaLinhaContavel, produtoAceitaContador } from "
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
-import { CHAVE_TENTATIVA, identificarTentativa, type Tentativa } from "./tentativaPedido";
+import { CHAVE_TENTATIVA, enviarCheckout, guardarEstadoTentativa, identificarTentativa, lerTentativaCheckout, TentativaPendente, type Tentativa } from "./tentativaPedido";
 import { preencherEnderecoGps, ruaDepoisDeAjustarPino } from "./enderecoGps";
 import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
 import Image from "next/image";
@@ -36,7 +36,7 @@ import SeletorPinoEntrega from "./SeletorPinoEntrega";
 import { GPS_PRAZO_MS, pedirAltaPrecisao, pontoDoDispositivo } from "./localizacaoDispositivo";
 import { pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
 import { lerCasaEntrega, removerCasaEntrega, salvarCasaEntrega, type CasaEntrega } from "./casaEntrega";
-import { criarConfirmacaoPinoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
+import { criarConfirmacaoPinoCheckout, recuperarPinoConfirmadoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
 import { PREMIO_CARRINHO, validarReferenciaPremio, type ReferenciaPremio } from "@/lib/ranking3/cart";
 import { lerReferenciaRecompensa, limparReferenciaRecompensa, migrarReferenciaLegada } from "@/lib/recompensaJornadaCarrinho";
 import { extrairPagamentoComposto, montarPagamentoComposto, parseValorMonetario } from "@/lib/pagamentoComposto";
@@ -1122,6 +1122,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [sending, setSending] = useState(false);
   const envioEmCurso = useRef(false);
   const tentativaCheckout = useRef<Tentativa | null>(null);
+  const [envioCheckoutIncerto, setEnvioCheckoutIncerto] = useState(false);
   // Resgate de fidelidade (Etapa 5): reserva feita na Área do Cliente
   // (/cliente), repassada via sessionStorage. Só aplica o desconto se ainda
   // não expirou — o servidor sempre revalida de novo no POST /api/pedido-app,
@@ -1481,6 +1482,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         else setEditandoIdentidade(true);
       } catch { setEditandoIdentidade(true); }
       try {
+        tentativaCheckout.current = lerTentativaCheckout(sessionStorage);
+        setEnvioCheckoutIncerto(tentativaCheckout.current?.pendente === true);
         const raw = sessionStorage.getItem("cf_draft");
         if (raw) {
           const d = JSON.parse(raw);
@@ -1497,6 +1500,18 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             if (d.troco) setTroco(d.troco);
             if (d.observacao) setObservacao(d.observacao);
             if (d.plan) setPlan(d.plan);
+            const pino = d.delType === "delivery" && recuperarPinoConfirmadoCheckout(d.pinoConfirmado, {
+              bairro: typeof d.pinoConfirmado?.bairro === "string" ? d.pinoConfirmado.bairro : "",
+              rua: typeof d.rua === "string" ? d.rua : "",
+              numero: typeof d.numero === "string" ? d.numero : "",
+              referencia: typeof d.referencia === "string" ? d.referencia : "",
+            }, agoraEmMs());
+            if (pino) {
+              pontoGpsEntrega.current = pino;
+              pinoConfirmadoCheckout.current = pino;
+              setGpsPermitido(d.gpsPermitido === true);
+              setMapaConfirmado(viewBoxLocalizacaoEntrega(pino.lat, pino.lng));
+            }
             const safeScreens = ["sc-cart", "sc-delivery", "sc-pay"];
             setScreen(safeScreens.includes(d.screen) ? d.screen : "sc-cart");
             setRestoredDraft(true);
@@ -1577,13 +1592,18 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (screen === "sc-done") return;
+    if (screen === "sc-done" || tentativaCheckout.current?.pendente) return;
     if (cart.length === 0) { try { sessionStorage.removeItem("cf_draft"); } catch {}; return; }
     try {
-      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan }));
+      const pinoConfirmado = delType === "delivery" && recuperarPinoConfirmadoCheckout(pinoConfirmadoCheckout.current, {
+        bairro: bairroIdx === "" ? "" : menu.neighborhoods[+bairroIdx]?.name ?? "", rua, numero, referencia,
+      }, agoraEmMs());
+      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan,
+        ...(pinoConfirmado ? { pinoConfirmado, gpsPermitido } : {}),
+      }));
     } catch {}
 
-  }, [hydrated, cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan]);
+  }, [hydrated, cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan, gpsPermitido, menu.neighborhoods]);
 
   useEffect(() => {
     if (!restoredDraft) return;
@@ -1599,14 +1619,20 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
     const tokenSeguro = token;
     let active = true;
     let tentativas = 0;
+    let consulta: AbortController | null = null;
 
     async function fetchStatusPedido() {
+      if (!active || consulta || document.visibilityState === "hidden") return;
+      const req = new AbortController();
+      consulta = req;
+      const prazo = setTimeout(() => req.abort(), 12_000);
       tentativas += 1;
       try {
         const params = new URLSearchParams({ id: pedidoIdSeguro, token: tokenSeguro });
-        const res = await fetch(`/api/pedido-app/status?${params.toString()}`, { cache: "no-store" });
-        if (!res.ok) return;
+        const res = await fetch(`/api/pedido-app/status?${params.toString()}`, { cache: "no-store", signal: req.signal });
+        if (!res.ok || req.signal.aborted) return;
         const data = (await res.json()) as PedidoStatusCliente;
+        if (req.signal.aborted || !active) return;
         if (active && data.status && data.status in STATUS_PEDIDO_LABEL) {
           setStatusPedidoConfirmado(data.status);
         }
@@ -1622,13 +1648,17 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
           active = false;
           clearInterval(interval);
         }
-      } catch {}
+      } catch {} finally {
+        clearTimeout(prazo);
+        if (consulta === req) consulta = null;
+      }
     }
 
     const interval = setInterval(fetchStatusPedido, 5000);
     void fetchStatusPedido();
     return () => {
       active = false;
+      consulta?.abort();
       clearInterval(interval);
     };
   }, [pedidoConfirmado?.id, pedidoConfirmado?.statusToken]);
@@ -2464,14 +2494,6 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       setErroEntrega("");
       window.scrollTo(0, 0);
     }
-    if (gpsDisponivel !== true) {
-      if (gpsObrigatorio) {
-        informarBloqueioGps("falhou", "O mapa de entrega está indisponível. Atualize a página para tentar novamente.");
-        return;
-      }
-      abrirManual("falhou", "Não conseguimos usar sua localização. Preencha o endereço.");
-      return;
-    }
     if (!navigator.geolocation) {
       if (gpsObrigatorio) {
         informarBloqueioGps("falhou", "Este navegador não oferece localização. Abra o pedido em um navegador com GPS.");
@@ -2928,11 +2950,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         return;
       }
     } catch { /* Storage indisponível não interfere no checkout sem prêmio. */ }
-    if (cartEsgotado) { showToast("Um item do seu pedido ficou esgotado. Remova para continuar."); return; }
+    if (cartEsgotado && !envioCheckoutIncerto) { showToast("Um item do seu pedido ficou esgotado. Remova para continuar."); return; }
     if (delType === "delivery" && !delOk) { setEnderecoAberto(true); setErroEntrega(getEnderecoErro()); go("sc-delivery"); return; }
     if (delType === "delivery" && gpsObrigatorio) {
-      const confirmado = criarConfirmacaoPinoCheckout(pontoGpsEntrega.current,
-        { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia }, agoraEmMs(), true);
+      const endereco = { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia };
+      const confirmado = recuperarPinoConfirmadoCheckout(pinoConfirmadoCheckout.current, endereco, agoraEmMs())
+        ?? criarConfirmacaoPinoCheckout(pontoGpsEntrega.current, endereco, agoraEmMs(), true);
       if (!gpsPermitido || !confirmado) {
         go("sc-delivery");
         if (gpsPermitido) {
@@ -3007,12 +3030,29 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       lat: pinoParaEnvio.lat, lng: pinoParaEnvio.lng, confirmado: true as const,
       ...(pinoParaEnvio.origem === "mapa" ? { origem: "mapa" as const } : { precisao: pinoParaEnvio.precisao }),
     } } : {}), cliente: nome.trim(), telefone: telefone.trim() || undefined, whatsappToken: waToken || undefined, usarOutroWhatsapp: usarOutroWhatsapp || undefined, behaviorSessionId: getBehaviorSessionId() || undefined, itens: itensSemRecompensa.map((c) => ({ kind: c.kind, name: c.name, detail: c.detail, price: c.price, qty: c.qty, ...(c.promoId ? { promoId: c.promoId } : {}), ...(c.pizzaSelection ? { pizzaSelection: c.pizzaSelection } : {}), ...(c.simpleSelection ? { simpleSelection: c.simpleSelection } : {}) })), ...(itemRecompensaJornada ? { recompensaJornada: { recompensaId: itemRecompensaJornada.recompensaJornadaId, ...(itemRecompensaJornada.recompensaEscolha ? { escolha: itemRecompensaJornada.recompensaEscolha } : {}) } } : {}), tipoEntrega: delType, bairro: delType === "delivery" ? menu.neighborhoods[+bairroIdx].name : undefined, rua: delType === "delivery" ? rua : undefined, numero: delType === "delivery" && numero.trim() ? numero.trim() : undefined, referencia: delType === "delivery" && referencia.trim() ? referencia.trim() : undefined, observacao: observacao.trim() || undefined, taxaEntrega: fee, pagamento: payment, troco: (payment === "Dinheiro" || isHibrido) ? (trocoOpcao === "nao" ? "Sem troco" : troco.trim()) : undefined, resgateId: resgatePontos && new Date(resgatePontos.expiraEm).getTime() > agoraEmMs() ? resgatePontos.resgateId : undefined };
+    let iniciouEnvio = false;
     try {
-      const payloadFinal = itemPremioRanking?.premioRanking ? { ...payload, pagamento: premioSemCobranca ? "Prêmio (sem cobrança)" : payload.pagamento, premioRanking: { id: itemPremioRanking.premioRanking.id, selecao: itemPremioRanking.premioRanking.selecao }, clientRequestId: itemPremioRanking.premioRanking.clientRequestId, whatsappToken: undefined, resgateId: undefined } : { ...payload, clientRequestId: (tentativaCheckout.current = await identificarTentativa(
-        { ...payload, behaviorSessionId: undefined }, tentativaCheckout.current, (() => { try { return sessionStorage; } catch { return null; } })(),
-      )).id };
-      const r = await (itemPremioRanking ? fetchCliente : fetch)("/api/pedido-app", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payloadFinal) });
-      const data = await r.json();
+      const storage = (() => { try { return sessionStorage; } catch { return null; } })();
+      const payloadSemId = itemPremioRanking?.premioRanking
+        ? { ...payload, pagamento: premioSemCobranca ? "Prêmio (sem cobrança)" : payload.pagamento,
+            premioRanking: { id: itemPremioRanking.premioRanking.id, selecao: itemPremioRanking.premioRanking.selecao },
+            whatsappToken: undefined, resgateId: undefined }
+        : payload;
+      const tentativa = await identificarTentativa(
+        { ...payloadSemId, behaviorSessionId: undefined, premioRequestId: itemPremioRanking?.premioRanking?.clientRequestId },
+        tentativaCheckout.current, storage,
+      );
+      tentativaCheckout.current = guardarEstadoTentativa(tentativa, true, storage);
+      iniciouEnvio = true;
+      const { resposta: r, dados: data } = await enviarCheckout<PixClientePedido>(itemPremioRanking ? fetchCliente : fetch,
+        { ...payloadSemId, clientRequestId: itemPremioRanking?.premioRanking?.clientRequestId ?? tentativa.id });
+      if (!data.ok && (data.unresolved === true || r.status >= 500 || r.status === 408)) {
+        setEnvioCheckoutIncerto(true);
+        showToast("Ainda não sabemos se o pedido entrou. Confira o mesmo pedido, sem enviá-lo com mudanças.");
+        return;
+      }
+      tentativaCheckout.current = guardarEstadoTentativa(tentativa, false, storage);
+      setEnvioCheckoutIncerto(false);
       if (data.ok && itemPremioRanking) localStorage.removeItem(PREMIO_CARRINHO);
       const confirmarPino = delType === "delivery" ? pinoConfirmadoCheckout.current : null;
       const salvouPino = !!pinoParaEnvio || !confirmarPino || !data.ok || await salvarPinoDoCheckout(
@@ -3026,7 +3066,13 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
         setBairroGpsConfirmado(false);
       }
       if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido recebido. Não conseguimos salvar o ponto; confira no acompanhamento."); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
-    } catch { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" }); showToast("Sem conexão. Tente de novo."); } finally { envioEmCurso.current = false; setSending(false); }
+    } catch (error) {
+      if (iniciouEnvio || error instanceof TentativaPendente) setEnvioCheckoutIncerto(true);
+      trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" });
+      showToast(error instanceof TentativaPendente ? error.message : iniciouEnvio
+        ? "Ainda não sabemos se o pedido entrou. Confira o mesmo pedido, sem enviá-lo com mudanças."
+        : "Não foi possível preparar o pedido. Tente de novo.");
+    } finally { envioEmCurso.current = false; setSending(false); }
   }
   function resetAll() { setGpsPermitido(false); conviteRankingPagamentoAvaliadoRef.current = null; setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
 
@@ -3549,8 +3595,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
                       <p>{gpsObrigatorio ? "Permita a localização para começar." : gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Se o GPS não funcionar, você pode marcar o ponto no mapa."}</p>
-                      <button type="button" className="btn checkout-localizacao__acao checkout-localizacao__acao--guiada" disabled={gpsEmBusca || gpsDisponivel === null} onClick={buscarLocalizacao}>
-                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsDisponivel === false && !gpsObrigatorio ? "Preencher endereço" : "Usar minha localização"}
+                      <button type="button" className="btn checkout-localizacao__acao checkout-localizacao__acao--guiada" disabled={gpsEmBusca} onClick={buscarLocalizacao}>
+                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : "Usar minha localização"}
                       </button>
                       {gpsNota && <p role="status">{gpsNota}</p>}
                     </div>
@@ -3585,7 +3631,7 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
                       </div>
                     )}
                     <h2>Endereço de entrega</h2>
-                    {gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
+                    {(gpsObrigatorio || gpsDisponivel === true) && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
                     {!gpsObrigatorio && casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
@@ -4000,7 +4046,8 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
               <div className="delivery-cta-label">Total</div>
               <div className="delivery-cta-total">{money(finalTotal)}</div>
             </div>
-            <button className="btn delivery-cta-btn" disabled={sending || cartEsgotado || hibridoBloqueado || paymentModal === "Misto"} onClick={finish}>{sending ? "Enviando…" : "Finalizar pedido"}</button>
+            {envioCheckoutIncerto && <p role="status" className="checkout-localizacao__nota">Ainda não sabemos se o pedido entrou. Confira a tentativa sem mudar os dados.</p>}
+            <button className="btn delivery-cta-btn" disabled={sending || (!envioCheckoutIncerto && cartEsgotado) || hibridoBloqueado || paymentModal === "Misto"} onClick={finish}>{sending ? "Enviando…" : envioCheckoutIncerto ? "Conferir envio" : "Finalizar pedido"}</button>
           </div>
         </div>
       )}

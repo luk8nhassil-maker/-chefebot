@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { criarConfirmacaoPinoCheckout, salvarPinoDoCheckout } from "./pinoCheckout";
+import { criarConfirmacaoPinoCheckout, recuperarPinoConfirmadoCheckout, salvarPinoDoCheckout } from "./pinoCheckout";
 
 const agora = 1_000_000;
 const ponto = { lat: -4.211, lng: -44.45, precisao: 15, bairro: "Centro", ruaSugerida: "Rua Teste", medidoEm: agora };
@@ -54,4 +54,14 @@ it("no fluxo novo, preencher o endereço que o GPS não reconheceu mantém as co
     .toMatchObject({ lat: ponto.lat, lng: ponto.lng, bairro: "Santo Antônio" });
   expect(criarConfirmacaoPinoCheckout(pinoSemEndereco, { ...enderecoManual, bairro: "" }, agora, true)).toBeNull();
   expect(pinoSemEndereco.bairro).toBe("");
+});
+
+it("restaura o destino já confirmado após dez minutos apenas para o endereço original", () => {
+  const confirmado = criarConfirmacaoPinoCheckout(ponto, endereco, agora);
+  expect(recuperarPinoConfirmadoCheckout(confirmado, endereco, agora + 11 * 60_000)).toEqual(confirmado);
+  expect(recuperarPinoConfirmadoCheckout(confirmado, {...endereco, bairro: "Outro"}, agora + 11 * 60_000)).toBeNull();
+  expect(recuperarPinoConfirmadoCheckout(confirmado, {...endereco, numero: "99"}, agora)).toBeNull();
+  expect(recuperarPinoConfirmadoCheckout(confirmado, endereco, agora + 121 * 60_000)).toBeNull();
+  const manual = { ...ponto, origem: "mapa" as const };
+  expect(criarConfirmacaoPinoCheckout(manual, endereco, agora + 11 * 60_000)).toMatchObject({ lat: ponto.lat, lng: ponto.lng, origem: "mapa" });
 });

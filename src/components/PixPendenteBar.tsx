@@ -38,8 +38,10 @@ export function usePixPendente() {
   const [pendente, setPendente] = useState<PixPendente | null>(null);
   const [loading, setLoading] = useState(true);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const consulta = useRef<AbortController | null>(null);
 
   const verificar = useCallback(async () => {
+    if (consulta.current) return;
     let ref: ReferenciaPixPendente | null = null;
     try {
       ref = lerReferenciaPixPendenteDoStorage(localStorage);
@@ -52,27 +54,34 @@ export function usePixPendente() {
       return;
     }
 
+    const c = new AbortController();
+    consulta.current = c;
+    const prazo = setTimeout(() => c.abort(), 12_000);
     try {
       const res = await fetch(`/api/pedido-app/pagamento-pix?token=${encodeURIComponent(ref.statusToken)}`, {
-        cache: "no-store",
+        cache: "no-store", signal: c.signal,
       });
       // Token inválido/pedido não encontrado (404) é representado como
       // `resposta: null` — mesma regra pura usada pelos testes (nunca fica
       // presa exibindo uma pendência que o backend não confirma).
+      if (!res.ok && res.status !== 404) return;
       const data = res.ok ? ((await res.json()) as RespostaPagamentoPix) : null;
+      if (c.signal.aborted || lerReferenciaPixPendenteDoStorage(localStorage)?.statusToken !== ref.statusToken) return;
       const { pendente: resolvido, deveLimpar } = resolverPixPendenteAPartirDaResposta(ref, data);
-      if (deveLimpar) limparReferenciaPixPendente(localStorage);
+      if (deveLimpar) limparReferenciaPixPendente(localStorage, ref.statusToken);
       setPendente(resolvido);
     } catch {
       // Falha de rede: mantém o estado anterior, tenta de novo no próximo
       // ciclo — nunca limpa a referência por causa de um erro transitório.
     } finally {
-      setLoading(false);
+      clearTimeout(prazo);
+      if (consulta.current === c) { consulta.current = null; setLoading(false); }
     }
   }, []);
 
   useEffect(() => {
-    queueMicrotask(() => { void verificar(); });
+    let vivo = true;
+    queueMicrotask(() => { if (vivo) void verificar(); });
 
     function tick() {
       if (document.visibilityState === "visible") verificar();
@@ -82,6 +91,10 @@ export function usePixPendente() {
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
       document.removeEventListener("visibilitychange", tick);
+      vivo = false;
+      const atual = consulta.current;
+      consulta.current = null;
+      atual?.abort();
     };
   }, [verificar]);
 

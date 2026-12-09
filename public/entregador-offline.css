@@ -1,0 +1,11 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101010; color: #f7f7f7; }
+body { margin: 0; }
+main { max-width: 36rem; margin: 0 auto; padding: 1.5rem; }
+section { background: #1e1e1e; border-radius: 1rem; padding: 1rem; }
+button, a { display: block; box-sizing: border-box; min-height: 44px; margin: .75rem 0; padding: .75rem; border-radius: .5rem; border: 0; font: inherit; }
+a, button { color: #f4cc36; background: #282828; }
+#registrar:not(:disabled) { background: #f4cc36; color: #151515; font-weight: 700; }
+button:disabled { color: #ccc; }
+figure { margin-inline: 0; }
+svg { display: block; width: 100%; height: auto; background: #141414; border-radius: .5rem; }
+figcaption { color: #ccc; font-size: .875rem; }
