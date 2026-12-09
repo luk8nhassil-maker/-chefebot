@@ -61,3 +61,27 @@ it.each(["HTTP", "timeout"] as const)("não avança ao falhar (%s); tenta novame
   expect(JSON.parse(patches()[0][1]?.body as string)).toMatchObject({id:"ped-101",status:"saiu_entrega",entregador:{id:"r1"},modo:"avancar"});
   expect(JSON.parse(patches()[0][1]?.body as string).entregador).toEqual({id:"r1"});
 });
+
+it("não confunde falha nos arquivados com histórico vazio e deixa atualizar", async ()=>{
+  vi.stubGlobal("matchMedia",vi.fn(()=>({matches:false,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
+  vi.stubGlobal("Notification",{permission:"denied"});
+  let consultas=0;
+  const fetchMock=vi.fn(async (p:string)=>{
+    if(p==="/api/orders?revisao=true")return Response.json({revisao:1});
+    if(p==="/api/orders?operacional=true")return Response.json([]);
+    if(p==="/api/orders?arquivados=true")return ++consultas===1 ? Response.json({error:"indisponível"},{status:503}) : Response.json([]);
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch",fetchMock);
+  render(<Page/>);
+  const filtro=await screen.findByRole("button",{name:"Arquivados"});
+  const barra=filtro.closest(".po-controles");
+  expect(barra).toContainElement(screen.getByRole("searchbox",{name:"Buscar pedidos"}));
+  expect(barra?.closest(".po-fila")?.querySelector(".cb-workspace")).not.toBeNull();
+  fireEvent.click(filtro);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Não consegui carregar os pedidos arquivados.");
+  expect(screen.queryByText("Nenhum pedido arquivado.")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  expect(await screen.findByText("Nenhum pedido arquivado.")).toBeInTheDocument();
+  expect(consultas).toBe(2);
+});

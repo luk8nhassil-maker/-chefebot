@@ -1,5 +1,6 @@
 "use client"
 
+import { leituraComPrazo } from "./leituraComPrazo"
 import { useEffect, useState } from "react"
 import { LIMITE_BUSCA_PEDIDOS, consultaPedidoValida, type ResultadoBuscaPedido } from "@/lib/buscaPedidosPainel"
 
@@ -33,20 +34,29 @@ export function BuscaHistoricoPedidos({ busca, abrirPedido, pedidosAtivos }: {
     const abortador = new AbortController()
     const timer = window.setTimeout(async () => {
       try {
-        const resposta = await fetch("/api/orders/busca", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ consulta, deslocamento: inicio }),
-          cache: "no-store",
-          signal: abortador.signal,
+        const resultado = await leituraComPrazo(async prazo => {
+          const cancelar = () => pedido.abort()
+          const pedido = new AbortController()
+          abortador.signal.addEventListener("abort", cancelar, { once: true })
+          prazo.addEventListener("abort", cancelar, { once: true })
+          try {
+            if (abortador.signal.aborted) pedido.abort()
+            const resposta = await fetch("/api/orders/busca", {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ consulta, deslocamento: inicio }),
+              cache: "no-store", signal: pedido.signal,
+            })
+            if (resposta.status === 401) return { erro: "Sua sessão expirou. Entre novamente no painel." }
+            if (!resposta.ok) throw new Error("Busca indisponível")
+            const dados = await resposta.json() as Pagina
+            if (!Array.isArray(dados?.resultados) || (dados.proximo !== null && !Number.isInteger(dados.proximo))) throw new Error("Resposta inválida")
+            return { dados }
+          } finally {
+            abortador.signal.removeEventListener("abort", cancelar)
+            prazo.removeEventListener("abort", cancelar)
+          }
         })
-        if (resposta.status === 401) {
-          if (!abortador.signal.aborted) setRetorno({ consulta, inicio, tentativa, erro: "Sua sessão expirou. Entre novamente no painel." })
-          return
-        }
-        if (!resposta.ok) throw new Error("Busca indisponível")
-        const dados: Pagina = await resposta.json()
-        if (!abortador.signal.aborted) setRetorno({ consulta, inicio, tentativa, dados })
+        if (!abortador.signal.aborted) setRetorno({ consulta, inicio, tentativa, ...resultado })
       } catch {
         if (!abortador.signal.aborted) setRetorno({ consulta, inicio, tentativa, erro: "Não consegui buscar. Tente de novo." })
       }
