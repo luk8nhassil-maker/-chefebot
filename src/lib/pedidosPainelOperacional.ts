@@ -6,14 +6,18 @@ import {
 
 type PedidoPainelOperacional = PedidoComTempoOperacional & {
   status?: unknown;
+  reservaCozinhaEm?: unknown;
 };
+
+export function pedidoReservadoPeloEntregador(pedido: { status?: unknown; reservaCozinhaEm?: unknown }) {
+  return pedido?.status === "em_preparo" && typeof pedido.reservaCozinhaEm === "string" && pedido.reservaCozinhaEm.length > 0;
+}
 
 const STATUS_TERMINAIS = new Set(["entregue", "cancelado"]);
 
 /**
  * Visibilidade da área operacional do painel:
- * - todo pedido NÃO terminal continua visível, inclusive carry-over do turno
- *   anterior, para nunca esconder uma pendência;
+ * - pedidos não terminais continuam visíveis entre turnos, salvo a reserva já assumida pelo entregador;
  * - pedido terminal aparece somente no expediente em que nasceu;
  * - pedido legado sem instante confiável permanece visível (fail-open para
  *   histórico operacional), evitando sumiço silencioso de dado antigo.
@@ -29,6 +33,7 @@ export function pedidosVisiveisNoPainel<T extends PedidoPainelOperacional>(
   const expedienteAtual = chaveExpedienteOperacional(agora);
 
   return pedidos.filter((pedido) => {
+    if (pedidoReservadoPeloEntregador(pedido)) return false;
     const status = typeof pedido?.status === "string" ? pedido.status : "";
     if (!STATUS_TERMINAIS.has(status)) return true;
 
