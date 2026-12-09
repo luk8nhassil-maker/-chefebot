@@ -11,6 +11,7 @@ import { Star } from 'lucide-react'
 import { Ranking3Experience, type PainelRanking3 } from './Ranking3Experience'
 import RankingLinha from './RankingLinha'
 import RankingPodio from './RankingPodio'
+import { RankingPrazoPremio } from './RankingPrazoPremio'
 import {
   detectarConquistaRanking,
   mensagemAlvoRanking,
@@ -153,7 +154,6 @@ function FidelidadeRankingLegado({
   onTelemetria,
   onClose,
 }: FidelidadeRankingScreenProps) {
-  const [aba, setAba] = useState<'participantes' | 'minha' | 'geral'>('minha')
   const [sheetSubirAberto, setSheetSubirAberto] = useState(false)
   const [momentoAberto, setMomentoAberto] = useState<MomentoRanking | null>(() => escolherMomentoPrincipal(ranking, gamificacao, indicacao, posPedido, !!onCompartilharConquista && indicacao?.ativa === true && indicacao.compartilhamentoLiberado !== false, !!onIndicarAmigo, !!onAdicionarFoto, !!onCompartilharDivulgacao, !!onNovoPedido))
   const podeCriarPortal = useSyncExternalStore(subscribeToDocument, documentDisponivel, documentIndisponivel)
@@ -165,14 +165,13 @@ function FidelidadeRankingLegado({
     setMomentoAberto(momento)
   }
   const emit = (tipo: EventoRankingRetencao) => onTelemetria?.(tipo)
-  const lista = [...ranking.lista].sort((a, b) => a.posicao - b.posicao)
   // Posição própria de quem "Vale prêmio": reindexada só entre participantes
   // pelo servidor (src/app/api/cliente/fidelidade/painel/route.ts), nunca a
   // posição do ranking geral — um participante pode estar no pódio aqui
   // mesmo fora do Top 3 geral, se os primeiros colocados não participarem.
-  const participantes = [...ranking.participantes.lista].sort((a, b) => a.posicao - b.posicao)
+  const participantes = ranking.participantes.lista.filter(entrada => entrada.participaCampanha === true && (!entrada.eVoce || ranking.participaCampanha)).sort((a, b) => a.posicao - b.posicao)
   const podium = participantes.filter((entrada) => entrada.posicao <= 3)
-  const linhas = aba === 'geral' ? lista : participantes.filter((entrada) => entrada.posicao > 3)
+  const linhas = participantes.filter((entrada) => entrada.posicao > 3)
   const nomeSeguro = (entrada: { eVoce: boolean; participaCampanha: boolean; posicao: number; nomePublico?: string; codinomeSecreto?: string }) => {
     if (entrada.eVoce && !entrada.participaCampanha) return 'Você — fora da disputa'
     if (!entrada.participaCampanha) return 'Fora da disputa'
@@ -191,7 +190,7 @@ function FidelidadeRankingLegado({
   // Histórico honesto: só mostra selo quando o servidor tem um snapshot
   // anterior real para comparar (variacaoPosicao null = sem histórico ainda,
   // e "manteve" não gera selo — não há o que destacar).
-  const variacaoDaAba = aba === 'participantes' ? ranking.participantes.variacaoPosicao : ranking.variacaoPosicao
+  const variacaoDaAba = ranking.participantes.variacaoPosicao
   const seloVariacao = (variacao: VariacaoPosicaoRanking | null) => {
     if (!variacao || variacao.direcao === 'manteve') return null
     const cor = variacao.direcao === 'subiu' ? 'var(--success-text)' : 'var(--danger-text)'
@@ -347,60 +346,53 @@ function FidelidadeRankingLegado({
   }))} />
 
   return (
-    <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen pilot-ranking-client" aria-label="Pódio Chefe" inert={modalAtivo ? true : undefined}>
-      <header className="cf-ranking-header">
-        <button type="button" onClick={onClose} aria-label="Voltar para Fidelidade">‹</button>
-        <div>
-          <h1>Ranking do Chefe</h1>
-          {/* A descrição do prêmio só aparece quando o servidor o configurou. */}
-          <p>{temporada?.premio ? 'Suba de posição nesta temporada.' : 'Acompanhe sua posição nesta temporada.'}</p>
-        </div>
-        {temporada && (
-          <div className="cf-ranking-season">
-            <strong>{temporada.diasRestantes === null ? 'Em andamento' : `${temporada.diasRestantes}d restantes`}</strong>
-            <small>{temporada.premio ? (temporada.premio.descricao || 'Prêmio configurado') : (temporada.nome || 'Temporada atual')}</small>
+    <main ref={rankingRef} tabIndex={-1} className="cf-ranking-screen pilot-ranking-client pilot-ranking-takeoff" data-pilot-ranking-look="glow-1" aria-label="Pódio Chefe" inert={modalAtivo ? true : undefined}>
+      <div className="pilot-ranking-sticky">
+        <header className="cf-ranking-header">
+          <button type="button" onClick={onClose} aria-label="Voltar para Fidelidade">‹</button>
+          <div className="pilot-takeoff-title">
+            <h1>Ranking do Chefe</h1>
+            {onNovoPedido && <button type="button" className="cf-ranking-cta-primary"
+              onClick={() => { emit('cta_subir_clicado'); setSheetSubirAberto(true) }}>Como funciona</button>}
           </div>
-        )}
-      </header>
-
-      <div className="cf-ranking-tabs" role="tablist" aria-label="Classificação">
-        {([['minha', 'Minha posição'], ['participantes', 'Na disputa'], ['geral', 'Lista geral']] as const).map(([id, label], indice, abas) => (
-          <button key={id} id={`cf-rank-tab-${id}`} type="button" role="tab" aria-selected={aba === id} aria-controls={`cf-rank-panel-${id}`} tabIndex={aba === id ? 0 : -1} className={aba === id ? 'ativo' : ''} onClick={() => setAba(id)} onKeyDown={event => {
-            const destino = event.key === 'Home' ? 0 : event.key === 'End' ? abas.length - 1 : event.key === 'ArrowRight' ? (indice + 1) % abas.length : event.key === 'ArrowLeft' ? (indice + abas.length - 1) % abas.length : null
-            if (destino === null) return
-            event.preventDefault()
-            setAba(abas[destino][0])
-            document.getElementById(`cf-rank-tab-${abas[destino][0]}`)?.focus()
-          }}>{label}</button>
-        ))}
+          {temporada && <RankingPrazoPremio dias={temporada.diasRestantes} duracao={temporada.duracaoDias}
+            apurando={temporada.estado === 'encerrada'}
+            premio={temporada.premio?.descricao && temporada.premio.quantidadePremiados > 0
+              ? { descricao: temporada.premio.descricao, quantidade: temporada.premio.quantidadePremiados } : null} />}
+        </header>
       </div>
 
-      {aba === 'minha' ? (
-        <section id="cf-rank-panel-minha" className="cf-ranking-personal" role="tabpanel" aria-labelledby="cf-rank-tab-minha" tabIndex={0}>
-          <section className="cf-ranking-self" aria-label="Seu status atual">
-            <div className="cf-ranking-self-metrics">
-              <div><span>Sua posição</span><strong>{posicaoParticipante ? `${posicaoParticipante}º` : 'Sem posição'}</strong></div>
-              <div><span>Seus pontos</span><strong>{scoreSeguro(ranking.score)}</strong></div>
-            </div>
-            <p><strong>Próximo passo</strong><span>{mensagemMissao ?? (proximaFase?.id === 'pedido' ? 'Tenha seu primeiro pedido entregue.' : 'Seus pontos ajudam você a subir na lista.')}</span></p>
-            {(gamificacao?.bonusCompeticao ?? 0) > 0 && <small>{gamificacao?.bonusCompeticao} de bônus no Ranking. Suas Estrelas da fidelidade não mudam.</small>}
-          </section>
-          {podioTemporada}
+      <section className="cf-ranking-list" aria-label="Classificação do Ranking">
+        {podioTemporada}
+        {linhas.length > 0 && <h2 className="pilot-rank-section-title pilot-rank-rest-title">Mais participantes</h2>}
+          {linhas.length === 0 ? (podium.length === 0 && <p className="cf-ranking-empty">Ainda não há participantes no Ranking.</p>) : (
+            <ol className="cf-ranking-roster" aria-label="Classificação da temporada" role="list">
+              {linhas.map((entrada) => (
+                <RankingLinha
+                  key={entrada.posicao}
+                  posicao={entrada.posicao}
+                  eVoce={entrada.eVoce}
+                  avatar={avatarSeguro(entrada)}
+                  nome={<>
+                    {nomeSeguro(entrada)} {seloSocialCompacto(statusSocialDaLinha(entrada))}
+                    {entrada.eVoce && seloVariacao(variacaoDaAba)}
+                    {entrada.telefoneMascarado && <small>{entrada.telefoneMascarado}</small>}
+                  </>}
+                  pontos={scoreSeguro(entrada.score)}
+                  pontuacaoAcessivel={`${entrada.score} ${entrada.score === 1 ? 'ponto' : 'pontos'} no ranking`}
+                />
+              ))}
+            </ol>
+          )}
+        <p className="cf-ranking-footnote">Quem autoriza o nome aparece pelo nome. Quem prefere ficar anônimo continua com um codinome do jogo.</p>
+      </section>
 
+      <section className="cf-ranking-personal" aria-label="Mais informações">
+          {(gamificacao?.bonusCompeticao ?? 0) > 0 && <small>{gamificacao?.bonusCompeticao} de bônus no Ranking. Suas Estrelas da fidelidade não mudam.</small>}
           {gamificacao?.movimentoRecente && gamificacao.movimentoRecente.variacao.direcao !== 'manteve' && (
             <p className="cf-ranking-movimento-recente">
               {gamificacao.movimentoRecente.variacao.direcao === 'subiu' ? '▲' : '▼'} {gamificacao.movimentoRecente.variacao.casas} desde sua última visita
             </p>
-          )}
-
-          {onNovoPedido && (
-            <button
-              type="button"
-              className="cf-ranking-cta-primary"
-              onClick={() => { emit('cta_subir_clicado'); setSheetSubirAberto(true) }}
-            >
-              Como subir
-            </button>
           )}
 
           <details className="cf-ranking-neighbors"><summary>Ver quem está perto de mim</summary>
@@ -473,32 +465,6 @@ function FidelidadeRankingLegado({
           )}
 
         </section>
-      ) : (
-        <section id={`cf-rank-panel-${aba}`} className="cf-ranking-list" role="tabpanel" aria-labelledby={`cf-rank-tab-${aba}`} tabIndex={0}>
-          {aba === 'participantes' && podioTemporada}
-          {linhas.length === 0 ? <p className="cf-ranking-empty">Sua posição ainda não apareceu no ranking desta temporada.</p> : (
-            <ol className="cf-ranking-roster" aria-label="Classificação da temporada" role="list">
-              {linhas.map((entrada) => (
-                <RankingLinha
-                  key={entrada.posicao}
-                  posicao={entrada.posicao}
-                  eVoce={entrada.eVoce}
-                  avatar={avatarSeguro(entrada)}
-                  nome={<>
-                    {nomeSeguro(entrada)} {seloSocialCompacto(statusSocialDaLinha(entrada))}
-                    {entrada.eVoce && seloVariacao(variacaoDaAba)}
-                    {entrada.telefoneMascarado && <small>{entrada.telefoneMascarado}</small>}
-                  </>}
-                  pontos={scoreSeguro(entrada.score)}
-                  pontuacaoAcessivel={`${entrada.score} ${entrada.score === 1 ? 'ponto' : 'pontos'} no ranking`}
-                />
-              ))}
-            </ol>
-          )}
-          {aba === 'participantes' && <p className="cf-ranking-footnote">Quem autoriza o nome aparece pelo nome. Quem prefere ficar anônimo continua com um codinome do jogo.</p>}
-          {aba === 'geral' && <p className="cf-ranking-footnote">Só quem ativou o Ranking participa da disputa.</p>}
-        </section>
-      )}
 
       {resultadoAnterior && resultadoAnterior.participantesTopo.length > 0 && (
         <section className="cf-ranking-reveal" aria-label="Identidades reveladas da temporada anterior">
@@ -553,7 +519,7 @@ function FidelidadeRankingLegado({
         </section>
       )}
 
-      {aba === 'minha' && <details className="cf-ranking-privacy">
+      <details className="cf-ranking-privacy">
         <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 13 }}>Privacidade e participação</summary>
         <p>Você pode escolher aparecer pelo nome durante a temporada. Sem essa autorização, o jogo usa seu codinome.</p>
         {privacidadeCarregando && <p>Carregando regra do jogo…</p>}
@@ -583,7 +549,7 @@ function FidelidadeRankingLegado({
           {privacidadeSalvando === 'todas' ? 'Saindo…' : 'Sair do Ranking e remover autorizações'}
         </button>
         {privacidadeErro && <p role="alert">{privacidadeErro}</p>}
-      </details>}
+      </details>
 
       {sheetSubirAberto && (
         <div className="cf-ranking-sheet-backdrop" role="presentation" onClick={() => setSheetSubirAberto(false)}>

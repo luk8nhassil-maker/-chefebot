@@ -514,6 +514,7 @@ export async function GET(req: NextRequest) {
           nome: temporada.nome ?? null,
           diasRestantes: temporada.fimEm ? diasRestantes(temporada.fimEm) : null,
           fimEm: temporada.fimEm ?? null,
+          duracaoDias: temporada.duracaoDias ?? null,
           estado: temporada.estado,
           // Fail-closed: só chega premio != null quando o admin aprovou
           // explicitamente (mesma regra de temporadaResultado.ts) — nunca

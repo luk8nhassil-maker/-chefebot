@@ -47,8 +47,8 @@ try {
   const listaLiga = page.getByRole('list', { name: 'Classificação da sua liga' });
   await listaLiga.waitFor();
   const linhasLiga = listaLiga.getByRole('listitem');
-  assert.equal(await linhasLiga.count(), 2);
-  assert.equal(await linhasLiga.first().getAttribute('value'), '1');
+  assert.equal(await linhasLiga.count(), 1);
+  assert.match(await page.getByRole('region', { name: 'Pódio da temporada' }).getByRole('listitem', {name:'1º lugar'}).textContent(), /Participante 1/);
   assert.equal(await linhasLiga.last().getAttribute('value'), '4');
   assert.equal(await linhasLiga.last().getByText('Você', { exact: true }).count(), 1);
   assert.match(await linhasLiga.last().textContent(), /12 estrelas/);

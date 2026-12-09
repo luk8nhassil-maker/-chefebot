@@ -111,7 +111,6 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
         },
       },
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Na disputa" }));
     expect(screen.getByText("Ana Maria")).toBeTruthy();
     expect(screen.queryByText("Chef Fantasma 42")).toBeNull();
     expect(screen.getByText(/Quem autoriza o nome aparece pelo nome/i)).toBeTruthy();
@@ -366,7 +365,7 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
       gamificacao: { statusSocial: null, bonusCompeticao: 0, missaoSemanal: null, missaoIndicacao: { concluida: true }, nivelChef: null, movimentoRecente: null, coroaAmeacada: false },
       onNovoPedido: () => undefined,
     });
-    screen.getByText("Como subir").click();
+    screen.getByRole("button", { name: "Como funciona" }).click();
     expect(await screen.findByText("✓ Missão da temporada já concluída.")).toBeTruthy();
   });
 
@@ -375,7 +374,7 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
       gamificacao: { statusSocial: null, bonusCompeticao: 0, missaoSemanal: null, missaoIndicacao: { concluida: false }, nivelChef: null, movimentoRecente: null, coroaAmeacada: false },
       onNovoPedido: () => undefined,
     });
-    screen.getByText("Como subir").click();
+    screen.getByRole("button", { name: "Como funciona" }).click();
     expect(await screen.findByText(/Estrelas na primeira compra dele/)).toBeTruthy();
   });
 
@@ -497,14 +496,14 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
         },
       },
     });
-    fireEvent.click(screen.getByRole("tab", { name: "Na disputa" }));
     expect(screen.getByTitle("Campeão")).toBeTruthy();
   });
 
   test("BLOCKER: sem temporada/prêmio configurado, o header nunca promete 'ganhe presentes'", () => {
     montar({ temporada: null });
     expect(screen.queryByText(/ganhe presentes/)).toBeNull();
-    expect(screen.getByText("Acompanhe sua posição nesta temporada.")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Ranking do Chefe" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ver prêmio" })).toBeNull();
   });
 
   test("BLOCKER: com temporada ativa mas SEM prêmio aprovado, ainda não promete presente", () => {
@@ -526,26 +525,25 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
     expect(screen.queryByText(/ganhe presentes/)).toBeNull();
   });
 
-  test("pódio já está visível em Minha posição, sem duplicar ao trocar de aba", () => {
+  test("Ver prêmio mostra apenas o benefício aprovado e preserva o prazo", () => {
+    montar({ temporada: { nome: "Campanha", diasRestantes: 10, fimEm: null, estado: "ativa",
+      duracaoDias: 30, premio: { descricao: "Pizza Família", quantidadePremiados: 1 } } });
+    expect(screen.getByText("Resultado em 10 dias")).toHaveAttribute("data-phase", "final");
+    const dialog = document.querySelector("dialog")!;
+    Object.defineProperty(dialog, "showModal", { value: () => dialog.setAttribute("open", "") });
+    fireEvent.click(screen.getByRole("button", { name: "Ver prêmio" }));
+    expect(within(dialog).getByText("Pizza Família")).toBeVisible();
+    expect(within(dialog).getByText("Ganha quem terminar em 1º lugar.")).toBeVisible();
+  });
+
+  test("pódio abre sem abas e mantém acesso às regras e à privacidade", () => {
     montar({ onNovoPedido: () => undefined });
-    expect(screen.getByRole("region", { name: "Pódio da temporada" })).toBeVisible();
-    for (const posicao of [1, 2, 3]) expect(screen.getByRole("listitem", { name: `${posicao}º lugar` })).toBeVisible();
-    expect(screen.getByRole("region", { name: "Pódio da temporada" })).not.toHaveTextContent("[object Object]");
-    const status = screen.getByRole("region", { name: "Seu status atual" });
-    expect(status.textContent).toContain("Sua posição5º");
-    expect(status.textContent).toContain("Seus pontos100");
-    expect(screen.getByText("Como subir")).toBeTruthy();
-    const primeira = screen.getByRole("tab", { name: "Minha posição" });
-    expect(primeira.getAttribute("aria-selected")).toBe("true");
-    fireEvent.keyDown(primeira, { key: "ArrowRight" });
-    expect(screen.queryByRole("region", { name: "Seu status atual" })).toBeNull();
-    expect(screen.getByRole("tabpanel", { name: "Na disputa" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "Pódio da temporada" })).toBeTruthy();
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Na disputa" }), { key: "End" });
-    expect(screen.getByRole("tabpanel", { name: "Lista geral" })).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Pódio da temporada" })).toBeNull();
-    expect(screen.queryByText("Privacidade e participação")).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Minha posição" }));
+    const podio = screen.getByRole("region", { name: "Pódio da temporada" });
+    expect(podio).toBeVisible();
+    for (const posicao of [1, 2, 3]) expect(within(podio).getByRole("listitem", { name: posicao + "º lugar" })).toBeVisible();
+    expect(podio).not.toHaveTextContent("[object Object]");
+    expect(screen.getByRole("button", { name: "Como funciona" })).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByText("Privacidade e participação")).toBeTruthy();
   });
 
@@ -566,11 +564,14 @@ describe("FidelidadeRankingScreen — Gamificação V2", () => {
     expect(vizinhos.textContent).not.toContain("Você");
   });
 
-  test("Lista geral inclui os três primeiros sem repetir o pódio", () => {
-    montar({ ranking: { ...RANKING_BASE, lista: [1, 2, 3].map(posicao => ({ posicao, score: 100 - posicao, eVoce: false, participaCampanha: true, nomePublico: `Geral ${posicao}` })) } });
-    fireEvent.click(screen.getByRole("tab", { name: "Lista geral" }));
-    for (const posicao of [1, 2, 3]) expect(screen.getByText(`Geral ${posicao}`)).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Pódio da temporada" })).toBeNull();
+  test("sem aceite não aparece nem no pódio nem na classificação", () => {
+    montar({ ranking: { ...RANKING_BASE, lista: [
+      { posicao: 1, score: 150, eVoce: false, participaCampanha: false, nomePublico: "Sem aceite" },
+      ...RANKING_BASE.lista,
+    ] } });
+    expect(screen.queryByText("Sem aceite")).toBeNull();
+    expect(screen.getByRole("region", { name: "Pódio da temporada" })).toBeVisible();
+    expect(within(screen.getByRole("list", { name:"Classificação da temporada" })).getAllByRole("listitem")).toHaveLength(1);
   });
 
   test("bônus de competição não é apresentado como Estrelas reais", () => {

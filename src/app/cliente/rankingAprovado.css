@@ -345,3 +345,464 @@ html[data-theme=dark] .pilot-ranking-client .cf-ranking-roster-score svg {color:
   }
   .pilot-ranking-client .cf-ranking-roster-avatar {width:31px;height:31px;}
 }
+
+/* Takeoff's composition, using only the Chefe palette and existing content. */
+.pilot-ranking-takeoff .cf-ranking-header {
+  grid-template-columns:44px minmax(0,1fr) auto;gap:6px 8px;margin-bottom:3px;
+}
+.pilot-ranking-takeoff .cf-ranking-header>button {
+  border:0;background:transparent;border-radius:50%;
+}
+.pilot-ranking-takeoff .pilot-takeoff-brand {
+  justify-self:center;font-size:15px;line-height:1.2;font-weight:860;letter-spacing:-.025em;color:var(--rank-text);
+}
+.pilot-ranking-takeoff .pilot-takeoff-points {
+  display:inline-flex;justify-content:center;align-items:center;
+  min-width:49px;min-height:30px;padding:4px 8px;border-radius:999px;background:var(--rank-soft);color:var(--rank-text);
+}
+.pilot-ranking-takeoff .pilot-takeoff-points .cf-ranking-score {
+  display:inline-flex;gap:5px;align-items:center;font-size:13px;font-weight:840;color:inherit;
+}
+.pilot-ranking-takeoff .pilot-takeoff-points svg{width:14px;height:14px;color:#be7a03}
+.pilot-ranking-takeoff .pilot-takeoff-title {
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 0 0;
+}
+.pilot-ranking-takeoff .pilot-takeoff-title h1 {font-size:clamp(21px,6.2vw,32px);white-space:nowrap;}
+.pilot-ranking-takeoff .pilot-takeoff-title .cf-ranking-cta-primary {
+  background:none;box-shadow:none;display:inline-flex;align-items:center;min-height:44px;margin:0;
+  padding:0;gap:5px;line-height:1.1;font-size:10px;font-weight:700;color:var(--rank-muted);text-decoration:none;
+}
+.pilot-ranking-takeoff .pilot-takeoff-title .cf-ranking-cta-primary span{
+  width:16px;height:16px;border:1.5px solid #b77d12;border-radius:50%;color:var(--rank-text);
+  display:grid;place-items:center;font-weight:840;font-size:10px;flex:none;
+}
+.pilot-ranking-takeoff .cf-ranking-season {grid-column:1/-1;margin:0;padding:0}
+.pilot-ranking-takeoff .pilot-takeoff-podium {
+  position:relative;isolation:isolate;align-items:end;grid-template-columns:minmax(0,1fr) minmax(0,1.44fr) minmax(0,1fr);
+  gap:6px;padding:19px 1px 13px;min-height:0;margin:0 0 4px;overflow:visible;border:0;box-shadow:none;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium::before{
+  content:"";position:absolute;inset:0 0 -3px;z-index:-1;pointer-events:none;
+  background:repeating-conic-gradient(from 1deg at 50% 61%,transparent 0deg 10deg,color-mix(in srgb,#ffc72e 31%,transparent) 11deg 13deg,transparent 14deg 20deg);
+  mask-image:radial-gradient(ellipse at 50% 61%,#000 5%,transparent 69%);opacity:.54;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-item{
+  position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:0;
+  min-height:0;min-width:0;padding:5px 0 0;border:0;border-radius:0;background:transparent;box-shadow:none;
+  --take-avatar:clamp(56px,19.2vw,94px);--take-ring:#90949b;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-1{
+  --take-avatar:clamp(90px,30.4vw,148px);--take-ring:#e7a203;margin-bottom:0;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-3 {--take-ring:#a86a39}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-avatar{
+  position:relative;flex:none;width:var(--take-avatar);height:var(--take-avatar);margin:0;
+  border:2px solid var(--take-ring);background:var(--rank-soft);box-shadow:0 0 14px color-mix(in srgb,var(--take-ring) 35%,transparent);
+  color:var(--rank-text);border-radius:50%;font-size:22px;display:grid;place-items:center;overflow:hidden;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-avatar img{width:100%;height:100%;object-fit:cover}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-medal {
+  position:absolute;top:calc(5px + var(--take-avatar) - 11px);left:50%;transform:translateX(-50%);
+  display:grid;place-items:center;padding:0;margin:0;width:22px;height:22px;border-radius:50%;z-index:2;
+  background:#e9e9ec;color:#20252e;font-size:12px;font-weight:850;box-shadow:0 2px 5px #28181125;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-medal::after {content:none}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-1 .cf-ranking-medal {background:#ffc72e;color:#2d1b07}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-3 .cf-ranking-medal {background:#f0cda9;color:#352218}
+.pilot-ranking-takeoff .pilot-takeoff-crown {
+  position:absolute;top:-24px;left:50%;transform:translateX(-50%);width:25px;height:20px;fill:#e9a30b;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-item>strong {
+  margin:16px 0 4px;max-width:100%;width:100%;text-align:center;text-overflow:ellipsis;overflow:hidden;
+  white-space:nowrap;color:var(--rank-text);font-size:clamp(10px,3vw,13px);font-weight:740;
+}
+.pilot-ranking-takeoff .pilot-takeoff-podium .cf-ranking-podium-item>b {font-size:11px;margin:0;line-height:1.1}
+.pilot-ranking-takeoff .pilot-takeoff-position {
+  margin:3px 0 6px;min-height:43px;padding:8px 13px;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  background:linear-gradient(110deg,#ffcb30 5%,#ffe58a 100%);color:#2c1c07;border-radius:14px;
+  font-size:13px;font-weight:720;
+}
+.pilot-ranking-takeoff .pilot-takeoff-ordinal{display:flex;align-items:center;gap:10px;text-align:right}
+.pilot-ranking-takeoff .pilot-takeoff-ordinal strong{font-size:16px;line-height:1.1}
+.pilot-ranking-takeoff .pilot-rank-motion{font-size:10px;color:#186346;background:#ffffff8c;padding:3px 5px;border-radius:50%}
+.pilot-ranking-takeoff .pilot-rank-motion.desceu{color:#9f2838}
+.pilot-ranking-takeoff .pilot-rank-roster-list .cf-ranking-row {
+  grid-template-columns:42px minmax(0,1fr) auto 49px;
+  column-gap:9px;padding-inline:0;border-bottom:1px solid var(--rank-line);
+}
+.pilot-ranking-takeoff .pilot-rank-roster-list .cf-ranking-row>strong {
+  grid-column:4;grid-row:1;display:flex;justify-content:flex-end;align-items:center;gap:6px;margin:0;text-align:right;font-weight:780;color:var(--rank-text);
+}
+.pilot-ranking-takeoff .pilot-rank-roster-list .cf-ranking-row-avatar {
+  grid-column:1;grid-row:1;width:38px;height:38px;border:0;justify-self:start;
+}
+.pilot-ranking-takeoff .pilot-rank-roster-list .cf-ranking-row-name {grid-column:2;grid-row:1;font-size:13px}
+.pilot-ranking-takeoff .pilot-rank-roster-list .cf-ranking-row>b {grid-column:3;grid-row:1;font-size:11px}
+.pilot-ranking-takeoff .cf-ranking-tabs {
+  margin-top:10px;margin-bottom:1px;border-top:1px solid var(--rank-line);border-bottom:0;
+}
+@media(max-width:340px){
+  .pilot-ranking-takeoff .pilot-takeoff-title h1{font-size:20px;}
+  .pilot-ranking-takeoff .pilot-takeoff-title .cf-ranking-cta-primary{font-size:9px}
+  .pilot-ranking-takeoff .pilot-takeoff-title .cf-ranking-cta-primary span{width:14px;height:14px}
+}
+
+/* Glow: one reading priority per tab, without changing the ranking data. */
+.pilot-ranking-client[data-pilot-ranking-look="glow-1"] {
+  --rank-amber-ink: #765008;
+  --rank-amber-light: color-mix(in srgb,var(--rank-yellow) 11%,var(--rank-bg));
+  --rank-amber-rule: color-mix(in srgb,var(--rank-yellow) 48%,var(--rank-line));
+  --rank-halo: color-mix(in srgb,var(--rank-yellow) 27%,transparent);
+}
+html[data-theme=dark] .pilot-ranking-client[data-pilot-ranking-look="glow-1"] {
+  --rank-amber-ink: #ffda77;
+  --rank-amber-light: color-mix(in srgb,var(--rank-yellow) 9%,var(--rank-bg));
+  --rank-halo: color-mix(in srgb,var(--rank-yellow) 26%,transparent);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-title {
+  column-gap:12px;
+  flex-wrap:wrap;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-title h1 {white-space:normal;}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-title .cf-ranking-cta-primary {
+  font-size:12px;min-height:44px;padding-inline:4px;
+}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-season :is(strong,small) {
+  font-size:12px;
+}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-tabs {
+  margin-top:12px;margin-bottom:12px;gap:8px;
+}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-tabs button {
+  font-size:13px;
+}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-tabs button.ativo {
+  color:var(--rank-amber-ink);font-weight:840;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-self {
+  gap:13px;padding:16px;border-color:var(--rank-amber-rule);border-radius:19px;
+  background:radial-gradient(ellipse at 7% 0%,var(--rank-amber-light),transparent 64%),var(--rank-bg);
+  box-shadow:0 10px 22px -19px var(--rank-amber-ink);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-self-metrics {
+  grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);
+  align-items:center;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-self-metrics>div:first-child strong {
+  display:block;font-size:clamp(28px,10vw,48px);line-height:1.08;
+  font-weight:875;letter-spacing:-.055em;color:var(--rank-amber-ink);overflow-wrap:anywhere;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-self-metrics>div+div strong {
+  display:block;font-size:clamp(22px,7vw,31px);line-height:1.12;
+  font-weight:810;overflow-wrap:anywhere;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-self .pilot-rank-single-next {
+  display:grid;gap:3px;font-size:14px;line-height:1.4;padding-top:12px;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-single-next strong {
+  color:var(--rank-amber-ink);font-size:15px;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-single-next span {color:var(--rank-text);}
+
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium {
+  padding-bottom:18px;margin-bottom:6px;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium::before {
+  inset:0 0 8px;opacity:1;mask-image:none;
+  background:radial-gradient(ellipse 30% 55% at 50% 43%,var(--rank-halo),transparent 100%);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium:has(.cf-ranking-podium-1.pilot-rank-unfilled)::before {
+  background:none;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-avatar {
+  box-shadow:none;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) .cf-ranking-avatar {
+  box-shadow:0 0 0 4px var(--rank-amber-light),0 0 24px var(--rank-halo);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1>strong {
+  font-size:clamp(13px,3.75vw,17px);font-weight:840;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1>b {
+  font-size:13px;color:var(--rank-amber-ink);font-weight:800;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-item:not(.cf-ranking-podium-1)>strong {
+  font-size:clamp(11px,3.2vw,14px);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row {
+  grid-template-columns:34px 34px minmax(0,1fr) auto;
+  gap:8px;min-height:53px;padding-inline:6px;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row>strong {
+  grid-column:1;grid-row:1;justify-content:flex-start;gap:3px;
+  font-size:13px;font-weight:750;color:var(--rank-muted);text-align:left;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row-avatar {
+  grid-column:2;width:34px;height:34px;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row-name {
+  grid-column:3;font-size:14px;font-weight:730;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row>b {
+  grid-column:4;font-size:13px;font-weight:780;white-space:nowrap;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row.voce {
+  background:var(--rank-amber-light);box-shadow:inset 2px 0 var(--rank-yellow);border-radius:9px;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row.voce > strong {
+  color:var(--rank-amber-ink);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-motion {
+  font-size:9px;padding:2px 3px;
+}
+@media (max-width: 360px) {
+  [data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row {
+    grid-template-columns:30px 30px minmax(0,1fr) auto;gap:5px;
+  }
+  [data-pilot-ranking-look="glow-1"] .pilot-rank-roster-list .cf-ranking-row-avatar {
+    width:30px;height:30px;
+  }
+}
+
+
+/* Quiet controls give the podium and the leading place room. */
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-title .cf-ranking-cta-primary {color:var(--rank-muted);}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-tabs button:not(.ativo) {color:var(--rank-muted);font-weight:630;}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-item:not(.cf-ranking-podium-1) {
+  --take-ring:var(--rank-line);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-item:not(.cf-ranking-podium-1) .cf-ranking-medal {
+  background:var(--rank-soft);color:var(--rank-text);box-shadow:none;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-rest-title {
+  margin:12px 0 3px;font-size:13px;font-weight:720;color:var(--rank-muted);
+}
+[data-pilot-ranking-look="glow-1"] :is(.cf-ranking-privacy,.cf-ranking-momentos-outros) {
+  border:0;border-top:1px solid var(--rank-line);border-radius:0;background:none;box-shadow:none;
+}
+[data-pilot-ranking-look="glow-1"] :is(.cf-ranking-privacy,.cf-ranking-momentos-outros) summary {
+  min-height:44px;align-content:center;color:var(--rank-muted);font-weight:650;
+}
+
+
+/* Keep navigation visible while the ranking itself scrolls. */
+.pilot-ranking-client .pilot-ranking-sticky {
+  position:sticky;top:0;z-index:8;
+  padding-top:max(3px,env(safe-area-inset-top,0px));margin-bottom:10px;
+  background:var(--background,var(--rank-bg));
+}
+.pilot-ranking-sticky .cf-ranking-header {
+  grid-template-columns:44px minmax(0,1fr);gap:0 6px;margin:0;
+}
+.pilot-ranking-sticky .cf-ranking-header>button {margin-inline-start:-5px;}
+.pilot-ranking-sticky .pilot-takeoff-title {
+  grid-column:2;min-width:0;padding:0;column-gap:7px;
+}
+.pilot-ranking-sticky .pilot-takeoff-title h1 {
+  font-size:clamp(18px,5.2vw,27px);
+}
+.pilot-ranking-sticky .cf-ranking-season {margin:0 0 1px;}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .cf-ranking-tabs {margin:0;}
+.pilot-ranking-client [role="tabpanel"] {scroll-margin-top:128px;}
+
+.pilot-ranking-sticky {border-bottom:1px solid var(--rank-line);padding-bottom:7px;}
+
+
+/* Countdown: all states keep a readable label; only the final dot moves. */
+[data-pilot-ranking-look="glow-1"] .cf-ranking-season .pilot-ranking-deadline {
+  --deadline-bg:#e4e7ec;--deadline-ink:#343c48;
+  display:inline-flex;align-items:center;gap:7px;min-height:24px;
+  padding:2px 9px;border-radius:999px;background:var(--deadline-bg);color:var(--deadline-ink);
+  font-size:12px;font-weight:800;line-height:1.25;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="start"] {--deadline-bg:#d6f5e3;--deadline-ink:#175a3a;}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="middle"] {--deadline-bg:#ffe391;--deadline-ink:#654400;}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="final"] {--deadline-bg:#ffe1e1;--deadline-ink:#9c2027;}
+.pilot-ranking-deadline-dot {width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;}
+.pilot-ranking-deadline[data-phase="neutral"] .pilot-ranking-deadline-dot {display:none;}
+@media (prefers-reduced-motion:no-preference) {
+  .pilot-ranking-deadline[data-phase="final"] .pilot-ranking-deadline-dot {
+    animation:pilot-countdown-pulse 1.85s ease-out 2;
+  }
+}
+@keyframes pilot-countdown-pulse {
+  0% {box-shadow:0 0 0 0 currentColor;}
+  75%,100% {box-shadow:0 0 0 4px transparent;}
+}
+
+/* Subtle metal reflections after the podium entrance. */
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-2 {
+  --podium-enter-delay:0ms;
+  --metal-mark:#91a0b2;--podium-light:#d6e8ff83;--podium-loop-delay:1080ms;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-3 {
+  --podium-enter-delay:80ms;
+  --metal-mark:#bd825b;--podium-light:#ffd4ab88;--podium-loop-delay:1880ms;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1 {
+  --podium-enter-delay:160ms;--podium-light:#fff1b3a8;--podium-loop-delay:640ms;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium :is(.cf-ranking-podium-2,.cf-ranking-podium-3):not(.pilot-rank-unfilled) {
+  --take-ring:color-mix(in srgb,var(--metal-mark) 60%,var(--rank-line));
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium :is(.cf-ranking-podium-2,.cf-ranking-podium-3):not(.pilot-rank-unfilled) .cf-ranking-medal {
+  box-shadow:inset 0 0 0 1px var(--take-ring);
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-item:not(.pilot-rank-unfilled) {
+    animation:pilot-podium-enter 500ms cubic-bezier(.2,.74,.22,1) var(--podium-enter-delay,0ms) both;
+  }
+  [data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-item:not(.pilot-rank-unfilled) .cf-ranking-avatar::before {
+    content:"";position:absolute;inset:2px;pointer-events:none;z-index:1;
+    border-radius:inherit;border:2px solid var(--podium-light);opacity:0;
+    animation:pilot-podium-rim 3.2s ease-in-out var(--podium-loop-delay) infinite;
+  }
+  [data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-item:not(.pilot-rank-unfilled) .cf-ranking-avatar::after {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(108deg,transparent 35%,var(--podium-light) 50%,transparent 65%);
+    animation:pilot-podium-metal-sweep 5.6s ease-in-out var(--podium-loop-delay) infinite both;
+  }
+  [data-pilot-ranking-look="glow-1"] .pilot-takeoff-crown {
+    animation:pilot-podium-crown-drift 3.4s ease-in-out 680ms infinite;
+  }
+}
+@keyframes pilot-podium-enter {
+  from {opacity:0;transform:translateY(11px);}
+  to {opacity:1;transform:translateY(0);}
+}
+@keyframes pilot-podium-metal-sweep {
+  0%,12% {transform:translateX(-108%);}
+  39%,100% {transform:translateX(108%);}
+}
+@keyframes pilot-podium-rim {
+  0%,100% {opacity:.17;}
+  50% {opacity:.76;}
+}
+@keyframes pilot-podium-crown-drift {
+  0%,100% {transform:translateX(-50%) translateY(0);}
+  50% {transform:translateX(-50%) translateY(-4px);}
+}
+
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) {
+  --take-avatar:clamp(96px,32.5vw,159px);
+  --podium-light:#fff0aabb;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) .cf-ranking-avatar {
+  border-width:3px;
+  box-shadow:0 0 0 5px var(--rank-amber-light),0 0 28px var(--rank-halo);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled)>strong {
+  font-size:clamp(14px,3.9vw,18px);font-weight:870;
+}
+
+/* Champion's medal: gilt, with a small engraved laurel on each side. */
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) {
+  --champion-rim:color-mix(in srgb,#e8ac32 72%,var(--rank-line));
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) .cf-ranking-avatar {
+  border-color:#f1b82f;
+  box-shadow:0 0 0 2px var(--rank-bg),0 0 0 4px var(--champion-rim),0 0 30px var(--rank-halo);
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) .cf-ranking-medal {
+  top:calc(5px + var(--take-avatar) - 13px);
+  width:26px;height:26px;border:1px solid #c58b1b;
+  background:linear-gradient(145deg,#fff2bb 0%,#ffcf57 46%,#e4a62d 100%);
+  color:#3c2608;font-size:13px;
+  box-shadow:inset 0 0 0 1px #fff1b5,0 2px 7px #6a401848;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .cf-ranking-podium-1:not(.pilot-rank-unfilled) .cf-ranking-medal::before {
+  content:"";position:absolute;inset:-1px -24px;pointer-events:none;
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 24'%3E%3Cg fill='%23cf952c' stroke='%23fff0b2' stroke-width='.5'%3E%3Cg id='l'%3E%3Cpath d='M19 19Q8 16 5 6' fill='none' stroke='%23cb942c' stroke-width='1.25' stroke-linecap='round'/%3E%3Cpath d='M6 10Q1 7 2 3Q7 4 6 10ZM9 14Q4 14 1 10Q6 8 9 14ZM12 17Q6 19 3 15Q6 12 12 17ZM12 16Q7 12 10 8Q14 10 12 16ZM17 19Q11 22 7 19Q11 16 17 19ZM17 18Q12 15 15 12Q20 13 17 18Z'/%3E%3C/g%3E%3Cuse href='%23l' transform='translate(70 0) scale(-1 1)'/%3E%3C/g%3E%3C/svg%3E");
+}
+[data-pilot-ranking-look="glow-1"] .pilot-takeoff-podium .pilot-takeoff-crown {
+  width:31px;height:24px;
+  filter:drop-shadow(0 1px 0 #8d5b12) drop-shadow(0 0 6px #ffc94365);
+}
+
+
+/* Paired deadline / prize controls, then a quiet sheet with three groups. */
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .cf-ranking-season {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;
+  width:100%;margin:2px 0 1px;
+}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-season :is(.pilot-ranking-deadline,.pilot-rank-prize-button) {
+  display:flex;align-items:center;justify-content:center;min-height:44px;
+  padding:4px 6px;border-radius:999px;line-height:1.15;text-align:center;
+  font-size:clamp(11px,3.4vw,13px);font-weight:780;
+}
+[data-pilot-ranking-look="glow-1"] .cf-ranking-season .pilot-rank-prize-button {
+  justify-self:end;gap:6px;padding-inline-end:2px;border:1px solid transparent;background:transparent;
+  color:var(--rank-muted);font-weight:650;cursor:pointer;
+}
+.pilot-rank-prize-button::before {
+  content:"";display:block;flex:none;width:17px;height:17px;
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22'%3E%3Cpath d='M11 7H7.8C4.6 7 5 3 7.5 3.3c1.8.2 2.8 1.9 3.5 3.7Zm0 0h3.2c3.2 0 2.8-4-.3-3.7C12.5 3.6 11.7 5.3 11 7Z' fill='none' stroke='%23ad7319' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='4' y='9' width='14' height='10.5' rx='3.1' fill='%23f9c750' stroke='%23ad7319' stroke-width='1.1'/%3E%3Crect x='3' y='7' width='16' height='4.7' rx='1.8' fill='%23ffdc80' stroke='%23ad7319' stroke-width='1.1'/%3E%3Cpath d='M11 8v10.4' stroke='%23fff3c4' stroke-width='2.15' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pilot-rank-prize-button::before {animation:pilot-prize-hop 2.45s ease-in-out infinite;}
+}
+@keyframes pilot-prize-hop {
+  0%,27%,100% {transform:translateY(0);}
+  11% {transform:translateY(-4px);}
+  20% {transform:translateY(-1.5px);}
+}
+
+[data-pilot-ranking-look="glow-1"] .cf-ranking-season .pilot-rank-prize-button:is(:active,:focus-visible) {
+  background:var(--rank-soft);color:var(--rank-text);
+}
+@media (hover:hover) {
+  [data-pilot-ranking-look="glow-1"] .cf-ranking-season .pilot-rank-prize-button:hover {
+    background:var(--rank-soft);color:var(--rank-text);
+  }
+}
+.pilot-rank-prize-button:focus-visible,.pilot-rank-prize-head button:focus-visible {
+  outline:2px solid var(--rank-amber-ink);outline-offset:2px;
+}
+.pilot-rank-prize-dialog {
+  box-sizing:border-box;width:min(calc(100% - 28px),420px);max-width:none;
+  max-height:calc(100dvh - 36px);margin:auto;padding:0;
+  border:1px solid var(--rank-line);border-radius:24px;
+  color:var(--rank-text);background:var(--rank-bg);box-shadow:0 18px 58px #1a130c33;
+}
+.pilot-rank-prize-dialog::backdrop {background:#13110c70;}
+.pilot-rank-prize-body {display:grid;gap:16px;padding:16px;}
+.pilot-rank-prize-head {display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.pilot-rank-prize-head h2 {margin:0;font-size:21px;letter-spacing:-.035em;line-height:1.1;}
+.pilot-rank-prize-head button {
+  flex:none;width:44px;height:44px;border:0;border-radius:50%;background:var(--rank-soft);color:var(--rank-text);
+  font-size:24px;line-height:1;cursor:pointer;
+}
+.pilot-rank-prize-hero {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;
+  padding:12px;border-radius:17px;background:var(--rank-amber-light);
+}
+.pilot-rank-prize-hero>div {min-width:0;overflow-wrap:anywhere;}
+.pilot-rank-prize-hero img {width:clamp(64px,19vw,82px);height:auto;flex:none;object-fit:contain;}
+.pilot-rank-prize-hero h3 {margin:4px 0;font-size:clamp(20px,5vw,26px);letter-spacing:-.04em;line-height:1.1;}
+.pilot-rank-prize-hero p,.pilot-rank-prize-info p,.pilot-rank-prize-empty {margin:0;color:var(--rank-muted);font-size:13px;line-height:1.45;}
+.pilot-rank-prize-hero .pilot-rank-prize-kicker {font-weight:780;color:var(--rank-amber-ink);}
+.pilot-rank-prize-info h3 {font-size:15px;margin:0 0 3px;}
+.pilot-rank-prize-info + .pilot-rank-prize-info {padding-top:13px;border-top:1px solid var(--rank-line);}
+
+/* A compact deadline label beside the full-size prize touch target. */
+[data-pilot-ranking-look="glow-1"] .cf-ranking-season .pilot-ranking-deadline {
+  justify-self:start;align-self:center;min-height:23px;
+  padding:2px 8px;gap:5px;font-size:11px;font-weight:700;
+}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="start"] {--deadline-bg:#e8f7ee;}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="middle"] {--deadline-bg:#fff1cc;}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="final"] {--deadline-bg:#fce9e9;}
+html[data-theme=dark] [data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="start"] {--deadline-bg:#20382b;--deadline-ink:#b2e7c4;}
+html[data-theme=dark] [data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="middle"] {--deadline-bg:#3e321b;--deadline-ink:#f2d391;}
+html[data-theme=dark] [data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline[data-phase="final"] {--deadline-bg:#40292d;--deadline-ink:#ffbbc0;}
+.pilot-ranking-deadline-dot {width:5px;height:5px;}
+
+.pilot-rank-prize-button::after {
+  content:"";display:block;flex:none;width:5px;height:5px;
+  border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;
+  transform:translateY(-1px) rotate(45deg);
+}
+
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .cf-ranking-header > button {font-size:26px;}
+[data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .pilot-takeoff-title .cf-ranking-cta-primary {width:auto;}
+[data-pilot-ranking-look="glow-1"] .pilot-rank-prize-head button {padding:0;}
