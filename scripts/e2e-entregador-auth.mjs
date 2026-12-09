@@ -688,6 +688,9 @@ async function executarCenarios() {
     const painel = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
       body: { id, status: "saiu_entrega", silent: true } });
     assert(painel.status === 409 && painel.json?.code === "reserva_entregador", "painel adiantou a saída da reserva");
+    const reatribuir = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
+      body: { id, status: "saiu_entrega", entregador: { id: [ENTREGADOR_A, ENTREGADOR_B][1 - vencedor] }, silent: true } });
+    assert(reatribuir.status === 409 && reatribuir.json?.code === "reserva_entregador", "atendimento tirou o pedido do entregador vencedor pela reatribuição");
     const cancelar = await req("/api/orders", { method: "PATCH", cookie: cookieAtendimento,
       body: { id, status: "cancelado", silent: true } });
     assert(cancelar.status === 409 && cancelar.json?.code === "reserva_entregador", "painel cancelou uma reserva aberta");
