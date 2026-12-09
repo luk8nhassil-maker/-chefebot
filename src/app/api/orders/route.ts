@@ -31,6 +31,7 @@ import {
   sanitizarPedidoParaPainel,
   type PedidoComEdicao,
 } from '@/lib/pedidoEdicao'
+import { pedidoReservadoPeloEntregador } from '@/lib/pedidosPainelOperacional'
 import { limparEscalonamentoExpiradoSeNecessario } from '@/lib/escalonamento'
 import { edicaoOficialSalaoHabilitada } from '@/lib/salaoAmbiente'
 import { ehPedidoSalaoParaInicioAutomatico } from '@/lib/salaoCozinhaAutomatica'
@@ -373,7 +374,7 @@ export async function GET(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: 'Nao autorizado' }, { status: 401 })
 
   try {
-    return await listarPedidosDoPainel(req)
+    return await listarPedidosDoPainel(req, auth.role === 'atendente')
   } catch (err) {
     // Antes desta guarda, qualquer exceção aqui (datastore fora, cota,
     // credencial recusada) virava um 500 opaco do Next, sem corpo. O painel
@@ -397,7 +398,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-async function listarPedidosDoPainel(req: NextRequest) {
+async function listarPedidosDoPainel(req: NextRequest, ocultarReservas: boolean) {
   const url = new URL(req.url)
   if (url.searchParams.get('revisao') === 'true') {
     const revisao = (await redis.get<number>(CHAVE_REVISAO_PEDIDOS)) ?? 0
@@ -442,13 +443,13 @@ async function listarPedidosDoPainel(req: NextRequest) {
   // persistido no pedido e nenhuma regra de status/preço/impressão muda.
   // Se a leitura das comandas falhar, o painel mantém o comportamento antigo
   // (pedidos individuais) em vez de derrubar a operação.
-  let pedidosPainel = limpos
-  const precisaVinculoSalao = limpos.some(
+  let pedidosPainel = ocultarReservas ? limpos.filter(p => !pedidoReservadoPeloEntregador(p)) : limpos
+  const precisaVinculoSalao = pedidosPainel.some(
     p => !p.isArchived && classificarEntrega(p.tipoEntrega, p.endereco) === 'dine_in'
   )
   if (precisaVinculoSalao) {
     try {
-      pedidosPainel = enriquecerPedidosComComanda(limpos, await listarComandas())
+      pedidosPainel = enriquecerPedidosComComanda(pedidosPainel, await listarComandas())
     } catch (err) {
       console.error('[ChefeBot] Não foi possível agrupar pedidos do Salão por comanda; mantendo lista individual.', err)
     }
@@ -504,6 +505,7 @@ async function aplicarMudancaDeStatus(
   tokenEdicao: string,
   inicioAutomaticoLegado: boolean,
   avisarAoIniciarRota: boolean,
+  podeReatribuirReserva: boolean,
 ): Promise<ResultadoAplicarStatus> {
   const globalToken = await adquirirMutexPedidos()
   try {
@@ -514,6 +516,12 @@ async function aplicarMudancaDeStatus(
     }
 
     const original = pedidos[index]
+    if (pedidoReservadoPeloEntregador(original) && !(podeReatribuirReserva && status === 'saiu_entrega' && entregador)) {
+      return { tipo: 'erro', resposta: NextResponse.json(
+        { error: 'O motoboy já pegou esse pedido. Confirme a saída pelo painel dele.', code: 'reserva_entregador' },
+        { status: 409 }
+      ) }
+    }
     // Uma aba aberta antes da atualização ainda pode rodar o polling antigo.
     // O polling faz o aceite silencioso sem estado observado. O botão do
     // atendente envia o estado observado, mesmo em uma ação silenciosa.
@@ -567,12 +575,6 @@ async function aplicarMudancaDeStatus(
 
     const statusAnterior = pedidos[index].status
     const entregadorAnteriorId = pedidos[index].entregador?.id
-    if (original.reservaCozinhaEm && statusAnterior === 'em_preparo' && status === 'saiu_entrega' && !entregadorCanonico) {
-      return { tipo: 'erro', resposta: NextResponse.json(
-        { error: 'O motoboy já pegou esse pedido. Confirme a saída pelo painel dele ou reatribua o pedido.', code: 'reserva_entregador' },
-        { status: 409 }
-      ) }
-    }
     const conflito = conflitoNaAcaoAtendente(pedidos[index], status, estadoVisto, avancar)
     if (conflito) {
       if (limpeza.mudou && !await gravarLimpeza()) return respostaBloqueio()
@@ -810,6 +812,7 @@ export async function PATCH(req: NextRequest) {
       mutexToken,
       status === 'em_preparo' && silent === true && estado === null,
       silent !== true,
+      auth.role === 'admin',
     )
     if (resultado.tipo === 'erro') return resultado.resposta
     if (resultado.tipo === 'inalterado') return NextResponse.json(sanitizarPedidoPixResposta(resultado.pedido))
@@ -1023,15 +1026,17 @@ export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const id = searchParams.get('id')
 
-  await mutarPedidos<Pedido, void>((pedidosFrescos) => {
+  const reservaBloqueiaExclusao = await mutarPedidos<Pedido, boolean>((pedidosFrescos) => {
     // Exclusão explícita por id mantém a semântica histórica da rota. O botão
     // "Limpar histórico", porém, chama DELETE sem id e NUNCA mais pode apagar
     // vendas concluídas: apenas as tira da área operacional via soft-archive.
     if (id) {
+      const pedido = pedidosFrescos.find(p => p.id === id)
+      if (pedido && pedidoReservadoPeloEntregador(pedido)) return { persistir: false, resultado: true }
       return {
         persistir: true,
         pedidos: pedidosFrescos.filter(p => p.id !== id),
-        resultado: undefined,
+        resultado: false,
       }
     }
 
@@ -1050,8 +1055,9 @@ export async function DELETE(req: NextRequest) {
     })
 
     return mudou
-      ? { persistir: true, pedidos: atualizados, resultado: undefined }
-      : { persistir: false, resultado: undefined }
+      ? { persistir: true, pedidos: atualizados, resultado: false }
+      : { persistir: false, resultado: false }
   })
+  if (reservaBloqueiaExclusao) return NextResponse.json({ error: 'O motoboy já pegou esse pedido.', code: 'reserva_entregador' }, { status: 409 })
   return NextResponse.json({ ok: true })
 }
