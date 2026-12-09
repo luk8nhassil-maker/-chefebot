@@ -13,6 +13,7 @@ describe("grade de bebidas por marca", () => {
     const options = drinkGrid("Guaraná Antarctica", inputs);
     expect(options.find((choice) => choice.available)?.item).toBe(original);
     expect(options.find((choice) => choice.item === zero)).toMatchObject({ available: false, ml: 350 });
-    expect(options.filter((choice) => choice.item === null).every((choice) => !choice.available)).toBe(true);
+    expect(options.map((choice) => choice.item.id)).toEqual(["real", "zero"]);
+    expect(options.map((choice) => choice.ml)).toEqual([2000, 350]);
   });
 });
