@@ -1,3 +1,4 @@
+import { idsBebidasLegadasLiberadas, idsEsgotadosParaCardapio } from '@/lib/estoque'
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
 import { getMENUDinamico } from '@/lib/menu.server'
@@ -237,7 +238,7 @@ export async function GET(req?: NextRequest) {
       obterEsgotadosLegado(),
       obterEstoqueItens(),
     ])
-    const esgotadosIds = Object.values(estoqueItens).filter(item => item.esgotado).map(item => item.id)
+    const esgotadosIds = idsEsgotadosParaCardapio(menu, estoqueItens)
     const esgotadosMetadata = await obterEsgotadosMetadataEfetiva()
     const config = (await redis.get<ConfigHorario>('config:pizzaria')) || HORARIO_PADRAO
     const horario = {
@@ -274,7 +275,7 @@ export async function GET(req?: NextRequest) {
     // interno também carrega os IDs públicos antigos só para comandas abertas
     // antes do deploy; eles são removidos desta resposta e nunca aparecem na
     // tela nova do garçom.
-    const catalogInterno = buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds, catalogScope)
+    const catalogInterno = buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds, catalogScope, idsBebidasLegadasLiberadas(estoqueItens))
     const catalog = catalogScope === 'salao'
       ? { ...catalogInterno, sucos: catalogInterno.sucos.filter(ehSucoExclusivoSalao) }
       : catalogInterno

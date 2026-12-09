@@ -46,6 +46,18 @@ export function drinkGrid<T>(brand: string, options: Option<T>[]): Option<T>[] {
   }));
 }
 
+export function opcoesBebidasSemCadastro(items: { name: string }[]): string[] {
+  const porMarca = new Map<string, Option<{ name: string }>[]>()
+  for (const item of items) {
+    const partes = drinkParts(item.name)
+    if (!porMarca.has(partes.brand)) porMarca.set(partes.brand, [])
+    porMarca.get(partes.brand)?.push({ ...partes, item, available: true })
+  }
+  return [...porMarca].flatMap(([marca, opcoes]) => drinkGrid(marca, opcoes)
+    .filter(opcao => !opcao.item)
+    .map(opcao => [marca, opcao.line, opcao.label].filter(Boolean).join(" ")))
+}
+
 export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onReset, onBack, price, quantity, onAdd, onRemove }: {
   items: T[]; soldOut: string[]; exactName: string; onReset: () => void; onBack: () => void;
   price: (item: T) => string; quantity: (item: T) => number; onAdd: (item: T) => void; onRemove: (item: T) => void;
@@ -74,7 +86,7 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
     const item = option.item;
     return <div key={item?.id ?? item?.name ?? `${option.line}:${option.ml}`} className={`opt pilot-drink-row ${option.available ? "" : "pilot-drink-unavailable"}`} aria-disabled={!option.available || undefined}>
       {item && art(item, brandName)}
-      <div className="opt-body"><div className="opt-title">{label}</div><div className="opt-desc">{!item ? "Indisponível" : !option.available ? "Esgotado" : detail}</div></div>
+      <div className="opt-body"><div className="opt-title">{label}</div><div className="opt-desc">{!item ? "Sem cadastro" : !option.available ? "Esgotado" : detail}</div></div>
       {item && option.available && (
         <div className="qty-pill qty-pill-sm" aria-label={label}>
           {quantity(item) > 0 && <><button type="button" aria-label={`Diminuir quantidade de ${item.name}`} onClick={() => onRemove(item)}><Minus size={13} aria-hidden="true" /></button><span>{quantity(item)}</span></>}

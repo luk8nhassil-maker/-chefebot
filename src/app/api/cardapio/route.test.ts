@@ -169,7 +169,7 @@ it("PATCH do atendente por ID e GET público mantêm a sacola de itens homônimo
   const falta = await (await GET()).json();
   expect(falta.esgotados).toContain("Calabresa");
   expect(falta.esgotadosLegado).not.toContain("Calabresa");
-  expect(falta.esgotadosIds).toEqual(["addon-calabresa"]);
+  expect(falta.esgotadosIds.filter((id: string) => !id.startsWith("bebida-"))).toEqual(["addon-calabresa"]);
   expect(cartItemEsgotadoAtual(pizza, falta)).toBe(false);
   expect(cartItemEsgotadoAtual(pizzaComExtra, falta)).toBe(true);
 
@@ -205,4 +205,44 @@ it("não libera estoque quando o botão não enviou o estado", async () => {
   const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
   expect((await PATCH(patchReq({ nome: "Calabresa", id: "flavor-calabresa" }, token))).status).toBe(400);
   expect(redisMock.set).not.toHaveBeenCalled();
+});
+
+it("atendente acha o refrigerante real esgotado e repõe só o tamanho escolhido, sem vender opções sem cadastro", async () => {
+  const { listarEstoqueDoCardapio, normalizarBuscaEstoque } = await import("@/app/cardapio/estoqueDoCardapio");
+  const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
+  const mudar = async (id: string, nome: string, esgotado: boolean) => PATCH(patchReq({ id, nome, esgotado }, token));
+  expect((await mudar("bebida-jesus-1l", "Jesus 1L", true)).status).toBe(200);
+  expect((await mudar("bebida-jesus-2l", "Jesus 2L", true)).status).toBe(200);
+  const antes = await (await GET()).json();
+  const bebidas = antes.catalog.bebidas as { id: string; name: string; available: boolean }[];
+  const painel = listarEstoqueDoCardapio(antes).filter(p => p.categoria === "Bebidas");
+  expect(painel.map(p => p.id)).toEqual(bebidas.map(p => p.id));
+  const achado = painel.find(p => normalizarBuscaEstoque(p.nome) === normalizarBuscaEstoque("Jesus 1 L"));
+  expect(achado?.id).toBe("bebida-jesus-1l");
+  expect(normalizarBuscaEstoque("Guaraná Antarctica 1,5 L")).toBe(normalizarBuscaEstoque("Guaraná 1,5L"));
+  expect(bebidas.find(b => b.id === achado?.id)?.available).toBe(false);
+  expect((await mudar("bebida-jesus-600ml", "Jesus 600 ml", false)).status).toBe(400);
+  expect((await mudar(achado!.id!, achado!.nome, false)).status).toBe(200);
+  const reposto = await (await GET()).json();
+  const estado = new Map((reposto.catalog.bebidas as typeof bebidas).map(b => [b.id, b.available]));
+  expect(estado.get("bebida-jesus-1l")).toBe(true);
+  expect(estado.get("bebida-jesus-2l")).toBe(false);
+  expect(estado.has("bebida-jesus-600ml")).toBe(false);
+});
+
+it("exibe Coca-Cola Lata e 1,5 L pelos preços já cadastrados e só libera o tamanho escolhido", async () => {
+  store.set("cardapio", { bebidas: [{ name: "coca lata ", price: 6 }, { name: "coca 1,5L", price: 13 }] });
+  const token = await createToken({ username: "teste", name: "Teste", role: "atendente" });
+  async function bebidas() {
+    return (await (await GET()).json()).catalog.bebidas as {id:string; name:string; priceCents:number; available:boolean}[];
+  }
+  const antes = await bebidas();
+  expect(antes.find(p => p.id === "bebida-coca-cola-lata")).toMatchObject({priceCents: 600, available:false});
+  expect(antes.find(p => p.id === "bebida-coca-cola-15l")).toMatchObject({priceCents:1300, available:false});
+  expect((await PATCH(patchReq({id:"bebida-coca-cola-lata",nome:"Coca-Cola Lata",esgotado:false},token))).status).toBe(200);
+  const depois = await bebidas();
+  expect(depois.find(p => p.id === "bebida-coca-cola-lata")?.available).toBe(true);
+  expect(depois.find(p => p.id === "bebida-coca-cola-15l")?.available).toBe(false);
+  expect((await PATCH(patchReq({id:"bebida-coca-cola-lata",nome:"Coca-Cola Lata",esgotado:true},token))).status).toBe(200);
+  expect((await bebidas()).find(p => p.id === "bebida-coca-cola-lata")?.available).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drinkGrid, drinkParts, type Option } from "./DrinkSelection";
+import { drinkGrid, drinkParts, opcoesBebidasSemCadastro, type Option } from "./DrinkSelection";
 
 describe("grade de bebidas por marca", () => {
   it("mantém versões Original e Zero e normaliza o volume", () => {
@@ -15,4 +15,10 @@ describe("grade de bebidas por marca", () => {
     expect(options.find((choice) => choice.item === zero)).toMatchObject({ available: false, ml: 350 });
     expect(options.filter((choice) => choice.item === null).every((choice) => !choice.available)).toBe(true);
   });
+});
+
+it("lista no Atendimento as variantes que ainda não têm preço e cadastro", () => {
+  const pendentes = opcoesBebidasSemCadastro([{ name: "Coca-Cola 1L" }, { name: "Coca-Cola Lata" }]);
+  expect(pendentes).toContain("Coca-Cola 600 ml");
+  expect(pendentes).not.toContain("Coca-Cola 350 ml · lata");
 });
