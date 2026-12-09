@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { enviarAmostraGps, metrosEntrePontos, type AmostraGps } from '@/lib/trajetoEntrega'
@@ -79,8 +79,8 @@ export default function EntregadorPage() {
   const [bilheteId, setBilheteId] = useState<string | null>(null)
   const [progressoRota, setProgressoRota] = useState<ProgressoRotaEntregador>({ perto: false, km: null })
   const pedidoMapa = mapaAberto ? pedidos.find(p => p.pedidoId === rastreando && p.status === 'em_rota') : undefined
-  const paraSair = cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&!p.saidaSemPinoId&&p.reservaCozinha&&p.destino) : []
-  const listaProximas = ordenarPorProximidade(paraSair, previaGps)
+  const paraSair = useMemo(() => cozinhaHabilitada ? pedidos.filter(p=>p.status==='pendente'&&!p.saidaSemPinoId&&p.reservaCozinha&&p.destino) : [], [cozinhaHabilitada, pedidos])
+  const listaProximas = useMemo(() => ordenarPorProximidade(paraSair, previaGps), [paraSair, previaGps])
   const pedidoPrevia = !pedidoMapa && listaProximas.find(p=>p.pedidoId===previaId)
   const pedidoTela = pedidoMapa || pedidoPrevia
   const coordenadaPrevia = pedidoPrevia && previaGps && pedidoPrevia.destino ? {
@@ -91,6 +91,7 @@ export default function EntregadorPage() {
   const pedidoBilhete = pedidos.find(p => p.pedidoId === bilheteId)
   const [avisoRastreio, setAvisoRastreio] = useState('')
   const [acaoEmAndamento, setAcaoEmAndamento] = useState(false)
+  const [confirmaEntregaId, setConfirmaEntregaId] = useState<string | null>(null)
   const [inicioEntrega, setInicioEntrega] = useState<{ pedidoId: string; etapa: 'gps' | 'confirmacao' } | null>(null)
   const textoInicio = inicioEntrega?.etapa === 'gps'
     ? 'Buscando GPS…'
@@ -100,6 +101,7 @@ export default function EntregadorPage() {
   const [estadoGps, setEstadoGps] = useState<EstadoGps>('aguardando')
   const [erroLista, setErroLista] = useState('')
   const listaRef = useRef<AbortController | null>(null)
+  const ultimaConsultaCozinhaRef = useRef(0)
   const versaoLista = useRef(0)
   const inicioIncertoRef = useRef<string | null>(null)
   const rastreandoRef = useRef<string | null>(null)
@@ -198,7 +200,7 @@ export default function EntregadorPage() {
       const habilitada=res.headers.get('X-Chefe-Cozinha-Reserva')==='1'
       setCozinhaHabilitada(habilitada)
       setErroLista('')
-      if(!habilitada) {setCozinhaBilhetes([]);setCozinhaFalhou(false)}
+      if(!habilitada) {ultimaConsultaCozinhaRef.current=0;setCozinhaBilhetes([]);setCozinhaFalhou(false)}
       else if(visaoFilaRef.current==='pegar'){
         try{
           const cozinha=await fetch('/api/entregador-pedidos?cozinha=1',{cache:'no-store',signal:controller.signal})
@@ -207,6 +209,7 @@ export default function EntregadorPage() {
           if(!body?.ok||!Array.isArray(body.bilhetes))throw Error('lista inválida')
           if(respostaAtual()&&!controller.signal.aborted&&!acaoRef.current){
            setCozinhaBilhetes(body.bilhetes.filter((p: LinhaCozinha)=>typeof p?.pedidoId==='string'&&Number.isSafeInteger(p.numeroPedido)))
+           ultimaConsultaCozinhaRef.current=Date.now()
            setCozinhaFalhou(false)
           }
         }catch{if(respostaAtual()&&ABA_VISIVEL())setCozinhaFalhou(true)}
@@ -301,6 +304,7 @@ export default function EntregadorPage() {
     versaoLista.current++
     listaRef.current?.abort()
     listaRef.current = null
+    buscaGpsPreviaRef.current?.abort()
     envioGpsRef.current?.abort()
     if (watchRef.current !== null) navigator.geolocation?.clearWatch(watchRef.current)
     liberarWakeLock()
@@ -599,6 +603,7 @@ export default function EntregadorPage() {
     acaoRef.current = true
     versaoLista.current++
     setAcaoEmAndamento(true)
+    setConfirmaEntregaId(pedidoId)
     setErro('')
     try {
       const manual = pedidos.find(p => p.pedidoId === pedidoId)?.saidaSemPinoId
@@ -618,6 +623,7 @@ export default function EntregadorPage() {
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
     } finally {
       acaoRef.current = false
+      setConfirmaEntregaId(null)
       setAcaoEmAndamento(false)
     }
   }
@@ -729,7 +735,10 @@ export default function EntregadorPage() {
         {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}
         {loading && <div role="status" style={{ textAlign: 'center', color: 'var(--foreground-secondary)', padding: '40px 0', fontSize: '15px' }}>Carregando pedidos...</div>}
         {cozinhaHabilitada&&<nav className="mx-auto mt-[10px] flex w-full max-w-[540px] gap-[6px] rounded-[11px] bg-(--surface-secondary) p-1" aria-label="Minhas entregas">
-          <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila!=='entregues'} onClick={()=>{trocarFila('pegar');void buscarPedidos()}}>Para pegar</button>
+          <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila!=='entregues'} onClick={()=>{
+            trocarFila('pegar')
+            if(Date.now()-ultimaConsultaCozinhaRef.current>=MS_LISTA)void buscarPedidos()
+          }}>Para pegar</button>
           <button className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-(--foreground) [font-weight:750] aria-pressed:bg-(--primary) aria-pressed:text-(--primary-foreground)" type="button" aria-pressed={visaoFila==='entregues'} onClick={()=>trocarFila('entregues')}>Entregues</button>
         </nav>}
         {cozinhaHabilitada&&visaoFila==='pegar'&&<CozinhaEntregas bilhetes={cozinhaBilhetes}
@@ -777,7 +786,7 @@ export default function EntregadorPage() {
           ))}
         </details>}
       </div>
-      {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento}
+      {pedidoTela && <TelaRotaEntregador pedido={pedidoTela} progresso={progressoRota} erro={erro} ocupado={acaoEmAndamento} confirmando={confirmaEntregaId===pedidoTela.pedidoId}
         estadoGps={TEXTO_GPS[estadoGps]} retomarGps={estadoGps === 'sem_gps' && pedidoMapa ? () => iniciarRastreamento(pedidoMapa.pedidoId) : undefined}
         voltar={() => {previaVersao.current++;buscaGpsPreviaRef.current?.abort();setMapaAberto(false);setPreviaId(null);setPreviaGps(null)}} abrirBilhete={() => setBilheteId(pedidoTela.pedidoId)} confirmar={() => confirmarEntrega(pedidoTela.pedidoId)}
         previa={pedidoPrevia?<div className="grid gap-2 rounded-xl bg-(--surface) p-3">
