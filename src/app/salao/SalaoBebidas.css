@@ -1,0 +1,38 @@
+/* Mantém o seletor do cliente; só liga a estrutura aos tokens do terminal. */
+.sal-bebidas-cliente {
+  --text-primary: var(--foreground);
+  --text-secondary: var(--foreground-secondary);
+  --text-muted: var(--foreground-muted);
+  min-width: 0;
+}
+.sal-bebidas-cliente .pilot-drink-screen { display: grid; gap: 8px; align-content: start; }
+.sal-bebidas-cliente :is(.top-back,.opt,.pilot-drink-search) { display: flex; align-items: center; gap: 9px; }
+.sal-bebidas-cliente .top-back { font-weight: 800; }
+.sal-bebidas-cliente .pilot-drink-screen h2 { margin: 0; font-size: 1.2rem; }
+.sal-bebidas-cliente .pilot-category-intro { position: relative; padding-inline-end: 58px; }
+.sal-bebidas-cliente .pilot-category-intro p { margin: 4px 0; color: var(--text-secondary); font-size: .875rem; }
+.sal-bebidas-cliente .pilot-brand-heading-logo { position: absolute; inset-inline-end: 0; }
+.sal-bebidas-cliente .opt {
+  color: var(--text-primary); font: inherit; border: 1px solid var(--border);
+  border-radius: 13px; background: var(--surface); padding: 8px 10px;
+}
+.sal-bebidas-cliente .opt-body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.sal-bebidas-cliente .opt-title { font-weight: 750; }
+.sal-bebidas-cliente .opt-desc { font-size: .78rem; color: var(--text-secondary); }
+.sal-bebidas-cliente .pilot-choice-art { display: grid; place-items: center; flex: 0 0 44px; }
+.sal-bebidas-cliente .pilot-choice-art img { width: 44px; height: 44px; object-fit: contain; }
+.sal-bebidas-cliente .pilot-drink-search { border: 1px solid var(--border); padding-inline: 9px; border-radius: 11px; }
+.sal-bebidas-cliente .pilot-drink-search input {
+  flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent;
+  color: var(--text-primary); font: inherit;
+}
+.sal-bebidas-cliente :is(.top-back,.qty-pill,.pilot-drink-search) button {
+  display: inline-grid; place-items: center; min-width: 44px; min-height: 44px;
+  color: var(--text-primary); background: transparent; border: 0; cursor: pointer;
+}
+.sal-bebidas-cliente .qty-pill {
+  display: flex; align-items: center; min-height: 44px; border-radius: 11px;
+  color: var(--text-primary); background: var(--surface-secondary); font-variant-numeric: tabular-nums;
+}
+.sal-bebidas-cliente .qty-pill span { font-weight: 800; }
+.sal-bebidas-cliente button:focus-visible { outline: 2px solid var(--brand-text); outline-offset: -2px; }
