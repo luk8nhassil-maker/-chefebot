@@ -985,10 +985,11 @@ describe("/cardapio (PublicCardapio) — wiring de simpleSelection (Fase 6)", ()
 });
 
 describe("/cardapio (PublicCardapio) — carrinho preserva pizzaSelection (Fase 3)", () => {
-  test("chQty (mudar quantidade) faz spread do item inteiro por índice — nunca reconstrói o item, então pizzaSelection sobrevive", () => {
+  test("chQty remove no zero; antes disso preserva os dados do item inteiro e usa o índice", () => {
     const bloco = fonte.slice(fonte.indexOf("function chQty("), fonte.indexOf("function rmItem("));
+    expect(bloco).toMatch(/if \(quantidade <= 0\) \{[\s\S]*?setCart\(cart\.filter\(\(_, i\) => i !== idx\)\);/);
     expect(bloco).toMatch(
-      /setCart\(cart\.map\(\(c, i\) => \(i === idx \? \{ \.\.\.c, qty: Math\.max\(1, c\.qty \+ d\) \} : c\)\)\);/
+      /setCart\(cart\.map\(\(c, i\) => \(i === idx \? \{ \.\.\.c, qty: quantidade \} : c\)\)\);/
     );
   });
 
@@ -1172,9 +1173,10 @@ describe("/cardapio (PublicCardapio) — Calzone entra no mesmo fluxo de sabores
   // lanche simples), um fluxo de "editar item" que reabra a escolha de sabor
   // a partir da sacola — só qty +/- (chQty) e remover (rmItem). Por isso não
   // há teste de "editar calzone no carrinho": a funcionalidade não existe.
-  test("sacola (sc-cart) não tem ação de editar item — só qty +/- e remover, para todo tipo de item", () => {
+  test("sacola não tem editar item; mostra quantidade só para itens sem componentes", () => {
     expect(fonte).toContain("function chQty(idx: number, d: number)");
     expect(fonte).toContain("function rmItem(idx: number)");
+    expect(fonte).toContain("const temContador = linhaContavel(it)");
     expect(fonte).not.toMatch(/ci-edit|onEditItem|editarItemCarrinho/);
   });
 });
