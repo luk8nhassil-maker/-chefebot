@@ -17,7 +17,7 @@ import "./pagamentoAprovado.css";
 import "./navegacaoAprovada.css";
 import PanelShell from "@/components/PanelShell";
 import { useLiveMenu, cartItemEsgotadoAtual, itemEsgotadoAtual } from "./liveMenu";
-import { listarEstoqueDoCardapio, type Produto } from "./estoqueDoCardapio";
+import { listarEstoqueDoCardapio, normalizarBuscaEstoque, type Produto } from "./estoqueDoCardapio";
 import { CARDAPIO_ILLUSTRATIONS, CardapioIllustration } from "@/lib/cardapioVisuals";
 import { useTheme } from "@/components/ThemeToggle";
 import ClientBottomNav, { CLIENT_BOTTOM_NAV_HEIGHT_PX } from "@/components/ClientBottomNav";
@@ -220,12 +220,12 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
     return !!meta && meta.desde !== hojeStr && meta.ultimaRevisao !== hojeStr
   })
 
-  const bNorm = normStr(busca)
+  const bNorm = normalizarBuscaEstoque(busca)
   const semCadastro = [...new Set([...(menu.esgotados ?? []), ...esgotados])]
-    .filter(nome => !todos.some(p => normStr(p.nome) === normStr(nome)) && (!bNorm || normStr(nome).includes(bNorm)))
+    .filter(nome => !todos.some(p => normStr(p.nome) === normStr(nome)) && (!bNorm || normalizarBuscaEstoque(nome).includes(bNorm)))
   const lista = todos
     .filter(p => {
-      if (bNorm && !normStr(p.nome).includes(bNorm)) return false
+      if (bNorm && !normalizarBuscaEstoque(p.nome).includes(bNorm)) return false
       if (filtroCat !== "todas" && p.categoria !== filtroCat) return false
       if (filtroStatus === "disponivel" && produtoEsgotado(p)) return false
       if (filtroStatus === "esgotado" && !produtoEsgotado(p)) return false
