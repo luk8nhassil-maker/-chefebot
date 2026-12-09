@@ -27,7 +27,7 @@ import { buildCatalog } from "./catalog/adapter";
 import { nomesBebidasComerciaisArquivadas } from "./catalog/bebidasComerciais";
 import { buildPizzaCatalog } from "./catalog/pizzas";
 import { buildSimpleCatalog, todosOsProdutos } from "./catalog/simpleProducts";
-import { bebidaLegadaExigeLiberacao } from "./catalog/simpleProducts.base";
+import { bebidaLegadaExigeLiberacao, nomeLegadoDaBebida } from "./catalog/simpleProducts.base";
 import type { Menu } from "./menu";
 
 export const CHAVE_ESGOTADOS = "esgotados";
@@ -207,7 +207,7 @@ export async function definirDisponibilidade(params: {
     // Um bloqueio antigo por nome também impede a venda. Ao repor este
     // ID, converta esse bloqueio apenas para os outros itens homônimos.
     // Grave as proteções dos outros itens antes de retirar o nome legado.
-    const bloqueiosLegados = esgotado ? [] : lista.filter(n => norm(n) === norm(nomeOficial));
+    const bloqueiosLegados = esgotado ? [] : lista.filter(n => norm(n) === norm(nomeOficial) || nomeLegadoDaBebida(id, n));
     if (bloqueiosLegados.length) {
       const anterior = bloqueiosLegados.map(n => metadata[n]).find(Boolean);
       for (const [outroId, outroNome] of nomes) {
