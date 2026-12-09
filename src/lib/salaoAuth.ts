@@ -1,6 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { redis } from "./redis";
-import { cadastroLinkSalao, SESSAO_CONVITE_SALAO_SEGUNDOS } from "./salaoConvite";
+import { vinculoConviteSalaoValido, SESSAO_CONVITE_SALAO_SEGUNDOS } from "./salaoConvite";
 
 // Cookie operacional emitido depois do login da equipe; não dá acesso ao painel.
 const AUDIENCIA_TERMINAL = "chefebot-salao-terminal";
@@ -43,7 +43,7 @@ async function verificarTokenSalao(token: string): Promise<boolean> {
     });
     if (payload.tipo !== "salao") return false;
     if (payload.vinculo === undefined) return true;
-    return typeof payload.vinculo === "string" && (await cadastroLinkSalao())?.vinculo === payload.vinculo;
+    return typeof payload.vinculo === "string" && await vinculoConviteSalaoValido(payload.vinculo);
   } catch {
     return false;
   }

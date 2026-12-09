@@ -4,7 +4,7 @@ import { PAGAMENTO_SALAO_EM_ABERTO } from "@/lib/salaoCozinhaAutomatica"
 import { useEffect, useEffectEvent, useState, useRef, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { leituraComPrazo } from "./leituraComPrazo"
-import { KeyRound, MapPinned, ReceiptText, X } from "lucide-react"
+import { MapPinned, ReceiptText, X } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { menuIllustration } from "@/app/cardapio/menuIllustrations"
@@ -20,7 +20,6 @@ import {
 import LimpezaOperacionalGate, { limpezaOperacionalAtiva } from "@/components/LimpezaOperacionalPainel"
 import NovoPedidoManual from "./NovoPedidoManual"
 import { BuscaHistoricoPedidos, buscaLocalDeSalao } from "./BuscaHistoricoPedidos"
-import AcessoSalaoDialog from "./AcessoSalaoDialog"
 import stylesAcessoSalao from "./acesso-salao.module.css"
 import ControleWhatsAppPedidos from "./ControleWhatsAppPedidos"
 import ResumoOperacionalPedido, { MarcasPagamentoPedido, rotuloReservaMotoboy } from "./ResumoOperacionalPedido"
@@ -551,7 +550,6 @@ export default function PedidosPage() {
   // problema é de ACESSO aos pedidos — nunca "não há pedidos".
   const [erroCarga, setErroCarga] = useState<Extract<ResultadoCargaPedidos<never>, { tipo: "erro" }> | null>(null)
   const [jaCarregouPedidos, setJaCarregouPedidos] = useState(false)
-  const [acessoSalaoAberto, setAcessoSalaoAberto] = useState(false)
   const [isAdmin, setIsAdmin] = useState(false)
   const [userName, setUserName] = useState("Kellyne")
   const [atualizando, setAtualizando] = useState<ReadonlySet<string>>(() => new Set())
@@ -1557,12 +1555,11 @@ export default function PedidosPage() {
     if (pedidoVinculado && /^[a-zA-Z0-9_-]{1,120}$/.test(pedidoVinculado)) pedidoVinculadoRef.current = pedidoVinculado;
     if (isFiltroPedidos(filtroParam)) queueMicrotask(() => setFiltro(filtroParam));
     const abrir = params.get("abrir");
-    if (abrir === "novo" || abrir === "salao") {
+    if (abrir === "novo") {
       const destino = new URL(window.location.href);
       destino.searchParams.delete("abrir");
       window.history.replaceState(window.history.state, "", destino);
-      if (abrir === "novo") queueMicrotask(() => abrirManualPorAtalho());
-      else queueMicrotask(() => setAcessoSalaoAberto(true));
+      queueMicrotask(() => abrirManualPorAtalho());
     }
     // Navegar para /pedidos?acao=pausar nunca pode executar uma ação sensível.
     // Só a confirmação explícita no controle envia o POST autenticado.
@@ -2250,8 +2247,8 @@ export default function PedidosPage() {
       <PanelShell
         pedidosCount={emAberto}
         onNovoPedido={abrirNovoPedido}
-        onAcessoSalao={() => setAcessoSalaoAberto(true)}
-        acaoAberta={novoPedidoAberto ? "novo" : acessoSalaoAberto ? "salao" : undefined}
+        showSalaoNav
+        acaoAberta={novoPedidoAberto ? "novo" : undefined}
         carregandoNovo={carregandoMenu}
         conversasCount={escalonados.length}
         conversasUrgent={escalonados.some(p => Math.floor((now - (p.horarioEscalonado || parseInt(p.id))) / 60000) >= 8)}
@@ -2288,9 +2285,6 @@ export default function PedidosPage() {
             </p>
           )}
 
-          <button className={`${stylesAcessoSalao.atalho} cb-desktop-action`} type="button" aria-haspopup="dialog" onClick={() => setAcessoSalaoAberto(true)}>
-            <KeyRound size={17} aria-hidden="true" /> Acesso do Salão
-          </button>
           <Link href="/pedidos/mapa" prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
             <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
           </Link>
@@ -2956,7 +2950,6 @@ export default function PedidosPage() {
 
         </div>
       </PanelShell>
-      {acessoSalaoAberto && <AcessoSalaoDialog onFechar={() => setAcessoSalaoAberto(false)} />}
 
       {/* Toast */}
       {toastVisible && (
