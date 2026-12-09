@@ -50,7 +50,7 @@ jobs:
   entregador-auth-e2e:
     name: entregador-auth-e2e
     runs-on: ubuntu-latest
-    container: node:20
+    container: node:24
     services:
       redis:
         image: redis:6.2.14
@@ -165,7 +165,7 @@ jobs:
           echo "Aplicação não respondeu a tempo." >&2
           exit 1
 
-      - name: Suíte E2E — 24 cenários de autenticação e operação do entregador
+      - name: Suíte E2E — 25 cenários de autenticação e operação do entregador
         env:
           E2E_BASE_URL: "http://127.0.0.1:3000"
         run: node scripts/e2e-entregador-auth.mjs
