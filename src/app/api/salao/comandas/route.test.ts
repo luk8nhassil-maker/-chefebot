@@ -122,6 +122,23 @@ describe("POST /api/salao/comandas (abrir)", () => {
     expect(data.comanda.status).toBe("aberta");
   });
 
+  it("entrega a rodada inicial já na abertura pelo cardápio, com o mesmo id ao repetir", async () => {
+    const token = await criarTokenSalao();
+    const pedido = { aberturaRequestId: "tentativa-catalogo-sem-mesa-001" };
+    const primeira = await POST(postReqSalao(pedido, token));
+    expect(primeira.status).toBe(200);
+    const { comanda } = await primeira.json();
+    expect(comanda.rodadas).toEqual([expect.objectContaining({
+      id: `rodada_${comanda.id}_1`, numero: 1, status: "rascunho", itens: [], subtotal: 0,
+    })]);
+    const segunda = await POST(postReqSalao(pedido, token));
+    expect((await segunda.json()).comanda).toEqual(comanda);
+    const lista = await (await GET(reqSalao(token))).json();
+    expect(lista.comandas).toHaveLength(1);
+    expect(lista.comandas[0].rodadas).toEqual(comanda.rodadas);
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+
   it("continua aceitando nome quando já informado por compatibilidade", async () => {
     const token = await criarTokenSalao();
     const res = await POST(postReqSalao({ cliente: "Ana" }, token));

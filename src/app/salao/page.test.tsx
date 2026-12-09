@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("next/navigation", () => ({
@@ -338,6 +338,104 @@ describe("/salao — estrutura principal", () => {
     expect(screen.queryByLabelText("Nome do cliente")).not.toBeInTheDocument();
     expect(comandas).toHaveLength(1);
     expect(enviosCriados).toBe(0);
+  });
+
+  it("abre os produtos mesmo se uma lista anterior à abertura chegar atrasada", async () => {
+    let segurarLista = false;
+    let concluirLista!: () => void;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (segurarLista && url === "/api/salao/comandas" && !init?.method) {
+        segurarLista = false;
+        return new Promise<Response>((resolve) => {
+          concluirLista = () => { void jsonRes(200, { ok: true, comandas: [] }).then(resolve); };
+        });
+      }
+      return mockFetch(url, init);
+    }));
+    const user = userEvent.setup();
+    render(<SalaoPage />);
+    const bebidas = await screen.findByRole("button", { name: "Bebidas" });
+    segurarLista = true;
+    fireEvent(window, new Event("focus"));
+    await user.click(bebidas);
+    expect(await screen.findByRole("button", { name: /Refrigerante 2L/ })).toBeInTheDocument();
+    await act(async () => { concluirLista(); });
+    expect(screen.getByRole("button", { name: /Refrigerante 2L/ })).toBeInTheDocument();
+    expect(enviosCriados).toBe(0);
+  });
+
+  it("permite tentar a mesma abertura se a resposta vier sem rodada", async () => {
+    const tentativas: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/salao/comandas" && init?.method === "POST") {
+        tentativas.push(JSON.parse(String(init.body)).aberturaRequestId);
+        if (tentativas.length === 1) {
+          return jsonRes(200, { ok: true, comanda: { id: "incompleta", status: "aberta" } });
+        }
+      }
+      return mockFetch(url, init);
+    }));
+    const user = userEvent.setup();
+    render(<SalaoPage />);
+    const bebidas = await screen.findByRole("button", { name: "Bebidas" });
+    await user.click(bebidas);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível abrir os produtos");
+    await user.click(bebidas);
+    expect(await screen.findByRole("button", { name: /Refrigerante 2L/ })).toBeInTheDocument();
+    expect(tentativas).toHaveLength(2);
+    expect(tentativas[0]).toBe(tentativas[1]);
+    expect(enviosCriados).toBe(0);
+  });
+
+  it("vai da categoria ao recebimento no bilhete, sem abrir pedido ou cobrar ao navegar", async () => {
+    cardapioAtual = { ...CARDAPIO_TESTE, payments: ["Pix"] };
+    const receberConta = vi.fn();
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, opts?: RequestInit) => {
+      const url = String(input);
+      const c = comandas[0];
+      const prefixo = c && `/api/salao/comandas/${c.id}`;
+      if (prefixo && url === `${prefixo}/fechar` && opts?.method === "POST") {
+        expect(c.rodadas[0].pedidoStatus).toBe("entregue");
+        return jsonRes(200, { ok: true });
+      }
+      if (prefixo && url === `${prefixo}/pagamento`) {
+        if (opts?.method === "POST") {
+          receberConta(JSON.parse(String(opts.body)));
+          c.status = "fechada";
+          return jsonRes(200, { ok: true, estado: { status: "fechada" } });
+        }
+        return jsonRes(200, { ok: true, comanda: {
+          id: c.id, numero: c.numero, cliente: c.cliente,
+          conta: { status: "conta_solicitada" }, totalAtivoCentavos: 1200,
+        } });
+      }
+      return mockFetch(url, opts);
+    }));
+    const user = userEvent.setup();
+    render(<SalaoPage />);
+    await user.click(await screen.findByRole("button", { name: "Bebidas" }));
+    await user.click(await screen.findByRole("button", { name: /Refrigerante 2L/ }));
+    await user.click(await screen.findByRole("button", { name: "Revisar pedido" }));
+    expect(enviosCriados).toBe(0);
+    expect(receberConta).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    await user.type(await screen.findByLabelText("Nome do cliente"), "Cliente teste fim a fim");
+    expect(screen.getByLabelText("Mesa (opcional)")).not.toBeRequired();
+    await user.click(screen.getByRole("button", { name: /Concluir pedido|Enviar para cozinha/ }));
+    await screen.findByText(/^Pedido registrado na comanda/);
+    expect(enviosCriados).toBe(1);
+    await user.click(await screen.findByText("Cliente teste fim a fim"));
+    expect(screen.queryByRole("button", { name: "Receber pagamento" })).not.toBeInTheDocument();
+    comandas[0].rodadas[0].pedidoStatus = "entregue";
+    fireEvent(window, new Event("focus"));
+    await user.click(await screen.findByRole("button", { name: "Receber pagamento" }));
+    const painel = await screen.findByRole("region", { name: "Receber pagamento da comanda" });
+    await user.click(await within(painel).findByRole("radio", { name: "Pix" }));
+    await user.click(within(painel).getByRole("button", { name: /Receber.*12,00/ }));
+    expect(await within(painel).findByText("Pagamento confirmado")).toBeInTheDocument();
+    expect(receberConta).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ requestId: expect.any(String), totalEsperadoCentavos: 1200, pagamento: "Pix" }));
   });
 
   it("erro de leitura mantém uma saída e opção de tentar novamente", async () => {

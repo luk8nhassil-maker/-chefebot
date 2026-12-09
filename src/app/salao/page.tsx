@@ -374,8 +374,7 @@ type Aba = "pedido" | "abertos"
 
 type Tela =
   | { tipo: "home" }
-  | { tipo: "catalogo"; comandaId: string }
-  | { tipo: "revisao"; comandaId: string }
+  | { tipo: "catalogo" | "revisao"; comandaId: string; rodadaId?: string }
   | { tipo: "comanda"; comandaId: string }
   | { tipo: "edicao-oficial"; comandaId: string; rodadaId: string }
 
@@ -441,9 +440,16 @@ export default function SalaoPage() {
         return
       }
       const comanda = dados.comanda as Comanda
+      const primeiraRodada = rodadaAtiva(comanda)
+      if (comanda.status === "aberta" && !primeiraRodada?.id) {
+        setErroRascunho("Não foi possível abrir os produtos. Toque na categoria para tentar de novo.")
+        return
+      }
       aberturaRequestId.current = null
       setComandas((lista) => [...lista.filter((c) => c.id !== comanda.id), comanda])
-      setTela({ tipo: comanda.status === "aberta" ? "catalogo" : "comanda", comandaId: comanda.id })
+      setTela(comanda.status === "aberta"
+        ? { tipo: "catalogo", comandaId: comanda.id, rodadaId: primeiraRodada?.id }
+        : { tipo: "comanda", comandaId: comanda.id })
     } catch {
       setErroRascunho("Não foi possível abrir o pedido. Confira a conexão e tente de novo.")
     } finally {
@@ -564,18 +570,21 @@ export default function SalaoPage() {
 
   if ((tela.tipo === "catalogo" || tela.tipo === "revisao") && menu) {
     const comanda = comandaAtual(tela.comandaId)
-    const ativa = comanda ? rodadaAtiva(comanda) : undefined
-    if (!comanda || !ativa) return <TelaSemDados onVoltar={voltarParaInicio} />
+    // Um GET anterior à abertura pode chegar atrasado e ainda não conter
+    // a comanda. O editor já valida o id da rodada na reserva canônica.
+    const rodadaId = tela.rodadaId ?? (comanda ? rodadaAtiva(comanda)?.id : undefined)
+    if (!rodadaId) return <TelaSemDados onVoltar={voltarParaInicio} />
+    const { comandaId } = tela
     return (
       <EditorSalao
-        key={ativa.id}
-        comandaId={comanda.id}
-        rodadaId={ativa.id}
+        key={rodadaId}
+        comandaId={comandaId}
+        rodadaId={rodadaId}
         tela={tela.tipo}
         categoriaInicial={categoriaInicio}
         menu={menu}
         onVoltar={voltarParaInicio}
-        onTrocarTela={(tipo) => setTela({ tipo, comandaId: comanda.id })}
+        onTrocarTela={(tipo) => setTela({ tipo, comandaId, rodadaId })}
         onEnviado={(pedidoNumero) => {
           setRegistro({ numero: pedidoNumero })
           setFiltroComandas("all")
