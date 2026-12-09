@@ -49,6 +49,11 @@ class InicioRotaSemResposta extends Error {
     super('Não consegui confirmar a saída. Vou conferir a lista; não inicie outro pedido até verificar.')
   }
 }
+class EntregaSemResposta extends Error {
+  constructor() {
+    super('Não recebi a confirmação. Vou conferir se a entrega foi registrada; não precisa apertar de novo.')
+  }
+}
 const TEXTO_PIN = 'O pino confirmado não está disponível. Peça à atendente para confirmar ou corrigir o endereço no painel e toque em Atualizar.'
 
 export default function EntregadorPage() {
@@ -119,6 +124,7 @@ export default function EntregadorPage() {
   const ultimaConsultaCozinhaRef = useRef(0)
   const versaoLista = useRef(0)
   const inicioIncertoRef = useRef<string | null>(null)
+  const entregaIncertaRef = useRef<string | null>(null)
   const rastreandoRef = useRef<string | null>(null)
   const envioGpsRef = useRef<AbortController | null>(null)
   const ultimoEnvio = useRef(0)
@@ -212,6 +218,20 @@ export default function EntregadorPage() {
       }
       setRotaSemPino(res.headers.get('X-Chefe-Rota-Sem-Pino') === '1')
       setPedidos([...new Map(lista.map(p => [p.pedidoId, p])).values()])
+      const entregaIncerta = entregaIncertaRef.current
+      if (entregaIncerta) {
+        entregaIncertaRef.current = null
+        const confirmada = lista.find(p => p.pedidoId === entregaIncerta)
+        if (confirmada?.status === 'entregue') {
+          setErro('')
+          setAvisoRastreio('Entrega confirmada. Você já pode seguir para a próxima.')
+          setAvisoManual(prev => prev?.id === entregaIncerta ? null : prev)
+        } else if (confirmada?.status === 'em_rota') {
+          setErro('A entrega ainda não foi registrada. Quando estiver com internet, toque em Confirmar entrega novamente.')
+        } else {
+          setErro('Não consegui verificar essa entrega na lista. Confira o pedido no Atendimento antes de seguir.')
+        }
+      }
       const inicioIncerto = inicioIncertoRef.current
       if (inicioIncerto && lista.some(p => p.pedidoId === inicioIncerto && p.status === 'em_rota')) {
         inicioIncertoRef.current = null
@@ -400,6 +420,7 @@ export default function EntregadorPage() {
       signal: AbortSignal.timeout(10000),
     }).catch(() => {
       if (acao === 'iniciar') throw new InicioRotaSemResposta()
+      if (acao === 'entregar') throw new EntregaSemResposta()
       throw new Error('A rede falhou. Toque em Atualizar para conferir o estado do pedido.')
     })
     const data = await res.json().catch(() => null)
@@ -412,9 +433,11 @@ export default function EntregadorPage() {
     }
     if (!res.ok) {
       if (acao === 'iniciar' && res.status >= 500) throw new InicioRotaSemResposta()
+      if (acao === 'entregar' && res.status >= 500) throw new EntregaSemResposta()
       if (['PINO_EXPIRADO', 'PIN_EXPIRADO', 'PINO_INDISPONIVEL'].includes(data?.code ?? data?.codigo)) throw new Error(TEXTO_PIN)
       throw new Error(data?.error || 'Não foi possível atualizar o pedido')
     }
+    if (acao === 'entregar' && data?.ok !== true) throw new EntregaSemResposta()
     return data
   }
 
@@ -647,6 +670,15 @@ export default function EntregadorPage() {
 
   async function confirmarEntrega(pedidoId: string) {
     if (acaoRef.current) return
+    if (!COM_INTERNET()) {
+      setErro('Sem internet. A entrega ainda não foi confirmada. Tente de novo quando a conexão voltar.')
+      return
+    }
+    if (entregaIncertaRef.current) {
+      void buscarPedidos(true)
+      return
+    }
+    let conferirEntrega = false
     acaoRef.current = true
     versaoLista.current++
     setAcaoEmAndamento(true)
@@ -667,11 +699,22 @@ export default function EntregadorPage() {
         void mostrarPrevia(proximo.pedidoId, true)
       }
     } catch (error) {
+      if (error instanceof EntregaSemResposta) {
+        entregaIncertaRef.current = pedidoId
+        conferirEntrega = true
+      }
       setErro(error instanceof Error ? error.message : 'Não foi possível confirmar a entrega.')
     } finally {
       acaoRef.current = false
       setConfirmaEntregaId(null)
       setAcaoEmAndamento(false)
+      if (conferirEntrega && COM_INTERNET()) {
+        // Uma consulta anterior pode ser mais velha que o toque de confirmar.
+        listaRef.current?.abort()
+        listaRef.current = null
+        setLoading(false)
+        void buscarPedidos()
+      }
     }
   }
 
