@@ -1,10 +1,11 @@
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, Minus, Plus, Search } from "lucide-react";
 import { useRef, useState } from "react";
+import { ArteBebidaSemCadastro } from "./ArteBebidaSemCadastro";
 import { BEBIDAS_ILLUSTRATED_IDS } from "./bebidasAssets";
 import "./bebidasAprovadas.css";
 
-import { drinkGrid, drinkParts, type Option } from "@/lib/catalog/variantesBebidas";
+import { drinkGrid, drinkParts, idBebidaControleInterno, type Option } from "@/lib/catalog/variantesBebidas";
 export { drinkGrid, drinkParts, opcoesBebidasSemCadastro, type Option } from "@/lib/catalog/variantesBebidas";
 
 const clean = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
@@ -41,7 +42,9 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
   const row = (option: Option<T>, label: string, detail = "", brandName?: string) => {
     const item = option.item;
     return <div key={item?.id ?? item?.name ?? `${option.line}:${option.ml}`} className={`opt pilot-drink-row ${option.available ? "" : "pilot-drink-unavailable"}`} aria-disabled={!option.available || undefined}>
-      {item && art(item, brandName)}
+      {item ? art(item, brandName) : (
+        <ArteBebidaSemCadastro varianteId={idBebidaControleInterno([option.brand, option.line, option.label].filter(Boolean).join(" "))} />
+      )}
       <div className="opt-body"><div className="opt-title">{label}</div><div className="opt-desc">{!item ? "Sem cadastro" : !option.available ? "Esgotado" : detail}</div></div>
       {item && option.available && (
         <div className="qty-pill qty-pill-sm" aria-label={label}>

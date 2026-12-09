@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import { ArteBebidaSemCadastro } from "./ArteBebidaSemCadastro";
 
 const API = "/api/cardapio/estoque-interno-bebidas";
 type ItemInterno = { id: string; nome: string };
@@ -35,10 +36,15 @@ function ContagemBebida({ item, salvo, onSalvar }: {
 
   return (
     <li style={{ borderTop: "1px solid var(--border)", padding: "10px 0", display: "grid", gap: 4 }}>
-      <strong>{item.nome}</strong>
-      <span aria-live="polite" style={{ color: "var(--foreground-secondary)", fontSize: 13 }}>
-        {salvo === undefined ? "Ainda não contado" : salvo === 0 ? "Sem estoque · 0 unidades" : `${salvo} ${salvo === 1 ? "unidade" : "unidades"} em estoque`}
-      </span>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <ArteBebidaSemCadastro varianteId={item.id} />
+        <div style={{ display: "grid", gap: 2 }}>
+          <strong>{item.nome}</strong>
+          <span aria-live="polite" style={{ color: "var(--foreground-secondary)", fontSize: 13 }}>
+            {salvo === undefined ? "Ainda não contado" : salvo === 0 ? "Sem estoque · 0 unidades" : `${salvo} ${salvo === 1 ? "unidade" : "unidades"} em estoque`}
+          </span>
+        </div>
+      </div>
       <form onSubmit={enviar} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <input type="number" min={0} max={100000} step={1} required inputMode="numeric" placeholder="Unidades"
           aria-label={`Unidades de ${item.nome}`} disabled={salvando} value={valor}

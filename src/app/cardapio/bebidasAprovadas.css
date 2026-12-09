@@ -73,3 +73,14 @@ body .wrap .pilot-drink-screen .pilot-drink-unavailable .pilot-choice-art {
   filter: grayscale(1);
   opacity: .55;
 }
+
+/* A imagem identifica a embalagem, mas não é botão nem sinal de venda. */
+.pilot-bebida-arte-interna {
+  display: block;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+}
+body .wrap .pilot-drink-screen .pilot-drink-unavailable .pilot-bebida-arte-interna {
+  opacity: .86;
+}
