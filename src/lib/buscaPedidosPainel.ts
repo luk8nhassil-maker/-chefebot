@@ -10,6 +10,7 @@ export type PedidoFonteBusca = {
   status?: string
   horario?: string
   isArchived?: boolean
+  reservaCozinhaEm?: string
 }
 
 export type ResultadoBuscaPedido = {
