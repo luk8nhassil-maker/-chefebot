@@ -1,0 +1,20 @@
+.area{display:grid;gap:6px;margin:0 0 10px;color:var(--foreground)}
+.area button{min-height:44px;padding:7px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--foreground);font:750 13px/1.2 Archivo,sans-serif;cursor:pointer}
+.area button:disabled{opacity:.62;cursor:default}
+.area :is(button,input):focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.area .atalho{display:inline-flex;align-items:center;gap:7px;justify-self:start}
+.conteudo{display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.conteudo h2,.conteudo p{margin:0}
+.conteudo h2{font-size:1rem}
+.conteudo p{font-size:.87rem;color:var(--foreground-secondary)}
+.conteudo .erro{color:var(--danger-text)}
+.form{display:grid;align-items:end;gap:8px}
+.form label{min-width:0;display:grid;gap:4px;font-size:.88rem;font-weight:700}
+.form input{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--background);color:var(--foreground);font:inherit;font-size:16px}
+.form .primario{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+.lista{margin:0;padding:0;list-style:none}
+.lista li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border)}
+.lista li>div{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}
+.lista small{color:var(--foreground-secondary)}
+.lista button{flex:none}
+@media(min-width:580px){.form{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}}

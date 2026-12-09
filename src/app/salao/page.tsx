@@ -1,4 +1,5 @@
 "use client"
+import EquipeSalao, { useAcessoEquipeSalao } from "./EquipeSalao"
 
 // Interface do Módulo Salão — comandas de mesa, completamente separada do
 // painel administrativo (/pedidos). Reaproveita EXCLUSIVAMENTE o catálogo, o
@@ -313,7 +314,7 @@ function useEhDesktop(): boolean {
  *  principal (carregando, erro, home): bloco de marca à esquerda, Sair à
  *  direita. Nunca some com o restante da UI (nem em erro, nem em
  *  carregamento) — o garçom sempre tem como sair. */
-function SalaoHeader({ identificacao, onSair }: { identificacao: string; onSair: () => void }) {
+function SalaoHeader({ identificacao, onSair, voltarAtendimento }: { identificacao: string; onSair: () => void; voltarAtendimento: boolean }) {
   return (
     <header className="sal-header">
       <div className="sal-header-brand">
@@ -325,10 +326,13 @@ function SalaoHeader({ identificacao, onSair }: { identificacao: string; onSair:
           <p className="sal-header-subtitle">Salão · ChefeBot</p>
         </div>
       </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+      {voltarAtendimento && <Link href="/pedidos" prefetch={false} className="sal-header-sair" style={{ textDecoration: "none" }}>‹ Voltar ao Atendimento</Link>}
       <button onClick={onSair} className="sal-header-sair" aria-label="Sair">
         <LogOut size={16} aria-hidden="true" />
         Sair
       </button>
+      </div>
     </header>
   )
 }
@@ -376,6 +380,7 @@ type Tela =
   | { tipo: "edicao-oficial"; comandaId: string; rodadaId: string }
 
 export default function SalaoPage() {
+  const equipeAutorizada = useAcessoEquipeSalao()
   const router = useRouter()
   const [carregando, setCarregando] = useState(true)
   const [naoAutorizado, setNaoAutorizado] = useState(false)
@@ -536,7 +541,7 @@ export default function SalaoPage() {
     return (
       <div className="sal-shell">
         <EstiloSalao />
-        <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} />
+        <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} voltarAtendimento={ehDesktop && equipeAutorizada} />
         <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <CarregamentoChefe />
         </div>
@@ -548,7 +553,7 @@ export default function SalaoPage() {
     return (
       <div className="sal-shell">
         <EstiloSalao />
-        <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} />
+        <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} voltarAtendimento={ehDesktop && equipeAutorizada} />
         <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 20, gap: 12 }}>
           <p style={{ color: "var(--foreground)", fontFamily: FONT, fontWeight: 800, textAlign: "center" }}>Não consegui carregar os dados agora.</p>
           <button onClick={tentarNovamenteCarregar} style={{ ...btnPrimario, width: 220 }}>Tentar novamente</button>
@@ -619,7 +624,7 @@ export default function SalaoPage() {
   return (
     <div className="sal-shell">
       <EstiloSalao />
-      <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} />
+      <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} voltarAtendimento={ehDesktop && equipeAutorizada} />
       {ehDesktop && (
         <div style={{ padding: "16px 16px 0" }}>
           <NavegacaoPrincipal aba={aba} setAba={setAba} badge={abertasParaBadge} className="sal-topnav" iconSize={18} />
@@ -627,6 +632,7 @@ export default function SalaoPage() {
       )}
       <div className="sal-content" style={{ justifyContent: "flex-start", paddingBottom: ehDesktop ? 24 : 84 }}>
         <div className="sal-content-central" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {aba === "pedido" && <EquipeSalao autorizado={equipeAutorizada} />}
           {aba === "pedido" && menu && (
             <HomeFazerPedido
               comandas={comandas}

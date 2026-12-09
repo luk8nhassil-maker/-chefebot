@@ -260,10 +260,10 @@ describe("/pedidos — retorno de atualização", () => {
 });
 
 describe("/pedidos — atalho de Acesso do Salão", () => {
-  test("mostra acesso do Salão no topo sem abrir menu de gestão", () => {
+  test("habilita o atalho do Salão na lateral sem abrir cadastro nem menu de gestão", () => {
     const blocoPanelShell = fonte.slice(fonte.indexOf("<PanelShell"), fonte.indexOf("<PanelShell") + 400);
-    expect(fonte).toContain("Acesso do Salão");
-    expect(fonte).toContain("aria-haspopup=\"dialog\"");
+    expect(blocoPanelShell).toContain("showSalaoNav");
+    expect(fonte).not.toContain("AcessoSalaoDialog");
     expect(blocoPanelShell).not.toContain("showGestaoNav");
   });
 });

@@ -11,7 +11,7 @@
   background:linear-gradient(to bottom,transparent,var(--ops-tint));pointer-events:none
  }
  .ops-mobile-nav__inner{
-  position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
+  position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
   pointer-events:auto;width:min(350px,calc(100% - 20px));padding:5px;border-radius:24px;
   background:var(--surface);box-shadow:0 8px 24px rgba(var(--overlay-rgb),.12)
  }

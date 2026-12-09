@@ -38,6 +38,48 @@ export async function salvarCadastroLinkSalao(numero: string): Promise<boolean> 
   return await redis.set(CADASTRO_LINK_SALAO, { whatsappAtendimento: numero, versao: randomUUID() }) === "OK";
 }
 
+
+const CADASTRO_EQUIPE_SALAO = "salao:link:equipe:v1";
+const PREFIXO_EQUIPE = "equipe:";
+const idEquipeValido = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9]{64}$/.test(id);
+
+export type PessoaEquipeSalao = { id: string; nome: string; whatsapp: string };
+
+function pessoaValida(pessoa: PessoaEquipeSalao | null): pessoa is PessoaEquipeSalao {
+  return Boolean(pessoa && idEquipeValido(pessoa.id) && typeof pessoa.nome === "string" &&
+    typeof pessoa.whatsapp === "string" &&
+    normalizarTelefoneBrasil(pessoa.whatsapp)?.nacional === pessoa.whatsapp);
+}
+
+export async function listarPessoasEquipeSalao(): Promise<PessoaEquipeSalao[]> {
+  const pessoas: PessoaEquipeSalao[] = await redis.hvals(CADASTRO_EQUIPE_SALAO);
+  return pessoas.filter(pessoaValida).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+export async function obterPessoaEquipeSalao(id: unknown): Promise<PessoaEquipeSalao | null> {
+  if (!idEquipeValido(id)) return null;
+  const pessoa = await redis.hget<PessoaEquipeSalao>(CADASTRO_EQUIPE_SALAO, id);
+  return pessoaValida(pessoa) && pessoa.id === id ? pessoa : null;
+}
+
+export async function cadastrarPessoaEquipeSalao(nome: string, whatsapp: string): Promise<PessoaEquipeSalao | null> {
+  const id = createHmac("sha256", chaveVinculo()).update(PREFIXO_EQUIPE + whatsapp).digest("hex");
+  const pessoa: PessoaEquipeSalao = { id, nome, whatsapp };
+  // HSETNX garante que dois cadastros concorrentes não sobrescrevam a mesma pessoa.
+  return await redis.hsetnx(CADASTRO_EQUIPE_SALAO, id, pessoa) === 1 ? pessoa : null;
+}
+
+export async function vinculoConviteSalaoValido(vinculo: string): Promise<boolean> {
+  if (vinculo.startsWith(PREFIXO_EQUIPE)) {
+    return Boolean(await obterPessoaEquipeSalao(vinculo.slice(PREFIXO_EQUIPE.length)));
+  }
+  return (await cadastroLinkSalao())?.vinculo === vinculo;
+}
+
+export function criarConvitePessoaEquipeSalao(pessoa: PessoaEquipeSalao) {
+  return criarConviteSalao(PREFIXO_EQUIPE + pessoa.id);
+}
+
 export async function criarConviteSalao(vinculo: string) {
   const ticket = randomBytes(32).toString("base64url");
   const expiraEm = Date.now() + CONVITE_SALAO_SEGUNDOS * 1000;
@@ -55,8 +97,7 @@ export async function consumirConviteSalao(ticket: unknown): Promise<string | nu
   try { record = typeof raw === "string" ? JSON.parse(raw) : raw as typeof record; }
   catch { return null; }
   if (!record || typeof record.vinculo !== "string" || typeof record.expiraEm !== "number" || Date.now() >= record.expiraEm) return null;
-  const atual = await cadastroLinkSalao();
-  return atual?.vinculo === record.vinculo ? record.vinculo : null;
+  return await vinculoConviteSalaoValido(record.vinculo) ? record.vinculo : null;
 }
 
 // O webhook recebe o eco do próprio WhatsApp; o atalho não pode ser recuperado na caixa de conversas.

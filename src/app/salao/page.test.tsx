@@ -311,6 +311,22 @@ describe("/salao — estrutura principal", () => {
     expect(screen.getByRole("button", { name: /^Comandas/ })).toBeInTheDocument();
   });
 
+  it.each([[true, true], [true, false], [false, true]])("voltar usa o Atendimento apenas no desktop da equipe (desktop=%s, equipe=%s)", async (desktop, equipe) => {
+    vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
+      matches: desktop, media: query, onchange: null,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn(),
+    }));
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("?capacidade=1")) return jsonRes(equipe ? 200 : 401, { ok: equipe });
+      return mockFetch(String(input), init);
+    }));
+    render(<SalaoPage />);
+    await screen.findByRole("heading", { name: "Novo pedido" });
+    if (equipe) await screen.findByRole("button", { name: "Equipe do Salão" });
+    if (desktop && equipe) expect(await screen.findByRole("link", { name: /Voltar ao Atendimento/ })).toHaveAttribute("href", "/pedidos");
+    else expect(screen.queryByRole("link", { name: /Voltar ao Atendimento/ })).not.toBeInTheDocument();
+  });
+
   it("entra na categoria real do cardápio sem criar comanda até o primeiro toque", async () => {
     const user = userEvent.setup();
     render(<SalaoPage />);
