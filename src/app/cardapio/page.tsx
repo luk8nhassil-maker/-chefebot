@@ -4,6 +4,8 @@ import { linhaAceitaContador, mesmaLinhaContavel, produtoAceitaContador } from "
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin } from "lucide-react";
 import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
+import { medirConfirmacaoEndereco } from "./medicaoConfirmacaoEndereco";
+import { criarMedicaoLocalizacao, enviarComNovaTentativa } from "./enviarMedicaoLocalizacao";
 import { CHAVE_TENTATIVA, enviarCheckout, guardarEstadoTentativa, identificarTentativa, lerTentativaCheckout, TentativaPendente, type Tentativa } from "./tentativaPedido";
 import { preencherEnderecoGps, ruaDepoisDeAjustarPino } from "./enderecoGps";
 import { viewBoxLocalizacaoEntrega } from "./mapaLocalizacao";
@@ -1292,19 +1294,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";
   const pedeLocalizacao = !enderecoAberto;
   const gpsPedido = useRef({ id: 0 });
-  const analyticsVisita = useRef<Promise<string | null> | null>(null);
+  const analyticsVisita = useRef<ReturnType<typeof criarMedicaoLocalizacao> | null>(null);
   const gpsSugestaoAplicada = useRef<{bairro:string; rua:string} | null>(null);
   const medirLocalizacao = useCallback((evento: EventoLocalizacaoCheckout) => {
-    analyticsVisita.current ??= fetch("/api/localizacao-checkout", {
-      credentials: "omit", cache: "no-store", headers: { "X-Chefe-Etapa": "localizacao" },
-    }).then(async r => r.ok ? (await r.json() as { visita?: string }).visita ?? null : null).catch(() => null);
-    void analyticsVisita.current.then(visita => {
-      if (!visita) return;
-      void fetch("/api/localizacao-checkout", {
-        method: "POST", credentials: "omit", keepalive: true, headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visita, evento }),
-      }).catch(() => {});
-    });
+    const atual = analyticsVisita.current ??= criarMedicaoLocalizacao((...args) => fetch(...args));
+    void atual.enviar(evento);
   }, []);
   useEffect(() => {
     if (screen === "sc-delivery" && delType === "delivery") medirLocalizacao("abriu");
@@ -2439,6 +2433,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     setMarcandoPinoEntrega(false);
     pontoGpsEntrega.current = null;
     pinoConfirmadoCheckout.current = null;
+    gpsSugestaoAplicada.current = null;
     setComprovanteMapa(null);
     setCooperarComMapa(false);
     setBairroDropdownOpen(false);
@@ -2772,13 +2767,14 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       return;
     }
     if (delType === "delivery") {
-      const sugestao = gpsSugestaoAplicada.current;
-      if (sugestao && (sugestao.bairro !== bairroSelecionado?.name || (sugestao.rua && sugestao.rua !== rua.trim()))) {
-        medirLocalizacao("alterou_sugestao");
-      }
-      medirLocalizacao(bairroGpsConfirmado ? "sugestao_confirmada" : "manual_confirmado");
+      const medicao = medirConfirmacaoEndereco(pinoConfirmadoCheckout.current, gpsSugestaoAplicada.current, {
+        bairro: bairroSelecionado?.name ?? "", rua,
+      });
+      if (medicao.alterouSugestao) medirLocalizacao("alterou_sugestao");
+      medirLocalizacao(medicao.evento);
       medirLocalizacao("avancou_pagamento");
-      if (bairroGpsConfirmado && cooperarComMapa && comprovanteMapa) {
+      if (bairroGpsConfirmado && cooperarComMapa && comprovanteMapa &&
+        pinoConfirmadoCheckout.current && pinoConfirmadoCheckout.current.origem !== "mapa") {
         try {
           const key="cf_mapa_colaborador";
           const atual=JSON.parse(localStorage.getItem(key) ?? "null") as { id?:string; vence?:number } | null;
@@ -2786,7 +2782,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           const valido=atual?.id && (atual.vence ?? 0)>agora;
           const colaborador=valido ? atual.id! : crypto.randomUUID();
           if(!valido) localStorage.setItem(key,JSON.stringify({id:colaborador,vence:agora+30*86400000}));
-          void fetch("/api/mapa-colaborativo", { method:"POST",credentials:"omit",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({comprovante:comprovanteMapa,rua,colaborador}) }).catch(()=>{});
+          void enviarComNovaTentativa((...args)=>fetch(...args), "/api/mapa-colaborativo", { method:"POST",credentials:"omit",keepalive:true,headers:{"Content-Type":"application/json"},body:JSON.stringify({comprovante:comprovanteMapa,rua,colaborador}) });
         } catch { /* Sem identificador anônimo, a contribuição é ignorada. */ }
         setCooperarComMapa(false);
         setComprovanteMapa(null);

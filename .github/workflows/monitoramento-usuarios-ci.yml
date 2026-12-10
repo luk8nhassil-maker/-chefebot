@@ -112,7 +112,14 @@ jobs:
       - name: Suíte completa
         env:
           VERCEL_ENV: production
-        run: npm test
+        run: npm test -- --exclude src/app/salao/page.test.tsx
+
+      # A sequência interativa do Salão disputa CPU com a suíte global no runner.
+      # Executar os mesmos testes em separado preserva os casos e o timeout original.
+      - name: Suíte completa do Salão (sem concorrência com outros arquivos)
+        env:
+          VERCEL_ENV: production
+        run: npm test -- src/app/salao/page.test.tsx
 
       - name: Build com telemetria bloqueada no Preview
         run: npm run build
