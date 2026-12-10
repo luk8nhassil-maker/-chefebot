@@ -24,8 +24,25 @@ export async function registrarLocalizacaoCheckout(visita:string, mascara:number
 
 export async function lerLocalizacaoCheckout(dias:number, agora=new Date()) {
   const periodos = Array.from({length:dias},(_,i)=>diaLocalizacaoCheckout(new Date(agora.getTime()-i*86400000)));
-  const result=await Promise.all(periodos.map(d=>redis.hgetall<Record<string,unknown>>(keys(d)[1])));
+  const hashes=await Promise.all(periodos.map(d=>redis.hgetall<Record<string,unknown>>(keys(d)[1])));
+  const result=hashes.map(hash=>{
+    if(hash===null)return {};
+    if(!hash||typeof hash!=='object'||Array.isArray(hash))throw new Error('Contador de localização indisponível');
+    const dia:Record<string,number>={};
+    let total=0;
+    for(const [key,value] of Object.entries(hash)){
+      const mascara=/^[1-9]\d{0,4}$/.test(key)?Number(key):0;
+      const n=typeof value==='number'?value:typeof value==='string'&&/^\d+$/.test(value)?Number(value):NaN;
+      total+=n;
+      // A atualização atômica admite contadores antigos com zero após mover a visita.
+      if(mascara>32767||!(mascara&1)||!Number.isSafeInteger(n)||n<0||total>20000||
+        (n>0&&(((mascara&64)&&((mascara&18)!==18))||((mascara&16)&&!(mascara&2)))))
+        throw new Error('Contador de localização indisponível');
+      dia[key]=n;
+    }
+    return dia;
+  });
   const grupos:Record<string, number>={};
-  for (const r of result) for (const [key,value] of Object.entries(r??{})) grupos[key]=(grupos[key]??0)+Number(value);
-  return { totals:resumirLocalizacaoCheckout(grupos), series:periodos.map((dia,i)=>({dia,...resumirLocalizacaoCheckout(result[i]??{})})).reverse() };
+  for (const r of result) for (const [key,value] of Object.entries(r)) grupos[key]=(grupos[key]??0)+value;
+  return { totals:resumirLocalizacaoCheckout(grupos), series:periodos.map((dia,i)=>({dia,...resumirLocalizacaoCheckout(result[i])})).reverse() };
 }

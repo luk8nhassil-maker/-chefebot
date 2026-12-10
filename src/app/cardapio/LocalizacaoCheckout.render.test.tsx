@@ -106,3 +106,36 @@ it("oferece o mapa se o navegador não responder e ignora uma leitura atrasada",
     vi.useRealTimers();
   }
 });
+
+it("registra visita, tentativa e confirmação por GPS mesmo sem rua sugerida", async () => {
+  const rascunho = JSON.parse(sessionStorage.getItem("cf_draft")!);
+  sessionStorage.setItem("cf_draft", JSON.stringify({ ...rascunho, bairroIdx: "0", rua: "Rua de teste" }));
+  const eventos: string[] = [];
+  let visitas = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, op?: RequestInit) => {
+    if (url === "/api/localizacao-checkout") {
+      if (op?.method === "POST") {
+        expect(JSON.parse(String(op.body)).visita).toBe("visita-ficticia");
+        eventos.push(JSON.parse(String(op.body)).evento);
+        return new Response(null, { status: 204 });
+      }
+      visitas++;
+      return Response.json({visita:"visita-ficticia"});
+    }
+    if(url === "/api/localizacao-endereco")return Response.json({status:"manual"});
+    return new Response(null, { status: 404 });
+  }));
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
+    getCurrentPosition: vi.fn((ok: PositionCallback) =>
+      ok({coords:{latitude:-4.2109,longitude:-44.451,accuracy:12}} as GeolocationPosition)),
+  }});
+  abrirEntrega();
+  const usarGps = await screen.findByRole("button", { name:"Usar minha localização" });
+  await act(async () => { fireEvent.click(usarGps); });
+  const confirmar = await screen.findByRole("button", { name:"Confirmar endereço" });
+  await act(async () => { fireEvent.click(confirmar); });
+  expect(eventos).toEqual(expect.arrayContaining(["abriu","tentou","local_confirmado","avancou_pagamento"]));
+  expect(eventos).not.toContain("manual_confirmado");
+  expect(visitas).toBe(1);
+  expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
+});
