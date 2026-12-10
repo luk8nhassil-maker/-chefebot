@@ -2688,6 +2688,18 @@ describe("POST /api/pedido-app — snapshotOficial (Fase 3)", () => {
     expect(snapshot.totalCents).not.toBe(100); // não aceitou o total:1 adulterado
   });
 
+  it("pede uma nova conferência quando a taxa exibida é menor que a atual", async () => {
+    const res = await POST(postReq({
+      cliente: "Cliente de teste", telefone: "(99) 99999-9999", tipoEntrega: "delivery",
+      bairro: "Centro", rua: "Rua X", numero: "1", pagamento: "Dinheiro", troco: "Sem troco",
+      taxaEntregaVista: 1,
+      itens: [{ kind: "simple", name: "Refrigerante 2L", detail: "", price: 15, qty: 1 }],
+    }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ ok: false, code: "taxa_entrega_mudou" });
+    expect(store.get("pedidos")).toBeFalsy();
+  });
+
   it("taxa de entrega oficial (bairro real) aparece corretamente em centavos no snapshot", async () => {
     const res = await POST(postReq({
       cliente: "Lucas Brito", telefone: "(99) 99999-9999", tipoEntrega: "delivery", bairro: "Centro", rua: "Rua X", numero: "1",

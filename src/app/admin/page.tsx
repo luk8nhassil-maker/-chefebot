@@ -255,7 +255,7 @@ export default function AdminPage() {
     setAbasEstado(prev => ({ ...prev, [destino]: 'carregando' }))
     try {
       if (destino === 'cardapio') {
-        const dados = await consultarAdmin<Cardapio & { gerenciaBebidasOficiais?: boolean }>('/api/cardapio', v => temArrays(v, [
+        const dados = await consultarAdmin<Cardapio & { gerenciaBebidasOficiais?: boolean }>('/api/cardapio?origem=configuracao', v => temArrays(v, [
           'saltyFlavors', 'sweetFlavors', 'bebidas', 'sucos', 'neighborhoods', 'sizes', 'borders',
         ]) && registro(v) && (v.sizes as unknown[]).length > 0)
         setBebidasComercial(dados.gerenciaBebidasOficiais === true)

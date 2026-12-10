@@ -20,7 +20,7 @@ export function lerTentativaCheckout(storage: StorageTentativa): Tentativa | nul
 }
 
 type RespostaCheckout<Pix> = { ok: true; pedidoId: string; numero: number; total: number; pix?: Pix; statusToken?: string }
-  | { ok: false; error?: unknown; unresolved?: unknown };
+  | { ok: false; error?: unknown; unresolved?: unknown; code?: unknown };
 
 export async function enviarCheckout<Pix = unknown>(
   enviar: (url: string, init: RequestInit) => Promise<Response>,

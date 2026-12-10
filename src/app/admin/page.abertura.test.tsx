@@ -20,7 +20,7 @@ const rotas: Record<string,unknown> = {
   '/api/whatsapp/state':{instance:{state:'open'}},
   '/api/ranking':[],
   '/api/avaliacoes':{total:0,media:0,ultimas:[]},
-  '/api/cardapio':{saltyFlavors:[],sweetFlavors:[],bebidas:[],sucos:[],neighborhoods:[],sizes:[{code:'P',label:'Pequena',price:77.5}],borders:[]},
+  '/api/cardapio?origem=configuracao':{saltyFlavors:[],sweetFlavors:[],bebidas:[],sucos:[],neighborhoods:[],sizes:[{code:'P',label:'Pequena',price:77.5}],borders:[]},
   '/api/configuracoes':{nomePizzaria:'Loja QA',horaAbertura:10,horaFechamento:21,chavePix:''},
   '/api/funcionarios':[],
   '/api/cardapio-imagens':{ativo:true},
@@ -62,11 +62,11 @@ describe('Admin abre só o que usa',()=>{
     )
     await act(async()=>{ concluirRanking(Response.json([])) })
     aba('Cardapio')
-    await waitFor(()=>expect(fetch.mock.calls.filter(([r])=>r==='/api/cardapio')).toHaveLength(1))
+    await waitFor(()=>expect(fetch.mock.calls.filter(([r])=>r==='/api/cardapio?origem=configuracao')).toHaveLength(1))
     expect(await screen.findByDisplayValue('77.5')).toBeTruthy()
     aba('Painel')
     aba('Cardapio')
-    expect(fetch.mock.calls.filter(([r])=>r==='/api/cardapio')).toHaveLength(1)
+    expect(fetch.mock.calls.filter(([r])=>r==='/api/cardapio?origem=configuracao')).toHaveLength(1)
   })
   it.each([503,200])('distingue indisponibilidade (HTTP %i) de zero real e recupera sem refazer as outras consultas',async (status)=>{
     let tentativas=0

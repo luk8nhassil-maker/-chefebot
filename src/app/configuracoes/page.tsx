@@ -264,7 +264,7 @@ export default function ConfiguracoesPage() {
         setConfig(CONFIG_PADRAO)
         setLoading(false)
       })
-    fetch('/api/cardapio')
+    fetch('/api/cardapio?origem=configuracao')
       .then(r => r.json())
       .then(data => {
         if (data) setCardapio({

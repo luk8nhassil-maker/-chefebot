@@ -1068,7 +1068,7 @@ function TopBack({ onClick, title }: { onClick: () => void; title?: string }) {
   );
 }
 
-export function PublicCardapio({ menu }: { menu: MenuType }) {
+export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atualizarMenu?: () => void }) {
   // Tema compartilhado com o resto do site (localStorage['chefebot-theme']):
   // Light por padrão, Dark só por escolha explícita — nunca hardcoded aqui.
   const { theme, setTheme } = useTheme();
@@ -1261,7 +1261,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
   const [macarronadaSizeEscolhido, setMacarronadaSizeEscolhido] = useState<{ code: string; price: number } | null>(null);
   const [sucoPendente, setSucoPendente] = useState<{ name: string; price: number } | null>(null);
   const [delType, setDelType] = useState<"delivery" | "retirada" | "dine_in" | null>(null);
-  const [bairroIdx, setBairroIdx] = useState<string>("");
+  // O mapa pode publicar ou remover áreas numa consulta ao vivo. Guardar
+  // um índice trocaria silenciosamente o bairro de uma sacola já aberta.
+  const [bairroNome, setBairroNome] = useState("");
+  const indiceBairro = bairroNome ? menu.neighborhoods.findIndex(b => b.name === bairroNome) : -1;
+  const bairroIdx = indiceBairro < 0 ? "" : String(indiceBairro);
+  const setBairroIdx = (idx: string) => setBairroNome(idx === "" ? "" : menu.neighborhoods[Number(idx)]?.name ?? "");
   const gpsObrigatorio = process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1";
   const [oferecerPinoManual, setOferecerPinoManual] = useState(false);
   const [gpsDisponivel, setGpsDisponivel] = useState<boolean | null>(null);
@@ -1491,7 +1496,9 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
             setCart(d.cart);
             if (d.delType) setDelType(d.delType);
             if (d.delType === "delivery" && (d.enderecoAberto === true || d.screen === "sc-pay")) setEnderecoAberto(true);
-            if (d.bairroIdx) setBairroIdx(d.bairroIdx);
+            if (typeof d.bairroNome === "string") setBairroNome(d.bairroNome);
+            else if (typeof d.pinoConfirmado?.bairro === "string") setBairroNome(d.pinoConfirmado.bairro);
+            else if (typeof d.bairroIdx === "string") setBairroIdx(d.bairroIdx);
             if (d.rua) setRua(d.rua);
             if (d.numero) setNumero(d.numero);
             if (d.referencia) setReferencia(d.referencia);
@@ -1597,12 +1604,12 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       const pinoConfirmado = delType === "delivery" && recuperarPinoConfirmadoCheckout(pinoConfirmadoCheckout.current, {
         bairro: bairroIdx === "" ? "" : menu.neighborhoods[+bairroIdx]?.name ?? "", rua, numero, referencia,
       }, agoraEmMs());
-      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan,
+      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, enderecoAberto, bairroIdx, bairroNome, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan,
         ...(pinoConfirmado ? { pinoConfirmado } : {}),
       }));
     } catch {}
 
-  }, [hydrated, cart, screen, delType, enderecoAberto, bairroIdx, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan, menu.neighborhoods]);
+  }, [hydrated, cart, screen, delType, enderecoAberto, bairroIdx, bairroNome, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan, menu.neighborhoods]);
 
   useEffect(() => {
     if (!restoredDraft) return;
@@ -3024,7 +3031,14 @@ export function PublicCardapio({ menu }: { menu: MenuType }) {
       tentativaCheckout.current = guardarEstadoTentativa(tentativa, true, storage);
       iniciouEnvio = true;
       const { resposta: r, dados: data } = await enviarCheckout<PixClientePedido>(itemPremioRanking ? fetchCliente : fetch,
-        { ...payloadSemId, clientRequestId: itemPremioRanking?.premioRanking?.clientRequestId ?? tentativa.id });
+        { ...payloadSemId, ...(delType === "delivery" ? { taxaEntregaVista: fee } : {}), clientRequestId: itemPremioRanking?.premioRanking?.clientRequestId ?? tentativa.id });
+      if (!data.ok && (data.code === "taxa_entrega_mudou" || data.code === "mapa_entrega_indisponivel")) {
+        tentativaCheckout.current = guardarEstadoTentativa(tentativa, false, storage);
+        setEnvioCheckoutIncerto(false);
+        if (data.code === "taxa_entrega_mudou") atualizarMenu?.();
+        showToast(typeof data.error === "string" ? data.error : "Confira a taxa antes de tentar novamente.");
+        return;
+      }
       if (!data.ok && (data.unresolved === true || r.status >= 500 || r.status === 408)) {
         setEnvioCheckoutIncerto(true);
         showToast("Ainda não sabemos se o pedido entrou. Confira o mesmo pedido, sem enviá-lo com mudanças.");
@@ -4226,7 +4240,7 @@ export default function CardapioPage() {
   );
 
   if (isAdmin) return <AdminCardapio menu={menu} onSair={() => setIsAdmin(false)} />;
-  return <PublicCardapio menu={menu} />;
+  return <PublicCardapio menu={menu} atualizarMenu={retry} />;
 }
 
 const CSS = `

@@ -57,7 +57,7 @@ describe("/cardapio (PublicCardapio) — menu inferior unificado com /cliente e 
 
   test("isAdmin ainda decide entre AdminCardapio e PublicCardapio em /cardapio (lógica intocada)", () => {
     expect(fonte).toMatch(/if \(isAdmin\) return <AdminCardapio menu=\{menu\} onSair=\{[^}]*\} \/>;/);
-    expect(fonte).toContain("return <PublicCardapio menu={menu} />;");
+    expect(fonte).toContain("return <PublicCardapio menu={menu} atualizarMenu={retry} />;");
   });
 });
 

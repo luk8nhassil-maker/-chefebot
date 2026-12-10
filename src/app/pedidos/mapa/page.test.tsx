@@ -22,9 +22,8 @@ describe("Editor de mapa no Atendimento", () => {
     lerSessaoAdministrativa.mockResolvedValue({ role })
     render(await MapaDeEntrega())
     expect(screen.getByRole("heading", { name: "Mapa de entrega" })).toBeInTheDocument()
-    expect(screen.getByLabelText("Bairro")).toBeInTheDocument()
+    expect(screen.getByTitle("Editor de bairros e taxas")).toHaveAttribute("src", "/api/atendimento/mapa/editor")
     expect(screen.getByRole("link", { name: "Voltar aos pedidos" })).toHaveAttribute("href", "/pedidos")
-    expect(screen.getByRole("button", { name: "Salvar rascunho" })).toBeDisabled()
   })
 
   it("pede o login do Atendimento quando não há sessão", async () => {

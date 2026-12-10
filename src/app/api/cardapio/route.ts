@@ -233,7 +233,11 @@ export function validarCardapio(body: unknown): ResultadoValidacao {
 
 export async function GET(req?: NextRequest) {
   try {
-    const menu = await getMENUDinamico()
+    const querConfig = req?.nextUrl?.searchParams.get('origem') === 'configuracao'
+    const tokenConfig = querConfig ? req?.cookies.get('auth-token')?.value : undefined
+    const sessaoConfig = tokenConfig ? await verifyToken(tokenConfig) : null
+    const configuracao = !!sessaoConfig && ROLES_PERMITIDAS.includes(sessaoConfig.role)
+    const menu = await getMENUDinamico({ incluirMapaEntrega: !configuracao })
     const [esgotados, esgotadosLegado, estoqueItens] = await Promise.all([
       obterEsgotadosEfetivos(menu),
       obterEsgotadosLegado(),
