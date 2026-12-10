@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { verifyToken } from '@/lib/auth';
-import { celulaNoMapa,chaveContribuicao,MIN_VISITAS,quadraColaborativa,resumirMapa } from '@/lib/mapaColaborativo';
+import { celulaNoMapa,chaveContribuicao,estadoAreaColaborativa,MIN_VISITAS,quadraColaborativa,resumirMapa } from '@/lib/mapaColaborativo';
 import { mapaColaborativoAtivo } from '@/lib/mapaColaborativoToken';
 import { idRevisaoMapa,lerColaboracoes,revisarContribuicao } from '@/lib/mapaColaborativoStore';
 
@@ -16,8 +16,9 @@ async function revisar(form:FormData){
   await exigeDev();
   const acao=form.get('acao'),chave=form.get('chave');
   if(!mapaColaborativoAtivo()||typeof chave!=='string'||chave.length!==64||(acao!=='confirmar'&&acao!=='ignorar'))return;
-  await revisarContribuicao(chave,acao);
+  const atualizou=await revisarContribuicao(chave,acao).catch(()=>false);
   revalidatePath(url);
+  redirect(url+'?revisao='+(atualizou?(acao==='confirmar'?'confirmada':'ignorada'):'indisponivel')+'#revisar-nomes');
 }
 const demo=()=>{
   const itens=[
@@ -34,16 +35,30 @@ const demo=()=>{
 };
 const format=new Intl.NumberFormat('pt-BR');
 const card={border:'1px solid #77847a50',borderRadius:16,padding:18,minWidth:0} as const;
+const chavesMapa={
+  coletando:{texto:'Coletando',fundo:'#b7c2be',contorno:'#e4eeea'},
+  pendente:{texto:'A revisar',fundo:'#f7b650',contorno:'#ffe7a8'},
+  confirmada:{texto:'Confirmado',fundo:'#42d994',contorno:'#abffd5'},
+  mista:{texto:'Confirmados e a revisar',fundo:'#9ac8f7',contorno:'#cce9fb'},
+};
+const mensagensRevisao={
+  confirmada:'Nome confirmado.',
+  ignorada:'Sugestão removida da fila.',
+  indisponivel:'Não foi possível salvar. Confira se a sugestão ainda está na lista antes de tentar de novo.',
+};
 
-export default async function MapaColaborativoDev({searchParams}:{searchParams:Promise<{demo?:string}>}){
+export default async function MapaColaborativoDev({searchParams}:{searchParams:Promise<{demo?:string;revisao?:string}>}){
   await exigeDev();
-  const simulado=(await searchParams).demo==='1';
+  const {demo:modoDemo,revisao}=await searchParams;
+  const simulado=modoDemo==='1';
+  const mensagem=!simulado&&revisao&&Object.hasOwn(mensagensRevisao,revisao)
+    ?mensagensRevisao[revisao as keyof typeof mensagensRevisao]:null;
   const ativo=mapaColaborativoAtivo();
   const dados=simulado?demo():ativo?await lerColaboracoes().catch(()=>null):null;
   const indisponivel=ativo&&!simulado&&!dados;
   const areas=(dados?.areas??[]).map(c=>({...c,...celulaNoMapa(c.x,c.y)}));
-  const total=dados?.totalGrupos??0,ok=dados?.confirmados??0;
   const pendentes=dados?.itens.filter(i=>!i.aprovado)??[];
+  const total=dados?.itens.length??0,ok=total-pendentes.length;
   const xMin=Math.min(-130,...areas.map(p=>p.x-85)),xMax=Math.max(490,...areas.map(p=>p.x+p.step+85));
   const yMin=Math.min(120,...areas.map(p=>p.y-65)),yMax=Math.max(665,...areas.map(p=>p.y+p.step+65));
   return <main style={{maxWidth:1000,margin:'auto',padding:'26px 16px 46px',color:'var(--foreground)',fontFamily:'system-ui'}}>
@@ -61,14 +76,14 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
     <section aria-labelledby="andamento-mapa" style={card}>
       <h2 id="andamento-mapa" style={{margin:'0 0 6px'}}>Avanço da revisão</h2>
       {total>0 ? <>
-        <p style={{margin:'0 0 7px'}}><strong>{format.format(ok)} de {format.format(total)}</strong> trechos confirmados</p>
-        <progress aria-label="Trechos confirmados entre os trechos no painel" value={ok} max={total} style={{width:'100%',height:12,accentColor:'#2cad77'}} />
-        <p style={{margin:'6px 0 0',fontSize:13}}>{Math.round(ok*100/total)}% dos trechos com informação suficiente. Não mede a cobertura da cidade.</p>
-      </> : <p>{dados.recebidos?'Já chegaram contribuições, mas ainda não há trechos com informação suficiente.':'Nenhuma contribuição recebida nos últimos 30 dias.'}</p>}
+        <p style={{margin:'0 0 7px'}}><strong>{format.format(ok)} de {format.format(total)}</strong> sugestões confirmadas</p>
+        <progress aria-label="Sugestões confirmadas entre as sugestões elegíveis" value={ok} max={total} style={{width:'100%',height:12,accentColor:'#2cad77'}} />
+        <p style={{margin:'6px 0 0',fontSize:13}}>{Math.round(ok*100/total)}% das sugestões elegíveis foram confirmadas. Não mede a cobertura da cidade.</p>
+      </> : <p>{dados.recebidos?'Já chegaram contribuições, mas ainda não há sugestões prontas para revisar.':'Nenhuma contribuição recebida nos últimos 30 dias.'}</p>}
     </section>
     {dados.porBairro.length>0 && <section aria-labelledby="bairros-mapa" style={{...card,marginTop:14}}>
       <h2 id="bairros-mapa" style={{margin:'0 0 6px'}}>Trechos por bairro</h2>
-      <p style={{margin:'0 0 10px',fontSize:13}}>Só aparecem bairros com trechos suficientes para revisão.</p>
+      <p style={{margin:'0 0 10px',fontSize:13}}>Só aparecem bairros com trechos que já podem ser exibidos no mapa.</p>
       <ul style={{padding:0,listStyle:'none'}}>
         {dados.porBairro.map(b=><li key={b.bairro} style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:'4px 12px',padding:'8px 0'}}>
           <strong>{b.bairro}</strong><span>{format.format(b.confirmados)} de {format.format(b.trechos)} confirmados</span>
@@ -78,17 +93,18 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
     <section aria-labelledby="mapa-da-cidade" style={{...card,marginTop:14}}>
       <h2 id="mapa-da-cidade" style={{margin:'0 0 6px'}}>Gotas no mapa</h2>
       <p style={{display:'flex',gap:16,flexWrap:'wrap',margin:'0 0 12px',fontSize:14}}>
-        <span><b style={{color:'#c8781b'}}>■</b> A revisar</span><span><b style={{color:'#248d60'}}>■</b> Confirmado</span>
+        {Object.values(chavesMapa).map(estado=><span key={estado.texto}><b aria-hidden style={{color:estado.fundo}}>■</b> {estado.texto}</span>)}
       </p>
       <div style={{position:'relative',background:'#273632',borderRadius:12,overflow:'hidden'}}>
         <svg viewBox={`${xMin} ${yMin} ${xMax-xMin} ${yMax-yMin}`} role="img" aria-label="Grupos aproximados de contribuições, sem pontos de residência" style={{width:'100%',height:'clamp(230px,47svh,440px)',display:'block'}} preserveAspectRatio="xMidYMid meet">
           <image href="/mapa-alto-alegre-localizacao.svg" x={-6000} y={-6200} width={12000} height={12600} opacity={.85} />
           {areas.map(a=>{
             const r=Math.min(30,Math.max(12,8+Math.sqrt(a.total)*5));
+            const estado=chavesMapa[estadoAreaColaborativa(a)];
             return <g key={`${a.x}:${a.y}`} transform={`translate(${a.x+a.step/2} ${a.y+a.step/2})`}>
-              <title>{a.total} contribuições de navegadores distintos nesta região</title>
-              <circle r={r+5} fill="none" stroke={a.aprovado?'#42d994':'#f7b650'} strokeWidth={1.5} strokeOpacity={.55} />
-              <circle r={r} fill={a.aprovado?'#42d994':'#f7b650'} stroke={a.aprovado?'#abffd5':'#ffe7a8'} strokeWidth={1.5} />
+              <title>{`${estado.texto} · ${a.total} contribuições na região · ${a.confirmados} ${a.confirmados===1?'nome confirmado':'nomes confirmados'} · ${a.pendentes} a revisar`}</title>
+              <circle r={r+5} fill="none" stroke={estado.fundo} strokeWidth={1.5} strokeOpacity={.55} />
+              <circle r={r} fill={estado.fundo} stroke={estado.contorno} strokeWidth={1.5} />
               <text textAnchor="middle" dominantBaseline="central" fontSize={Math.max(11,r*.75)} fontWeight={800} fill="#14221c">{a.total||'✓'}</text>
             </g>;
           })}
@@ -97,8 +113,9 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
       </div>
       <p style={{margin:'10px 0 0',fontSize:13}}>{format.format(dados.recebidos)} contribuições nos últimos 30 dias. As gotas juntam pontos próximos e mostram só a área aproximada. Não mudam divisas ou taxas.</p>
     </section>
-    <section aria-labelledby="revisar-nomes" style={{...card,marginTop:14}}>
+    <section aria-labelledby="revisar-nomes" style={{...card,marginTop:14,scrollMarginTop:80}}>
       <h2 id="revisar-nomes" style={{margin:'0 0 8px'}}>Sugestões para conferir</h2>
+      {mensagem&&<p role="status">{mensagem}</p>}
       {pendentes.length===0?<p>Nenhum trecho tem sugestões suficientes pra revisar.</p>:<ul style={{padding:0,margin:0,listStyle:'none'}}>
         {pendentes.slice(0,40).map(i=><li key={i.chave} style={{borderTop:'1px solid #77847a50',padding:'10px 0',display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
           <div><strong>{i.rua}</strong><div style={{fontSize:13}}>{i.bairro} · {i.total} contribuições</div></div>
