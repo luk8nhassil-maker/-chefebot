@@ -62,6 +62,7 @@ type Pedido = PedidoComEdicao & {
   pagamento?: string
   troco?: string
   pixConfirmado?: boolean
+  salaoPagamentoConfirmadoEm?: string
   pix?: PixMetadata
   entregador?: { id: string; nome: string; telefone: string }
   tipoEntrega?: string
@@ -105,6 +106,10 @@ type Pedido = PedidoComEdicao & {
   /** Pedido escalonado para atendimento humano (ver src/lib/escalonamento.ts) */
   escalonado?: boolean
   horarioEscalonado?: number
+}
+
+function pedidoSalaoPago(pedido: Pedido): boolean {
+  return pedido.tipoEntrega === "dine_in" && typeof pedido.salaoPagamentoConfirmadoEm === "string" && !!pedido.salaoPagamentoConfirmadoEm
 }
 
 const FILA_ENTREGADOR_TTL_SEGUNDOS = 86400
@@ -515,6 +520,14 @@ async function aplicarMudancaDeStatus(
     }
 
     const original = pedidos[index]
+    const regressaoCozinha = (original.status === 'entregue' && status !== 'entregue') ||
+      (original.status === 'saiu_entrega' && status === 'em_preparo')
+    if (pedidoSalaoPago(original) && (status === 'cancelado' || status === 'novo' || regressaoCozinha || entregador)) {
+      return { tipo: 'erro', resposta: NextResponse.json(
+        { error: 'A comanda está paga. Registre a ocorrência no histórico do Salão, sem cancelar a venda.', code: 'salao_pago' },
+        { status: 409 }
+      ) }
+    }
     if (pedidoReservadoPeloEntregador(original)) {
       return { tipo: 'erro', resposta: NextResponse.json(
         { error: 'O motoboy já pegou esse pedido. Confirme a saída pelo painel dele.', code: 'reserva_entregador' },
@@ -819,7 +832,7 @@ export async function PATCH(req: NextRequest) {
 
   // Com entregador atribuído, o cliente só é avisado quando a rota dele começar.
   const pedidoAtual = pedidos[index]
-  if (!silent && !(status === 'saiu_entrega' && entregadorCanonico)) {
+  if (!silent && !pedidoSalaoPago(pedidoAtual) && !(status === 'saiu_entrega' && entregadorCanonico)) {
     const notificacao = await notificarCliente(
       pedidoAtual.telefone,
       status,
@@ -882,7 +895,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   if (status === 'entregue') {
-    if (!silent) {
+    if (!silent && !pedidoSalaoPago(pedidoAtual)) {
     const phone = sanitizePhone(pedidos[index].telefone)
     const chaveAvaliacao = `avaliacao_enviada:${id}`
     const jaEnviou = await redis.get(chaveAvaliacao)
@@ -1024,17 +1037,18 @@ export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const id = searchParams.get('id')
 
-  const reservaBloqueiaExclusao = await mutarPedidos<Pedido, boolean>((pedidosFrescos) => {
+  const bloqueioExclusao = await mutarPedidos<Pedido, 'reserva_entregador' | 'salao_pago' | null>((pedidosFrescos) => {
     // Exclusão explícita por id mantém a semântica histórica da rota. O botão
     // "Limpar histórico", porém, chama DELETE sem id e NUNCA mais pode apagar
     // vendas concluídas: apenas as tira da área operacional via soft-archive.
     if (id) {
       const pedido = pedidosFrescos.find(p => p.id === id)
-      if (pedido && pedidoReservadoPeloEntregador(pedido)) return { persistir: false, resultado: true }
+      if (pedido && pedidoSalaoPago(pedido)) return { persistir: false, resultado: 'salao_pago' }
+      if (pedido && pedidoReservadoPeloEntregador(pedido)) return { persistir: false, resultado: 'reserva_entregador' }
       return {
         persistir: true,
         pedidos: pedidosFrescos.filter(p => p.id !== id),
-        resultado: false,
+        resultado: null,
       }
     }
 
@@ -1053,9 +1067,10 @@ export async function DELETE(req: NextRequest) {
     })
 
     return mudou
-      ? { persistir: true, pedidos: atualizados, resultado: false }
-      : { persistir: false, resultado: false }
+      ? { persistir: true, pedidos: atualizados, resultado: null }
+      : { persistir: false, resultado: null }
   })
-  if (reservaBloqueiaExclusao) return NextResponse.json({ error: 'O motoboy já pegou esse pedido.', code: 'reserva_entregador' }, { status: 409 })
+  if (bloqueioExclusao === 'reserva_entregador') return NextResponse.json({ error: 'O motoboy já pegou esse pedido.', code: bloqueioExclusao }, { status: 409 })
+  if (bloqueioExclusao === 'salao_pago') return NextResponse.json({ error: 'A comanda está paga. Use Excluir da tela no Salão para preservar a venda.', code: bloqueioExclusao }, { status: 409 })
   return NextResponse.json({ ok: true })
 }

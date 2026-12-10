@@ -24,6 +24,7 @@ import { validarPagamentoContaSalao } from "./salaoPagamento";
 
 const PREFIXO_ESTADO = "salao:conta:v1:";
 const CHAVE_FECHAMENTOS_PENDENTES = "salao:conta:fechamentos-pendentes:v1";
+const CHAVE_PAGAS_PENDENTES_SERVICO = "salao:conta:pagas-pendentes-servico:v1";
 const PREFIXO_LOCK = "salao:conta:lock:v1:";
 const LOCK_TTL_SEGUNDOS = 20;
 const ESTADO_CONTA_INDISPONIVEL = "estado_conta_salao_indisponivel";
@@ -156,11 +157,22 @@ export async function resumoOperacionalComanda(comandaId: string): Promise<Resum
 export async function listarResumosOperacionais(): Promise<ResumoOperacionalComanda[]> {
   const { listarComandas } = await import("./comandas");
   const comandas = await listarComandas();
-  const pendentes = new Set(await redis.smembers<string[]>(CHAVE_FECHAMENTOS_PENDENTES));
-  const candidatas = comandas.filter((comanda) => comanda.status !== "fechada" || pendentes.has(comanda.id));
+  const [idsPendentes, idsPagas] = await Promise.all([
+    redis.smembers<string[]>(CHAVE_FECHAMENTOS_PENDENTES),
+    redis.smembers<string[]>(CHAVE_PAGAS_PENDENTES_SERVICO),
+  ]);
+  const pendentes = new Set(idsPendentes);
+  const pagas = new Set(idsPagas);
+  const candidatas = comandas.filter((comanda) => comanda.status !== "fechada" || pendentes.has(comanda.id) || pagas.has(comanda.id));
   const resumos = await Promise.all(candidatas.map((comanda) => resumoOperacionalComanda(comanda.id)));
+  // O Atendimento também pode marcar o pedido como servido. Remova do
+  // índice auxiliar só quando o serviço completo foi confirmado; isso não
+  // muda comanda/pedido, e uma falha aqui não bloqueia a fila de cozinha.
+  const servidas = resumos.flatMap(item => item && item.conta.status === "fechada" && item.todosServidos && pagas.has(item.comanda.id) ? [item.comanda.id] : []);
+  if (!escritaBloqueadaNoPreview() && servidas.length) await redis.srem(CHAVE_PAGAS_PENDENTES_SERVICO, ...servidas).catch(() => undefined);
   return resumos.filter((item): item is ResumoOperacionalComanda =>
-    Boolean(item && (item.comanda.status !== "fechada" || item.conta.status === "fechando")),
+    Boolean(item && (item.comanda.status !== "fechada" || item.conta.status === "fechando" ||
+      (pagas.has(item.comanda.id) && item.conta.status === "fechada" && !item.todosServidos))),
   );
 }
 
@@ -274,12 +286,23 @@ export async function marcarEnvioServidoSalao(comandaId: string, pedidoId: strin
     return await comLockComanda(comandaId, async () => {
       const resumo = await resumoOperacionalComanda(comandaId);
       if (!resumo) return { ok: false as const, status: 404, error: "Comanda não encontrada." };
-      if (contaBloqueiaNovosItens(resumo.conta)) {
-        return { ok: false as const, status: 409, error: "A conta já foi solicitada. Reabra o atendimento antes de corrigir o serviço." };
+      // A conta paga bloqueia alterações de itens, mas não apaga a
+      // obrigação de servir o que a cozinha preparou. O lock ainda protege
+      // o estado intermediário de um fechamento.
+      if (resumo.conta.status === "fechando") {
+        return { ok: false as const, status: 409, error: "Aguarde a confirmação do pagamento." };
       }
       const envio = resumo.envios.find((item) => item.pedidoId === pedidoId);
       if (!envio) return { ok: false as const, status: 404, error: "Envio não encontrado nesta comanda." };
-      if (envio.status === "entregue") return { ok: true as const, deduplicado: true };
+      const limparServicoConcluido = async () => {
+        if (resumo.conta.status === "fechada" && resumo.envios.every(r => !r.pedidoId || r.pedidoId === pedidoId || r.status === "cancelado" || r.status === "entregue")) {
+          await redis.srem(CHAVE_PAGAS_PENDENTES_SERVICO, comandaId).catch(() => undefined);
+        }
+      };
+      if (envio.status === "entregue") {
+        await limparServicoConcluido();
+        return { ok: true as const, deduplicado: true };
+      }
       if (envio.status !== "saiu_entrega") {
         return { ok: false as const, status: 409, error: "Somente um pedido pronto pode ser marcado como servido." };
       }
@@ -298,6 +321,7 @@ export async function marcarEnvioServidoSalao(comandaId: string, pedidoId: strin
         return { persistir: true, pedidos: novos, resultado: true };
       });
       if (!alterado) return { ok: false as const, status: 409, error: "O pedido mudou de etapa em outro aparelho. Atualize e tente novamente." };
+      await limparServicoConcluido();
       return { ok: true as const, deduplicado: false };
     });
   } catch (error) {
@@ -345,6 +369,10 @@ export async function fecharContaSalao(params: {
 
       const agora = new Date().toISOString();
       let estadoFechando: EstadoContaSalao;
+      const avaliacao = avaliarSolicitacaoConta({
+        envios: resumo.envios,
+        temRodadaEmAndamento: resumo.temRodadaEmAndamento,
+      });
       if (resumo.conta.status === "fechando") {
         // O pagamento já foi registrado para esta tentativa. Nunca substitua
         // o valor, método, troco ou responsável pelo conteúdo de um retry.
@@ -352,17 +380,13 @@ export async function fecharContaSalao(params: {
         const total = estadoFechando.totalFinalCentavos;
         if (!estadoFechando.fechamentoRequestId || !estadoFechando.pagamento ||
             typeof total !== "number" || !Number.isSafeInteger(total) || total <= 0 ||
-            total !== resumo.totalAtivoCentavos || !resumo.todosServidos || resumo.temRodadaEmAndamento) {
+            !avaliacao.ok || total !== avaliacao.totalCentavos) {
           return { ok: false as const, status: 409, error: "Não foi possível conciliar o fechamento registrado. Não receba outro pagamento; confira a comanda." };
         }
       } else {
         if (!params.requestId) {
           return { ok: false as const, status: 400, error: "Identificador de fechamento é obrigatório." };
         }
-        const avaliacao = avaliarSolicitacaoConta({
-          envios: resumo.envios,
-          temRodadaEmAndamento: resumo.temRodadaEmAndamento,
-        });
         if (!avaliacao.ok) return { ok: false as const, status: 409, error: avaliacao.error, code: avaliacao.code };
         const totalOficialCentavos = avaliacao.totalCentavos;
         if (!compararTotalEsperado(params.totalEsperadoCentavos, totalOficialCentavos)) {
@@ -393,15 +417,31 @@ export async function fecharContaSalao(params: {
           atualizadoEm: agora,
         };
       }
-      // Indexe antes de fechar a comanda no outro armazenamento, para o caixa
-      // reencontrar uma conta interrompida mesmo se a mesa já saiu das abertas.
-      await redis.sadd(CHAVE_FECHAMENTOS_PENDENTES, params.comandaId);
-      await salvarEstadoContaSalao(estadoFechando);
       const responsavelPagamento = estadoFechando.fechamentoIniciadoPor ?? params.responsavel ?? "Caixa";
       const confirmacaoEm = estadoFechando.fechamentoIniciadoEm ?? agora;
 
       const ids = new Set(resumo.envios.flatMap((envio) => envio.pedidoId && envio.status !== "cancelado" ? [envio.pedidoId] : []));
-      await mutarPedidos<PedidoSalaoOperacional, void>((pedidos) => {
+      const pagamentoPersistido = await mutarPedidos<PedidoSalaoOperacional, boolean>(async (pedidos) => {
+        // Revalida no snapshot protegido pelo mutex dos pedidos. Mudanças
+        // de cozinha em paralelo são válidas; cancelamento e divergência
+        // de valor nunca podem resultar numa cobrança diferente.
+        const oficiais = pedidos.filter(pedido => ids.has(pedido.id));
+        const elegiveis = oficiais.length === ids.size && oficiais.every(pedido =>
+          pedido.status === "em_preparo" || pedido.status === "saiu_entrega" || pedido.status === "entregue");
+        const totalOficial = oficiais.reduce((total, pedido) => total + (typeof pedido.total === "number" ? subtotalEnvioCentavos({
+          subtotalRodada: 0, pedidoId: pedido.id, totalPedidoOficial: pedido.total,
+        }) : 0), 0);
+        if (!elegiveis || totalOficial !== estadoFechando.totalFinalCentavos) return { persistir: false, resultado: false };
+
+        // Só registra tentativa depois que o snapshot FRESCO foi conferido.
+        // Se um cancelamento/edição venceu a disputa, uma tentativa nova
+        // permanece como conta solicitada, sem prender o caixa em fechando.
+        // Escrita incerta após este ponto preserva a tentativa para retomada.
+        await redis.sadd(CHAVE_FECHAMENTOS_PENDENTES, params.comandaId);
+        await salvarEstadoContaSalao(estadoFechando);
+        if (oficiais.some(pedido => pedido.status !== "entregue")) {
+          await redis.sadd(CHAVE_PAGAS_PENDENTES_SERVICO, params.comandaId);
+        }
         const novos = pedidos.map((pedido) => ids.has(pedido.id)
           ? {
               ...pedido,
@@ -411,8 +451,13 @@ export async function fecharContaSalao(params: {
               salaoPagamentoConfirmadoPor: responsavelPagamento,
             }
           : pedido);
-        return { persistir: true, pedidos: novos, resultado: undefined };
+        return { persistir: true, pedidos: novos, resultado: true };
       });
+      if (!pagamentoPersistido) {
+        return { ok: false as const, status: 409, error: resumo.conta.status === "fechando"
+          ? "Não foi possível conciliar o pagamento registrado. Não receba outro pagamento; confira a comanda."
+          : "A comanda mudou antes de registrar o pagamento. Confira o valor e não cobre novamente se já recebeu." };
+      }
 
       const fechamento = await fecharComanda(params.comandaId);
       if (fechamento === "nao_encontrada") {

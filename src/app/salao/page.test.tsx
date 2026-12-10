@@ -259,8 +259,8 @@ async function mockFetch(url: string, opts?: RequestInit): Promise<Response> {
   if (fechar && method === "POST") {
     const c = comandas.find((x) => x.id === fechar[1]);
     if (!c) return jsonRes(404, { ok: false, error: "Comanda não encontrada" });
-    const ativoPendente = c.rodadas.some((r) => r.status === "enviada" && r.pedidoStatus !== "entregue" && r.pedidoStatus !== "cancelado");
-    if (ativoPendente) return jsonRes(409, { ok: false, error: "Todos os pedidos ativos precisam estar servidos antes de pedir a conta." });
+    const ativoPendente = c.rodadas.some((r) => r.status === "enviada" && (!r.pedidoStatus || r.pedidoStatus === "novo"));
+    if (ativoPendente) return jsonRes(409, { ok: false, error: "Confirme todos os pedidos na cozinha antes de receber." });
     c.status = "fechada";
     return jsonRes(200, { ok: true, comanda: c });
   }
@@ -284,6 +284,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 import SalaoPage from "./page";
@@ -1009,20 +1010,20 @@ describe("/salao — pedidos abertos e continuidade", () => {
     expect(screen.getByRole("button", { name: /^Comandas/, current: "page" })).toBeInTheDocument();
   });
 
-  it("oferece pagamento só depois de servido e explica quando a cozinha reabriu o pedido", async () => {
+  it("oferece pagamento em preparo e protege se outra tela voltou a aguardar a cozinha", async () => {
     const agora = new Date().toISOString();
     comandas.push({
       id: "conta", numero: 32, cliente: "Teste Conta", itens: [], status: "enviada", abertaEm: agora,
-      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus: "entregue" }],
+      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoId: "p1", pedidoStatus: "em_preparo" }],
     });
     const user = userEvent.setup();
     render(<SalaoPage />);
     await user.click(await screen.findByRole("button", { name: /^Comandas/ }));
     await user.click(await screen.findByText("Teste Conta"));
     const receber = screen.getByRole("button", { name: "Receber pagamento" });
-    comandas[0].rodadas[0].pedidoStatus = "em_preparo";
+    comandas[0].rodadas[0].pedidoStatus = "novo";
     await user.click(receber);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Todos os pedidos ativos precisam estar servidos antes de pedir a conta.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Confirme todos os pedidos na cozinha antes de receber.");
   });
 
   it.each(["primeiro fechamento", "retomada após conflito"])("recebe pelo mesmo bilhete: %s, com o total e os métodos oficiais", async (cenario) => {
@@ -1030,7 +1031,7 @@ describe("/salao — pedidos abertos e continuidade", () => {
     const agora = new Date().toISOString();
     comandas.push({
       id: "mesa-inline", numero: 82, cliente: "Cliente Teste", itens: [], status: "enviada", abertaEm: agora,
-      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoStatus: "entregue" }],
+      rodadas: [{ id: "r", numero: 1, status: "enviada", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 12, qty: 1 }], subtotal: 12, criadaEm: agora, atualizadaEm: agora, pedidoId: "p1", pedidoStatus: "em_preparo" }],
     });
     cardapioAtual = { ...CARDAPIO_TESTE, payments: ["Pix", "Cartão"] };
     let contaSolicitada = false;
@@ -1215,31 +1216,51 @@ describe("edição oficial de um pedido aguardando", () => {
   });
 });
 
-it("abre o histórico de concluídas e registra cancelamento sem chamar o caixa", async () => {
+it("tira um bilhete pago e zera a lista visível sem chamar o caixa", async () => {
   const hora = new Date().toISOString();
   comandas.push({ id: "comanda-paga", numero: 41, cliente: "Cliente histórico", itens: [], status: "fechada", abertaEm: hora,
     rodadas: [{ id: "r1", numero: 1, status: "enviada", itens: [], subtotal: 12, criadaEm: hora, atualizadaEm: hora,
-      pedidoId: "p1", pedidoStatus: "entregue" }] });
-  const registro = vi.fn();
-  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
-    if (String(url).endsWith("/cancelamentos")) {
-      if (init?.method !== "POST") return jsonRes(200, { ok: true, podeRegistrar: true, canceladas: [] });
-      registro(JSON.parse(String(init.body)));
-      return jsonRes(200, { ok: true });
-    }
-    return mockFetch(String(url), init);
-  }));
+      pedidoId: "p1", pedidoStatus: "em_preparo" }] });
   const user = userEvent.setup();
   render(<SalaoPage />);
   await user.click(await screen.findByRole("button", { name: /^Comandas/ }));
   await user.click(await screen.findByRole("button", { name: /^Concluídas/ }));
   await user.click(await screen.findByRole("button", { name: /Ver bilhete/ }));
   expect(screen.queryByRole("button", { name: "Receber pagamento" })).not.toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: "Cancelar pedido" }));
-  expect(registro).not.toHaveBeenCalled();
-  await user.type(screen.getByLabelText("Senha de administrador"), "senha fictícia");
-  await user.click(screen.getByRole("button", { name: "Registrar cancelamento" }));
-  expect(await screen.findByText("Cancelamento registrado. Caixa não alterado.")).toBeInTheDocument();
-  expect(registro).toHaveBeenCalledExactlyOnceWith({ rodadaId: "r1", senha: "senha fictícia" });
-  expect(vi.mocked(fetch).mock.calls.some(([url, opts]) => opts?.method === "POST" && !String(url).endsWith("/cancelamentos"))).toBe(false);
+  expect(screen.queryByRole("button", { name: "Adicionar itens" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Imprimir pedido" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Excluir da tela" }));
+  await user.click(screen.getByRole("button", { name: "Confirmar exclusão da tela" }));
+  expect(await screen.findByText("Nenhuma comanda concluída.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Concluídas, 0 comandas" })).toBeInTheDocument();
+  expect(comandas[0].status).toBe("fechada");
+  expect(comandas[0].rodadas[0].pedidoStatus).toBe("em_preparo");
+  expect(vi.mocked(fetch).mock.calls.every(([, opts]) => !opts?.method || opts.method === "GET")).toBe(true);
+});
+
+it("confirma o bilhete na cozinha e libera pagamento e adicionais no mesmo bilhete", async () => {
+  const hora = new Date().toISOString();
+  comandas.push({ id: "comanda-cozinha", numero: 58, cliente: "Balcão teste", itens: [], status: "enviada", abertaEm: hora,
+    rodadas: [{ id: "r1", numero: 1, status: "enviada", itens: [], subtotal: 18, criadaEm: hora, atualizadaEm: hora,
+      pedidoId: "p1", pedidoStatus: "novo" }] });
+  const confirmar = vi.fn();
+  vi.stubGlobal("fetch", vi.fn((input: string, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/rodadas/r1/cozinha") && init?.method === "POST") {
+      confirmar();
+      comandas[0].rodadas[0].pedidoStatus = "em_preparo";
+      return jsonRes(200, { ok: true, status: "em_preparo" });
+    }
+    return mockFetch(url, init);
+  }));
+  const user = userEvent.setup();
+  render(<SalaoPage />);
+  await user.click(await screen.findByRole("button", { name: /^Comandas/ }));
+  await user.click(await screen.findByRole("button", { name: /Ver bilhete/ }));
+  expect(screen.queryByRole("button", { name: "Receber pagamento" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Confirmar envio à cozinha" }));
+  expect(await screen.findByRole("button", { name: "Receber pagamento" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Adicionar itens" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Confirmar envio à cozinha" })).not.toBeInTheDocument();
+  expect(confirmar).toHaveBeenCalledOnce();
 });
