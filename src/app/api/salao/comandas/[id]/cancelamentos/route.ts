@@ -56,8 +56,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   try {
     const limiteChave = "salao:cancelamento:tentativas:v1:" + admin.username
-    const tentativas = await redis.eval<number>(LIMITE, [limiteChave], [])
-    if (!Number.isSafeInteger(tentativas) || tentativas < 1) throw new Error("Limite indisponível")
+    const tentativas = await redis.eval(LIMITE, [limiteChave], [])
+    if (typeof tentativas !== "number" || !Number.isSafeInteger(tentativas) || tentativas < 1) throw new Error("Limite indisponível")
     if (tentativas > 5) return responder({ ok: false, error: "Muitas tentativas. Aguarde 5 minutos." }, 429)
     if (validateCredentials(admin.username, senha)?.role !== "admin") return responder({ ok: false, error: "Senha incorreta." }, 401)
     await redis.del(limiteChave).catch(() => null)
