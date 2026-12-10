@@ -166,7 +166,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       );
     }
 
-    const menu = await getMENUDinamico();
+    const menu = await getMENUDinamico({ incluirMapaEntrega: body.tipoEntrega === "delivery" });
 
     const temPromo = body.itens.some((item) => item.kind === "promo");
     const promos = temPromo ? ((await redis.get<Promocao[]>(PROMOS_KEY)) || []) : [];
@@ -262,6 +262,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // reserva de novo (ela já foi consumida e não existe mais como "reservado").
     const descontoFidelidade = pedido.descontoFidelidade || 0;
     const subtotalComDesconto = Math.max(0, subtotal - descontoFidelidade);
+    if (body.tipoEntrega === "delivery" && !menu.neighborhoods.some(
+      n => n.name.toLowerCase().trim() === body.bairro?.toLowerCase().trim() && Number.isFinite(n.fee) && n.fee >= 0,
+    )) return NextResponse.json({ ok: false, error: "Bairro não atendido. Confira o endereço." }, { status: 422 });
     const taxa = computeTaxaApp(body.tipoEntrega || "retirada", body.bairro, menu.neighborhoods as Array<{ name: string; fee: number }>);
     const total = subtotalComDesconto + taxa;
 

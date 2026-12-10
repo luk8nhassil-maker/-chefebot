@@ -1,3 +1,4 @@
+import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { ranking3, ranking3Ativo } from "@/lib/ranking3/server";
@@ -82,6 +83,7 @@ type PedidoApp = {
   itens: ItemApp[];
   tipoEntrega: "delivery" | "retirada" | "dine_in";
   pinoCheckout?: unknown;
+  taxaEntregaVista?: unknown; // Confirmação visual, nunca fonte da taxa.
   bairro?: string;
   rua?: string;
   numero?: string;
@@ -1078,11 +1080,18 @@ async function processarPedidoApp(
     // token/telefone válido agora.
     // Nunca interromper a recuperação idempotente de um Pix antigo já iniciado.
     // Só as novas tentativas são reavaliadas pelas áreas publicadas do mapa.
+    let mapaEntrega: Awaited<ReturnType<typeof lerMapaEntregaPublicado>> | undefined;
+    if (!attemptRecuperado && body.tipoEntrega === "delivery") {
+      try { mapaEntrega = await lerMapaEntregaPublicado(); }
+      catch {
+        return NextResponse.json({ ok: false, error: "Não consegui conferir o mapa de entrega agora. Tente novamente. Nenhuma cobrança foi gerada.", code: "mapa_entrega_indisponivel" }, { status: 503 });
+      }
+    }
     let pinoDoNovoPedido = attemptRecuperado ? pinoDaTentativa : null;
     if (!attemptRecuperado && (pinoObrigatorio || pinoDaTentativa)) {
       if (!clientRequestId) return NextResponse.json({ ok: false,
         error: "Atualize a página antes de confirmar o ponto da entrega." }, { status: 409 });
-      pinoDoNovoPedido = validarPinoAntesDoPix(body.pinoCheckout, body.bairro ?? "");
+      pinoDoNovoPedido = validarPinoAntesDoPix(body.pinoCheckout, body.bairro ?? "", mapaEntrega?.areas);
       if (!pinoDoNovoPedido) return NextResponse.json({ ok: false,
         error: "O ponto não foi confirmado nesse bairro. Confira o endereço antes de prosseguir." }, { status: 422 });
     }
@@ -1209,7 +1218,7 @@ async function processarPedidoApp(
     } else {
       // Criação genuinamente NOVA — avaliação sempre FRESCA do estado
       // mutável (cardápio, promoções, esgotados, resgate, recompensa).
-      const menu = await getMENUDinamico();
+      const menu = await getMENUDinamico({ mapaEntrega });
       if (pinoDoNovoPedido && !menu.neighborhoods.some(n => Number.isFinite(n.fee) && n.fee >= 0 &&
           normalizarBairroDoPino(n.name) === normalizarBairroDoPino(body.bairro ?? ""))) {
         return NextResponse.json({ ok: false, error: "Bairro não atendido. Nenhuma cobrança foi gerada." }, { status: 422 });
@@ -1423,6 +1432,13 @@ async function processarPedidoApp(
       }
 
       taxa = computeTaxaApp(body.tipoEntrega, body.bairro, menu.neighborhoods as Array<{ name: string; fee: number }>);
+      // Não cobre um valor diferente do que foi exibido ao cliente caso a
+      // publicação de uma taxa aconteça enquanto o checkout está aberto.
+      if (body.tipoEntrega === "delivery" && !sessaoAdmin && body.taxaEntregaVista !== undefined &&
+          (typeof body.taxaEntregaVista !== "number" || !Number.isFinite(body.taxaEntregaVista) ||
+           Math.round(body.taxaEntregaVista * 100) !== Math.round(taxa * 100))) {
+        return NextResponse.json({ ok: false, error: "A taxa de entrega mudou. Confira o endereço e o novo valor antes de confirmar.", code: "taxa_entrega_mudou" }, { status: 409 });
+      }
       total = subtotal - descontoFidelidade + taxa;
       if (premioRankingId && total > 0 && /pr[eê]mio|cortesia|sem\s*cobran[cç]a/i.test(body.pagamento)) return NextResponse.json({ ok: false, error: "Selecione uma forma normal de pagamento para a taxa ou os extras" }, { status: 400 });
 

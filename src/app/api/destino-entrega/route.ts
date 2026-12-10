@@ -1,3 +1,4 @@
+import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
 import { NextRequest, NextResponse } from "next/server";
 import { toleranciaPontoEntrega } from "@/lib/toleranciaPontoEntrega";
 import { CLIENTE_COOKIE, lerSessaoCliente } from "@/lib/clienteAuth";
@@ -81,8 +82,10 @@ export async function POST(req: NextRequest) {
     const bairro = normalizar(antes.bairro ?? "");
     const precisao = toleranciaPontoEntrega(corpo as object, 45);
     if (precisao === null) return resposta({ ok: false }, 422);
-    const area = inferAddress({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao }, mapa, mapa.areas, (name: string) => normalizar(name) === bairro);
-    if (!bairro || !area || area.edge || normalizar(area.district ?? "") !== bairro) {
+    const { areas } = await lerMapaEntregaPublicado();
+    const nomesEquivalentes = new Set([bairro, ...areas.filter(a => normalizar(a.chave) === bairro).map(a => normalizar(a.bairro))]);
+    const area = inferAddress({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao }, mapa, areas, (name: string) => nomesEquivalentes.has(normalizar(name)));
+    if (!bairro || !area || area.edge || !nomesEquivalentes.has(normalizar(area.district ?? ""))) {
       return resposta({ ok: false, erro: "Não consegui confirmar o ponto no bairro do pedido. Seu endereço digitado continua valendo." }, 422);
     }
 

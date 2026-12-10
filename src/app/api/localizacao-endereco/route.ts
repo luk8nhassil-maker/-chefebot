@@ -1,3 +1,4 @@
+import { lerMapaEntregaPublicado } from '@/lib/editorAreasMapaPublicacao.server';
 import { NextRequest, NextResponse } from 'next/server';
 import { toleranciaPontoEntrega } from '@/lib/toleranciaPontoEntrega';
 import { getMENUDinamico } from '@/lib/menu.server';
@@ -43,13 +44,14 @@ export async function POST(req:NextRequest) {
     const precisao = toleranciaPontoEntrega({ origem: raw?.origem, precisao: raw?.accuracy }, 35);
     if(!p||precisao===null)
       return reply({status:'manual'});
-    const menu=await getMENUDinamico();
+    const publicado=await lerMapaEntregaPublicado();
+    const menu=await getMENUDinamico({mapaEntrega:publicado});
     const distritos=new Set(menu.neighborhoods.filter(x=>Number.isFinite(x.fee)&&x.fee>=0).map(x=>x.name));
-    const found=inferAddress({...p,accuracy:precisao},mapa,mapa.areas,(name:string)=>distritos.has(name));
+    const found=inferAddress({...p,accuracy:precisao},mapa,publicado.areas,(name:string)=>distritos.has(name));
     if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district))
       return reply({status:'manual'});
     const quadra=raw?.origem!=='mapa'&&mapaColaborativoAtivo()?quadraColaborativa(found.district,p.lat,p.lon):null;
-    return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:mapa.revision,...(quadra?{mapaColaborativo:criarComprovanteMapa(quadra,process.env.AUTH_SECRET!)}:{})});
+    return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:publicado.versao,...(quadra?{mapaColaborativo:criarComprovanteMapa(quadra,process.env.AUTH_SECRET!)}:{})});
   } catch (err) {
     return reply({status:'manual'},err instanceof SyntaxError?400:503);
   }

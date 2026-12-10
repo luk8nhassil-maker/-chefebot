@@ -45,7 +45,7 @@ describe("/configuracoes — REGRESSÃO (BLOQUEIO 2, auditoria independente pós
   });
 
   test("o cardápio carregado de GET /api/cardapio popula o estado `lanches` (fonte do POST de salvarCardapio)", () => {
-    const corpo = fonte.slice(fonte.indexOf("fetch('/api/cardapio')"), fonte.indexOf("function showMsg"));
+    const corpo = fonte.slice(fonte.indexOf("fetch('/api/cardapio?origem=configuracao')"), fonte.indexOf("function showMsg"));
     expect(corpo).toContain("setLanches(lanchesData)");
   });
 

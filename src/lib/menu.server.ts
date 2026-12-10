@@ -4,6 +4,8 @@ import { MENU, type Menu } from "./menu";
 import { redis } from "./redis";
 import { bebidasComerciaisAtivas, lerBebidasComerciais } from "./catalog/bebidasComerciais.server";
 import { projetarBebidasLegadas } from "./catalog/bebidasComerciais";
+import { aplicarMapaEntregaAoCatalogo, type MapaEntregaPublicado } from "./mapaEntregaCatalogo";
+import { lerMapaEntregaPublicado } from "./editorAreasMapaPublicacao.server";
 
 export class CardapioIndisponivelError extends Error {
   readonly originalError: unknown;
@@ -30,16 +32,18 @@ function secaoPersistida<K extends keyof typeof MENU>(
  * o catálogo-base do próprio ChefeBot. Uma falha de Redis é diferente: ela
  * precisa chegar ao chamador para impedir venda com preço possivelmente antigo.
  */
-export async function getMENUDinamico(opts?: { somenteLegado?: boolean }): Promise<Menu> {
+export async function getMENUDinamico(opts?: { somenteLegado?: boolean; semMapaEntrega?: boolean; mapaEntrega?: MapaEntregaPublicado; incluirMapaEntrega?: boolean }): Promise<Menu> {
   try {
-    const [cardapio, bebidasComerciais] = await Promise.all([
+    const [cardapio, bebidasComerciais, mapaEntrega] = await Promise.all([
       redis.get<Partial<Menu>>("cardapio"),
       !opts?.somenteLegado && bebidasComerciaisAtivas() ? lerBebidasComerciais() : Promise.resolve(undefined),
+      opts?.semMapaEntrega ? undefined : opts?.mapaEntrega ?? (opts?.incluirMapaEntrega ? lerMapaEntregaPublicado() : undefined),
     ]);
     const menu = normalizarMenuLegado(cardapio);
+    const vigente = mapaEntrega ? { ...menu, neighborhoods: aplicarMapaEntregaAoCatalogo(menu.neighborhoods, mapaEntrega) } : menu;
     return bebidasComerciais
-      ? { ...menu, bebidas: projetarBebidasLegadas(menu.bebidas, bebidasComerciais), bebidasComerciais }
-      : menu;
+      ? { ...vigente, bebidas: projetarBebidasLegadas(vigente.bebidas, bebidasComerciais), bebidasComerciais }
+      : vigente;
   } catch (error) {
     throw new CardapioIndisponivelError(error);
   }
