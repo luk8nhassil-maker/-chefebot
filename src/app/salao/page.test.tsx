@@ -1214,3 +1214,32 @@ describe("edição oficial de um pedido aguardando", () => {
     expect(confirmarEdicoes).toHaveLength(0);
   });
 });
+
+it("abre o histórico de concluídas e registra cancelamento sem chamar o caixa", async () => {
+  const hora = new Date().toISOString();
+  comandas.push({ id: "comanda-paga", numero: 41, cliente: "Cliente histórico", itens: [], status: "fechada", abertaEm: hora,
+    rodadas: [{ id: "r1", numero: 1, status: "enviada", itens: [], subtotal: 12, criadaEm: hora, atualizadaEm: hora,
+      pedidoId: "p1", pedidoStatus: "entregue" }] });
+  const registro = vi.fn();
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/cancelamentos")) {
+      if (init?.method !== "POST") return jsonRes(200, { ok: true, podeRegistrar: true, canceladas: [] });
+      registro(JSON.parse(String(init.body)));
+      return jsonRes(200, { ok: true });
+    }
+    return mockFetch(String(url), init);
+  }));
+  const user = userEvent.setup();
+  render(<SalaoPage />);
+  await user.click(await screen.findByRole("button", { name: /^Comandas/ }));
+  await user.click(await screen.findByRole("button", { name: /^Concluídas/ }));
+  await user.click(await screen.findByRole("button", { name: /Ver bilhete/ }));
+  expect(screen.queryByRole("button", { name: "Receber pagamento" })).not.toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Cancelar pedido" }));
+  expect(registro).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText("Senha de administrador"), "senha fictícia");
+  await user.click(screen.getByRole("button", { name: "Registrar cancelamento" }));
+  expect(await screen.findByText("Cancelamento registrado. Caixa não alterado.")).toBeInTheDocument();
+  expect(registro).toHaveBeenCalledExactlyOnceWith({ rodadaId: "r1", senha: "senha fictícia" });
+  expect(vi.mocked(fetch).mock.calls.some(([url, opts]) => opts?.method === "POST" && !String(url).endsWith("/cancelamentos"))).toBe(false);
+});
