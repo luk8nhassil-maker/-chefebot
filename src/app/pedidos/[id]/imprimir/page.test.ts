@@ -1,9 +1,9 @@
 import { describe, test, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { numeroCupomExibicao, numeroDiarioCupom } from "./page";
+import { numeroCupomExibicao, numeroDiarioCupom } from "./ImprimirPedido";
 
-const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf-8");
+const fonte = readFileSync(fileURLToPath(new URL("./ImprimirPedido.tsx", import.meta.url)), "utf-8");
 
 // Regressão: dois pedidos DIFERENTES (delivery, retirada e consumo no local
 // misturados no mesmo dia) saíram impressos com o mesmo "PEDIDO #8" — a

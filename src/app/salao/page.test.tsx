@@ -478,13 +478,24 @@ describe("/salao — estrutura principal", () => {
     expect(enviosCriados).toBe(0);
   });
 
-  it("erro de leitura mantém uma saída e opção de tentar novamente", async () => {
-    falharProximaListagem = true;
+  it("abre o cardápio sem esperar a lista de comandas", async () => {
+    let terminarLista: (() => void) | undefined;
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/salao/comandas" && !init?.method) {
+        return new Promise<Response>(resolve => { terminarLista = () => resolve(new Response(null, { status: 503 })); });
+      }
+      return mockFetch(String(input), init);
+    }));
     render(<SalaoPage />);
-    expect(await screen.findByText("Não consegui carregar os dados agora.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Sair" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Bebidas" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Comandas/ }));
+    expect(screen.getByText("Carregando comandas…")).toBeInTheDocument();
+    expect(vi.mocked(fetch).mock.calls.filter(([url, init]) => url === "/api/salao/comandas" && !init?.method)).toHaveLength(1);
+    terminarLista?.();
+    expect(await screen.findByText("Não consegui atualizar as comandas.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
   });
+
 });
 
 describe("/salao — pedido primeiro, nome no final", () => {
@@ -504,6 +515,8 @@ describe("/salao — pedido primeiro, nome no final", () => {
     await iniciarAtendimento(user);
     await adicionarRefrigerante(user);
     await user.click(screen.getByRole("button", { name: "Ver sacola" }));
+    await user.click(screen.getByRole("button", { name: /Voltar ao cardápio/ }));
+    await user.click(await screen.findByRole("button", { name: "Ver sacola" }));
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     expect(await screen.findByLabelText("Mesa (opcional)")).not.toBeRequired();
     await user.type(screen.getByLabelText("Nome do cliente"), "Ana");
@@ -613,7 +626,7 @@ describe("/salao — catálogo e sacola do piloto no fluxo oficial", () => {
     const user = userEvent.setup();
     await iniciarAtendimento(user);
     await adicionarRefrigerante(user);
-    await user.click(screen.getByRole("button", { name: "‹ Início" }));
+    await user.click(screen.getByRole("button", { name: "‹ Voltar" }));
     await user.click(await screen.findByRole("button", { name: "Comandas" }));
     expect(await screen.findByText("Nenhum pedido aberto no momento.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Novo pedido" }));

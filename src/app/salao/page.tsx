@@ -1,4 +1,5 @@
 "use client"
+import SalaoImprimirPedido from "./SalaoImprimirPedido"
 import EquipeSalao, { useAcessoEquipeSalao } from "./EquipeSalao"
 
 // Interface do Módulo Salão — comandas de mesa, completamente separada do
@@ -29,7 +30,6 @@ import {
   Minus,
   Plus,
   Pizza,
-  Printer,
   ReceiptText,
   Search,
   ShoppingBag,
@@ -381,7 +381,7 @@ type Aba = "pedido" | "abertos"
 
 type Tela =
   | { tipo: "home" }
-  | { tipo: "catalogo" | "revisao"; comandaId: string; rodadaId?: string }
+  | { tipo: "catalogo" | "revisao"; comandaId: string; rodadaId?: string; voltarBilhete?: boolean }
   | { tipo: "comanda"; comandaId: string }
   | { tipo: "edicao-oficial"; comandaId: string; rodadaId: string }
 
@@ -393,6 +393,8 @@ export default function SalaoPage() {
   const [erroCarregar, setErroCarregar] = useState(false)
   const [menu, setMenu] = useState<MenuManual | null>(null)
   const [comandas, setComandas] = useState<Comanda[]>([])
+  const [situacaoComandas, setSituacaoComandas] = useState<"carregando" | "pronta" | "erro">("carregando")
+  const consultaComandas = useRef<AbortController | null>(null)
   const [aba, setAba] = useState<Aba>("pedido")
   const [filtroComandas, setFiltroComandas] = useState<FiltroComanda>("all")
   const [buscaComanda, setBuscaComanda] = useState("")
@@ -417,18 +419,13 @@ export default function SalaoPage() {
     try { sessionStorage.removeItem("cf-salao-teste-desde") } catch {}
   }
   const [tela, setTela] = useState<Tela>({ tipo: "home" })
-  const [registro, setRegistro] = useState<{ numero?: number } | null>(null)
+  const [registro, setRegistro] = useState<{ numero?: number; comandaId: string; rodada: Pick<Rodada, "id" | "status" | "pedidoId" | "pedidoStatus"> } | null>(null)
   const [edicaoSalvaId, setEdicaoSalvaId] = useState<string | null>(null)
   useEffect(() => {
     if (!edicaoSalvaId) return
     const timeout = window.setTimeout(() => setEdicaoSalvaId(null), 3000)
     return () => window.clearTimeout(timeout)
   }, [edicaoSalvaId])
-  useEffect(() => {
-    if (!registro) return
-    const timeout = window.setTimeout(() => setRegistro(null), 3000)
-    return () => window.clearTimeout(timeout)
-  }, [registro])
   const ehDesktop = useEhDesktop()
   const [abrindoRascunho, setAbrindoRascunho] = useState(false)
   const [erroRascunho, setErroRascunho] = useState("")
@@ -475,6 +472,8 @@ export default function SalaoPage() {
         return
       }
       aberturaRequestId.current = null
+      consultaComandas.current?.abort()
+      setRegistro(null)
       setComandas((lista) => [...lista.filter((c) => c.id !== comanda.id), comanda])
       setTela(comanda.status === "aberta"
         ? { tipo: "catalogo", comandaId: comanda.id, rodadaId: primeiraRodada?.id }
@@ -496,35 +495,46 @@ export default function SalaoPage() {
     })))
   }, [])
 
-  const carregarComandas = useCallback(async (): Promise<Comanda[] | null> => {
+  const carregarComandas = useCallback(async (periodica = false): Promise<Comanda[] | null> => {
+    if (periodica && consultaComandas.current) return null
+    consultaComandas.current?.abort()
+    const ctrl = new AbortController()
+    consultaComandas.current = ctrl
+    const limite = window.setTimeout(() => ctrl.abort("prazo"), 10_000)
+    const falhou = () => {
+      if (!ctrl.signal.aborted || ctrl.signal.reason === "prazo") {
+        setSituacaoComandas("erro")
+        marcarStatusOperacionalComoPendente()
+      }
+    }
     try {
-      const r = await fetch("/api/salao/comandas", { cache: "no-store" })
+      const r = await fetch("/api/salao/comandas", { cache: "no-store", signal: ctrl.signal })
+      if (ctrl.signal.aborted) { falhou(); return null }
       if (r.status === 401) { setNaoAutorizado(true); return null }
       const data = await r.json().catch(() => null)
+      if (ctrl.signal.aborted) { falhou(); return null }
       if (r.ok && data?.ok && Array.isArray(data.comandas)) {
         setComandas(data.comandas)
+        setSituacaoComandas("pronta")
         return data.comandas as Comanda[]
       }
-      marcarStatusOperacionalComoPendente()
+      falhou()
       return null
     } catch {
-      marcarStatusOperacionalComoPendente()
+      falhou()
       return null
+    } finally {
+      window.clearTimeout(limite)
+      if (consultaComandas.current === ctrl) consultaComandas.current = null
     }
   }, [marcarStatusOperacionalComoPendente])
 
-  const carregarTudo = useCallback(async () => {
+  const carregarCardapio = useCallback(async () => {
     try {
-      const [rCardapio, listaComandas] = await Promise.all([fetch("/api/cardapio?scope=salao", { cache: "no-store", credentials: "same-origin" }), carregarComandas()])
-      if (!rCardapio.ok || !listaComandas) {
-        setErroCarregar(true)
-        return
-      }
-      const validado = adaptarCardapioParaMontagem(await rCardapio.json())
-      if (!validado) {
-        setErroCarregar(true)
-        return
-      }
+      const r = await fetch("/api/cardapio?scope=salao", { cache: "no-store", credentials: "same-origin" })
+      if (r.status === 401) { setNaoAutorizado(true); return }
+      const validado = r.ok && adaptarCardapioParaMontagem(await r.json())
+      if (!validado) { setErroCarregar(true); return }
       setMenu(validado)
       setErroCarregar(false)
     } catch {
@@ -532,25 +542,41 @@ export default function SalaoPage() {
     } finally {
       setCarregando(false)
     }
-  }, [carregarComandas])
+  }, [])
 
   useEffect(() => {
-    (async () => { await carregarTudo() })()
-  }, [carregarTudo])
+    let ativo = true
+    queueMicrotask(() => {
+      if (!ativo) return
+      void carregarCardapio()
+      void carregarComandas(true)
+    })
+    return () => { ativo = false; consultaComandas.current?.abort() }
+  }, [carregarCardapio, carregarComandas])
 
+  const acompanharComandas = tela.tipo === "comanda" || (tela.tipo === "home" && aba === "abertos")
   useEffect(() => {
-    const atualizar = () => { void carregarComandas() }
-    const intervalo = window.setInterval(atualizar, 4000)
-    window.addEventListener("focus", atualizar)
-    return () => {
-      window.clearInterval(intervalo)
-      window.removeEventListener("focus", atualizar)
+    const atualizar = () => {
+      if (document.visibilityState !== "hidden") void carregarComandas(true)
     }
-  }, [carregarComandas])
+    const intervalo = acompanharComandas ? window.setInterval(atualizar, 4000) : undefined
+    window.addEventListener("focus", atualizar)
+    document.addEventListener("visibilitychange", atualizar)
+    return () => {
+      if (intervalo !== undefined) window.clearInterval(intervalo)
+      window.removeEventListener("focus", atualizar)
+      document.removeEventListener("visibilitychange", atualizar)
+    }
+  }, [acompanharComandas, carregarComandas])
 
   function tentarNovamenteCarregar() {
     setCarregando(true)
-    carregarTudo()
+    void carregarCardapio()
+  }
+
+  function navegarAba(destino: Aba) {
+    setAba(destino)
+    if (destino === "abertos") void carregarComandas(true)
   }
 
   useEffect(() => {
@@ -603,7 +629,7 @@ export default function SalaoPage() {
     // a comanda. O editor já valida o id da rodada na reserva canônica.
     const rodadaId = tela.rodadaId ?? (comanda ? rodadaAtiva(comanda)?.id : undefined)
     if (!rodadaId) return <TelaSemDados onVoltar={voltarParaInicio} />
-    const { comandaId } = tela
+    const { comandaId, voltarBilhete } = tela
     return (
       <EditorSalao
         key={rodadaId}
@@ -613,10 +639,11 @@ export default function SalaoPage() {
         categoriaInicial={categoriaInicio}
         familiaPizzaInicial={familiaPizzaInicial}
         menu={menu}
-        onVoltar={voltarParaInicio}
-        onTrocarTela={(tipo) => setTela({ tipo, comandaId, rodadaId })}
-        onEnviado={(pedidoNumero) => {
-          setRegistro({ numero: pedidoNumero })
+        onVoltar={voltarBilhete ? () => { setTela({ tipo: "comanda", comandaId }); void carregarComandas() } : voltarParaInicio}
+        onTrocarTela={(tipo) => setTela({ tipo, comandaId, rodadaId, voltarBilhete })}
+        onEnviado={(pedidoNumero, pedidoId, comandaEnviada) => {
+          if (comandaEnviada?.id === comandaId) setComandas(lista => [...lista.filter(c => c.id !== comandaId), comandaEnviada])
+          setRegistro({ numero: pedidoNumero, comandaId, rodada: { id: rodadaId, status: "enviada", pedidoId } })
           setFiltroComandas("all")
           setBuscaComanda("")
           setAba("abertos")
@@ -652,11 +679,12 @@ export default function SalaoPage() {
         equipeAutorizada={equipeAutorizada}
         onEditarOficial={(rodadaId) => { setEdicaoSalvaId(null); setTela({ tipo: "edicao-oficial", comandaId: comanda.id, rodadaId }) }}
         onAdicionarItens={async () => {
-          const ok = await garantirRodadaEmAndamento(comanda.id)
-          if (ok) setTela({ tipo: "catalogo", comandaId: comanda.id })
+          const rodadaId = await garantirRodadaEmAndamento(comanda.id)
+          if (!rodadaId) throw new Error("Rodada indisponível")
+          setTela({ tipo: "catalogo", comandaId: comanda.id, rodadaId, voltarBilhete: true })
         }}
-        onContinuarPedido={() => setTela({ tipo: rodadaAtiva(comanda)?.itens.length ? "revisao" : "catalogo", comandaId: comanda.id })}
-        onRevisarETentarNovamente={() => setTela({ tipo: "revisao", comandaId: comanda.id })}
+        onContinuarPedido={() => setTela({ tipo: rodadaAtiva(comanda)?.itens.length ? "revisao" : "catalogo", comandaId: comanda.id, voltarBilhete: true })}
+        onRevisarETentarNovamente={() => setTela({ tipo: "revisao", comandaId: comanda.id, voltarBilhete: true })}
       />
     )
   }
@@ -667,7 +695,7 @@ export default function SalaoPage() {
       <SalaoHeader identificacao={identificacaoTerminal} onSair={sair} voltarAtendimento={ehDesktop && equipeAutorizada} />
       {ehDesktop && (
         <div style={{ padding: "16px 16px 0" }}>
-          <NavegacaoPrincipal aba={aba} setAba={setAba} badge={abertasParaBadge} className="sal-topnav" iconSize={18} />
+          <NavegacaoPrincipal aba={aba} setAba={navegarAba} badge={abertasParaBadge} className="sal-topnav" iconSize={18} />
         </div>
       )}
       <div className="sal-content" style={{ justifyContent: "flex-start", paddingBottom: ehDesktop ? 24 : 84 }}>
@@ -693,8 +721,14 @@ export default function SalaoPage() {
               {registro && <div role="status" className="sal-registro" style={{ ...card, display: "flex", alignItems: "center", gap: 8, color: "var(--success)" }}>
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <strong>Pedido registrado na comanda{registro.numero == null ? "" : ` · #${registro.numero}`}</strong>
+                <SalaoImprimirPedido comandaId={registro.comandaId} rodada={registro.rodada} />
               </div>}
-              <PedidosAbertosList comandas={comandasRegistradas} testeDesde={testeDesde} onMostrarNovas={mostrarNovas} onMostrarTodas={mostrarTodas} filtro={filtroComandas} onFiltrar={setFiltroComandas} busca={buscaComanda} onBuscar={setBuscaComanda} onAbrirComanda={(id) => setTela({ tipo: "comanda", comandaId: id })} />
+              {situacaoComandas === "carregando" && <p role="status">Carregando comandas…</p>}
+              {situacaoComandas === "erro" && <div style={{ ...card, display: "grid", gap: 8 }}>
+                <span role="alert">Não consegui atualizar as comandas.</span>
+                <button type="button" onClick={() => void carregarComandas()} style={btnSecundario}>Tentar novamente</button>
+              </div>}
+              {(situacaoComandas === "pronta" || comandasRegistradas.length > 0) && <PedidosAbertosList comandas={comandasRegistradas} testeDesde={testeDesde} onMostrarNovas={mostrarNovas} onMostrarTodas={mostrarTodas} filtro={filtroComandas} onFiltrar={setFiltroComandas} busca={buscaComanda} onBuscar={setBuscaComanda} onAbrirComanda={(id) => setTela({ tipo: "comanda", comandaId: id })} />}
             </>
           )}
         </div>
@@ -703,16 +737,13 @@ export default function SalaoPage() {
         <>
           <div className="sal-bottomnav-veil" aria-hidden="true" />
           <div className="sal-bottomnav-spacer" />
-          <NavegacaoPrincipal aba={aba} setAba={setAba} badge={abertasParaBadge} className="sal-bottomnav" iconSize={20} />
+          <NavegacaoPrincipal aba={aba} setAba={navegarAba} badge={abertasParaBadge} className="sal-bottomnav" iconSize={20} />
         </>
       )}
     </div>
   )
 
-  async function garantirRodadaEmAndamento(comandaId: string): Promise<boolean> {
-    const lista = await carregarComandas()
-    const comanda = lista?.find((c) => c.id === comandaId)
-    if (comanda && rodadaAtiva(comanda)) return true
+  async function garantirRodadaEmAndamento(comandaId: string): Promise<string | null> {
     try {
       const r = await fetch(`/api/salao/comandas/${comandaId}/rodadas`, {
         method: "POST",
@@ -720,9 +751,13 @@ export default function SalaoPage() {
         body: JSON.stringify({ clientRequestId: gerarClientRequestId() }),
       })
       const data = await r.json().catch(() => null)
-      return !!(r.ok && data?.ok)
+      if (r.status === 401) setNaoAutorizado(true)
+      if (!r.ok || !data?.ok || typeof data.rodada?.id !== "string") return null
+      consultaComandas.current?.abort()
+      if (data.comanda?.id === comandaId) setComandas(lista => [...lista.filter(c => c.id !== comandaId), data.comanda])
+      return data.rodada.id
     } catch {
-      return false
+      return null
     }
   }
 }
@@ -857,7 +892,7 @@ type CamposClienteSalao = { cliente: string; mesa: string; observacao: string; i
 function EditorSalao({ comandaId, rodadaId, tela, categoriaInicial, familiaPizzaInicial, menu, onVoltar, onTrocarTela, onEnviado }: {
   comandaId: string; rodadaId: string; tela: "catalogo" | "revisao"; categoriaInicial: CategoriaManual; familiaPizzaInicial: PizzaCategoryId; menu: MenuManual;
   onVoltar: () => void; onTrocarTela: (tela: "catalogo" | "revisao") => void;
-  onEnviado: (pedidoNumero?: number) => void;
+  onEnviado: (pedidoNumero?: number, pedidoId?: string, comanda?: Comanda) => void;
 }) {
   const [reserva, setReserva] = useState<{ token: string; comanda: Comanda } | null>(null)
   const [indiceSubstituicao, setIndiceSubstituicao] = useState<number | null>(null)
@@ -922,7 +957,10 @@ function EditorSalao({ comandaId, rodadaId, tela, categoriaInicial, familiaPizza
     }
   }, [comandaId, rodadaId])
   if (erro) return <div className="sal-shell"><EstiloSalao /><div style={{ padding: 16 }}><p role="alert">{erro}</p><button onClick={onVoltar} style={btnSecundario}>Voltar aos pedidos</button></div></div>
-  if (!reserva) return <div className="sal-shell"><EstiloSalao /><CarregamentoChefe mensagem="Abrindo pedido…" /></div>
+  if (!reserva) return <div className="sal-shell"><EstiloSalao /><div style={{ padding: 16 }}>
+    <button type="button" onClick={onVoltar} style={btnSecundario}>‹ Voltar</button>
+    <CarregamentoChefe mensagem="Abrindo pedido…" />
+  </div></div>
   const rodada = rodadaAtiva(reserva.comanda)
   if (!rodada || rodada.id !== rodadaId) return <TelaSemDados onVoltar={onVoltar} />
   if (tela === "catalogo") return <ProdutoSelector
@@ -1348,7 +1386,7 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
     <div className="sal-shell">
       <EstiloSalao />
       {!bebidasAgrupadas && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px 0" }}>
-        <button onClick={onVoltarInicio} disabled={salvandoItem} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }}>{substituindo ? "‹ Cancelar troca" : onMudarRascunhoOficial ? "‹ Voltar à edição" : "‹ Início"}</button>
+        <button onClick={onVoltarInicio} disabled={salvandoItem} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }}>{substituindo ? "‹ Cancelar troca" : onMudarRascunhoOficial ? "‹ Voltar à edição" : "‹ Voltar"}</button>
       </div>}
       {foiRegistradaNoSalao(comanda) && <ContextoAtendimento comanda={comanda} />}
       {substituindo && <p style={{ margin: "10px 16px 0", fontSize: 14, fontWeight: 800, color: "var(--brand-text)" }}>Substituir {anterior?.name || "produto"}</p>}
@@ -1468,7 +1506,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
   comanda: Comanda; rodada: Rodada; tokenEdicao: string; camposCliente: CamposClienteSalao | null
   onAtualizado: (comanda: Comanda) => void
   onAbrirProdutos: (campos: CamposClienteSalao, indiceSubstituicao: number | null) => void
-  onEnviado: (pedidoNumero?: number) => void
+  onEnviado: (pedidoNumero?: number, pedidoId?: string, comanda?: Comanda) => void
 }) {
   const [itens, setItens] = useState<ItemApp[]>(rodada.itens)
   const [erroSalvar, setErroSalvar] = useState<string | null>(null)
@@ -1553,7 +1591,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
       const r = await fetch(urlEnviarRodada(comanda.id, rodada), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientRequestId: clientRequestIdRef.current, tokenEdicao }) })
       const data = await r.json().catch(() => null)
       if (!r.ok || !data?.ok) { setErroEnviar(data?.error || "Não foi possível enviar agora."); return }
-      onEnviado(data.pedidoNumero)
+      onEnviado(data.pedidoNumero ?? data.numero, typeof data.pedidoId === "string" ? data.pedidoId : undefined, data.comanda)
     } catch { setErroEnviar("Não foi possível enviar agora. Verifique a conexão.") }
     finally { enviandoRef.current = false; setEnviando(false) }
   }
@@ -1564,7 +1602,9 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
     <div className="sal-shell">
       <EstiloSalao />
       <div className="sal-revisao-topo sal-sacola-topo">
-        {pedidoInicial && identificando && <button type="button" disabled={enviando} onClick={() => setIdentificando(false)}>‹ Voltar à revisão</button>}
+        {pedidoInicial && identificando
+          ? <button type="button" disabled={enviando} onClick={() => setIdentificando(false)}>‹ Voltar à revisão</button>
+          : <button type="button" disabled={controlesBloqueados || alteracaoPendente} onClick={() => voltarParaProdutos()}>‹ Voltar ao cardápio</button>}
         <h1>{pedidoInicial && identificando ? "Identificar cliente" : "Revisar pedido"}</h1>
         <p style={{ margin: "2px 0 0", fontSize: 13, color: "var(--foreground-secondary)" }}>{identificacaoMesa(comanda)} · {rotuloRodada(rodada)}</p>
       </div>
@@ -1779,7 +1819,20 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
   const [erroConta, setErroConta] = useState<string | null>(null)
   function alternarExpandido(id: string) { setExpandidas((atual) => { const novo = new Set(atual); if (novo.has(id)) novo.delete(id); else novo.add(id); return novo }) }
   const ativa = rodadaAtiva(comanda)
-  async function acaoPrincipal() { if (processandoAcao) return; setProcessandoAcao(true); try { if (!ativa) { await onAdicionarItens(); return } if (ativa.status === "falha_envio") { onRevisarETentarNovamente(); return } if (ativa.status === "rascunho") { onContinuarPedido(); return } } finally { setProcessandoAcao(false) } }
+  const [erroAcao, setErroAcao] = useState("")
+  async function acaoPrincipal() {
+    if (processandoAcao) return
+    setProcessandoAcao(true)
+    setErroAcao("")
+    try {
+      if (!ativa) { await onAdicionarItens(); return }
+      if (ativa.status === "falha_envio") onRevisarETentarNovamente()
+      if (ativa.status === "rascunho") onContinuarPedido()
+    } catch {
+      setErroAcao("Não consegui abrir o complemento. Confira a comanda e tente de novo.")
+      void onAtualizado()
+    } finally { setProcessandoAcao(false) }
+  }
   async function pedirConta() {
     if (fechandoRef.current) return
     fechandoRef.current = true
@@ -1818,7 +1871,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
   return (
     <div className="sal-shell sl-paridade sl-page" data-salao-page="sent">
       <EstiloSalao />
-      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--surface)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}><button onClick={onVoltar} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }} disabled={recebendo || fechando}>‹ Comandas</button></div>
+      <div style={{ padding: "14px 16px 10px", borderBottom: "1px solid var(--surface)", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "space-between" }}><button onClick={onVoltar} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }} disabled={recebendo || fechando}>‹ Voltar às comandas</button></div>
       <main className="sal-bilhete sal-comandas">
         <header className="sl-ticket-heading"><div className="sl-heading"><h1>Bilhete da comanda</h1><p>Comanda #{comanda.numero}</p></div></header>
         <div className="sl-summary">
@@ -1846,6 +1899,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                   {aberta ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
                 </span>
               </button>
+              <SalaoImprimirPedido comandaId={comanda.id} rodada={r} disabled={recebendo || fechando} />
               {aberta && <>
                 <ul>{r.itens.map((item, i) => <li key={i} className="sl-lineitem"><div className="sl-item-info"><SalaoArteSacola item={item} /><div><strong>{item.qty}× {item.name}</strong><DetalhesItemSalao item={item} /></div></div><strong>{money(item.price * item.qty)}</strong></li>)}</ul>
                 {r.observacao && r.observacao !== comanda.observacao && <p style={{ margin: 0, fontSize: 12 }}><strong>Observação: </strong>{r.observacao}</p>}
@@ -1856,7 +1910,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 {equipeAutorizada && comanda.conta?.status === "aberta" && comanda.status !== "fechada"
                   && r.pedidoId && r.status === "enviada" && (r.pedidoStatus === "novo" || r.pedidoStatus === "em_preparo" || r.pedidoStatus === "saiu_entrega")
                   && <Link className="sal-sec-link" prefetch={false} href={`/pedidos?pedido=${encodeURIComponent(r.pedidoId)}`}>Cancelar no Atendimento</Link>}
-                {r.pedidoId && <a href={`/pedidos/${r.pedidoId}/imprimir`} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)", display: "flex", alignItems: "center", gap: 4, minHeight: 42 }}><Printer size={14} aria-hidden="true" /> Imprimir</a>}
+
               </>}
             </section>
           )
@@ -1872,6 +1926,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
       {!recebendo && <div className="sal-action-footer">
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total parcial</span><span>{money(comanda.totalParcial ?? 0)}</span></div>
         {(ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
+        {erroAcao && <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{erroAcao}</p>}
         {erroConta && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0, textAlign: "center" }}>{erroConta}</p>}
         {podeReceber && <button ref={botaoReceberRef} onClick={pedirConta} disabled={fechando || processandoAcao} className="sl-button sl-receive-button"
           style={{ ...btnSecundario, ...(fechando || processandoAcao ? btnDesabilitado : {}) }}>

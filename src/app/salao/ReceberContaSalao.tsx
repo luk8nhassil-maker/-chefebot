@@ -171,7 +171,12 @@ export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirad
   }
 
   if (carregando) {
-    return <Container aria-label={dentroDoBilhete ? "Receber pagamento da comanda" : undefined} style={{ minHeight: altura, display: "grid", placeItems: "center", background: "var(--background)" }}><LoaderCircle className="animate-spin" /></Container>
+    return <Container aria-label={dentroDoBilhete ? "Receber pagamento da comanda" : undefined} style={{ minHeight: altura, display: "grid", placeItems: "center", background: "var(--background)" }}>
+      <section style={{ display: "grid", justifyItems: "center", gap: 12 }}>
+        <LoaderCircle className="animate-spin" />
+        <button type="button" onClick={onVoltar}>{dentroDoBilhete ? "‹ Voltar ao bilhete" : "‹ Voltar ao Salão"}</button>
+      </section>
+    </Container>
   }
 
   if (fechada) {
