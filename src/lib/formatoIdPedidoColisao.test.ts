@@ -2,7 +2,7 @@ import { describe, test, expect } from "vitest";
 import { timestampOrdenacaoPedido } from "./clientePedidos";
 import { timestampPedido, idadeDaEtapaMinutos, classificarPendencia } from "./limpezaOperacionalPedidos";
 import { criarPixMetadata, gerarTxidPixInterno } from "./pix";
-import { numeroCupomExibicao, numeroDiarioCupom } from "../app/pedidos/[id]/imprimir/page";
+import { numeroCupomExibicao, numeroDiarioCupom } from "../app/pedidos/[id]/imprimir/ImprimirPedido";
 
 // BLOQUEIO 5 da revisão externa: o id de desempate de colisão
 // (`${Date.now()}${tentativa}`, ver gerarIdPedidoUnico em src/lib/numeracao.ts)
