@@ -26,6 +26,8 @@ import {
   ClipboardList,
   Coins,
   LogOut,
+  Minus,
+  Plus,
   Pizza,
   Printer,
   ReceiptText,
@@ -35,6 +37,12 @@ import {
 } from "lucide-react"
 import type { ItemApp } from "@/lib/pedidoAppItens"
 import { norm } from "@/lib/pedidoAppItens"
+import type { PizzaCategoryId } from "@/lib/catalog/pizzas"
+import type { PizzaSizeCode } from "@/lib/catalog/officialMenu2026"
+import { nextFlavorSelection } from "@/lib/pizzaSabores"
+import { imagemBebida } from "@/app/cardapio/bebidasAssets"
+import { ABAS_SABOR_SALAO, etapasDoProdutoSalao, indiceUnidadeRemovivelSalao, quantidadeProdutoFixoSalao } from "./montagemSalao"
+import SalaoBebidas from "./SalaoBebidas"
 import { gerarClientRequestId } from "@/survival/clientRequestId"
 import { descreverStatusPedidoSalao, prioridadeStatusPedidoSalao, type StatusPedidoSalao } from "@/lib/salaoOperacao"
 import { useDialogA11y } from "@/components/useDialogA11y"
@@ -47,13 +55,11 @@ import {
   CATEGORIAS,
   listarProdutosManuais,
   buscarProdutos,
-  montarEtapas,
   etapaSatisfeita,
   montagemCompleta,
   motivoBloqueio,
   resumoEtapa,
   alternarAdicional,
-  alternarSabor,
   construirItemManual,
   selecaoVazia,
   adaptarCardapioParaMontagem,
@@ -103,6 +109,7 @@ type Comanda = {
   pedidoNumero?: number
   rodadas?: Rodada[]
   totalParcial?: number
+  conta?: { status: "aberta" | "conta_solicitada" | "fechando" | "fechada" }
 }
 
 // ---------------------------------------------------------------------------
@@ -389,6 +396,26 @@ export default function SalaoPage() {
   const [aba, setAba] = useState<Aba>("pedido")
   const [filtroComandas, setFiltroComandas] = useState<FiltroComanda>("all")
   const [buscaComanda, setBuscaComanda] = useState("")
+  const [testeDesde, setTesteDesde] = useState<number | null>(null)
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const valor = Number(sessionStorage.getItem("cf-salao-teste-desde"))
+        if (Number.isFinite(valor) && valor > 0) setTesteDesde(valor)
+      } catch { /* armazenamento não é requisito para filtrar */ }
+    })
+  }, [])
+  function mostrarNovas() {
+    const agora = Date.now()
+    setTesteDesde(agora)
+    setBuscaComanda("")
+    setFiltroComandas("all")
+    try { sessionStorage.setItem("cf-salao-teste-desde", String(agora)) } catch {}
+  }
+  function mostrarTodas() {
+    setTesteDesde(null)
+    try { sessionStorage.removeItem("cf-salao-teste-desde") } catch {}
+  }
   const [tela, setTela] = useState<Tela>({ tipo: "home" })
   const [registro, setRegistro] = useState<{ numero?: number } | null>(null)
   const [edicaoSalvaId, setEdicaoSalvaId] = useState<string | null>(null)
@@ -409,6 +436,7 @@ export default function SalaoPage() {
   const aberturaRequestId = useRef<string | null>(null)
 
   const [categoriaInicio, setCategoriaInicio] = useState<CategoriaManual>("pizza")
+  const [familiaPizzaInicial, setFamiliaPizzaInicial] = useState<PizzaCategoryId>("tradicional")
   const scrollInicio = useRef<number | null>(null)
   useEffect(() => {
     if (tela.tipo === "home" && aba === "pedido" && scrollInicio.current !== null) {
@@ -420,10 +448,11 @@ export default function SalaoPage() {
     }
   }, [tela.tipo, aba])
 
-  async function comecarPedido(categoria: CategoriaManual = "pizza") {
+  async function comecarPedido(categoria: CategoriaManual = "pizza", familia: PizzaCategoryId = "tradicional") {
     if (aberturaEmVoo.current) return
     aberturaEmVoo.current = true
     setCategoriaInicio(categoria)
+    setFamiliaPizzaInicial(familia)
     scrollInicio.current = window.scrollY
     setAbrindoRascunho(true)
     setErroRascunho("")
@@ -486,7 +515,7 @@ export default function SalaoPage() {
 
   const carregarTudo = useCallback(async () => {
     try {
-      const [rCardapio, listaComandas] = await Promise.all([fetch("/api/cardapio", { cache: "no-store" }), carregarComandas()])
+      const [rCardapio, listaComandas] = await Promise.all([fetch("/api/cardapio?scope=salao", { cache: "no-store", credentials: "same-origin" }), carregarComandas()])
       if (!rCardapio.ok || !listaComandas) {
         setErroCarregar(true)
         return
@@ -540,7 +569,7 @@ export default function SalaoPage() {
 
   const comandaAtual = (id: string) => comandas.find((c) => c.id === id) || null
   const comandasRegistradas = comandas.filter(foiRegistradaNoSalao)
-  const abertasParaBadge = comandasRegistradas.filter((c) => c.status !== "fechada").length
+  const abertasParaBadge = comandasRegistradas.filter((c) => c.status !== "fechada" && (testeDesde === null || Date.parse(c.abertaEm) >= testeDesde)).length
   const identificacaoTerminal = "Terminal do salão"
 
   if (carregando) {
@@ -582,6 +611,7 @@ export default function SalaoPage() {
         rodadaId={rodadaId}
         tela={tela.tipo}
         categoriaInicial={categoriaInicio}
+        familiaPizzaInicial={familiaPizzaInicial}
         menu={menu}
         onVoltar={voltarParaInicio}
         onTrocarTela={(tipo) => setTela({ tipo, comandaId, rodadaId })}
@@ -619,6 +649,7 @@ export default function SalaoPage() {
         onVoltar={voltarParaInicio}
         onAtualizado={carregarComandas}
         edicaoSalva={edicaoSalvaId === comanda.id}
+        equipeAutorizada={equipeAutorizada}
         onEditarOficial={(rodadaId) => { setEdicaoSalvaId(null); setTela({ tipo: "edicao-oficial", comandaId: comanda.id, rodadaId }) }}
         onAdicionarItens={async () => {
           const ok = await garantirRodadaEmAndamento(comanda.id)
@@ -663,7 +694,7 @@ export default function SalaoPage() {
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <strong>Pedido registrado na comanda{registro.numero == null ? "" : ` · #${registro.numero}`}</strong>
               </div>}
-              <PedidosAbertosList comandas={comandasRegistradas} filtro={filtroComandas} onFiltrar={setFiltroComandas} busca={buscaComanda} onBuscar={setBuscaComanda} onAbrirComanda={(id) => setTela({ tipo: "comanda", comandaId: id })} />
+              <PedidosAbertosList comandas={comandasRegistradas} testeDesde={testeDesde} onMostrarNovas={mostrarNovas} onMostrarTodas={mostrarTodas} filtro={filtroComandas} onFiltrar={setFiltroComandas} busca={buscaComanda} onBuscar={setBuscaComanda} onAbrirComanda={(id) => setTela({ tipo: "comanda", comandaId: id })} />
             </>
           )}
         </div>
@@ -735,6 +766,7 @@ function categoriaDoItem(item: ItemApp): CategoriaManual {
 
 function imagemSkuSalao(id: string | undefined) {
   if (id?.startsWith("salao-suco-")) return menuIllustration(id) || menuIllustration(id.slice("salao-".length))
+  if (id?.startsWith("bebida-")) return imagemBebida(id)
   return menuIllustration(id)
 }
 
@@ -743,6 +775,7 @@ function imagemEscolhaSalao(menu: MenuManual, tipo: string, valor: string, categ
   const id = tipo === "sabores" ? menu.pizzaCatalog?.flavors.find((sabor) => sabor.name === valor)?.id
     : tipo === "borda" ? menu.pizzaCatalog?.borders.find((borda) => borda.label === valor)?.id
       : tipo === "adicionais" ? menu.pizzaCatalog?.addOns.find((adicional) => adicional.label === valor)?.id : undefined
+  if (id?.startsWith("bebida-")) return imagemBebida(id)
   return menuIllustration(id)
 }
 
@@ -766,7 +799,7 @@ function SalaoResumoSacola({ total, children }: { total: number; children: React
   </div>
 }
 
-function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuarPedido, abrindo, erro }: { comandas: Comanda[]; menu: MenuManual; onComecarNovoAtendimento: (categoria?: CategoriaManual) => void; onContinuarPedido: (comandaId: string) => void; abrindo: boolean; erro: string }) {
+function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuarPedido, abrindo, erro }: { comandas: Comanda[]; menu: MenuManual; onComecarNovoAtendimento: (categoria?: CategoriaManual, familia?: PizzaCategoryId) => void; onContinuarPedido: (comandaId: string) => void; abrindo: boolean; erro: string }) {
   const rascunhosComItens = comandas.flatMap((c) => {
     const rodada = rodadaAtiva(c)
     return c.status === "aberta" && rodada?.itens.length ? [{ comanda: c, itens: rodada.itens, atualizadaEm: rodada.atualizadaEm || c.abertaEm || "" }] : []
@@ -790,10 +823,17 @@ function HomeFazerPedido({ comandas, menu, onComecarNovoAtendimento, onContinuar
       {erro && <p role="alert" style={{ color: "var(--danger-text)" }}>{erro}</p>}
       {abrindo && <p role="status">Abrindo pedido…</p>}
       <div className="sal-grade-categorias" aria-label="Categorias do cardápio">
-        {CATEGORIAS.filter((c) => categoriasAtivas.has(c.id)).map((c) => <button key={c.id} type="button" disabled={abrindo} className="sal-categoria-card" onClick={() => onComecarNovoAtendimento(c.id)}>
-          <Image className="sal-arte" src={arteSalao(c.id)} width={73} height={64} unoptimized loading="lazy" alt="" />
-          <span>{c.label}</span>
-        </button>)}
+        {CATEGORIAS.filter((c) => categoriasAtivas.has(c.id)).map((c) => <div key={c.id} className="sal-categoria-entrada">
+          <button type="button" disabled={abrindo} className="sal-categoria-card" onClick={() => onComecarNovoAtendimento(c.id)}>
+            <Image className="sal-arte" src={arteSalao(c.id)} width={73} height={64} unoptimized loading="lazy" alt="" />
+            <span>{c.label}</span>
+          </button>
+          {c.id === "pizza" && menu.pizzaCatalog?.flavors.some((sabor) => sabor.category === "especial" && sabor.available) &&
+            <button type="button" disabled={abrindo} className="sal-categoria-card" onClick={() => onComecarNovoAtendimento("pizza", "especial")}>
+              <Image className="sal-arte" src="/cardapio/ilustracoes/home/especial.webp" width={73} height={64} unoptimized loading="lazy" alt="" />
+              <span>Pizzas Especiais</span>
+            </button>}
+        </div>)}
       </div>
       <button type="button" className="sal-sec-link" disabled={abrindo} onClick={() => onComecarNovoAtendimento()}><Search size={18} aria-hidden="true" /> Buscar no cardápio</button>
 
@@ -814,8 +854,8 @@ function ContextoAtendimento({ comanda }: { comanda: Comanda }) {
 
 type CamposClienteSalao = { cliente: string; mesa: string; observacao: string; identificando?: boolean }
 
-function EditorSalao({ comandaId, rodadaId, tela, categoriaInicial, menu, onVoltar, onTrocarTela, onEnviado }: {
-  comandaId: string; rodadaId: string; tela: "catalogo" | "revisao"; categoriaInicial: CategoriaManual; menu: MenuManual;
+function EditorSalao({ comandaId, rodadaId, tela, categoriaInicial, familiaPizzaInicial, menu, onVoltar, onTrocarTela, onEnviado }: {
+  comandaId: string; rodadaId: string; tela: "catalogo" | "revisao"; categoriaInicial: CategoriaManual; familiaPizzaInicial: PizzaCategoryId; menu: MenuManual;
   onVoltar: () => void; onTrocarTela: (tela: "catalogo" | "revisao") => void;
   onEnviado: (pedidoNumero?: number) => void;
 }) {
@@ -888,7 +928,7 @@ function EditorSalao({ comandaId, rodadaId, tela, categoriaInicial, menu, onVolt
   if (tela === "catalogo") return <ProdutoSelector
     comanda={reserva.comanda} rodada={rodada} tokenEdicao={reserva.token} menu={menu}
     indiceSubstituicao={indiceSubstituicao}
-    categoriaInicial={categoriaEditor} onMudarCategoria={setCategoriaEditor}
+    categoriaInicial={categoriaEditor} familiaPizzaInicial={familiaPizzaInicial} onMudarCategoria={setCategoriaEditor}
     onVoltarInicio={indiceSubstituicao === null ? onVoltar : irParaRevisao}
     onRevisar={irParaRevisao} onAtualizado={atualizarComanda}
   />
@@ -1080,12 +1120,23 @@ function montarPrecoEmAndamento(produto: ProdutoManual, selecao: SelecaoSalao, m
   return produto.categoria === "pizza" ? construirItemManual(produto, selecao, menu, 1, selecao.bordas) : null
 }
 
-function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituicao, categoriaInicial = "pizza", onMudarCategoria, onVoltarInicio, onRevisar, onAtualizado, onMudarRascunhoOficial }: { comanda: Comanda; rodada: Rodada; tokenEdicao: string; menu: MenuManual; indiceSubstituicao: number | null; categoriaInicial?: CategoriaManual; onMudarCategoria?: (c: CategoriaManual) => void; onVoltarInicio: () => void; onRevisar: () => void; onAtualizado?: (comanda: Comanda) => void; onMudarRascunhoOficial?: (itens: ItemApp[]) => void }) {
+function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituicao, categoriaInicial = "pizza", familiaPizzaInicial = "tradicional", onMudarCategoria, onVoltarInicio, onRevisar, onAtualizado, onMudarRascunhoOficial }: { comanda: Comanda; rodada: Rodada; tokenEdicao: string; menu: MenuManual; indiceSubstituicao: number | null; categoriaInicial?: CategoriaManual; familiaPizzaInicial?: PizzaCategoryId; onMudarCategoria?: (c: CategoriaManual) => void; onVoltarInicio: () => void; onRevisar: () => void; onAtualizado?: (comanda: Comanda) => void; onMudarRascunhoOficial?: (itens: ItemApp[]) => void }) {
   const produtos = useMemo(() => listarProdutosManuais(menu), [menu])
   const [categoria, setCategoria] = useState<CategoriaManual>(categoriaInicial)
   const [termo, setTermo] = useState("")
   const buscando = termo.trim().length > 0
-  const resultados = useMemo(() => buscarProdutos(produtos, termo, buscando ? "todas" : categoria), [produtos, termo, buscando, categoria])
+  const saboresDaBusca = useMemo(() => {
+    const consulta = norm(termo.trim())
+    return consulta ? menu.pizzaCatalog?.flavors.filter((sabor) => sabor.available &&
+      (norm(sabor.name).includes(consulta) || norm(sabor.ingredients ?? "").includes(consulta))) ?? [] : []
+  }, [termo, menu.pizzaCatalog])
+  const resultados = useMemo(() => {
+    const filtrados = buscarProdutos(produtos, termo, buscando ? "todas" : categoria)
+    if (!saboresDaBusca.length) return filtrados
+    const ids = new Set(filtrados.map((p) => p.id))
+    return [...filtrados, ...produtos.filter((p) => p.tamanhoPizza && !ids.has(p.id) &&
+      saboresDaBusca.some((sabor) => sabor.pricesBySizeCode[p.tamanhoPizza as PizzaSizeCode] !== undefined))]
+  }, [produtos, termo, buscando, categoria, saboresDaBusca])
   const [itens, setItens] = useState<ItemApp[]>(rodada.itens)
   const substituindo = indiceSubstituicao !== null
   const anterior = substituindo ? itens[indiceSubstituicao] : undefined
@@ -1119,19 +1170,28 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
   const [etapaVisivel, setEtapaVisivel] = useState(0)
   const [opcionaisAbertas, setOpcionaisAbertas] = useState<Set<number>>(() => new Set())
   const produtoAbertoRef = useDialogA11y(!!produtoAberto, () => voltarEtapa(), { travarScroll: false })
-  const etapas = useMemo(() => (produtoAberto ? montarEtapas(produtoAberto, menu) : []), [produtoAberto, menu])
+  const [abaSabor, setAbaSabor] = useState<PizzaCategoryId>(familiaPizzaInicial)
+  const [avisoSabor, setAvisoSabor] = useState("")
+  const etapas = useMemo(() => (produtoAberto ? etapasDoProdutoSalao(produtoAberto, menu) : []), [produtoAberto, menu])
+  const saboresOficiais = useMemo(() => new Map(menu.pizzaCatalog?.flavors.map((sabor) => [sabor.name, sabor])), [menu.pizzaCatalog])
   const etapaAtual = etapas[etapaVisivel]
   const etapaOpcional = etapaAtual?.tipo === "borda" || etapaAtual?.tipo === "adicionais" || etapaAtual?.tipo === "adicional_opcional"
   const opcionalAberta = !!etapaOpcional && opcionaisAbertas.has(etapaVisivel)
-  const mostrarPerguntaOpcional = !!etapaOpcional && !opcionalAberta
+  const perguntaAntesDeMostrar = produtoAberto?.categoria !== "pizza" && produtoAberto?.categoria !== "macarronada"
+  const mostrarPerguntaOpcional = !!etapaOpcional && !opcionalAberta && perguntaAntesDeMostrar
   const [termoEtapa, setTermoEtapa] = useState("")
   const [termoEtapaChave, setTermoEtapaChave] = useState({ etapaVisivel, produtoAberto })
   if (termoEtapaChave.etapaVisivel !== etapaVisivel || termoEtapaChave.produtoAberto !== produtoAberto) {
     setTermoEtapaChave({ etapaVisivel, produtoAberto })
     setTermoEtapa("")
   }
-  const opcoesEtapaVisiveis = etapaAtual ? etapaAtual.opcoes.filter((o) => !((etapaAtual.tipo === "borda" || etapaAtual.tipo === "adicional_opcional") && o.valor === "")) : []
-  const etapaTemBusca = !mostrarPerguntaOpcional && (etapaAtual?.tipo === "sabores" || etapaAtual?.tipo === "sabor_unico") && opcoesEtapaVisiveis.length > 6
+  const etapaSaboresPizza = etapaAtual?.tipo === "sabores" && produtoAberto?.categoria === "pizza"
+  const usaAbasSabores = etapaSaboresPizza && !!menu.pizzaCatalogPresente && !!menu.pizzaCatalog
+  const opcoesEtapaVisiveis = etapaAtual ? etapaAtual.opcoes.filter((o) => {
+    if (usaAbasSabores) return saboresOficiais.get(o.valor)?.category === abaSabor && !o.esgotado
+    return !((etapaAtual.tipo === "borda" || etapaAtual.tipo === "adicional_opcional") && o.valor === "")
+  }) : []
+  const etapaTemBusca = !mostrarPerguntaOpcional && (etapaAtual?.tipo === "sabores" || etapaAtual?.tipo === "sabor_unico") && (opcoesEtapaVisiveis.length > 5 || Boolean(termoEtapa))
   const termoEtapaNorm = norm(termoEtapa.trim())
   const opcoesEtapaFiltradas = termoEtapaNorm ? opcoesEtapaVisiveis.filter((o) => norm(o.label).includes(termoEtapaNorm) || (o.ingredientes ? norm(o.ingredientes).includes(termoEtapaNorm) : false)) : opcoesEtapaVisiveis
   const opcionalTemSelecao = etapaAtual?.tipo === "borda" ? !!selecao.borda : etapaAtual?.tipo === "adicionais" ? (selecao.adicionais?.length ?? 0) > 0 : etapaAtual?.tipo === "adicional_opcional" ? !!selecao.adicionalOpcional : false
@@ -1140,14 +1200,15 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
   const perguntaOpcional = etapaAtual?.tipo === "borda" ? "Vai querer borda?" : etapaAtual?.tipo === "adicionais" ? "Vai querer adicionais?" : etapaAtual?.tipo === "adicional_opcional" ? "Vai querer adicional?" : null
   const ajudaEtapa = mostrarPerguntaOpcional ? "Escolha Sim ou Não." : etapaAtual?.tipo === "borda" ? (etapaAtual.maxEscolhas === 2 ? "Escolha até duas bordas diferentes ou continue sem borda." : "Escolha uma borda ou continue sem borda.") : etapaAtual?.tipo === "adicionais" ? "Escolha os adicionais ou continue sem adicionais." : etapaAtual?.tipo === "adicional_opcional" ? "Escolha 1 adicional ou continue sem adicional." : etapaAtual?.ajuda
 
-  async function confirmarAdicao(item: ItemApp): Promise<boolean> {
+  async function confirmarAdicao(item: ItemApp, produtoFixo?: ProdutoManual): Promise<boolean> {
     if (salvandoItemRef.current) return false
     if (substituindo && !anterior) { setErroSalvar("Produto anterior não encontrado. Volte para a revisão."); return false }
     salvandoItemRef.current = true
     setSalvandoItem(true)
+    const indiceFixo = produtoFixo ? indiceUnidadeRemovivelSalao(itens, produtoFixo) : -1
     const novos = substituindo
       ? itens.map((atual, indice) => indice === indiceSubstituicao ? { ...item, qty: atual.qty } : atual)
-      : [...itens, item]
+      : indiceFixo < 0 ? [...itens, item] : itens.map((atual, indice) => indice === indiceFixo ? { ...atual, qty: atual.qty + 1 } : atual)
     try {
       const persistiu = await salvar(novos)
       if (!persistiu) return false
@@ -1159,13 +1220,32 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
     } finally { salvandoItemRef.current = false; setSalvandoItem(false) }
   }
 
+  async function removerUmaUnidadeFixa(produto: ProdutoManual) {
+    const indice = indiceUnidadeRemovivelSalao(itens, produto)
+    if (indice < 0 || substituindo || produto.esgotado || salvandoItemRef.current) return
+    salvandoItemRef.current = true
+    setSalvandoItem(true)
+    try {
+      const novos = itens.flatMap((atual, i) => i !== indice ? [atual] : atual.qty > 1 ? [{ ...atual, qty: atual.qty - 1 }] : [])
+      const confirmados = await salvar(novos)
+      if (confirmados) { setItens(confirmados); setConfirmacao("") }
+    } finally { salvandoItemRef.current = false; setSalvandoItem(false) }
+  }
+
   function abrirProduto(produto: ProdutoManual) {
     if (produto.esgotado || salvandoItemRef.current) return
     if (!produto.requerMontagem) {
       const item = construirItemManual(produto, selecaoVazia(), menu)
-      if (item) void confirmarAdicao(item)
+      if (item) void confirmarAdicao(item, produto)
       return
     }
+    const saborBuscado = produto.tamanhoPizza
+      ? saboresDaBusca.find((sabor) => sabor.pricesBySizeCode[produto.tamanhoPizza as PizzaSizeCode] !== undefined)
+      : undefined
+    setAbaSabor(saborBuscado?.category ?? familiaPizzaInicial)
+    setAvisoSabor("")
+    setTermoEtapaChave({ etapaVisivel: 0, produtoAberto: produto })
+    setTermoEtapa(saborBuscado ? termo.trim() : "")
     setProdutoAberto(produto); setSelecao(selecaoVazia()); setEtapaVisivel(0); setOpcionaisAbertas(new Set()); setCategoria(produto.categoria)
   }
   async function finalizarMontagem(selecaoFinal: SelecaoSalao) {
@@ -1175,6 +1255,7 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
     const persistiu = await confirmarAdicao(item)
     if (!persistiu) return
     setProdutoAberto(null); setOpcionaisAbertas(new Set()); setTermo("")
+    if (!onMudarRascunhoOficial && !substituindo) onRevisar()
   }
   function normalizarOpcionalSemEscolha(atual: SelecaoSalao): SelecaoSalao {
     if (!etapaAtual || !etapaOpcional) return atual
@@ -1204,8 +1285,24 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
     if (etapaVisivel > 0) setEtapaVisivel(etapaVisivel - 1); else setProdutoAberto(null)
   }
   function escolher(valor: string) {
-    if (!etapaAtual) return
-    if (etapaAtual.tipo === "sabores" || etapaAtual.tipo === "sabor_unico") setSelecao((s) => ({ ...alternarSabor(s, valor, etapaAtual.maxEscolhas), bordas: s.bordas }))
+    if (!etapaAtual || salvandoItemRef.current) return
+    if (produtoAberto?.categoria === "macarronada" && (etapaAtual.tipo === "tamanho_item" || etapaAtual.tipo === "adicional_opcional")) {
+      const nova = etapaAtual.tipo === "tamanho_item" ? { ...selecao, tamanhoItem: valor } : { ...selecao, adicionalOpcional: valor || null }
+      setSelecao(nova)
+      if (etapaVisivel < etapas.length - 1) setEtapaVisivel(etapaVisivel + 1)
+      else void finalizarMontagem(nova)
+      return
+    }
+    if (etapaAtual.tipo === "sabores" || etapaAtual.tipo === "sabor_unico") {
+      const atual = { f1: selecao.sabores[0] ?? null, f2: selecao.sabores[1] ?? null }
+      const proxima = nextFlavorSelection(atual, valor, etapaAtual.maxEscolhas === 1)
+      if (proxima === atual) {
+        setAvisoSabor("Máximo de 2 sabores. Toque em um sabor já escolhido para trocar.")
+        return
+      }
+      setAvisoSabor("")
+      setSelecao({ ...selecao, sabores: [proxima.f1, proxima.f2].filter((s): s is string => s !== null) })
+    }
     else if (etapaAtual.tipo === "borda") setSelecao((s) => {
       const atuais = s.bordas ?? []
       const bordas = atuais.includes(valor) ? atuais.filter((borda) => borda !== valor)
@@ -1233,16 +1330,30 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
   const itemProjetado = produtoAberto && montarPrecoEmAndamento(produtoAberto, selecao, menu)
   const quantidadeOpcional = etapaAtual?.tipo === "borda" ? selecao.bordas?.length ?? 0
     : etapaAtual?.tipo === "adicionais" ? selecao.adicionais?.length ?? 0 : 0
+  const bebidasAgrupadas = categoria === "bebidas" && !!menu.catalogPresente && !buscando && !substituindo && !onMudarRascunhoOficial
+  function precoInicialPizza(tamanho: string | undefined) {
+    if (!tamanho) return null
+    const precos = menu.pizzaCatalog?.flavors.flatMap((sabor) => {
+      const cents = sabor.pricesBySizeCode[tamanho as PizzaSizeCode]
+      return sabor.available && typeof cents === "number" ? [cents] : []
+    }) ?? []
+    return precos.length ? Math.min(...precos) / 100 : null
+  }
+  function precoSaborNaEtapa(nome: string) {
+    const tamanho = produtoAberto?.tamanhoPizza as PizzaSizeCode | undefined
+    return tamanho ? saboresOficiais.get(nome)?.pricesBySizeCode[tamanho] : undefined
+  }
 
   return (
     <div className="sal-shell">
       <EstiloSalao />
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px 0" }}>
+      {!bebidasAgrupadas && <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px 0" }}>
         <button onClick={onVoltarInicio} disabled={salvandoItem} style={{ background: "none", border: "none", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, cursor: "pointer", minHeight: 44 }}>{substituindo ? "‹ Cancelar troca" : onMudarRascunhoOficial ? "‹ Voltar à edição" : "‹ Início"}</button>
-      </div>
+      </div>}
       {foiRegistradaNoSalao(comanda) && <ContextoAtendimento comanda={comanda} />}
       {substituindo && <p style={{ margin: "10px 16px 0", fontSize: 14, fontWeight: 800, color: "var(--brand-text)" }}>Substituir {anterior?.name || "produto"}</p>}
       <div className="sal-stage-body sal-catalogo-piloto">
+        {bebidasAgrupadas ? <SalaoBebidas produtos={produtos} itens={itens} onAdd={abrirProduto} onRemove={(p) => void removerUmaUnidadeFixa(p)} onBack={onVoltarInicio} /> : <>
         <header className="sal-catalogo-intro"><h1>Escolha os produtos</h1><p>Consumo no local</p></header>
         <label className="sal-catalogo-busca">
           <Search size={17} aria-hidden="true" />
@@ -1260,25 +1371,34 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
           </div>
         </section>
         <section className="sal-catalogo-secao" aria-labelledby="sal-catalogo-produtos">
-          <h2 id="sal-catalogo-produtos">Produtos</h2>
+          <h2 id="sal-catalogo-produtos">{categoria === "pizza" && !buscando ? "Escolha o tamanho" : "Produtos"}</h2>
           <div className="sal-catalogo-produtos">
-            {resultados.map((p) => (
-              <button key={p.id} type="button" onClick={() => abrirProduto(p)} disabled={p.esgotado || salvandoItem}>
-                <Image className="sal-arte" src={imagemSkuSalao(p.catalogProductId) || arteSalao(p.categoria)} alt="" height={48} width={48} loading="lazy" unoptimized />
-                <span className="sal-catalogo-item-texto"><strong>{p.nome}</strong>{p.esgotado ? <small>Esgotado</small> : p.ingredients ? <small>{p.ingredients}</small> : null}</span>
-                {p.precoBase !== null && <span className="sal-catalogo-preco">{money(p.precoBase)}</span>}
-              </button>
-            ))}
+            {resultados.map((p) => {
+              const precoDeEntrada = p.categoria === "pizza" ? precoInicialPizza(p.tamanhoPizza) : null
+              const quantidade = !p.requerMontagem && !p.esgotado && !substituindo ? quantidadeProdutoFixoSalao(itens, p) : 0
+              return <div className="sal-linha-produto" key={p.id}>
+                <button type="button" onClick={() => abrirProduto(p)} disabled={p.esgotado || salvandoItem}>
+                  <Image className="sal-arte" src={imagemSkuSalao(p.catalogProductId) || arteSalao(p.categoria)} alt="" height={48} width={48} loading="lazy" unoptimized />
+                  <span className="sal-catalogo-item-texto"><strong>{p.nome}</strong>{p.esgotado ? <small>Esgotado</small> : p.ingredients ? <small>{p.ingredients}</small> : null}</span>
+                  {precoDeEntrada !== null ? <span className="sal-catalogo-preco">A partir de {money(precoDeEntrada)}</span> : p.precoBase !== null && <span className="sal-catalogo-preco">{money(p.precoBase)}</span>}
+                </button>
+                {quantidade > 0 && <div className="sal-quantidade-fixo" role="group" aria-label={`Quantidade de ${p.nome}`}>
+                  <button type="button" aria-label={`Diminuir quantidade de ${p.nome}`} disabled={salvandoItem} onClick={() => void removerUmaUnidadeFixa(p)}><Minus size={15} aria-hidden="true" /></button>
+                  <span>{quantidade}</span>
+                  <button type="button" aria-label={`Aumentar quantidade de ${p.nome}`} disabled={salvandoItem} onClick={() => abrirProduto(p)}><Plus size={15} aria-hidden="true" /></button>
+                </div>}
+              </div>
+            })}
             {resultados.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
           </div>
-        </section>
+        </section></>}
         <p role="status" aria-live="polite" className="sal-catalogo-feedback">{confirmacao || ""}</p>
         {erroSalvar && !produtoAberto && <p role="alert" style={{ fontSize: 12.5, color: "var(--danger)", margin: 0 }}>{erroSalvar}</p>}
       </div>
       {!substituindo && <div className="sal-action-footer sal-sacola-footer">
         <span className="sal-sacola-contagem">{itens.reduce((s, item) => s + item.qty, 0)} item(ns)</span>
         <SalaoResumoSacola total={total}>
-          <button onClick={onRevisar} disabled={itens.length === 0 || salvandoItem} style={{ ...btnPrimario, ...(itens.length === 0 || salvandoItem ? btnDesabilitado : {}) }}>{salvandoItem ? "Salvando item…" : itens.length === 0 ? "Adicione pelo menos um produto" : "Revisar pedido"}</button>
+          <button onClick={onRevisar} disabled={itens.length === 0 || salvandoItem} style={{ ...btnPrimario, ...(itens.length === 0 || salvandoItem ? btnDesabilitado : {}) }}>{salvandoItem ? "Salvando item…" : itens.length === 0 ? "Adicione pelo menos um produto" : "Ver sacola"}</button>
         </SalaoResumoSacola>
       </div>}
       {produtoAberto && etapaAtual && (
@@ -1288,8 +1408,17 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
             <p style={{ fontSize: 18, fontWeight: 900, color: "var(--foreground)", margin: "4px 0 2px" }}>{etapaAtual.titulo}</p>
             <p style={{ fontSize: 12.5, fontWeight: 600, color: "var(--foreground-secondary)", margin: 0 }}>{ajudaEtapa}</p>
           </div>
+          {etapaSaboresPizza && selecao.sabores.length > 0 && <div className="sal-sabores-selecionados" aria-label="Sabores escolhidos">
+            {selecao.sabores.map((sabor, i) => <button key={sabor} type="button" onClick={() => escolher(sabor)} aria-label={`Remover sabor ${sabor}`}>
+              <span>Sabor {i + 1}: {sabor}</span><span aria-hidden="true">×</span>
+            </button>)}
+          </div>}
+          {usaAbasSabores && <div className="sal-sabores-abas" role="group" aria-label="Categoria dos sabores">
+            {ABAS_SABOR_SALAO.map(([id, nome]) => <button key={id} type="button" aria-pressed={abaSabor === id} onClick={() => { setAbaSabor(id); setTermoEtapa(""); setAvisoSabor("") }}>{nome}</button>)}
+          </div>}
           <div style={{ padding: "8px 16px", display: "flex", flexWrap: "wrap", gap: 6, flexShrink: 0 }}>
             {etapas.map((e, i) => {
+              if (etapaSaboresPizza && e.tipo === "sabores") return null
               const opcionalAindaNaoDecidida = (e.tipo === "adicionais" && selecao.adicionais === undefined) || (e.tipo === "adicional_opcional" && selecao.adicionalOpcional === undefined)
               if (opcionalAindaNaoDecidida) return null
               const resumo = e.tipo === "borda" && selecao.bordas?.length ? selecao.bordas.join(" + ") : resumoEtapa(e, selecao)
@@ -1301,27 +1430,29 @@ function ProdutoSelector({ comanda, rodada, tokenEdicao, menu, indiceSubstituica
             <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}><div style={{ ...card, width: "100%", maxWidth: 360, display: "grid", gap: 14, textAlign: "center" }}><p style={{ margin: 0, fontSize: 20, fontWeight: 900, color: "var(--foreground)" }}>{perguntaOpcional}</p><div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}><button onClick={() => responderOpcional(true)} disabled={salvandoItem} style={{ ...btnPrimario, ...(salvandoItem ? btnDesabilitado : {}) }}>Sim</button><button onClick={() => responderOpcional(false)} disabled={salvandoItem} style={{ ...btnSecundario, ...(salvandoItem ? btnDesabilitado : {}) }}>Não</button></div></div></div>
           ) : (
             <>
-              {etapaTemBusca && <div style={{ position: "relative", padding: "0 16px 4px", flexShrink: 0 }}><Search size={16} aria-hidden="true" style={{ position: "absolute", left: 28, top: 16, color: "var(--foreground-muted)" }} /><input style={{ ...input, paddingLeft: 36 }} placeholder="Buscar sabor…" value={termoEtapa} onChange={(e) => setTermoEtapa(e.target.value)} aria-label="Buscar sabor" /></div>}
+              {etapaTemBusca && <div style={{ position: "relative", padding: "0 16px 4px", flexShrink: 0 }}><Search size={16} aria-hidden="true" style={{ position: "absolute", left: 28, top: 16, color: "var(--foreground-muted)" }} /><input type="search" inputMode="search" style={{ ...input, paddingLeft: 36 }} placeholder="Buscar sabor…" value={termoEtapa} onChange={(e) => setTermoEtapa(e.target.value)} aria-label="Buscar sabor" /></div>}
               <div style={{ flex: 1, overflowY: "auto", padding: "4px 16px 16px", display: "grid", gap: 8, alignContent: "start" }}>
-                {etapaTemBusca && opcoesEtapaFiltradas.length === 0 && <p style={{ fontSize: 13, color: "var(--foreground-muted)", textAlign: "center" }}>Nenhum sabor encontrado.</p>}
+                {opcoesEtapaFiltradas.length === 0 && <p style={{ fontSize: 13, color: "var(--foreground-muted)", textAlign: "center" }}>Nenhum sabor encontrado.</p>}
                 {opcoesEtapaFiltradas.map((o) => {
                   const sel = estaEscolhida(o.valor)
                   const noLimite = etapaAtual.tipo === "borda" && !sel && (selecao.bordas?.length ?? 0) >= etapaAtual.maxEscolhas
                   const imagem = imagemEscolhaSalao(menu, etapaAtual.tipo, o.valor, produtoAberto.categoria)
-                  return <button className="sal-catalogo-escolha" key={o.valor || "__sem__"} onClick={() => !o.esgotado && escolher(o.valor)} disabled={o.esgotado || noLimite} aria-pressed={sel} style={{ ...card, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", cursor: o.esgotado ? "not-allowed" : "pointer", opacity: o.esgotado ? 0.45 : 1, borderColor: sel ? "var(--primary)" : "var(--surface-secondary)", background: sel ? "color-mix(in srgb, var(--primary) 12%, transparent)" : "var(--surface)" }}>{imagem && <Image className="sal-arte" src={imagem} alt="" height={44} width={44} loading="lazy" unoptimized />}<span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 800, color: "var(--foreground)" }}>{o.label}{o.esgotado ? " · esgotado" : ""}</span>{!o.esgotado && o.ingredientes ? <span style={{ fontSize: 11.5, color: "var(--foreground-muted)", lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{o.ingredientes}</span> : null}</span><span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>{o.extra ? <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)" }}>+{money(o.extra)}</span> : null}{sel ? <span style={{ fontSize: 14, color: "var(--primary)" }}>✓</span> : null}</span></button>
+                  const precoSabor = etapaSaboresPizza ? precoSaborNaEtapa(o.valor) : undefined
+                  return <button className="sal-catalogo-escolha" key={o.valor || "__sem__"} onClick={() => !o.esgotado && escolher(o.valor)} disabled={o.esgotado || noLimite} aria-pressed={sel} style={{ ...card, minHeight: 48, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, textAlign: "left", cursor: o.esgotado ? "not-allowed" : "pointer", opacity: o.esgotado ? 0.45 : 1, borderColor: sel ? "var(--primary)" : "var(--surface-secondary)", background: sel ? "color-mix(in srgb, var(--primary) 12%, transparent)" : "var(--surface)" }}>{imagem && <Image className="sal-arte" src={imagem} alt="" height={44} width={44} loading="lazy" unoptimized />}<span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}><span style={{ fontSize: 14, fontWeight: 800, color: "var(--foreground)" }}>{o.label}{o.esgotado ? " · esgotado" : ""}</span>{!o.esgotado && o.ingredientes ? <span style={{ fontSize: 11.5, color: "var(--foreground-muted)", lineHeight: 1.35, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{o.ingredientes}</span> : null}</span><span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>{precoSabor !== undefined ? <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)" }}>{money(precoSabor / 100)}</span> : o.extra !== undefined ? <span style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)" }}>{etapaAtual.tipo === "tamanho_item" ? "" : "+"}{money(o.extra)}</span> : null}{sel ? <span style={{ fontSize: 14, color: "var(--primary)" }}>✓</span> : null}</span></button>
                 })}
               </div>
             </>
           )}
           <div className="sal-action-footer">
             {erroSalvar && <p role="alert" style={{ fontSize: 12.5, color: "var(--danger)", margin: 0, textAlign: "center" }}>{erroSalvar}</p>}
+            {etapaSaboresPizza && avisoSabor && <p role="status">{avisoSabor}</p>}
             {!mostrarPerguntaOpcional && bloqueio && <p role="status" aria-live="polite" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--attention-text)", margin: 0, textAlign: "center" }}>{bloqueio}</p>}
             <div className="sal-montagem-acoes">
               <button onClick={voltarEtapa} disabled={salvandoItem} style={{ ...btnSecundario, ...(salvandoItem ? btnDesabilitado : {}) }}>{etapaVisivel > 0 ? "Voltar" : "Cancelar item"}</button>
               {!mostrarPerguntaOpcional && <>
                 {itemProjetado && <span className="sal-montagem-preco" aria-label="Valor do produto" aria-live="polite"><ShoppingBag size={17} aria-hidden="true" />{money(itemProjetado.price)}</span>}
                 <button onClick={avancarEtapa} disabled={!!bloqueio || salvandoItem} style={{ ...btnPrimario, ...(bloqueio || salvandoItem ? btnDesabilitado : {}) }}>
-                  {salvandoItem ? "Salvando…" : etapaOpcional ? rotuloCtaOpcional : etapaVisivel < etapas.length - 1 ? `Continuar para ${etapas[etapaVisivel + 1].titulo.toLowerCase()}` : "Adicionar"}
+                  {salvandoItem ? "Salvando…" : etapaOpcional ? rotuloCtaOpcional : etapaSaboresPizza ? (produtoAberto.tamanhoPizza === "MINI" ? "Adicionar mini" : "Confirmar pizza") : etapaVisivel < etapas.length - 1 ? `Continuar para ${etapas[etapaVisivel + 1].titulo.toLowerCase()}` : "Adicionar"}
                   {quantidadeOpcional > 0 && <span className="sal-contador-opcoes">{quantidadeOpcional}</span>}
                 </button>
               </>}
@@ -1487,7 +1618,7 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
         {erroEnviar && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0 }}>{erroEnviar}</p>}
         <SalaoResumoSacola total={total}>
         {pedidoInicial && !identificando
-          ? <button type="button" onClick={() => setIdentificando(true)} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente ? btnDesabilitado : {}) }}>Confirmar pedido</button>
+          ? <button type="button" onClick={() => setIdentificando(true)} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente ? btnDesabilitado : {}) }}>Continuar</button>
           : <button onClick={enviarParaCozinha} disabled={itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0} style={{ ...btnPrimario, ...(itens.length === 0 || controlesBloqueados || alteracaoPendente || cliente.trim().length === 0 ? btnDesabilitado : {}) }}>{enviando ? "Registrando…" : erroEnviar ? "Tentar novamente" : pedidoInicial ? "Concluir pedido" : "Enviar para cozinha"}</button>}
         </SalaoResumoSacola>
       </div>
@@ -1536,20 +1667,23 @@ function correspondeBuscaComanda(comanda: Comanda, busca: string): boolean {
   return busca.split(" ").every((palavra) => texto.includes(palavra))
 }
 
-function PedidosAbertosList({ comandas, filtro, onFiltrar, busca, onBuscar, onAbrirComanda }: {
-  comandas: Comanda[]; filtro: FiltroComanda; onFiltrar: (filtro: FiltroComanda) => void
+function PedidosAbertosList({ comandas, testeDesde, onMostrarNovas, onMostrarTodas, filtro, onFiltrar, busca, onBuscar, onAbrirComanda }: {
+  comandas: Comanda[]; testeDesde: number | null; onMostrarNovas: () => void; onMostrarTodas: () => void; filtro: FiltroComanda; onFiltrar: (filtro: FiltroComanda) => void
   busca: string; onBuscar: (busca: string) => void; onAbrirComanda: (id: string) => void
 }) {
   const abertas = useMemo(() => {
-    return comandas.filter((comanda) => comanda.status !== "fechada")
+    return comandas.filter((comanda) => comanda.status !== "fechada" && (testeDesde === null || Date.parse(comanda.abertaEm) >= testeDesde))
       .sort((a, b) => prioridadeOrdenacao(a) - prioridadeOrdenacao(b) || new Date(a.abertaEm).getTime() - new Date(b.abertaEm).getTime())
       .map((comanda) => ({ comanda, selo: seloComanda(comanda) }))
-  }, [comandas])
+  }, [comandas, testeDesde])
   const buscaNormalizada = norm(busca.trim()).replace(/\s+/g, " ")
   const visiveis = abertas.filter(({ comanda, selo }) => (filtro === "all" || selo === filtro) && correspondeBuscaComanda(comanda, buscaNormalizada))
   return (
     <section className="sl-paridade sl-page sal-comandas" aria-labelledby="sal-comandas-titulo">
       <div className="sl-heading"><h1 id="sal-comandas-titulo">Comandas</h1><p>Abra um bilhete para conferir o pedido.</p></div>
+      {testeDesde === null ? <button type="button" className="sal-sec-link" onClick={onMostrarNovas}>Ver só as novas</button>
+        : <div className="sal-filtro-teste"><p role="status">Só comandas abertas a partir de agora, nesta aba. A cozinha e o caixa não mudaram.</p>
+          <button type="button" className="sal-sec-link" onClick={onMostrarTodas}>Mostrar todas</button></div>}
       {(abertas.length > 0 || busca) && (
         <div className="sl-search sl-comanda-search">
           <Search size={17} aria-hidden="true" />
@@ -1626,7 +1760,7 @@ function DetalhesItemSalao({ item }: { item: ItemApp }) {
   })}</>
 }
 
-function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onContinuarPedido, onRevisarETentarNovamente, onEditarOficial, edicaoSalva }: { comanda: Comanda; onVoltar: () => void; onAtualizado: () => void; onAdicionarItens: () => void | Promise<void>; onContinuarPedido: () => void; onRevisarETentarNovamente: () => void; onEditarOficial: (rodadaId: string) => void; edicaoSalva: boolean }) {
+function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onContinuarPedido, onRevisarETentarNovamente, onEditarOficial, edicaoSalva, equipeAutorizada }: { comanda: Comanda; onVoltar: () => void; onAtualizado: () => void; onAdicionarItens: () => void | Promise<void>; onContinuarPedido: () => void; onRevisarETentarNovamente: () => void; onEditarOficial: (rodadaId: string) => void; edicaoSalva: boolean; equipeAutorizada: boolean }) {
   const rodadas = comanda.rodadas || []
   const [expandidas, setExpandidas] = useState<Set<string>>(() => { const ultima = rodadas[rodadas.length - 1]; return new Set(ultima ? [ultima.id] : []) })
   const [processandoAcao, setProcessandoAcao] = useState(false)
@@ -1719,6 +1853,9 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 {visual.orientacao && <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-secondary)" }}>{visual.orientacao}</p>}
                 {podeEditarRodadaOficial(r) && <button type="button" onClick={() => onEditarOficial(r.id)}
                   disabled={processandoAcao || fechando || recebendo} style={btnSecundario}>Editar pedido</button>}
+                {equipeAutorizada && comanda.conta?.status === "aberta" && comanda.status !== "fechada"
+                  && r.pedidoId && r.status === "enviada" && (r.pedidoStatus === "novo" || r.pedidoStatus === "em_preparo" || r.pedidoStatus === "saiu_entrega")
+                  && <Link className="sal-sec-link" prefetch={false} href={`/pedidos?pedido=${encodeURIComponent(r.pedidoId)}`}>Cancelar no Atendimento</Link>}
                 {r.pedidoId && <a href={`/pedidos/${r.pedidoId}/imprimir`} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, fontWeight: 800, color: "var(--brand-text)", display: "flex", alignItems: "center", gap: 4, minHeight: 42 }}><Printer size={14} aria-hidden="true" /> Imprimir</a>}
               </>}
             </section>
