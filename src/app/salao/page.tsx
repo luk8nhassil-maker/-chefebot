@@ -1,5 +1,6 @@
 "use client"
 import SalaoImprimirPedido from "./SalaoImprimirPedido"
+import CancelarConcluidoSalao, { useCancelamentosSalao } from "./CancelarConcluidoSalao"
 import EquipeSalao, { useAcessoEquipeSalao } from "./EquipeSalao"
 
 // Interface do Módulo Salão — comandas de mesa, completamente separada do
@@ -1667,18 +1668,19 @@ function PedidoReview({ comanda, rodada, tokenEdicao, camposCliente, onAtualizad
 }
 
 const FILTROS_COMANDAS = [
-  ["all", "Todas"], ["waiting", "Aguardando"], ["kitchen", "Na cozinha"], ["served", "Servidas"],
+  ["all", "Todas"], ["waiting", "Aguardando"], ["kitchen", "Na cozinha"], ["served", "Servidas"], ["closed", "Concluídas"],
 ] as const
 
 type FiltroComanda = typeof FILTROS_COMANDAS[number][0]
 type SeloComanda = Exclude<FiltroComanda, "all"> | "draft" | "error" | "unconfirmed"
 
 const ROTULOS_SELO_COMANDA: Record<SeloComanda, string> = {
-  waiting: "Aguardando", kitchen: "Na cozinha", served: "Servida", draft: "Rascunho",
+  waiting: "Aguardando", kitchen: "Na cozinha", served: "Servida", closed: "Concluída", draft: "Rascunho",
   error: "Atenção", unconfirmed: "Atualização pendente",
 }
 
 function seloComanda(comanda: Comanda): SeloComanda {
+  if (comanda.status === "fechada") return "closed"
   const rodadas = comanda.rodadas ?? []
   const ativa = rodadaAtiva(comanda)
   if (ativa?.status === "falha_envio") return "error"
@@ -1712,10 +1714,10 @@ function PedidosAbertosList({ comandas, testeDesde, onMostrarNovas, onMostrarTod
   busca: string; onBuscar: (busca: string) => void; onAbrirComanda: (id: string) => void
 }) {
   const abertas = useMemo(() => {
-    return comandas.filter((comanda) => comanda.status !== "fechada" && (testeDesde === null || Date.parse(comanda.abertaEm) >= testeDesde))
+    return comandas.filter((comanda) => (filtro === "closed" ? comanda.status === "fechada" : comanda.status !== "fechada") && (testeDesde === null || Date.parse(comanda.abertaEm) >= testeDesde))
       .sort((a, b) => prioridadeOrdenacao(a) - prioridadeOrdenacao(b) || new Date(a.abertaEm).getTime() - new Date(b.abertaEm).getTime())
       .map((comanda) => ({ comanda, selo: seloComanda(comanda) }))
-  }, [comandas, testeDesde])
+  }, [comandas, testeDesde, filtro])
   const buscaNormalizada = norm(busca.trim()).replace(/\s+/g, " ")
   const visiveis = abertas.filter(({ comanda, selo }) => (filtro === "all" || selo === filtro) && correspondeBuscaComanda(comanda, buscaNormalizada))
   return (
@@ -1733,7 +1735,11 @@ function PedidosAbertosList({ comandas, testeDesde, onMostrarNovas, onMostrarTod
       )}
       <nav className="sl-filters" aria-label="Filtrar comandas">
         {FILTROS_COMANDAS.map(([id, rotulo]) => {
-          const quantidade = id === "all" ? abertas.length : abertas.filter(({ selo }) => selo === id).length
+          const quantidade = id === "closed"
+            ? comandas.filter(c => c.status === "fechada" && (testeDesde === null || Date.parse(c.abertaEm) >= testeDesde)).length
+            : filtro === "closed"
+              ? comandas.filter(c => c.status !== "fechada" && (testeDesde === null || Date.parse(c.abertaEm) >= testeDesde) && (id === "all" || seloComanda(c) === id)).length
+              : (id === "all" ? abertas.length : abertas.filter(({ selo }) => selo === id).length)
           return (
             <button key={id} type="button" data-stage={id} className="sl-filter" aria-pressed={filtro === id}
               aria-label={`${rotulo}, ${quantidade} ${quantidade === 1 ? "comanda" : "comandas"}`}
@@ -1743,7 +1749,7 @@ function PedidosAbertosList({ comandas, testeDesde, onMostrarNovas, onMostrarTod
           )
         })}
       </nav>
-      {visiveis.length === 0 ? <p role="status" className="sal-comandas-vazio">{buscaNormalizada ? "Nenhuma comanda encontrada." : filtro === "all" ? "Nenhum pedido aberto no momento." : "Nenhuma comanda neste filtro."}</p>
+      {visiveis.length === 0 ? <p role="status" className="sal-comandas-vazio">{buscaNormalizada ? "Nenhuma comanda encontrada." : filtro === "all" ? "Nenhum pedido aberto no momento." : filtro === "closed" ? "Nenhuma comanda concluída." : "Nenhuma comanda neste filtro."}</p>
         : <div className="sl-list">{visiveis.map(({ comanda, selo }) => <ComandaCard key={comanda.id} comanda={comanda} selo={selo} onAbrir={() => onAbrirComanda(comanda.id)} />)}</div>}
       <p className="sl-view-switch"><Link href="/salao/operacao" className="sal-sec-link"><ChefHat size={16} aria-hidden="true" /> Abrir fila da cozinha</Link></p>
     </section>
@@ -1816,6 +1822,8 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
     if (recebendo) painelRecebimentoRef.current?.focus()
     else if (restaurarFocoReceber.current) { restaurarFocoReceber.current = false; botaoReceberRef.current?.focus() }
   }, [recebendo])
+  const registrosCancelamento = useCancelamentosSalao(comanda.id,
+    rodadas.some(r => r.status === "enviada" && (comanda.status === "fechada" || r.pedidoStatus === "entregue")))
   const [erroConta, setErroConta] = useState<string | null>(null)
   function alternarExpandido(id: string) { setExpandidas((atual) => { const novo = new Set(atual); if (novo.has(id)) novo.delete(id); else novo.add(id); return novo }) }
   const ativa = rodadaAtiva(comanda)
@@ -1885,6 +1893,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
           <CheckCircle2 size={18} aria-hidden="true" /><strong>Alterações salvas</strong>
         </div>}
         {comanda.observacao && <p style={{ ...card, fontSize: 13, margin: 0 }}><strong>Observação: </strong>{comanda.observacao}</p>}
+        {registrosCancelamento.falhou && <button type="button" className="sal-sec-link" onClick={registrosCancelamento.tentarNovamente}>Tentar carregar cancelamentos</button>}
         {rodadas.map((r) => {
           const aberta = expandidas.has(r.id)
           const visual = resumoVisualRodada(r)
@@ -1900,6 +1909,14 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 </span>
               </button>
               <SalaoImprimirPedido comandaId={comanda.id} rodada={r} disabled={recebendo || fechando} />
+              {registrosCancelamento.estado?.canceladas.includes(r.id)
+                ? <p role="status" style={{ margin: 0 }}>Cancelamento registrado. Caixa não alterado.</p>
+                : registrosCancelamento.estado?.podeRegistrar && r.status === "enviada" && r.pedidoId && r.pedidoStatus !== "cancelado" &&
+                  (comanda.status === "fechada" || r.pedidoStatus === "entregue") && !recebendo && !fechando &&
+                  <CancelarConcluidoSalao endpoint={registrosCancelamento.endpoint} rodadaId={r.id} onRegistrado={registrosCancelamento.registrar} />}
+              {equipeAutorizada && comanda.conta?.status === "aberta" && comanda.status !== "fechada"
+                && r.pedidoId && r.status === "enviada" && (r.pedidoStatus === "novo" || r.pedidoStatus === "em_preparo" || r.pedidoStatus === "saiu_entrega")
+                && <Link className="sal-sec-link" prefetch={false} href={`/pedidos?pedido=${encodeURIComponent(r.pedidoId)}`}>Cancelar no Atendimento</Link>}
               {aberta && <>
                 <ul>{r.itens.map((item, i) => <li key={i} className="sl-lineitem"><div className="sl-item-info"><SalaoArteSacola item={item} /><div><strong>{item.qty}× {item.name}</strong><DetalhesItemSalao item={item} /></div></div><strong>{money(item.price * item.qty)}</strong></li>)}</ul>
                 {r.observacao && r.observacao !== comanda.observacao && <p style={{ margin: 0, fontSize: 12 }}><strong>Observação: </strong>{r.observacao}</p>}
@@ -1907,9 +1924,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 {visual.orientacao && <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-secondary)" }}>{visual.orientacao}</p>}
                 {podeEditarRodadaOficial(r) && <button type="button" onClick={() => onEditarOficial(r.id)}
                   disabled={processandoAcao || fechando || recebendo} style={btnSecundario}>Editar pedido</button>}
-                {equipeAutorizada && comanda.conta?.status === "aberta" && comanda.status !== "fechada"
-                  && r.pedidoId && r.status === "enviada" && (r.pedidoStatus === "novo" || r.pedidoStatus === "em_preparo" || r.pedidoStatus === "saiu_entrega")
-                  && <Link className="sal-sec-link" prefetch={false} href={`/pedidos?pedido=${encodeURIComponent(r.pedidoId)}`}>Cancelar no Atendimento</Link>}
+
 
               </>}
             </section>
@@ -1925,7 +1940,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
       </main>
       {!recebendo && <div className="sal-action-footer">
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total parcial</span><span>{money(comanda.totalParcial ?? 0)}</span></div>
-        {(ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
+        {comanda.status !== "fechada" && (ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
         {erroAcao && <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{erroAcao}</p>}
         {erroConta && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0, textAlign: "center" }}>{erroConta}</p>}
         {podeReceber && <button ref={botaoReceberRef} onClick={pedirConta} disabled={fechando || processandoAcao} className="sl-button sl-receive-button"
