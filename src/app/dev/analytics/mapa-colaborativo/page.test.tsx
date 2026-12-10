@@ -1,15 +1,22 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { Children, isValidElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resumirMapa, chaveContribuicao } from '@/lib/mapaColaborativo'
-const { cookies, verify, ativo, ler } = vi.hoisted(() => ({cookies:vi.fn(),verify:vi.fn(),ativo:vi.fn(),ler:vi.fn()}))
+const { cookies, verify, ativo, ler, gravar, revalidar } = vi.hoisted(() => ({
+  cookies:vi.fn(),verify:vi.fn(),ativo:vi.fn(),ler:vi.fn(),gravar:vi.fn(),revalidar:vi.fn(),
+}))
 vi.mock('next/headers', () => ({cookies}))
-vi.mock('next/navigation', () => ({redirect:()=>{throw Error('LOGIN')}}))
-vi.mock('next/cache', () => ({revalidatePath:vi.fn()}))
+vi.mock('next/navigation', () => ({redirect:(url:string)=>{throw Error(url==='/login'?'LOGIN':url)}}))
+vi.mock('next/cache', () => ({revalidatePath:revalidar}))
 vi.mock('@/lib/auth', () => ({verifyToken:verify}))
 vi.mock('@/lib/mapaColaborativoToken', () => ({mapaColaborativoAtivo:ativo}))
-vi.mock('@/lib/mapaColaborativoStore', () => ({lerColaboracoes:ler,idRevisaoMapa:vi.fn(),revisarContribuicao:vi.fn()}))
+vi.mock('@/lib/mapaColaborativoStore', () => ({lerColaboracoes:ler,idRevisaoMapa:vi.fn(),revisarContribuicao:gravar}))
 import Mapa from './page'
-const abrir=async (demo?:string)=>renderToStaticMarkup(await Mapa({searchParams:Promise.resolve({demo})}))
+const abrir=async (demo?:string,revisao?:string)=>renderToStaticMarkup(await Mapa({searchParams:Promise.resolve({demo,revisao})}))
+const forms=(no:ReactNode):Array<(dados:FormData)=>Promise<void>>=>Children.toArray(no).flatMap(n=>{
+  if(!isValidElement<{children?:ReactNode;action?:(dados:FormData)=>Promise<void>}>(n))return [];
+  return n.type==='form'&&n.props.action?[n.props.action]:forms(n.props.children);
+});
 
 beforeEach(()=>{
   vi.resetAllMocks()
@@ -53,5 +60,38 @@ describe('Mapa no Dev',()=>{
     const demo=await abrir('1')
     expect(demo).toContain('Demonstração · dados fictícios')
     expect(ler).toHaveBeenCalledTimes(1)
+  })
+  it('explica mapa com status mistos e mantém nome pendente acionável na fila',async ()=>{
+    const p={bairro:'Tucum',x:500,y:400}
+    const a=chaveContribuicao(p,'Rua de Exemplo')
+    const b=chaveContribuicao(p,'Rua do Lago')
+    ler.mockResolvedValue(resumirMapa(new Map([[a,4],[b,3]]),new Set([a]),new Set()))
+    const html=await abrir()
+    expect(html).toContain('<title>Confirmados e a revisar · 7 contribuições na região · 1 nome confirmado · 1 a revisar</title>')
+    expect(html).toContain('1 de 2')
+    expect(html).toContain('Rua do Lago')
+    expect(html).toContain('Confirmar nome')
+    expect(html).not.toContain('Rua de Exemplo')
+  })
+  it('mostra recado útil se uma tentativa de revisão não pôde ser salva',async ()=>{
+    ler.mockResolvedValue(resumirMapa(new Map(),new Set(),new Set()))
+    const html=await abrir(undefined,'indisponivel')
+    expect(html).toContain('Não foi possível salvar. Confira se a sugestão ainda está na lista')
+  })
+  it('distingue sucesso, ação que não salvou e perda de permissão na fila real',async ()=>{
+    const c=chaveContribuicao({bairro:'Tucum',x:500,y:400},'Rua de Exemplo')
+    ler.mockResolvedValue(resumirMapa(new Map([[c,3]]),new Set(),new Set()))
+    const [revisar]=forms(await Mapa({searchParams:Promise.resolve({})}))
+    const dados=new FormData()
+    dados.set('acao','confirmar')
+    dados.set('chave','a'.repeat(64))
+    gravar.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    await expect(revisar(dados)).rejects.toThrow('?revisao=indisponivel#revisar-nomes')
+    await expect(revisar(dados)).rejects.toThrow('?revisao=confirmada#revisar-nomes')
+    expect(gravar).toHaveBeenCalledWith('a'.repeat(64),'confirmar')
+    expect(revalidar).toHaveBeenCalledTimes(2)
+    verify.mockResolvedValue({role:'atendente'})
+    await expect(revisar(dados)).rejects.toThrow('LOGIN')
+    expect(gravar).toHaveBeenCalledTimes(2)
   })
 })

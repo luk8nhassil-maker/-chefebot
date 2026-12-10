@@ -41,6 +41,15 @@ export function celulaNoMapa(x:number,y:number){
   const step=PASSO_GRADE*25700;
   return {x:197+(lon+44.451)*25700,y:385-(lat+4.211)*25700,step};
 }
+export function centroCelulaColab(x:number,y:number){
+  return {lat:ORIGEM_LAT+(y+.5)*PASSO_GRADE,lon:ORIGEM_LON+(x+.5)*PASSO_GRADE};
+}
+export function estadoAreaColaborativa({pendentes,confirmados}:{pendentes:number;confirmados:number}){
+  if(pendentes>0&&confirmados>0)return 'mista';
+  if(pendentes>0)return 'pendente';
+  if(confirmados>0)return 'confirmada';
+  return 'coletando';
+}
 type Observacao=ContribuicaoMapa&{chave:string;total:number;aprovado:boolean};
 export function agruparGotas<T extends ZonaColaborativa>(pontos:T[]):T[][]{
   const raizes=pontos.map((_,i)=>i);
@@ -72,7 +81,7 @@ export function resumirMapa(totais:Map<string,number>, aprovados:Set<string>, ig
   });
   const grupos=agruparGotas<Observacao>(observacoes);
   const itens:(Observacao&{origens:string[]})[]=[];
-  const visiveis=new Map<string,{x:number;y:number;total:number;aprovado:boolean}>();
+  const visiveis=new Map<string,{x:number;y:number;total:number;aprovado:boolean;pendentes:number;confirmados:number}>();
   const porBairro=new Map<string,{bairro:string;trechos:number;confirmados:number}>();
   let totalGrupos=0,confirmados=0;
   for(const g of grupos){
@@ -90,15 +99,21 @@ export function resumirMapa(totais:Map<string,number>, aprovados:Set<string>, ig
     const aprox=(e:'x'|'y')=>Math.floor(g.reduce((s,n)=>s+n[e]*Math.max(1,n.total),0)/peso/PASSO_VISIVEL)*PASSO_VISIVEL+PASSO_VISIVEL/2;
     const x=aprox('x'),y=aprox('y');
     const k=x+':'+y;
-    const anterior=visiveis.get(k);
-    visiveis.set(k,{x,y,total:total+(anterior?.total??0),aprovado:aprovado||Boolean(anterior?.aprovado)});
     const nomes=new Map<string,Observacao[]>();
     for(const p of g)nomes.set(p.rua,[...(nomes.get(p.rua)??[]),p]);
+    let pendentes=0,confirmadosNaArea=0;
     for(const nome of nomes.values()){
       const quantidade=nome.reduce((s,n)=>s+n.total,0);
       const repres=[...nome].sort((a,b)=>Number(b.aprovado)-Number(a.aprovado)||b.total-a.total||a.chave.localeCompare(b.chave))[0];
-      if(quantidade>=MIN_VISITAS||repres.aprovado)itens.push({...repres,total:quantidade,origens:nome.map(n=>n.chave)});
+      if(quantidade>=MIN_VISITAS||repres.aprovado){
+        itens.push({...repres,total:quantidade,origens:nome.map(n=>n.chave)});
+        if(repres.aprovado)confirmadosNaArea++;
+        else pendentes++;
+      }
     }
+    const anterior=visiveis.get(k);
+    visiveis.set(k,{x,y,total:total+(anterior?.total??0),aprovado:aprovado||Boolean(anterior?.aprovado),
+      pendentes:pendentes+(anterior?.pendentes??0),confirmados:confirmadosNaArea+(anterior?.confirmados??0)});
   }
   itens.sort((a,b)=>Number(a.aprovado)-Number(b.aprovado)||b.total-a.total||a.rua.localeCompare(b.rua,'pt-BR'));
   return {itens,areas:[...visiveis.values()],totalGrupos,confirmados,porBairro:[...porBairro.values()].sort((a,b)=>a.bairro.localeCompare(b.bairro,'pt-BR')),recebidos:[...totais.values()].reduce((a,b)=>a+b,0)};

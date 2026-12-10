@@ -1,5 +1,5 @@
 import { describe,expect,it } from 'vitest';
-import { agruparGotas,celulaNoMapa,chaveContribuicao,nomeDeRua,quadraColaborativa,resumirMapa } from './mapaColaborativo';
+import { agruparGotas,celulaNoMapa,centroCelulaColab,chaveContribuicao,estadoAreaColaborativa,nomeDeRua,quadraColaborativa,resumirMapa } from './mapaColaborativo';
 import { criarComprovanteMapa,lerComprovanteMapa } from './mapaColaborativoToken';
 
 const ponto=quadraColaborativa('Tucum',-4.217,-44.456)!;
@@ -12,6 +12,8 @@ describe('mapa colaborativo local',()=>{
     expect(quadraColaborativa('Tucum',-4.21701,-44.45601)).toEqual(ponto);
     expect(quadraColaborativa('Tucum',0,0)).toBeNull();
     expect(celulaNoMapa(ponto.x,ponto.y).step).toBeCloseTo(4.626);
+    const centro=centroCelulaColab(ponto.x,ponto.y);
+    expect(quadraColaborativa(ponto.bairro,centro.lat,centro.lon)).toEqual(ponto);
   });
   it('valida e uniformiza nome da rua sem aceitar número ou referência',()=>{
     expect(nomeDeRua('  RUA  DE EXEMPLO ')).toBe('Rua de Exemplo');
@@ -31,6 +33,23 @@ describe('mapa colaborativo local',()=>{
     expect(out.areas).toHaveLength(1);
     expect(out.confirmados).toBe(1);
     expect(out.recebidos).toBe(7);
+    expect(out.areas[0]).toMatchObject({pendentes:1,confirmados:1});
+    expect(estadoAreaColaborativa(out.areas[0])).toBe('mista');
+  });
+  it('marca região como coletando quando os votos não bastam para nenhum nome',()=>{
+    const outra=chaveContribuicao(ponto,'Travessa de Exemplo');
+    const terceira=chaveContribuicao(ponto,'Praça de Exemplo');
+    const out=resumirMapa(new Map([[chave,1],[outra,1],[terceira,1]]),new Set(),new Set());
+    expect(out.itens).toEqual([]);
+    expect(out.areas[0]).toMatchObject({total:3,pendentes:0,confirmados:0});
+    expect(estadoAreaColaborativa(out.areas[0])).toBe('coletando');
+  });
+  it('soma regiões distintas exibidas no mesmo bloco sem perder sugestões pendentes',()=>{
+    const a=chaveContribuicao({...ponto,x:99,y:99},'Rua de Exemplo');
+    const b=chaveContribuicao({...ponto,x:107,y:107},'Rua do Lago');
+    const out=resumirMapa(new Map([[a,4],[b,3]]),new Set([a]),new Set());
+    expect(out.totalGrupos).toBe(2);
+    expect(out.areas).toEqual([{x:103.5,y:103.5,total:7,aprovado:true,pendentes:1,confirmados:1}]);
   });
   it('ignoradas somem e confirmadas permanecem depois da retenção dos contadores',()=>{
     const outra=chaveContribuicao(ponto,'Travessa de Exemplo');
