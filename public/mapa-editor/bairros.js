@@ -16,6 +16,9 @@
  };
  let snapPreview=null,lastSnapped=null,manualSnap=new Set(),cutIssue=null;
  let hoveredArea=null,batchReview=null,batchCommit=false;
+ let limitFlow={step:'start',revision:null,issues:[],message:'',ok:false};
+ let limitTarget=null,failedLimits=new Set();
+ const limitKey=i=>JSON.stringify([i?.kind,i?.label,i?.line]);
  const selectableShapes=new Map(),overviewLabels=new Map();
  let searchRun=0,searchFocus=null,overlapCache={key:null,shapes:[]};
  let selectedTestPoint="",testPointKey="",pendingPoint=null;
@@ -23,7 +26,10 @@
  const filters=['all','active','missing'];
  let label='',price=NaN,drag=null,history=[],future=[],guidePointer=null,drawingNew=false,nextAutoSave=false,autoTimer=null,autoSaving=false,cornerFocus=false,selectedCorner=null;
  let backupKey=null,backupBase='',pendingLocal=null,localConflict=false,reconnecting=false;
+ let sharedSegments=new Map();
+ const currentSegment=()=>sharedSegments.get(boundaryPair);
  const boundaryLine=()=>boundaryLines[boundaryPair]??boundaryPlans[boundaryPair]?.points??boundaryReference[boundaryPair]?.points??[];
+
  const inBoundaryPreview=()=>boundaryOpen&&mode==='overview';
  const online=()=>window.navigator?.onLine!==false;
  const cache=(()=>{
@@ -327,7 +333,7 @@
      }
    }
    for(const area of savedAreas){
-     if(inBoundaryPreview()){
+     if(inBoundaryPreview()&&!currentSegment()){
        if(showBoundaryOriginal&&boundaryPairs[boundaryPair].names.includes(area.bairro))shape(area.points,'boundary-current',true);
        continue;
      }
@@ -336,8 +342,12 @@
      const polygon=shape(area.points,outline+(cornerFocus&&area.bairro!==district()?' outline-muted':''),true);
      if(polygon&&area.bairro!==district()&&areaPickingAllowed())selectableShapes.set(area.bairro,polygon);
    }
+   if(mode==='overview'&&!inBoundaryPreview()&&limitFlow.revision===revision){
+     for(const issue of limitFlow.issues)if(issue.line?.length)
+       shape(issue.line,issue.overlap?'limit-overlap':'limit-gap',!!issue.ring);
+   }
    const labels=$('all-area-labels');labels.replaceChildren();
-   if(mode==='overview'&&!inBoundaryPreview()){
+   if(mode==='overview'&&(!inBoundaryPreview()||currentSegment())){
      const placed=[],width=Math.min(172,map.clientWidth-16),height=46;
      const gutters=mapGutters();
      const x0=width/2+8,x1=map.clientWidth-width/2-8;
@@ -390,6 +400,7 @@
      shape(line,'boundary-proposal',false);
      line.forEach((p,i)=>{
        circle(p,'boundary-point',4);
+       if(currentSegment()&&i!==1)return;
        const {x,y}=project(p),hit=document.createElementNS(ns,'circle');
        for(const [k,v] of Object.entries({cx:x,cy:y,r:15,class:'boundary-hit',tabindex:0,role:'button','data-boundary-point':i,'aria-label':'Ajustar ponto '+(i+1)+' da prévia com as setas'}))hit.setAttribute(k,v);
        hit.addEventListener('pointerdown',e=>{
@@ -502,9 +513,25 @@
    $('show-cut-location').disabled=busy||!!drag;
    $('map-coverage-tools').hidden=mode!=='overview'||!loaded;
    const pendingCount=ChefeZones.pendingDrafts(areas).length,batchButton=$('open-publish-drafts');
-   batchButton.hidden=!loaded||!pendingCount||!['overview','view'].includes(mode)||inBoundaryPreview();
+   if(limitFlow.revision!==null&&limitFlow.revision!==revision){
+     limitFlow={step:'start',revision:null,issues:[],message:'',ok:false};limitTarget=null;failedLimits.clear();renderLimitIssues();
+   }
+   const showLimits=loaded&&mode==='overview'&&!inBoundaryPreview();
+   $('limit-flow').hidden=!showLimits;
+   const limitAction=$('limit-action');
+   limitAction.hidden=limitFlow.step==='clear';
+   limitAction.disabled=busy;
+   limitAction.textContent={start:'Verificar limites e unir',again:'Verificar de novo',review:'Ver pendências'}[limitFlow.step]??'Verificar de novo';
+   $('limit-target').hidden=limitTarget===null||limitFlow.step!=='review';
+   $('limit-target-name').textContent=limitTarget?.label??'';
+   $('limit-resolve').disabled=busy||!Number.isInteger(limitTarget?.id)||failedLimits.has(limitKey(limitTarget));
+   const limitStatus=$('limit-status');
+   limitStatus.hidden=!limitFlow.message;
+   limitStatus.textContent=limitFlow.message;
+   limitStatus.dataset.tone=limitFlow.ok?'ok':'';
+   batchButton.hidden=!showLimits||!pendingCount||limitFlow.step!=='clear';
    batchButton.disabled=busy;
-   if(pendingCount)batchButton.textContent='Publicar todos os rascunhos ('+pendingCount+')';
+   batchButton.textContent='Publicar';
    $('boundary-preview').hidden=!inBoundaryPreview();
    $('open-boundary-preview').setAttribute('aria-expanded',String(inBoundaryPreview()));
    $('boundary-original').setAttribute('aria-pressed',String(showBoundaryOriginal));
@@ -515,6 +542,10 @@
    $('boundary-joint').disabled=busy||boundarySaving;
    $('boundary-rollback').hidden=!inBoundaryPreview()||boundaryPair!=='centro'||!plan?.lastJoint||!plan.appliedAt;
    $('boundary-rollback').disabled=busy||boundarySaving;
+   const shared=currentSegment();
+   $('boundary-save-shared').hidden=!inBoundaryPreview()||!shared;
+   $('boundary-save-shared').disabled=busy||boundarySaving||!boundaryFill;
+   $('boundary-confirm').hidden=Boolean(shared);
    $('boundary-confirm').disabled=busy||boundarySaving||boundaryTracing||!ChefeZones.cleanSharedLine(boundaryLine())||
      JSON.stringify(ChefeZones.cleanSharedLine(boundaryLine()))===JSON.stringify(boundaryPlans[boundaryPair]?.points);
    $('coverage-legend').hidden=!coverageEnabled||mode!=='overview'||inBoundaryPreview();
@@ -702,9 +733,19 @@
    else if(dirty)queueAutosave();
  }
  async function api(d,keepalive=false){
-   const r=await fetch('/api/atendimento/mapa/zonas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d),keepalive});
-   const q=await r.json();
-   if(!r.ok){const error=Error(q.error||'Não foi possível carregar o painel.');error.status=r.status;error.impacts=q.impacts;throw error;}
+   let r,q;
+   const uncertain=(message,status)=>Object.assign(Error(message),{status,uncertain:true});
+   try{
+     r=await fetch('/api/atendimento/mapa/zonas',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(d),keepalive});
+   }catch{throw uncertain('A conexão com o mapa caiu. Tente novamente.',0);}
+   try{q=await r.json();}
+   catch{
+     if(r.redirected||r.status===401||r.status===403)
+       throw Object.assign(Error('Reabra o painel para entrar de novo e retomar o mapa.'),{status:r.status,needsSignIn:true});
+     throw uncertain('O mapa não recebeu a resposta esperada. Tente novamente.',r.status);
+   }
+   if(!q||typeof q!=='object'||Array.isArray(q))throw uncertain('O mapa não recebeu a resposta esperada. Tente novamente.',r.status);
+   if(!r.ok){const error=Error(q.error||'Não foi possível carregar o painel.');error.status=r.status;error.impacts=q.impacts;error.uncertain=r.status>=500;throw error;}
    return q;
  }
  const describeRate=rate=>Number.isFinite(rate.fee)?funds.format(rate.fee)+(rate.kind==='edge'?' (confirme o bairro)':''):rate.kind==='edge'?'Escolher bairro':'Sem taxa sugerida';
@@ -742,6 +783,71 @@
    return dirty||autoTimer!==null||autoSaving||localConflict||pendingLocal||
      (cache?.list()??[]).some(copy=>bairros.some(b=>b.name===copy.bairro));
  }
+ function renderLimitIssues(){
+   const details=$('limit-issues'),list=$('limit-issue-list');
+   details.hidden=!limitFlow.issues.length;
+   $('limit-issue-count').textContent=limitFlow.issues.length+' trecho(s) para revisar';
+   list.replaceChildren();
+   for(const issue of limitFlow.issues){
+     const row=document.createElement('li'),b=document.createElement('button');
+     b.type='button';b.textContent=issue.label;b.disabled=!issue.line?.length;
+     b.onclick=()=>focusLimit(issue);row.append(b);list.append(row);
+   }
+ }
+ $('limit-action').onclick=async()=>{
+   if(!loaded||busy||mode!=='overview'||inBoundaryPreview()||limitFlow.step==='clear')return;
+   if(pendingDeviceEdits()){limitFlow.message='Salve as edições abertas antes de verificar os limites.';buttons();return;}
+   if(limitFlow.step==='review'){
+     $('limit-issues').open=true;
+     const first=limitFlow.issues.find(i=>i.line?.length&&!failedLimits.has(limitKey(i)))??limitFlow.issues.find(i=>i.line?.length);
+     if(first)focusLimit(first);
+     return;
+   }
+   limitTarget=null;failedLimits.clear();
+   busy=true;
+   limitFlow.message='Verificando os limites…';
+   buttons();
+   try{
+     const q=await api({action:'verify-map-limits',revision});
+     limitFlow={step:q.clear?'clear':q.checked?'review':'again',revision:q.revision,issues:q.issues,ok:q.clear,
+       message:q.clear?'✓ Tudo OK. Nenhum vão ou sobreposição detectado.':
+       q.checked?'Abra as pendências para resolver um trecho por vez.':'Não foi possível verificar todos os limites.'};
+   }catch(e){
+     if(e.status===409)try{
+       const q=await api({action:'list'});({revision,areas,bairros}=q);renderChecklist();
+     }catch{}
+     limitFlow={step:'again',revision,issues:[],ok:false,message:e.message};
+   }finally{busy=false;renderLimitIssues();buttons();if(viewProject)drawShapes(viewProject);}
+ };
+ function focusLimit(issue){
+   limitTarget=issue;
+   buttons();
+   if(issue.line?.length)fitMap(issue.line);
+ }
+ $('limit-resolve').onclick=async()=>{
+   const issue=limitTarget;
+   if(!issue||!Number.isInteger(issue.id)||limitFlow.step!=='review'||limitFlow.revision!==revision||busy||inBoundaryPreview()||failedLimits.has(limitKey(issue)))return;
+   if(pendingDeviceEdits()){limitFlow.message='Salve as edições abertas primeiro.';buttons();return;}
+   busy=true;limitFlow.message='Resolvendo este trecho no rascunho…';buttons();
+   let next=null;
+   try{
+     const q=await api({action:'resolve-map-limit',revision,issue:issue.id});
+     ({revision,areas,bairros}=q);limitTarget=null;
+     limitFlow={step:q.clear?'clear':'review',revision,issues:q.issues,ok:q.clear,
+       message:q.clear?'✓ Tudo OK. Nenhum vão ou sobreposição detectado.':'Trecho resolvido no rascunho. Próxima pendência:'};
+     renderChecklist();
+     next=q.issues.find(x=>x.line?.length&&!failedLimits.has(limitKey(x)))??q.issues.find(x=>x.line?.length);
+   }catch(e){
+     if(e.uncertain||e.status===409){
+       try{const q=await api({action:'list'});({revision,areas,bairros}=q);renderChecklist();}catch{}
+       limitTarget=null;failedLimits.clear();
+       limitFlow={step:'again',revision,issues:[],ok:false,message:'Verifique de novo antes de resolver outro trecho.'};
+     }else{
+       if(e.status===422)failedLimits.add(limitKey(issue));
+       limitFlow.message=e.message;
+     }
+   }finally{busy=false;renderLimitIssues();buttons();if(next)focusLimit(next);else if(viewProject)drawShapes(viewProject);}
+ };
  function closeBatch(){
    if(batchCommit)return;
    batchReview=null;busy=false;
@@ -768,7 +874,7 @@
      batchStatus('Há edições ainda não salvas no servidor. Conclua ou revise esses rascunhos antes de publicar.',true);return false;
    }
    try{
-     const q=await api({action:'preview-publish-drafts',revision:run.revision});
+     const q=await api({action:'preview-publish-drafts',revision:run.revision,verifiedLimits:true});
      if(batchReview!==run)return false;
      batchRows('publish-drafts-list',q.rows.map(row=>{
        const proposed=funds.format(row.fee);
@@ -787,7 +893,7 @@
    if(pendingDeviceEdits()){button.disabled=true;batchStatus('Há edições que ainda não foram salvas. Revise os rascunhos antes de publicar.',true);return false;}
    batchCommit=true;button.disabled=cancel.disabled=true;batchStatus('Publicando os rascunhos…');
    try{
-     const q=await api({action:'publish-drafts',revision:plan.revision,names:plan.rows.map(row=>row.name),
+     const q=await api({action:'publish-drafts',revision:plan.revision,verifiedLimits:true,names:plan.rows.map(row=>row.name),
        confirm:true,impactConfirmed:plan.impacts.length>0});
      ({areas,bairros,revision}=q);backupBase=baseOf(current());renderChecklist();
      const message=q.published===1?'1 rascunho publicado para os clientes da loja.':q.published+' rascunhos publicados para os clientes da loja.';
@@ -1547,12 +1653,22 @@
  window.addEventListener('pagehide',()=>{stashLocal();if(autoTimer!==null)void flushAutosave();});
  engine.show({lat:-4.210869,lon:-44.4509456});
  function moveBoundaryPoint(index,point){
+   if(currentSegment()&&index!==1)return;
    if(!inBoundaryPreview()||!Number.isFinite(point?.lat)||!Number.isFinite(point?.lon))return;
    boundaryLines[boundaryPair]=boundaryLine().map((p,i)=>i===index?point:p);
    refreshBoundary();buttons();
  }
  function refreshBoundary(){
    const line=boundaryLine(),ref=boundaryReference[boundaryPair];
+   const segment=currentSegment();
+   if(segment){
+     const check=line[1]?ChefeZones.adjustSharedSegment(areas,segment,line[1]):null;
+     boundaryFill=check?.polygons??null;
+     $('boundary-trace').hidden=true;
+     $('boundary-note').textContent=boundaryFill?'Pronto para salvar nos dois rascunhos. Nada será publicado.':
+       boundaryLines[boundaryPair]&&check?.error?check.error:'Arraste o ponto no meio da linha. O limite externo não muda.';
+     return;
+   }
    boundaryFill=ChefeZones.sharedPreview(areas,boundaryPlans[boundaryPair]?.appliedAnchors??ref?.anchors,line);
    $('boundary-trace').hidden=!!ref?.points?.length;
    $('boundary-trace').textContent=boundaryTracing?'Concluir prévia':'Traçar prévia';
@@ -1564,7 +1680,8 @@
  }
  function showBoundary(){
    const line=boundaryLine();
-   const surrounding=saved().filter(a=>boundaryPairs[boundaryPair].names.includes(a.bairro));
+   const names=currentSegment()?.names??boundaryPairs[boundaryPair].names;
+   const surrounding=saved().filter(a=>names.includes(a.bairro));
    refreshBoundary();buttons();
    if(boundaryPair==='santo'&&line.length&&surrounding.length>1)fitMap([...line,...surrounding.flatMap(a=>a.points)]);
    else if(line.length)fitMap(line);else if(surrounding.length)fitMap(surrounding.flatMap(a=>a.points));
@@ -1574,14 +1691,30 @@
    boundaryOpen=false;boundaryDrag=null;boundaryTracing=false;buttons();
    fitMap(saved().flatMap(a=>a.points));
  }
- for(const [id,pair] of Object.entries(boundaryPairs)){
-   const option=document.createElement('option');option.value=id;option.textContent=pair.label;
-   $('boundary-pair').append(option);
+ function loadBoundaryChoices(){
+   const select=$('boundary-pair');
+   select.replaceChildren();
+   for(const [id,pair] of Object.entries(boundaryPairs)){
+     const option=document.createElement('option');option.value=id;option.textContent=pair.label;select.append(option);
+   }
+   if(typeof ChefeZones.editableSharedSegments==='function'){
+     sharedSegments=new Map(ChefeZones.editableSharedSegments(areas).map((segment,i)=>['shared:'+i,segment]));
+     for(const [key,segment] of sharedSegments){
+       const option=document.createElement('option');option.value=key;
+       option.textContent=segment.labels.join(' e ')+' · trecho '+(Number(key.slice(7))+1);
+       select.append(option);
+       const [a,b]=segment.line;
+       boundaryReference[key]={points:[a,{lat:(a.lat+b.lat)/2,lon:(a.lon+b.lon)/2},b]};
+       delete boundaryLines[key];
+     }
+   }
+   if(!boundaryPairs[boundaryPair]&&!sharedSegments.has(boundaryPair))boundaryPair='centro';
+   select.value=boundaryPair;
  }
- $('boundary-pair').value=boundaryPair;
+ loadBoundaryChoices();
  $('open-boundary-preview').onclick=()=>{
    if(boundaryOpen){closeBoundary();return;}
-   $('coverage-list').open=false;areaFilter=null;renderChecklist();boundaryOpen=true;showBoundary();
+   loadBoundaryChoices();$('coverage-list').open=false;areaFilter=null;renderChecklist();boundaryOpen=true;showBoundary();
  };
  $('close-boundary-preview').onclick=closeBoundary;
  $('boundary-pair').addEventListener('change',()=>{boundaryPair=$('boundary-pair').value;boundaryTracing=false;showBoundary();});
@@ -1594,6 +1727,20 @@
  $('boundary-reset').onclick=()=>{
    boundaryLines[boundaryPair]=boundaryReference[boundaryPair]?.points??[];
    boundaryTracing=false;showBoundary();
+ };
+ $('boundary-save-shared').onclick=async()=>{
+   const segment=currentSegment(),line=boundaryLine();
+   if(!segment||!boundaryFill||busy||boundarySaving)return;
+   if(pendingDeviceEdits()){$('boundary-note').textContent='Conclua a edição em aberto antes de salvar os dois bairros.';return;}
+   const kept=line;
+   boundarySaving=true;busy=true;buttons();
+   try{
+     const q=await api({action:'save-shared-segment',revision,segment:segment.id,middle:line[1]});
+     ({areas,bairros,revision}=q);
+     boundaryPair='centro';loadBoundaryChoices();closeBoundary();renderChecklist();
+     fitMap(kept);notice('Divisa salva nos dois rascunhos. Nada foi publicado.');
+   }catch(e){$('boundary-note').textContent=e.message;}
+   finally{boundarySaving=false;busy=false;buttons();}
  };
  $('boundary-confirm').onclick=async()=>{
    const line=ChefeZones.cleanSharedLine(boundaryLine());

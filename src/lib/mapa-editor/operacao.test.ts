@@ -55,3 +55,44 @@ describe("Publicação do mapa do editor", () => {
     expect((await call({action:"draft", revision:955, bairro:"__proto__", points, fee:1 })).status).toBe(422);
   });
 });
+
+describe("Verificação e resolução de limites do editor", () => {
+  const contorno = (x0: number, x1: number, y0=-4.21, y1=-4.20) => [
+    {lon:x0,lat:y0},{lon:x1,lat:y0},{lon:x1,lat:y1},{lon:x0,lat:y1},
+  ];
+
+  it("separa revisão do rascunho e versão publicada ao resolver a sobreposição", async () => {
+    const a = { points:contorno(-44.47,-44.46),fee:3 };
+    const b = { points:contorno(-44.4601,-44.45),fee:4.5 };
+    // Model a real store map with valid active contours, but an overlapping draft.
+    const originalArea = {points:contorno(-44.46,-44.45),fee:4.5};
+    const initial = {
+      revision:17,versaoPublicada:9,trash:{},boundaryPlans:{},backups:[],
+      areas:{Centro:{active:a,draft:a},Tucum:{active:originalArea,draft:b}},
+    };
+    let state = structuredClone(initial);
+    const call = criarEditorBairros({readZones:async()=>structuredClone(state),saveState:async(revision: number,next: typeof initial)=>{
+      if(state.revision!==revision)return false;
+      state=structuredClone(next);
+      return true;
+    },baseFees:[{name:"Centro",fee:3},{name:"Tucum",fee:4.5}],
+    mappedRoads:{ways:[["Rua de teste","Centro",[]]]},references:{sharedBoundaries:{}}});
+
+    const verify = await call({action:"verify-map-limits",revision:17});
+    expect(verify.status).toBe(200);
+    const v = await verify.json();
+    expect(v).toMatchObject({clear:false,issues:[{kind:"overlap",overlap:true}]});
+    expect(state).toEqual(initial);
+    expect((await call({action:"preview-publish-drafts",revision:17,verifiedLimits:true})).status).toBe(409);
+    expect((await call({action:"resolve-map-limit",revision:16,issue:v.issues[0].id})).status).toBe(409);
+    const resolved = await call({action:"resolve-map-limit",revision:17,issue:v.issues[0].id});
+    expect(resolved.status).toBe(200);
+    expect(await resolved.json()).toMatchObject({clear:true,issues:[],revision:18});
+    expect(state.versaoPublicada).toBe(9);
+    expect(state.areas.Centro.active).toEqual(initial.areas.Centro.active);
+    expect(state.areas.Tucum.active).toEqual(initial.areas.Tucum.active);
+    expect(state.areas.Tucum.draft.fee).toBe(4.5);
+    const backup = await call({action:"get-map-backup",version:17});
+    expect((await backup.json()).snapshot.map.areas.Tucum.draft.points).toEqual(b.points);
+  });
+});
