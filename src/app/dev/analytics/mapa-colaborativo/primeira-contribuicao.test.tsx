@@ -16,6 +16,8 @@ describe('mapa colaborativo no Dev',()=>{
     const html=renderToStaticMarkup(await MapaColaborativoDev({searchParams:Promise.resolve({})}));
     expect(html).toContain('1 contribuição na região aproximada');
     expect(html).toContain('stroke-dasharray="6 4"');
+    expect(html).toContain('color:var(--dev-text, #E1F2FA)');
+    expect(html).toContain('Um bloco pode atravessar mais de um bairro');
     expect(html).toContain('Nenhum trecho tem sugestões suficientes');
     expect(html).not.toContain('Rua Inventada');
     expect(html).not.toContain('Confirmar nome');
