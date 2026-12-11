@@ -145,7 +145,7 @@ const ChefeZones=(()=>{
    }
    return null;
  }
- function adjustBoundary(points,others,clipping=globalThis.polygonClipping,repair=false){
+ function adjustBoundary(points,others,clipping=polygonClipping,repair=false){
    const current=clean(points);
    if(!current)return {error:'Ajuste os pontos antes de concluir o contorno.',issue:contourIssue(points)};
    const neighbors=others.filter(z=>Array.isArray(z.points)&&z.points.length>=3);
@@ -361,7 +361,7 @@ const ChefeZones=(()=>{
    items.push(...grouped.values());
    return items.sort((a,b)=>a.score-b.score||Number(a.kind==='rua')-Number(b.kind==='rua')||a.label.localeCompare(b.label,'pt-BR')).slice(0,20);
  }
- function overlapHighlight(points,neighbors,clipping=globalThis.polygonClipping){
+ function overlapHighlight(points,neighbors,clipping=polygonClipping){
    const contour=clean(points);
    if(!contour||!clipping)return [];
    const bounds=poly=>[Math.min(...poly.map(p=>p.lon)),Math.max(...poly.map(p=>p.lon)),Math.min(...poly.map(p=>p.lat)),Math.max(...poly.map(p=>p.lat))];
@@ -406,7 +406,7 @@ const ChefeZones=(()=>{
    }
    return best;
  }
- function followNearbyBoundary(points,neighbors,manual=new Set()){
+ function followNearbyBoundary(points,neighbors,manual=new Set(),maxArc=6){
    const original=clean(points);
    if(!original)return null;
    const near=original.map(p=>manual.has(pointKey(p))?null:nearestBoundary(p,neighbors,.25));
@@ -425,7 +425,7 @@ const ChefeZones=(()=>{
      const valid=[];
      for(const raw of [path(from,to),path(to,from).reverse()]){
        const arc=raw.filter(p=>meters(p,a)>=2&&meters(p,b)>=2);
-       if(arc.length>6||arc.some(p=>distance(p,a,b)>6))continue;
+       if(arc.length>6||arc.some(p=>distance(p,a,b)>maxArc))continue;
        const sequence=[a,...arc,b];
        let length=0;
        for(let k=1;k<sequence.length;k++)length+=meters(sequence[k-1],sequence[k]);
@@ -437,10 +437,23 @@ const ChefeZones=(()=>{
  }
  // Explicit one-click repair for the selected draft. Fill only narrow,
  // unambiguous shared seams; leave the anchor contours intact.
- function autoFitContour(points,anchors,neighbors,manual=new Set()){
-   const limit=6,original=clean(points)??(contourIssue(points)?.kind==='short-edge'
-     ?collapseShortEdges(points.map(p=>({lat:+p.lat.toFixed(6),lon:+p.lon.toFixed(6)}))):null);
-   if(!original)return {error:'Ajuste os cantos marcados.',issue:contourIssue(points)};
+ function repairCloselySpacedCorners(points,neighbors=[]){
+   const valid=clean(points);
+   if(valid)return {points:valid,changed:false};
+   const issue=contourIssue(points);
+   if(issue?.kind!=='short-edge')return {error:'Ajuste os cantos marcados.',issue};
+   const normalized=points.map(p=>({lat:+p.lat.toFixed(6),lon:+p.lon.toFixed(6)}));
+   // Prefer a repair that avoids all neighbors. A close-corner draft may
+   // still be saved for manual review; activation validates the overlap.
+   const fixed=collapseShortEdges(normalized,ring=>!neighbors.some(n=>overlap(ring,n.points)),true)
+     ??collapseShortEdges(normalized,()=>true,true);
+   return fixed?{points:fixed,changed:true}:{error:'Não consegui corrigir os dois cantos juntos. Arraste um dos pontos em vermelho.',issue};
+ }
+ function autoFitContour(points,anchors,neighbors,manual=new Set(),limit=6){
+   const repair=repairCloselySpacedCorners(points,neighbors);
+   if(repair.error)return repair;
+   const original=repair.points;
+   const onlyCorners=extra=>repair.changed?{...repair,onlyCorners:true,pendingIssue:extra.issue}:extra;
    const hits=original.map(p=>{
      if(manual.has(pointKey(p)))return null;
      const choices=anchors.map(anchor=>nearestBoundary(p,[anchor],limit)).filter(Boolean).sort((a,b)=>a.distance-b.distance);
@@ -464,28 +477,28 @@ const ChefeZones=(()=>{
      return edge.find(v=>meters(v,point)<.25)??point;
    }));
    const keep=new Set(snapped?.filter((_,i)=>!moved.has(i)).map(pointKey)??[]);
-   const fitted=snapped?followNearbyBoundary(snapped,anchors,keep):original;
-   let adjustment=adjustBoundary(fitted,neighbors,globalThis.polygonClipping,true);
+   const fitted=snapped?followNearbyBoundary(snapped,anchors,keep,limit):original;
+   let adjustment=adjustBoundary(fitted,neighbors,polygonClipping,true);
    if(adjustment.error){
      // Fitting several near edges at a busy junction can introduce a
      // collision that wasn't there. Retry only on the unchanged contour.
-     if(JSON.stringify(fitted)===JSON.stringify(original))return adjustment;
-     const retry=adjustBoundary(original,neighbors,globalThis.polygonClipping,true);
-     if(retry.error||!retry.changed)return adjustment;
+     if(JSON.stringify(fitted)===JSON.stringify(original))return onlyCorners(adjustment);
+     const retry=adjustBoundary(original,neighbors,polygonClipping,true);
+     if(retry.error||!retry.changed)return onlyCorners(adjustment);
      adjustment=retry;
    }
    const within=(a,b)=>edges(a).every(([p,q])=>{
-     const steps=Math.max(1,Math.ceil(meters(p,q)/limit));
+     const steps=Math.max(1,Math.ceil(meters(p,q)));
      for(let i=0;i<steps;i++){
        const t=i/steps, sample={lat:p.lat+(q.lat-p.lat)*t,lon:p.lon+(q.lon-p.lon)*t};
-       if(margin(sample,b)>limit+.25)return false;
+       if(margin(sample,b)>limit)return false;
      }
      return true;
    });
-   if(!within(original,adjustment.points)||!within(adjustment.points,original))return {
-     error:'O ajuste mudaria mais de 6 m da divisa. Nenhum ponto foi alterado.',
+   if(!within(original,adjustment.points)||!within(adjustment.points,original))return onlyCorners({
+     error:'O ajuste mudaria mais de '+limit+' m da divisa. Nenhum ponto foi alterado.',
      issue:{kind:'wide-change',segments:[],markers:[]}
-   };
+   });
    return {points:adjustment.points,changed:adjustment.changed||JSON.stringify(adjustment.points.map(pointKey))!==JSON.stringify(points.map(pointKey))};
  }
  // At startup use a distance on the ground, independent of the zoom.
@@ -522,6 +535,352 @@ const ChefeZones=(()=>{
    }
    return result;
  }
+ // Match straight or nearly parallel shared spans, including partial edges.
+ // Contested junctions and spans with a third neighbor stay untouched.
+ function previewSharedGaps(areas,maxGap=6,target,scanOnly=false,focused=false){
+   const rows=Object.entries(areas).filter(([,r])=>!r.removed&&!r.suspended)
+     .map(([name,r])=>({name,points:clean((r.draft??r.active)?.points)})).filter(r=>r.points);
+   const box=points=>({top:Math.max(...points.map(p=>p.lat)),bottom:Math.min(...points.map(p=>p.lat)),left:Math.min(...points.map(p=>p.lon)),right:Math.max(...points.map(p=>p.lon))});
+   const nearBoxes=(a,b,d)=>a.left<=b.right+d&&b.left<=a.right+d&&a.bottom<=b.top+d&&b.bottom<=a.top+d;
+   const rings=rows.map(r=>r.points), boxes=rings.map(box);
+   const winding=rings.map(p=>Math.sign(edges(p).reduce((n,[a,b])=>n+cross(p[0],a,b),0)));
+   const matches=[],found=new Map(),close=1.01*maxGap/110900;
+   const mid=(a,b)=>({lat:+((a.lat+b.lat)/2).toFixed(6),lon:+((a.lon+b.lon)/2).toFixed(6)});
+   const allShared=[];
+   const mix=(a,b,t)=>({lat:a.lat+(b.lat-a.lat)*t,lon:a.lon+(b.lon-a.lon)*t});
+   const vec=(a,b)=>[(b.lon-a.lon)*110900,(b.lat-a.lat)*111195];
+   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1];
+   const clamp=t=>Math.max(0,Math.min(1,t));
+   const span=(a,b,c,d)=>{
+     const u=vec(a,b),v=vec(c,d),lu=Math.hypot(...u),lv=Math.hypot(...v);
+     if(!lu||!lv||dot(u,v)/(lu*lv)<(focused?.94:.985))return null;
+     const aT=dot(vec(a,c),u)/(lu*lu),bT=dot(vec(a,d),u)/(lu*lu);
+     const start=Math.max(0,aT),end=Math.min(1,bT);
+     if((end-start)*lu<(focused?5:12))return null;
+     const left=mix(a,b,start),right=mix(a,b,end);
+     const s=clamp(dot(vec(c,left),v)/(lv*lv)),t=clamp(dot(vec(c,right),v)/(lv*lv));
+     const leftB=mix(c,d,s),rightB=mix(c,d,t);
+     const gap=Math.max(meters(left,leftB),meters(right,rightB));
+     if(gap<.16||gap>maxGap||(end-start)*lu<gap*(focused?1:2)||t<=s)return null;
+     const line=[mid(left,leftB),mid(right,rightB)];
+     if(!line.every(extent)||meters(...line)<2)return null;
+     return {line,strip:scanOnly?[left,right,rightB,leftB]:null,a0:start*lu>=2.25,a1:(1-end)*lu>=2.25,b0:s*lv>=2.25,b1:(1-t)*lv>=2.25};
+   };
+   const replace=(ring,a,b,line,keepA,keepB)=>{
+     const ia=ring.findIndex(p=>pointKey(p)===pointKey(a)),ib=ring.findIndex(p=>pointKey(p)===pointKey(b));
+     if(ia<0||ib!==(ia+1)%ring.length)return null;
+     return ring.flatMap((p,k)=>k===ia?[...(keepA?[p]:[]),...line]:k===ib&&!keepB?[]:[p]);
+   };
+   for(let i=0;i<rings.length;i++)for(let j=i+1;j<rings.length;j++){
+     if(!nearBoxes(boxes[i],boxes[j],close))continue;
+     for(let a=0;a<rings[i].length;a++)for(let b=0;b<rings[j].length;b++){
+       const aa=(a+1)%rings[i].length,bb=(b+1)%rings[j].length;
+       const A=rings[i][a],B=rings[i][aa],C=rings[j][b],D=rings[j][bb];
+       const reverse=winding[i]===winding[j],c=reverse?D:C,d=reverse?C:D;
+       if(pointKey(A)===pointKey(c)&&pointKey(B)===pointKey(d)){
+         allShared.push({names:[rows[i].name,rows[j].name],line:[A,B]});
+         continue;
+       }
+       if(target&&!target(rows[i].name,a,rows[j].name,b))continue;
+       const part=span(A,B,c,d);
+       if(!part)continue;
+       const keys=[i+':'+a,i+':'+aa,j+':'+b,j+':'+bb];
+       for(const key of keys)found.set(key,(found.get(key)??0)+1);
+       matches.push({i,j,A,B,C,D,reverse,keys,...part});
+     }
+   }
+   if(scanOnly){
+     // Nearby edges can enclose an already assigned strip, especially after one
+     // side has more vertices. Report only the genuinely uncovered footprint.
+     const pack=ring=>[ring.map(p=>[p.lon,p.lat])];
+     const covered=rings.map(pack);
+     const ringArea=ring=>{
+       const [x,y]=ring[0];
+       return Math.abs(ring.slice(1).reduce((sum,[u,v],i)=>{
+         const [a,b]=ring[i];return sum+(a-x)*(v-y)-(u-x)*(b-y);
+       },0))*110900*111195/2;
+     };
+     return {remaining:matches.flatMap(m=>{
+       const pair=[[m.i,m.A],[m.j,m.C]].map(([k,p])=>({name:rows[k].name,index:rings[k].findIndex(q=>pointKey(p)===pointKey(q))}));
+       const base={line:m.line,names:pair.map(r=>r.name),pair};
+       try{
+         const bounds=box(m.strip),near=covered.filter((_,k)=>nearBoxes(bounds,boxes[k],0));
+         const open=polygonClipping.difference(pack(m.strip),...near);
+         return open.filter(([outer,...holes])=>ringArea(outer)-holes.reduce((sum,h)=>sum+ringArea(h),0)>.05)
+           .map(([outer])=>({...base,ring:outer.slice(0,-1).map(([lon,lat])=>({lon,lat}))}));
+       }catch{return [base];}
+     })};
+   }
+   const changes=new Set(),lines=[...allShared];let skipped=0;
+   for(const {i,j,A,B,C,D,reverse,keys,line,a0,a1,b0,b1} of matches){
+     if(keys.some(k=>found.get(k)>1)){skipped++;continue;}
+     const first=replace(rings[i],A,B,line,a0,a1);
+     const second=reverse?replace(rings[j],C,D,[line[1],line[0]],b1,b0):replace(rings[j],C,D,line,b0,b1);
+     const x=clean(first),y=clean(second);
+     if(!x||!y||overlap(x,y)||rings.some((z,k)=>k!==i&&k!==j&&
+       (nearBoxes(box(x),boxes[k],0)&&overlap(x,z)||nearBoxes(box(y),boxes[k],0)&&overlap(y,z)))){skipped++;continue;}
+     // Don't unstick another already shared edge at a junction.
+     if(allShared.some(l=>[rows[i].name,rows[j].name].some(name=>l.names.includes(name))&&l.line.some(p=>
+       ([...(a0?[]:[A]),...(a1?[]:[B]),...(b0?[]:[reverse?D:C]),...(b1?[]:[reverse?C:D])]).some(q=>pointKey(p)===pointKey(q)&&!line.some(v=>pointKey(v)===pointKey(q)))))){skipped++;continue;}
+     rings[i]=x;rings[j]=y;boxes[i]=box(x);boxes[j]=box(y);changes.add(i);changes.add(j);
+     lines.push({names:[rows[i].name,rows[j].name],line});
+   }
+   return {lines,remaining:matches.map(m=>({line:m.line,names:[rows[m.i].name,rows[m.j].name]})),joined:lines.length-allShared.length,already:allShared.length,skipped,changes:[...changes].map(i=>({name:rows[i].name,points:rings[i]}))};
+ }
+ // Find uncovered road points between two facing neighborhood boundaries.
+ // Candidates without a safe splice stay visible for review.
+ function roadGapCandidates(areas,data,max=120){
+   const rows=Object.entries(areas).filter(([,r])=>!r.removed&&!r.suspended)
+     .map(([name,r])=>({name,points:clean((r.draft??r.active)?.points)})).filter(r=>r.points);
+   const out=new Map(),box=(points)=>[Math.min(...points.map(p=>p.lat)),Math.min(...points.map(p=>p.lon)),Math.max(...points.map(p=>p.lat)),Math.max(...points.map(p=>p.lon))];
+   const bounds=rows.map(r=>box(r.points)),pad=max/110800;
+   for(const [street,,coordinates] of data?.ways??[]){
+     if(!street||coordinates.length<2)continue;
+     for(let i=1;i<coordinates.length;i++){
+       const [ax,ay]=coordinates[i-1],[bx,by]=coordinates[i],a={lat:ay,lon:ax},b={lat:by,lon:bx};
+       const steps=Math.max(1,Math.ceil(meters(a,b)/8));
+       for(let k=0;k<=steps;k++){
+         const t=k/steps,p={lat:ay+(by-ay)*t,lon:ax+(bx-ax)*t};
+         const nearby=rows.filter((r,j)=>{const [lo,x,hi,y]=bounds[j];return p.lat>=lo-pad&&p.lat<=hi+pad&&p.lon>=x-pad&&p.lon<=y+pad;});
+         if(nearby.some(r=>inside(p,r.points)||margin(p,r.points)<.3))continue;
+         const hits=nearby.map(r=>({name:r.name,hit:nearestBoundary(p,[r],max)})).filter(r=>r.hit)
+           .sort((a,b)=>a.hit.distance-b.hit.distance);
+         const [u,v]=hits;
+         if(!v||u.hit.distance+v.hit.distance>max)continue;
+         const d=(q)=>[(q.lon-p.lon)*110900,(q.lat-p.lat)*111195];
+         const A=d(u.hit.point),B=d(v.hit.point);
+         if(A[0]*B[0]+A[1]*B[1]>-.75*Math.hypot(...A)*Math.hypot(...B))continue;
+         const pair=[u,v].sort((a,b)=>a.name<b.name?-1:1),key=pair.map(r=>r.name+':'+r.hit.i).join('|');
+         const width=meters(u.hit.point,v.hit.point);
+         if(!out.has(key)||out.get(key).width<width)out.set(key,{street,point:p,line:[u.hit.point,v.hit.point],width,pair:pair.map(r=>({name:r.name,index:r.hit.i}))});
+       }
+     }
+   }
+   return [...out.values()].sort((a,b)=>b.width-a.width);
+ }
+ function joinRoadGaps(areas,data,blocked=new Set(),max=30,includePending=true){
+   const working=structuredClone(areas),changed=new Set();
+   for(let pass=0;pass<4;pass++){
+     const candidates=roadGapCandidates(working,data,max);
+     const targets=new Set(candidates.filter(c=>c.pair.every(r=>!blocked.has(r.name))).map(c=>c.pair.map(r=>r.name+':'+r.index).join('|')));
+     if(!targets.size)break;
+     const key=(a,i,b,j)=>[a+':'+i,b+':'+j].sort().join('|');
+     let plan=previewSharedGaps(working,max,(a,i,b,j)=>targets.has(key(a,i,b,j)));
+     if(!plan.changes.length)for(const candidate of [...targets].slice(0,8)){
+       plan=previewSharedGaps(working,max,(a,i,b,j)=>candidate===key(a,i,b,j));
+       if(plan.changes.length)break;
+     }
+     if(!plan.changes.length)break;
+     for(const {name,points} of plan.changes){
+       const r=working[name];r.draft={...(r.draft??r.active),points};changed.add(name);
+     }
+   }
+   return {changes:[...changed].map(name=>({name,points:working[name].draft.points})),pending:includePending?roadGapCandidates(working,data):[]};
+ }
+ // Enclosed holes do not need an arbitrary distance cutoff. Assign the
+ // triangles to the neighboring edges, and reject invalid topology atomically.
+ function fillEnclosedGaps(areas,blocked=new Set(),clipping=polygonClipping,scanOnly=false,targetRing=null){
+   const rows=Object.entries(areas).filter(([,r])=>!r.removed&&!r.suspended)
+     .map(([name,r])=>({name,points:clean((r.draft??r.active)?.points)})).filter(r=>r.points);
+   const empty={changes:[],closed:0,unresolved:0,issues:[],checked:false};
+   if(rows.length<2||!clipping)return empty;
+   const pack=ring=>[ring.map(p=>[p.lon,p.lat])];
+   const unpack=ring=>ring.slice(0,-1).map(([lon,lat])=>({lon,lat}));
+   const center=(a,b,t=.5)=>({lon:a.lon+(b.lon-a.lon)*t,lat:a.lat+(b.lat-a.lat)*t});
+   const edgeId=(p,q)=>[pointKey(p),pointKey(q)].sort().join('/');
+   const area=ring=>Math.abs(edges(ring).reduce((s,[a,b])=>s+cross(ring[0],a,b),0))*111195*110900/2;
+   function simplify(raw){
+     let ring=raw.map(p=>({lat:+p.lat.toFixed(6),lon:+p.lon.toFixed(6)}));
+     ring=ring.filter((p,i)=>pointKey(p)!==pointKey(ring[(i+ring.length-1)%ring.length]));
+     let changed=true;
+     while(changed&&ring.length>3){
+       changed=false;
+       for(let i=0;i<ring.length;i++){
+         const a=ring[(i+ring.length-1)%ring.length],b=ring[(i+1)%ring.length],p=ring[i];
+         if(distance(p,a,b)<.001){ring.splice(i,1);changed=true;break;}
+       }
+     }
+     return ring;
+   }
+   function triangles(ring){
+     const remaining=ring.slice(),out=[];
+     const sign=Math.sign(edges(ring).reduce((sum,[a,b])=>sum+cross(ring[0],a,b),0));
+     while(remaining.length>3){
+       let ear=-1;
+       for(let i=0;i<remaining.length;i++){
+         const a=remaining[(i+remaining.length-1)%remaining.length],b=remaining[i],c=remaining[(i+1)%remaining.length];
+         if(sign*cross(a,b,c)<=1e-15)continue;
+         if(remaining.some(p=>p!==a&&p!==b&&p!==c&&
+           [cross(a,b,p),cross(b,c,p),cross(c,a,p)].every(v=>sign*v>=-1e-15)))continue;
+         out.push([a,b,c]);ear=i;break;
+       }
+       if(ear<0)return null;
+       remaining.splice(ear,1);
+     }
+     out.push(remaining);return out;
+   }
+   try{
+     const union=clipping.union(...rows.map(r=>pack(r.points)));
+     const gaps=union.flatMap(poly=>poly.slice(1).map(unpack))
+       .map(raw=>({raw,ring:simplify(raw)})).filter(g=>g.ring.length>=3).sort((a,b)=>area(b.ring)-area(a.ring));
+     if(scanOnly){
+       // Ignore only floating-point/rounding slivers smaller than the geometry
+       // solver's own residual-area tolerance. Larger real holes still show.
+       const issues=gaps.filter(g=>area(g.raw)>.5).map(({ring,raw})=>({ring,squareMeters:Math.round(area(raw))}));
+       return {...empty,issues,unresolved:issues.length,checked:true};
+     }
+     const changed=new Set(),issues=[];let closed=0;
+     for(const {raw,ring} of gaps){
+       if(targetRing&&JSON.stringify(ring)!==JSON.stringify(targetRing))continue;
+       const report=(reason,names=[])=>issues.push({reason,names,ring,squareMeters:Math.round(area(ring))});
+       const mesh=triangles(ring);
+       if(!mesh){report('Pontos do contorno precisam de revisão');continue;}
+       const boundary=new Set(edges(ring).map(([a,b])=>edgeId(a,b)));
+       const owners=new Set(),contacts=new Map();const adjacency=new Map(),labels=new Map(),queue=[];
+       let unresolved=false;
+       for(const [i,tri] of mesh.entries()){
+         const contact=new Map();
+         for(const [a,b] of edges(tri)){
+           const id=edgeId(a,b),near=adjacency.get(id)??[];near.push(i);adjacency.set(id,near);
+           if(!boundary.has(id))continue;
+           // Collinear input vertices can disappear in the union. Sample
+           // the span so its full boundary still contributes to ownership.
+           const length=meters(a,b),n=Math.max(3,Math.ceil(length/8));
+           for(let k=0;k<n;k++){
+             const p=center(a,b,(k+.5)/n),neighbors=rows.map(r=>({name:r.name,distance:margin(p,r.points)}))
+               .filter(r=>r.distance<.18).sort((a,b)=>a.distance-b.distance||(a.name<b.name?-1:1));
+             if(!neighbors.length){unresolved=true;break;}
+             const name=neighbors[0].name;owners.add(name);contact.set(name,(contact.get(name)??0)+length/n);contacts.set(name,(contacts.get(name)??0)+length/n);
+           }
+         }
+         if(contact.size){
+           const owner=[...contact].sort((a,b)=>b[1]-a[1]||(a[0]<b[0]?-1:1))[0][0];
+           labels.set(i,owner);queue.push(i);
+         }
+       }
+       const names=[...owners];
+       if(names.some(n=>blocked.has(n))){report('Um bairro desse vão está em conflito',names);continue;}
+       if(unresolved||owners.size<2){report('A borda do vão é ambígua',names);continue;}
+       for(let k=0;k<queue.length;k++)for(const [a,b] of edges(mesh[queue[k]])){
+         for(const j of adjacency.get(edgeId(a,b))??[])if(!labels.has(j)){labels.set(j,labels.get(queue[k]));queue.push(j);}
+       }
+       if(labels.size!==mesh.length){report('Não encontrei uma linha contínua',names);continue;}
+       let patched=new Map();
+       const used=[...new Set(labels.values())];
+       function add(name,pieces){
+         const row=rows.find(r=>r.name===name);
+         const out=clipping.union(pack(row.points),...pieces.map(pack));
+         if(out.length!==1||out[0].length!==1)return null;
+         const candidate=simplify(unpack(out[0][0]));
+         return clean(candidate)??(targetRing?repairCloselySpacedCorners(candidate).points:null);
+       }
+       function safe(candidate){
+         if(!candidate.size)return false;
+         const next=rows.map(r=>({...r,points:candidate.get(r.name)??r.points}));
+         if(next.some((r,i)=>candidate.has(r.name)&&next.some((o,j)=>i!==j&&overlap(r.points,o.points))))return false;
+         const observed=clipping.difference(pack(raw),...next.map(r=>pack(r.points)));
+         const remains=observed.reduce((sum,poly)=>sum+area(unpack(poly[0]))-poly.slice(1).reduce((n,r)=>n+area(unpack(r)),0),0);
+         return remains<=.5;
+       }
+       for(const name of used){
+         const points=add(name,mesh.filter((_,i)=>labels.get(i)===name));
+         if(!points)break;
+         patched.set(name,points);
+       }
+       if(patched.size!==used.length||!safe(patched)){
+         patched=new Map();
+         // For an enclosed gap, try the strongest adjacent boundary when
+         // a split would create a broken contour. External rings never change.
+         for(const [name] of [...contacts].sort((a,b)=>b[1]-a[1])){
+           const points=add(name,[ring]);
+           const candidate=points?new Map([[name,points]]):new Map();
+           if(safe(candidate)){patched=candidate;break;}
+         }
+         if(!patched.size){report('Não encaixou sem deformar a divisa',names);continue;}
+       }
+       for(const [name,points] of patched){rows.find(r=>r.name===name).points=points;changed.add(name);}
+       closed++;
+     }
+     return {changes:rows.filter(r=>changed.has(r.name)),closed,unresolved:issues.length,issues,checked:true};
+   }catch{return empty;}
+ }
+ function largestPendingOverlap(areas,pending){
+   const area=ring=>Math.abs(edges(ring).reduce((sum,[a,b])=>sum+cross(ring[0],a,b),0))*111195*110900/2;
+   let best=null;
+   for(const row of pending){
+     const record=areas[row.name],points=clean(record?.draft?.points);
+     if(!points)continue;
+     for(const [name,other] of Object.entries(areas)){
+       if(name===row.name||other.removed||other.suspended)continue;
+       const neighbor=clean((other.active??other.draft)?.points);
+       if(!neighbor||!overlap(points,neighbor))continue;
+       const shapes=overlapHighlight(points,[{points:neighbor}]);
+       for(const shape of shapes){
+         const squareMeters=area(shape[0])-shape.slice(1).reduce((sum,ring)=>sum+area(ring),0);
+         if(!best||squareMeters>best.squareMeters)best={
+           name:row.name,label:record.draft.label??row.label??row.name,neighbor:other.active?.label??other.draft?.label??name,shape,squareMeters
+         };
+       }
+     }
+   }
+   return best;
+ }
+ function editableSharedSegments(areas){
+   const active=Object.entries(areas).filter(([,r])=>!r.removed&&!r.suspended)
+     .map(([name,r])=>({name,label:(r.draft??r.active)?.label??name,points:clean((r.draft??r.active)?.points)})).filter(r=>r.points);
+   const key=p=>pointKey(p);
+   const idFor=(a,b,p,q)=>JSON.stringify([a,b,...[key(p),key(q)].sort()]);
+   const winding=p=>Math.sign(edges(p).reduce((sum,[a,b])=>sum+cross(p[0],a,b),0));
+   const common=[],seen=new Set(),ranks=active.map(r=>winding(r.points));
+   for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++){
+     const A=active[i],B=active[j];
+     for(const [a,b] of edges(A.points))for(const [c,d] of edges(B.points)){
+       const ca=ranks[i]===ranks[j]?d:c,da=ranks[i]===ranks[j]?c:d;
+       const ax=b.lon-a.lon,ay=b.lat-a.lat,bx=da.lon-ca.lon,by=da.lat-ca.lat,scale=ax*ax+ay*ay;
+       if(ax*bx+ay*by<=0)continue;
+       const ends=[a,b,ca,da].filter(p=>distance(p,a,b)<.035&&distance(p,ca,da)<.035)
+         .sort((p,q)=>((p.lon-q.lon)*ax+(p.lat-q.lat)*ay)/scale);
+       if(ends.length<2)continue;
+       const p=ends[0],q=ends.at(-1);
+       if(meters(p,q)<6)continue;
+       const id=idFor(A.name,B.name,p,q);if(seen.has(id))continue;seen.add(id);
+       common.push({id,names:[A.name,B.name],labels:[A.label,B.label],line:[p,q],edges:[[a,b],[c,d]],reverse:ranks[i]===ranks[j]});
+     }
+   }
+   return common;
+ }
+ function adjustSharedSegment(areas,segment,middle,clipping=polygonClipping){
+   const fail=error=>({error});
+   if(!segment||!extent(middle)||!clipping)return fail('Selecione uma divisa válida.');
+   const [p,q]=segment.line;
+   const midpoint={lat:+middle.lat.toFixed(6),lon:+middle.lon.toFixed(6)},line=[p,midpoint,q];
+   if(!cleanSharedLine(line)||marginToSegment(midpoint,p,q)>120)return fail('Mova o ponto para perto da divisa.');
+   if(marginToSegment(midpoint,p,q)<.16)return fail('Arraste a linha para um dos lados antes de salvar.');
+   const pointsOf=name=>clean((areas[name]?.draft??areas[name]?.active)?.points);
+   const source=segment.names.map(pointsOf);
+   const changed=source.map((ring,i)=>{
+     const [a,b]=segment.edges[i],start=ring.findIndex(x=>pointKey(x)===pointKey(a)),end=(start+1)%ring.length;
+     if(start<0||pointKey(ring[end])!==pointKey(b))return null;
+     const path=i===1&&segment.reverse?[...line].reverse():line;
+     return clean(ring.flatMap((v,k)=>k===start?[...(pointKey(a)!==pointKey(path[0])?[a]:[]),...path]:k===end&&pointKey(b)===pointKey(path.at(-1))?[]:[v]));
+   });
+   if(changed.some(p=>!p)||overlap(...changed))return fail('Esse movimento deixaria um contorno inválido ou sobreposto.');
+   for(const [name,row] of Object.entries(areas)){
+     if(segment.names.includes(name)||row.removed||row.suspended)continue;
+     if([row.active,row.draft].some(other=>other?.points&&changed.some(p=>overlap(p,other.points))))return fail('Esse movimento esbarra em outro bairro.');
+   }
+   const asPoly=ring=>[ring.map(r=>[r.lon,r.lat])];
+   try{
+     const old=clipping.union(...source.map(asPoly)),next=clipping.union(...changed.map(asPoly));
+     const size=multi=>multi.reduce((s,poly)=>s+poly.reduce((a,ring,i)=>{
+       const x=ring[0],sum=ring.reduce((v,y,k)=>{const z=ring[(k+1)%ring.length];return v+(y[0]-x[0])*(z[1]-x[1])-(z[0]-x[0])*(y[1]-x[1]);},0);
+       return a+(i===0?1:-1)*Math.abs(sum)*111195*110900/2;
+     },0),0);
+     if(size(clipping.difference(old,next))+size(clipping.difference(next,old))>.5)return fail('Esse movimento mexeria no limite externo.');
+   }catch{return fail('Não consegui validar a linha. Nenhum contorno foi salvo.');}
+   return {polygons:segment.names.map((name,i)=>({name,points:changed[i]}))};
+ }
+ const marginToSegment=(p,a,b)=>distance(p,a,b);
  function cleanSharedLine(raw){
    if(!Array.isArray(raw)||raw.length<2||raw.length>30||!raw.every(extent))return null;
    const line=raw.map(p=>({lat:+p.lat.toFixed(6),lon:+p.lon.toFixed(6)}));
@@ -571,7 +930,7 @@ const ChefeZones=(()=>{
    }
    return changes;
  }
- return {clean,contourIssue,overlap,identify,inside,margin,adjustBoundary,neighborContours,restoration,canonicalDistrict,inferAddress,compareRates,measureCoverage,searchMap,overlapHighlight,nearestBoundary,followNearbyBoundary,autoFitContour,fitNearbyDrafts,sharedPreview,cleanSharedLine,pendingDrafts,publicationImpact,publicationImpactBetween,sharedEdgeFee,pointKey,meters};
+ return {clean,contourIssue,overlap,identify,inside,margin,adjustBoundary,neighborContours,restoration,canonicalDistrict,inferAddress,compareRates,measureCoverage,searchMap,overlapHighlight,nearestBoundary,followNearbyBoundary,autoFitContour,fitNearbyDrafts,repairCloselySpacedCorners,collapseShortEdges,previewSharedGaps,roadGapCandidates,joinRoadGaps,fillEnclosedGaps,largestPendingOverlap,editableSharedSegments,adjustSharedSegment,sharedPreview,cleanSharedLine,pendingDrafts,publicationImpact,publicationImpactBetween,sharedEdgeFee,pointKey,meters};
 })();
 
 export default ChefeZones;

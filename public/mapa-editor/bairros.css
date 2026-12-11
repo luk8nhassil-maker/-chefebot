@@ -432,3 +432,18 @@ details{margin-left:auto;max-width:100%}summary{display:flex;gap:6px;align-items
 #publish-drafts-dialog .meta-actions{flex-wrap:wrap}
 
 #batch-result:not([hidden]){display:block;justify-self:start;color:#175a3b}
+
+#limit-flow{justify-self:start;max-width:min(320px,100%);padding:4px 8px;border-radius:12px;background:#fff}
+#limit-action{min-height:44px}
+#limit-status{font-size:13px;margin:4px 0}
+#limit-status[data-tone="ok"]{color:#17613e;font-weight:700}
+#limit-issues{font-size:12px;max-width:100%}
+#limit-issue-list{max-height:19dvh;overflow:auto;margin:6px 0;padding-left:17px}
+#limit-issue-list button{text-align:left}
+#overlay .limit-gap,#overlay .limit-overlap{pointer-events:none;stroke-width:4;vector-effect:non-scaling-stroke;stroke-linecap:round}
+#overlay .limit-gap{stroke:#d29a09;fill:#facc1530}
+#overlay polyline.limit-gap{fill:none}
+#overlay .limit-overlap{stroke:#c83030;fill:#ed4a4a3d}
+
+#limit-target{display:grid;gap:5px;border-top:1px solid #ded9ca;padding-block:6px;font-size:13px}
+#limit-target button{min-height:44px;justify-self:start}
