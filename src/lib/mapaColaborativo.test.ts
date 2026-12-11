@@ -23,8 +23,24 @@ describe('mapa colaborativo local',()=>{
     expect(nomeDeRua('Rua da Casa Azul')).toBeNull();
     expect(nomeDeRua('<script>alert()</script>')).toBeNull();
   });
-  it('não revela marcações com menos de 3 contribuições',()=>{
-    expect(resumirMapa(new Map([[chave,2]]),new Set(),new Set())).toMatchObject({itens:[],areas:[],porBairro:[],confirmados:0,recebidos:2});
+  it('mostra uma região ampla desde o primeiro envio, sem rua nem quadra',()=>{
+    const out=resumirMapa(new Map([[chave,1]]),new Set(),new Set());
+    expect(out).toMatchObject({itens:[],areas:[],porBairro:[],confirmados:0,recebidos:1});
+    expect(out.areasEmColeta).toHaveLength(1);
+    const zona=out.areasEmColeta[0];
+    expect(Object.keys(zona).sort()).toEqual(['total','x','y']);
+    expect(zona).toEqual({x:Math.floor(ponto.x/27)*27+13.5,y:Math.floor(ponto.y/27)*27+13.5,total:1});
+    expect(resumirMapa(new Map([[chave,1]]),new Set(),new Set([chave])).areasEmColeta).toEqual([]);
+  });
+  it('soma contribuições dispersas no mesmo bloco amplo sem liberar revisão',()=>{
+    const a=chaveContribuicao({...ponto,x:83,y:83},'Rua de Exemplo');
+    const b=chaveContribuicao({...ponto,x:90,y:90},'Rua do Lago');
+    const fora=chaveContribuicao({...ponto,x:118,y:118},'Rua da Lagoa');
+    const out=resumirMapa(new Map([[a,1],[b,1],[fora,1]]),new Set(),new Set());
+    expect(out.areas).toEqual([]);
+    expect(out.itens).toEqual([]);
+    expect(out.areasEmColeta).toEqual([{x:94.5,y:94.5,total:2},{x:121.5,y:121.5,total:1}]);
+    expect(out.recebidos).toBe(3);
   });
   it('conta uma célula só, mesmo com duas sugestões concorrentes',()=>{
     const outra=chaveContribuicao(ponto,'Travessa de Exemplo');
@@ -66,6 +82,7 @@ describe('mapa colaborativo local',()=>{
     const out=resumirMapa(new Map([[chave,1],[vizNome,2]]),new Set(),new Set());
     expect(out.totalGrupos).toBe(1);
     expect(out.areas.map(p=>p.total)).toEqual([3]);
+    expect(out.areasEmColeta).toEqual([]);
     expect(out.itens.map(p=>p.total)).toEqual([3]);
     expect(out.recebidos).toBe(3);
   });
