@@ -34,6 +34,8 @@ const demo=()=>{
   return resumirMapa(totais,aprovados,new Set());
 };
 const format=new Intl.NumberFormat('pt-BR');
+const corTexto='var(--dev-text, #E1F2FA)';
+const corLink='var(--dev-muted, #98D5EE)';
 const card={border:'1px solid #77847a50',borderRadius:16,padding:18,minWidth:0} as const;
 const chavesMapa={
   coletando:{texto:'Coletando',fundo:'#b7c2be',contorno:'#e4eeea'},
@@ -63,13 +65,13 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
   const total=dados?.itens.length??0,ok=total-pendentes.length;
   const xMin=Math.min(-130,...areas.map(p=>p.x-85),...emColeta.map(p=>p.x-margemColeta-20)),xMax=Math.max(490,...areas.map(p=>p.x+p.step+85),...emColeta.map(p=>p.x+margemColeta+20));
   const yMin=Math.min(120,...areas.map(p=>p.y-65),...emColeta.map(p=>p.y-margemColeta-20)),yMax=Math.max(665,...areas.map(p=>p.y+p.step+65),...emColeta.map(p=>p.y+margemColeta+20));
-  return <main style={{maxWidth:1000,margin:'auto',padding:'26px 16px 46px',color:'var(--foreground)',fontFamily:'system-ui'}}>
-    <a href="/dev/analytics/localizacao">‹ Analytics de localização</a>
+  return <main style={{maxWidth:1000,margin:'auto',padding:'26px 16px 46px',color:corTexto,fontFamily:'system-ui'}}>
+    <a href="/dev/analytics/localizacao" style={{color:corLink}}>‹ Analytics de localização</a>
     <header style={{margin:'20px 0 17px'}}>
       <small style={{fontWeight:700,letterSpacing:'.09em'}}>DEV · ALTO ALEGRE</small>
       <h1 style={{fontSize:'clamp(24px,5vw,34px)',lineHeight:1.1,margin:'8px 0'}}>Mapa colaborativo</h1>
       <p style={{margin:'8px 0'}}>Veja onde já chegaram sugestões e quais trechos a equipe confirmou.</p>
-      <p role="status"><strong>{simulado?'Demonstração · dados fictícios':ativo?'Coleta opcional ativa':'Coleta colaborativa desativada'}</strong> · <a href={simulado?url:url+'?demo=1'}>{simulado?'Ver dados reais':'Abrir demonstração'}</a></p>
+      <p role="status"><strong>{simulado?'Demonstração · dados fictícios':ativo?'Coleta opcional ativa':'Coleta colaborativa desativada'}</strong> · <a href={simulado?url:url+'?demo=1'} style={{color:corLink}}>{simulado?'Ver dados reais':'Abrir demonstração'}</a></p>
     </header>
     {!dados ? <section role={indisponivel?'alert':undefined} style={card}>
       <h2>{indisponivel?'Dados do mapa indisponíveis':'Coleta desativada'}</h2>
@@ -120,7 +122,7 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
         </svg>
         <a href="https://www.openstreetmap.org/copyright" style={{position:'absolute',right:7,bottom:6,color:'#f0f4f1',fontSize:11,background:'#16211f',padding:'2px 5px',borderRadius:4}}>© OpenStreetMap</a>
       </div>
-      <p style={{margin:'10px 0 0',fontSize:13}}>{format.format(dados.recebidos)} contribuições nos últimos 30 dias. O mapa mostra regiões aproximadas desde a primeira contribuição, sem marcar residências. Isso não muda divisas ou taxas.</p>
+      <p style={{margin:'10px 0 0',fontSize:13}}>{format.format(dados.recebidos)} contribuições nos últimos 30 dias. Os blocos mostram onde chegaram contribuições, sem marcar residências. Um bloco pode atravessar mais de um bairro; ele não muda o bairro salvo, os limites ou as taxas.</p>
     </section>
     <section aria-labelledby="revisar-nomes" style={{...card,marginTop:14,scrollMarginTop:80}}>
       <h2 id="revisar-nomes" style={{margin:'0 0 8px'}}>Sugestões para conferir</h2>
