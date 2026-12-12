@@ -148,7 +148,11 @@ export default function SalaoOperacaoPage() {
             {ordenadas.map((comanda) => {
               const contaSolicitada = comanda.conta.status === "conta_solicitada";
               const fechando = comanda.conta.status === "fechando";
-              const podePedirConta = comanda.todosServidos && !comanda.temRodadaEmAndamento && comanda.conta.status === "aberta";
+              const paga = comanda.conta.status === "fechada";
+              const ativos = comanda.envios.filter(envio => envio.pedidoId && envio.status !== "cancelado");
+              const podePedirConta = ativos.length > 0 && ativos.every(envio =>
+                envio.status === "em_preparo" || envio.status === "saiu_entrega" || envio.status === "entregue")
+                && !comanda.temRodadaEmAndamento && comanda.conta.status === "aberta";
               return (
                 <section key={comanda.id} style={{ border: "1px solid var(--border)", borderRadius: 20, background: "var(--surface)", overflow: "hidden" }}>
                   <div style={{ padding: 16, display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
@@ -174,7 +178,7 @@ export default function SalaoOperacaoPage() {
                           <strong style={{ fontSize: 13 }}>{moeda(envio.subtotalCentavos)}</strong>
                         </div>
                         <span style={{ fontSize: 12.5, color: "var(--foreground-secondary)", lineHeight: 1.4 }}>{envio.estado.orientacao}</span>
-                        {envio.status === "saiu_entrega" && envio.pedidoId && !contaSolicitada && !fechando && (
+                        {envio.status === "saiu_entrega" && envio.pedidoId && !fechando && (
                           <button
                             type="button"
                             disabled={processando !== null}
@@ -189,7 +193,9 @@ export default function SalaoOperacaoPage() {
                   </div>
 
                   <div style={{ borderTop: "1px solid var(--border)", padding: 14, display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
-                    {contaSolicitada ? (
+                    {paga ? (
+                      <span style={{ marginRight: "auto", color: "var(--success)", fontWeight: 800 }}>Pagamento recebido</span>
+                    ) : contaSolicitada ? (
                       <>
                         <span style={{ marginRight: "auto", display: "inline-flex", alignItems: "center", gap: 7, color: "var(--attention-text)", fontSize: 13, fontWeight: 800 }}><ReceiptText size={16} /> Conta solicitada. Aguardando o caixa.</span>
                         <button type="button" disabled={processando !== null} onClick={() => void agir(`reabrir:${comanda.id}`, `/api/salao/comandas/${comanda.id}/conta`, { acao: "reabrir" })} style={{ display: "inline-flex", alignItems: "center", gap: 7, border: "1px solid var(--border)", borderRadius: 10, padding: "9px 12px", background: "transparent", color: "var(--foreground)", fontWeight: 900, cursor: "pointer" }}>
@@ -199,7 +205,7 @@ export default function SalaoOperacaoPage() {
                     ) : fechando ? (
                       <span style={{ marginRight: "auto", display: "inline-flex", alignItems: "center", gap: 7, color: "var(--attention-text)", fontSize: 13, fontWeight: 800 }}><Clock3 size={16} /> Pagamento em processamento no caixa.</span>
                     ) : (
-                      <button type="button" disabled={!podePedirConta || processando !== null} title={!podePedirConta ? "Todos os pedidos precisam estar servidos e sem pedido em edição." : undefined} onClick={() => void agir(`conta:${comanda.id}`, `/api/salao/comandas/${comanda.id}/conta`, { acao: "solicitar" })} style={{ border: 0, borderRadius: 10, padding: "10px 14px", background: podePedirConta ? "var(--primary)" : "var(--border)", color: "var(--foreground)", fontWeight: 900, cursor: podePedirConta ? "pointer" : "not-allowed" }}>
+                      <button type="button" disabled={!podePedirConta || processando !== null} title={!podePedirConta ? "Envie todos os pedidos à cozinha e finalize a edição antes de pedir a conta." : undefined} onClick={() => void agir(`conta:${comanda.id}`, `/api/salao/comandas/${comanda.id}/conta`, { acao: "solicitar" })} style={{ border: 0, borderRadius: 10, padding: "10px 14px", background: podePedirConta ? "var(--primary)" : "var(--border)", color: "var(--foreground)", fontWeight: 900, cursor: podePedirConta ? "pointer" : "not-allowed" }}>
                         {processando === `conta:${comanda.id}` ? "Solicitando…" : "Pedir conta"}
                       </button>
                     )}

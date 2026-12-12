@@ -15,8 +15,8 @@ const { store, redisMock } = vi.hoisted(() => {
       store.set(key, [...membros]);
       return 1;
     }),
-    srem: vi.fn(async (key: string, id: string) => {
-      store.set(key, ((store.get(key) as string[] | undefined) ?? []).filter((value) => value !== id));
+    srem: vi.fn(async (key: string, ...ids: string[]) => {
+      store.set(key, ((store.get(key) as string[] | undefined) ?? []).filter((value) => !ids.includes(value)));
       return 1;
     }),
     smembers: vi.fn(async (key: string) => (store.get(key) as string[] | undefined) ?? []),
@@ -43,7 +43,7 @@ vi.mock("./comandas", () => ({
 vi.mock("./menu.server", () => ({ getMENUDinamico: vi.fn(async () => ({ payments: [] })) }));
 vi.mock("./pedidosConcorrencia", () => ({ mutarPedidos: vi.fn() }));
 
-import { executarMutacaoComContaAbertaSalao, fecharContaSalao, listarResumosOperacionais } from "./salaoConta.server";
+import { executarMutacaoComContaAbertaSalao, fecharContaSalao, listarResumosOperacionais, marcarEnvioServidoSalao, solicitarContaSalao } from "./salaoConta.server";
 import { buscarComanda, fecharComanda, listarComandas, type Comanda } from "./comandas";
 import { getMENUDinamico } from "./menu.server";
 import { mutarPedidos } from "./pedidosConcorrencia";
@@ -244,4 +244,62 @@ describe("Salão — recuperação de pagamento registrado", () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+describe("Salão — recebe enquanto a cozinha prepara sem sumir com o pedido", () => {
+  beforeEach(() => comandaServida());
+  const indiceServico = "salao:conta:pagas-pendentes-servico:v1";
+
+  it("confirma pagamento uma vez e mantém a rodada até ser servida", async () => {
+    store.set(ESTADO_KEY, { comandaId: COMANDA_ID, status: "aberta" });
+    store.set("pedidos", [
+      { id: "pedido-1", total: 66, status: "em_preparo" },
+      { id: "pedido-2", total: 20, status: "cancelado" },
+    ]);
+    await expect(solicitarContaSalao(COMANDA_ID, "Salão")).resolves.toMatchObject({ ok: true });
+    await expect(fecharContaSalao(pagamentoInicial)).resolves.toMatchObject({ ok: true, estado: { status: "fechada", pagamento: "Cartão", totalFinalCentavos: 6600 } });
+    expect(store.get("pedidos")).toMatchObject([{ id: "pedido-1", status: "em_preparo", pagamento: "Cartão" }, { id: "pedido-2", status: "cancelado" }]);
+    expect(store.get(indiceServico)).toEqual([COMANDA_ID]);
+    expect(await listarResumosOperacionais()).toMatchObject([{ comanda: { status: "fechada" }, conta: { status: "fechada" }, todosServidos: false }]);
+    await expect(fecharContaSalao(pagamentoInicial)).resolves.toMatchObject({ ok: true, deduplicado: true });
+    await expect(fecharContaSalao({ ...pagamentoInicial, requestId: "segunda_tentativa" })).resolves.toMatchObject({ ok: false, status: 409 });
+    expect(mutarPedidos).toHaveBeenCalledTimes(1);
+    await expect(marcarEnvioServidoSalao(COMANDA_ID, "pedido-1", "Garçom")).resolves.toMatchObject({ ok: false, status: 409 });
+    const pedidos = store.get("pedidos") as Array<{ id: string; status: string }>;
+    pedidos[0].status = "saiu_entrega";
+    await expect(marcarEnvioServidoSalao(COMANDA_ID, "pedido-1", "Garçom")).resolves.toMatchObject({ ok: true, deduplicado: false });
+    expect(store.get("pedidos")).toMatchObject([{ id: "pedido-1", status: "entregue", pagamento: "Cartão" }, { id: "pedido-2", status: "cancelado" }]);
+    await expect(listarResumosOperacionais()).resolves.toEqual([]);
+    expect(store.get(indiceServico)).toEqual([]);
+  });
+
+  it("retira só do índice de cozinha quando o Atendimento registra o serviço", async () => {
+    const pedidos = store.get("pedidos") as Array<{ id: string; status: string }>;
+    pedidos[0].status = "em_preparo";
+    await expect(fecharContaSalao(pagamentoInicial)).resolves.toMatchObject({ ok: true });
+    (store.get("pedidos") as Array<{ id: string; status: string }>)[0].status = "entregue";
+    await expect(listarResumosOperacionais()).resolves.toEqual([]);
+    expect(store.get(indiceServico)).toEqual([]);
+    expect(store.get(ESTADO_KEY)).toMatchObject({ status: "fechada", pagamento: "Cartão" });
+  });
+
+  it("bloqueia fechamento quando acha status novo, mesmo com conta já solicitada", async () => {
+    store.set("pedidos", [{ id: "pedido-1", total: 66, status: "novo" }, { id: "pedido-2", total: 20, status: "cancelado" }]);
+    await expect(fecharContaSalao(pagamentoInicial)).resolves.toMatchObject({ ok: false, code: "envio_pendente" });
+    expect(mutarPedidos).not.toHaveBeenCalled();
+    expect(fecharComanda).not.toHaveBeenCalled();
+  });
+
+  it("não prende uma tentativa nova se a comanda mudar antes da revalidação no lock", async () => {
+    vi.mocked(mutarPedidos).mockImplementationOnce(async (fn) => {
+      const saida = await fn([{ id: "pedido-1", total: 69, status: "entregue" }] as never);
+      expect(saida.persistir).toBe(false);
+      return saida.resultado;
+    });
+    await expect(fecharContaSalao(pagamentoInicial)).resolves.toMatchObject({ ok: false, status: 409 });
+    expect(store.get(ESTADO_KEY)).toMatchObject({ status: "conta_solicitada" });
+    expect(redisMock.sadd).not.toHaveBeenCalled();
+    expect(fecharComanda).not.toHaveBeenCalled();
+  });
+
 });

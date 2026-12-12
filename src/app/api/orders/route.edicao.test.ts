@@ -54,7 +54,7 @@ vi.mock("@/lib/auth", async () => {
 
 vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
-import { PATCH, GET } from "./route";
+import { PATCH, GET, DELETE } from "./route";
 
 function seedPedido(overrides: Record<string, unknown> = {}) {
   const pedido = {
@@ -168,5 +168,22 @@ describe("GET /api/orders — resposta do painel", () => {
     const res = await GET(getRequest());
     const data = await res.json();
     expect(data[0].editStatus).toBe("none");
+  });
+});
+
+describe("pedido pago do Salão não é removido durante o preparo", () => {
+  test("bloqueia cancelar, voltar para novo e excluir venda, sem bloquear o preparo", async () => {
+    const original = seedPedido({
+      tipoEntrega: "dine_in", endereco: "Consumo no local", status: "em_preparo",
+      pagamento: "Cartão", salaoPagamentoConfirmadoEm: "2026-12-10T00:00:00Z",
+    });
+    await expect(PATCH(patchRequest({ id: original.id, status: "cancelado", silent: true }))).resolves.toMatchObject({ status: 409 });
+    await expect(PATCH(patchRequest({ id: original.id, status: "novo", silent: true }))).resolves.toMatchObject({ status: 409 });
+    await expect(DELETE(new NextRequest(`http://localhost/api/orders?id=${original.id}`, {
+      method: "DELETE", headers: { cookie: "auth-token=token-admin" },
+    }))).resolves.toMatchObject({ status: 409 });
+    expect(redisStore.get("pedidos")).toEqual([original]);
+    await expect(PATCH(patchRequest({ id: original.id, status: "saiu_entrega", silent: true }))).resolves.toMatchObject({ status: 200 });
+    expect(redisStore.get("pedidos")).toMatchObject([{ status: "saiu_entrega", pagamento: "Cartão" }]);
   });
 });

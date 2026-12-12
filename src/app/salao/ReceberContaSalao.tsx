@@ -47,10 +47,11 @@ type Props = {
   onVoltar: () => void
   onSessaoExpirada: () => void
   onFechada?: () => void
+  onExcluirDaTela?: () => void
   dentroDoBilhete?: boolean
 }
 
-export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirada, onFechada, dentroDoBilhete = false }: Props) {
+export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirada, onFechada, onExcluirDaTela, dentroDoBilhete = false }: Props) {
   const Container = dentroDoBilhete ? "section" : "main"
   const altura = dentroDoBilhete ? undefined : "100dvh"
   const largura = dentroDoBilhete ? "100%" : 520
@@ -185,7 +186,10 @@ export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirad
         <section style={{ width: "100%", maxWidth: 430, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 18, padding: 22, display: "grid", gap: 14, textAlign: "center" }}>
           <CheckCircle2 size={46} color="var(--success)" style={{ margin: "0 auto" }} />
           <h1 style={{ margin: 0, fontSize: 23 }}>Pagamento confirmado</h1>
-          <p style={{ margin: 0, color: "var(--foreground-secondary)", lineHeight: 1.45 }}>A comanda foi fechada e saiu dos pedidos abertos.</p>
+          <p style={{ margin: 0, color: "var(--foreground-secondary)", lineHeight: 1.45 }}>Pedido realizado com sucesso. A cozinha continua acompanhando o preparo.</p>
+          {onExcluirDaTela && <button type="button" onClick={() => {
+            if (window.confirm("Tirar o bilhete desta tela? A venda continua no caixa.")) onExcluirDaTela()
+          }}>Excluir da tela</button>}
           <button onClick={onFechada ?? onVoltar} style={{ height: 50, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--background)", fontWeight: 900, fontFamily: FONT, cursor: "pointer" }}>{dentroDoBilhete ? "Voltar às comandas" : "Voltar ao Salão"}</button>
         </section>
       </Container>

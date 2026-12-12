@@ -140,8 +140,8 @@ export function avaliarSolicitacaoConta(params: {
     return { ok: false, code: "sincronizacao_pendente", error: "Não foi possível confirmar a situação de todos os envios. Atualize e tente novamente." };
   }
 
-  if (ativos.some((envio) => envio.status !== "entregue")) {
-    return { ok: false, code: "envio_pendente", error: "Todos os pedidos ativos precisam estar servidos antes de pedir a conta." };
+  if (ativos.some((envio) => envio.status === "novo")) {
+    return { ok: false, code: "envio_pendente", error: "Confirme o envio de todos os pedidos ativos à cozinha antes de pedir a conta." };
   }
 
   return { ok: true, totalCentavos: totalAtivoCentavos(params.envios) };
