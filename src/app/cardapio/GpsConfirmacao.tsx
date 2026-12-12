@@ -46,7 +46,7 @@ export function GpsConfirmacao({estado, buscando, tentativa, repeticoes, avisoRe
     const card=dialog.current;
     if(!tentativa||!card?.open)return;
     const reduzido=window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    const shake=!reduzido&&card.animate?.([0,-11,10,-7,5,-2,0].map((x,i)=>({transform:`translateX(${x}px)`,offset:[0,.14,.30,.46,.62,.78,1][i]})),{duration:410,iterations:1,fill:"none",easing:"ease-out"});
+    const shake=reduzido?undefined:card.animate?.([0,-11,10,-7,5,-2,0].map((x,i)=>({transform:`translateX(${x}px)`,offset:[0,.14,.30,.46,.62,.78,1][i]})),{duration:410,iterations:1,fill:"none",easing:"ease-out"});
     const destaque=aviso.current?.animate?.([
       {backgroundColor:"#fff0d2",boxShadow:"inset 0 0 0 1px #d5940030"},
       {backgroundColor:"#ffdf8a",boxShadow:"inset 0 0 0 1px #d59400a0",offset:.3},
