@@ -3,6 +3,13 @@ export type CasaEntrega = {
   lat: number; lng: number;
 };
 
+export function numeroCasaPadrao(n:string):string {
+  const v=n.trim();
+  return ["s/n","sn","semnumero"].includes(v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s/g,"")) ? "S/N" : v;
+}
+export function mesmaCasa(a:CasaEntrega|null|false,b:CasaEntrega|null):boolean {
+  return !!a&&!!b&&a.lat===b.lat&&a.lng===b.lng&&a.bairro===b.bairro&&a.rua===b.rua&&a.numero===b.numero&&a.referencia===b.referencia;
+}
 const CHAVE = "cf_casa_entrega_v1";
 
 export function validarCasaEntrega(valor: unknown): CasaEntrega | null {
@@ -14,7 +21,7 @@ export function validarCasaEntrega(valor: unknown): CasaEntrega | null {
       typeof referencia !== "string" || referencia.length > 240 ||
       typeof lat !== "number" || lat < -4.30 || lat > -4.15 || !Number.isFinite(lat) ||
       typeof lng !== "number" || lng < -44.55 || lng > -44.36 || !Number.isFinite(lng)) return null;
-  return { bairro: bairro.trim(), rua: rua.trim(), numero: numero.trim(), referencia: referencia.trim(), lat, lng };
+  return { bairro: bairro.trim(), rua: rua.trim(), numero: numeroCasaPadrao(numero), referencia: referencia.trim(), lat, lng };
 }
 
 export function lerCasaEntrega(storage: Pick<Storage, "getItem">): CasaEntrega | null {

@@ -181,7 +181,7 @@ describe("/cardapio (PublicCardapio) — correção: CTA da sacola (.delivery-ct
     expect(fonte).toMatch(/screen === "sc-pay" && \(\s*<div className="delivery-cta-bar pilot-payment-cta">/);
   });
 
-  test("[9] CTA da sacola: Subtotal e Ir para entrega intactos; botão Adicionar removido do dock (redundante com + Adicionar mais)", () => {
+  test("[9] CTA preserva subtotal e entrega, com atalho só para a casa escolhida", () => {
     const blocoCtaSacola = fonte.slice(
       fonte.indexOf('cartCount > 0 && screen === "sc-cart" && ('),
       fonte.indexOf('cartCount > 0 && screen === "sc-delivery" && (')
@@ -189,7 +189,9 @@ describe("/cardapio (PublicCardapio) — correção: CTA da sacola (.delivery-ct
     expect(blocoCtaSacola).toContain('<div className="delivery-cta-label">Subtotal</div>');
     expect(blocoCtaSacola).toContain('<div className="delivery-cta-total">{money(cartTotal)}</div>');
     expect(blocoCtaSacola).not.toContain('<button className="delivery-cta-cart" onClick={() => go("sc-start")}>Adicionar</button>');
-    expect(blocoCtaSacola).toContain('onClick={() => !cartEsgotado && go("sc-delivery")}>Ir para entrega</button>');
+    expect(blocoCtaSacola).toContain('if(casaDireto)void irParaPagamentoComCasa();else go("sc-delivery")');
+    expect(blocoCtaSacola).toContain('casaDireto?"Ir para o pagamento":"Ir para entrega"');
+    expect(blocoCtaSacola).toContain('disabled={cartEsgotado||gpsEmBusca}');
     // "+ Adicionar mais" continua existindo na área principal da Sacola (fora do dock):
     expect(fonte).toContain('onClick={() => go("sc-start")}>{cart.length ? "+ Adicionar mais itens" : "Ver cardápio"}</button>');
   });
