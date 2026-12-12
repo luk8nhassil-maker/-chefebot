@@ -139,3 +139,41 @@ it("registra visita, tentativa e confirmação por GPS mesmo sem rua sugerida", 
   expect(visitas).toBe(1);
   expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
 });
+
+it("fluxo aprovado: bloqueia mapa manual, confirma no mesmo card e só depois abre o endereço", async () => {
+  vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
+  let aceitou=false;
+  const pino={latitude:-4.2109,longitude:-44.451,accuracy:12};
+  const buscar=vi.fn((ok:PositionCallback,erro:PositionErrorCallback)=>{
+    if(aceitou)ok({coords:pino} as GeolocationPosition);
+    else erro({code:1} as GeolocationPositionError);
+  });
+  Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition:buscar}});
+  vi.stubGlobal("fetch",vi.fn(async (url:string,init?:RequestInit)=>
+    url==="/api/localizacao-endereco"&&init?.method==="POST"?
+      Response.json({status:"endereco",bairro:"Centro",rua:"Rua de teste",gpsConfirmacao:Date.now()+"."+"a".repeat(64),gpsValidoAte:Date.now()+900_000}):
+      new Response(null,{status:503})));
+  abrirEntrega();
+  const gps=await screen.findByRole("button",{name:"Usar minha localização"});
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(gps);
+  const modal=screen.getByRole("dialog");
+  expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
+  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  expect(screen.getByRole("alert")).toHaveTextContent("Ainda bloqueada");
+  expect(screen.queryByText("Localização confirmada")).toBeNull();
+  aceitou=true;
+  vi.useFakeTimers();
+  try {
+    await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}))});
+    expect(screen.getByRole("dialog")).toBe(modal);
+    expect(screen.getByText("Localização confirmada")).toBeVisible();
+    expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1300)});
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button",{name:"Confirmar endereço"})).toBeVisible();
+    expect(buscar).toHaveBeenCalledTimes(4);
+    expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
+  }finally{vi.useRealTimers()}
+});

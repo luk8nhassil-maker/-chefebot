@@ -2927,3 +2927,37 @@ describe("Delivery com pino antes do Pix, sem enviar cobrança real", () => {
     expect(store.get("pedidos")).toBeUndefined();
   });
 });
+
+describe("GPS confirmado no fluxo novo, sem cobrança real",()=>{
+  const centro={lat:-4.2109,lng:-44.451,precisao:12,confirmado:true};
+  const id="web-checkout-"+"b87e".repeat(8);
+  const dados={...basePayload,bairro:"Centro",email:"cliente@example.com",clientRequestId:id};
+  beforeEach(()=>{
+    vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
+    vi.stubEnv("AUTH_SECRET","x".repeat(32));
+    vi.stubEnv("PIX_PROVIDER","mercadopago");
+  });
+  it("impede delivery sem prova ou com pino manual antes de criar Pix",async()=>{
+    const r=await POST(postReq({...dados,pinoCheckout:centro}));
+    expect(r.status).toBe(422);
+    expect(await r.json()).toMatchObject({code:"gps_obrigatorio"});
+    const m=await POST(postReq({...dados,pinoCheckout:{...centro,origem:"mapa"}}));
+    expect(m.status).toBe(422);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+  it("aceita confirmação válida e refaz leitura do Pix já criado mesmo sem prova nova",async()=>{
+    const {emitirGpsCheckout}=await import("@/lib/gpsCheckoutToken.server");
+    const prova=emitirGpsCheckout(centro,"Centro")!;
+    const r=await POST(postReq({...dados,pinoCheckout:centro,...prova}));
+    expect(r.status).toBe(200);
+    const outro=await POST(postReq({...dados,pinoCheckout:centro}));
+    expect(outro.status).toBe(200);
+    expect((await outro.json()).pedidoId).toBe((await r.json()).pedidoId);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+  });
+  it("continua aceitando retirada sem GPS",async()=>{
+    const r=await POST(postReq({...dados,tipoEntrega:"retirada",pagamento:"Dinheiro",troco:"Sem troco"}));
+    expect(r.status).toBe(200);
+  });
+});

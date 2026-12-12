@@ -1,0 +1,92 @@
+/* Alerta de GPS: mesma moldura Stories e hierarquia do alerta de entrega do painel. */
+dialog.gps-story{position:fixed;inset:0;margin:auto;width:min(calc(100vw - 20px),30rem);width:min(calc(100dvw - 20px),30rem, max(18rem,calc((100dvh - 20px) * .5625)));aspect-ratio:9/16;max-height:calc(100dvh - 20px);box-sizing:border-box;padding:0;border:0;border-radius:clamp(15px,4vw,25px);background:#fff;color:#182230;box-shadow:0 22px 65px #131d393a;overflow:auto}
+.gps-story::backdrop{background:#1b23347a}
+.gps-story__corpo{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:8px;padding:clamp(14px,4vw,22px);box-shadow:inset 0 5px 0 #81560b}
+.gps-story__cena{flex:1 0 auto;min-height:100px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);place-items:center}
+.gps-story__decisao{display:grid;gap:9px}
+.gps-story h2{margin:0;font:850 clamp(35px,9.8vw,48px)/1.01 system-ui,sans-serif;letter-spacing:-.035em;color:#182230}
+.gps-story h2:focus{outline:none}
+.gps-story__acao,.gps-story__voltar{width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;font:850 clamp(14px,3.6vw,16px)/1.25 system-ui,sans-serif}
+.gps-story__acao{background:#ffcf3e;color:#241b06}
+.gps-story__acao:disabled{opacity:.65;cursor:wait}
+.gps-story__voltar{background:#f6f5f2;color:#38362f;border:1px solid #dedbd3;font-weight:720}
+.gps-story button:focus-visible{outline:2px solid #81560b;outline-offset:2px}
+@media(max-height:570px){.gps-story__corpo,.gps-story__decisao{gap:6px}}
+
+
+.gps-story__decisao{text-align:center}
+
+.gps-story__passos{margin:0;padding:10px 11px 10px 2em;border:1px solid #ede6d7;border-radius:12px;background:#f8f6ef;text-align:left;display:grid;gap:6px;color:#313b49;font:500 .875rem/1.35 system-ui,sans-serif}
+.gps-story__passos li+li{border-top:1px solid #e9e4d7;padding-top:6px}
+.gps-story__passos li::marker{font-weight:800;color:#81560b}
+
+.gps-story__arte{position:relative;width:min(100%,410px,58.5dvh);aspect-ratio:3/2}
+.gps-story__arte img{width:100%;height:100%;display:block;object-fit:contain}
+.gps-story__arte svg{display:block;position:absolute;height:auto;pointer-events:none}
+.gps-story__pergunta{width:12.5%;left:19%;top:8%;transform-origin:27% 90%;filter:drop-shadow(0 2px 2px #523b2240);animation:gps-pergunta-pula 2.35s cubic-bezier(.2,.7,.3,1) .08s infinite}
+.gps-story__cadeado{width:16%;left:53%;top:35%;transform-origin:50% 28%;filter:drop-shadow(1px 3px 2px #39271f60);animation:gps-cadeado-balanca 2.7s ease-in-out .36s infinite}
+@keyframes gps-pergunta-pula{0%,40%,100%{transform:none}18%{transform:translateY(-8px) rotate(6deg)}30%{transform:translateY(2px) rotate(-3deg)}}
+@keyframes gps-cadeado-balanca{0%,38%,100%{transform:none}11%{transform:rotate(-12deg) translateY(-2px)}22%{transform:rotate(9deg)}31%{transform:rotate(-4deg)}}
+@media(max-height:570px){.gps-story__arte{width:min(100%,410px,45dvh)}}
+@media(prefers-reduced-motion:reduce){.gps-story__pergunta,.gps-story__cadeado{animation:none}}
+
+.gps-story #gps-story-titulo{display:grid;justify-items:center;gap:3px;position:relative;top:-10px;text-align:center;font-size:clamp(22px,6.8vw,31px);line-height:1.06}
+.gps-story__titulo-principal{width:max-content;white-space:nowrap;font-size:1.43em;font-weight:850}
+.gps-story__titulo-acao{width:max-content;white-space:nowrap;font-weight:650}
+
+.gps-story__pino{width:11.5%;left:70.5%;top:30%;transform:rotate(35deg);transform-origin:55% 75%;filter:drop-shadow(0 2px 2px #5e381935);animation:gps-pino-respira 3.15s ease-in-out infinite}
+@keyframes gps-pino-respira{0%,100%{transform:rotate(35deg) scale(.94)}50%{transform:rotate(35deg) scale(1.06)}}
+@media(prefers-reduced-motion:reduce){.gps-story__pino{animation:none}}
+
+.gps-story__arte .gps-story__mochila{width:100%;height:100%;inset:0}
+
+
+/* Só o botão do GPS no mapa, sem o reflexo do botão original. */
+.checkout-localizacao--mapa .checkout-localizacao__selo{
+  position:absolute;top:calc(max(14px,env(safe-area-inset-top,0px)) + 48px);left:50%;transform:translateX(-50%);width:max-content;text-align:center;
+  max-width:calc(100% - max(32px,calc(env(safe-area-inset-left,0px) + env(safe-area-inset-right,0px) + 24px)));
+  box-sizing:border-box;margin:0;padding:8px 11px;border-radius:11px;background:#ffdf75;color:#332609;
+  font:750 clamp(12px,3.6vw,14px)/1.25 system-ui,sans-serif;pointer-events:none;animation:chefe-gps-selo-entrada .24s ease-out 1s both;
+}
+.checkout-localizacao--mapa .checkout-localizacao__acao--fosca{
+  background:#f4ca4e!important;
+  box-shadow:none!important;
+  text-shadow:none!important;
+  filter:none!important;
+  animation:none!important;
+}
+.checkout-localizacao--mapa .checkout-localizacao__acao--fosca::before,
+.checkout-localizacao--mapa .checkout-localizacao__acao--fosca::after{content:none!important;display:none!important}
+
+@keyframes chefe-gps-selo-entrada{
+  from{opacity:0;transform:translate(-50%,-6px)}
+  to{opacity:1;transform:translate(-50%,0)}
+}
+@keyframes chefe-gps-selo-estatico{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  .checkout-localizacao--mapa .checkout-localizacao__selo{animation:chefe-gps-selo-estatico .001s step-end 1s both}
+}
+
+.gps-story .gps-story__reaviso{margin:0;padding:7px 9px;border-radius:8px;background:#fff0d2;color:#5b3608;font:700 .875rem/1.3 system-ui,sans-serif;text-align:left}
+
+/* O movimento da moldura só vem do clique bloqueado. Ícones mantêm seus loops. */
+dialog.gps-story{animation:none!important}
+
+/* A moldura fica parada. Só o conteúdo converge para a confirmação. */
+.gps-story--confirmada .gps-story__corpo{position:relative}
+.gps-story--confirmada .gps-story__cena{animation:gps-story-converge-cena .33s cubic-bezier(.36,0,.65,1) both;pointer-events:none}
+.gps-story--confirmada .gps-story__decisao{animation:gps-story-converge-texto .33s cubic-bezier(.36,0,.65,1) both;pointer-events:none}
+.gps-story__sucesso{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:20px;box-sizing:border-box;text-align:center;outline:none;pointer-events:none;animation:gps-story-sucesso-entrada .38s cubic-bezier(.2,.8,.3,1) .24s both}
+.gps-story__sucesso-marca{display:grid;place-items:center;width:clamp(76px,25vw,110px);aspect-ratio:1;margin-bottom:12px;border-radius:50%;color:#fff;background:#15824b;border:6px solid #d9f3e5;box-shadow:0 8px 24px #14703d29}
+.gps-story__sucesso-marca svg{width:58%;height:58%;fill:none;stroke:currentColor;stroke-width:4;stroke-linecap:round;stroke-linejoin:round}
+.gps-story__sucesso-marca path{stroke-dasharray:1;animation:gps-story-sucesso-risco .3s ease-out .42s both}
+.gps-story__sucesso h2{font-size:clamp(23px,6.8vw,32px);color:#14653b}
+.gps-story__sucesso p{margin:0;color:#40594b;font:550 .97rem/1.35 system-ui,sans-serif}
+@keyframes gps-story-converge-cena{to{opacity:0;transform:translateY(38%) scale(.38)}}
+@keyframes gps-story-converge-texto{to{opacity:0;transform:translateY(-42%) scale(.46)}}
+@keyframes gps-story-sucesso-entrada{from{opacity:0;transform:scale(.87)}to{opacity:1;transform:none}}
+@keyframes gps-story-sucesso-risco{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){
+ .gps-story--confirmada .gps-story__cena,.gps-story--confirmada .gps-story__decisao{visibility:hidden;animation:none}
+ .gps-story__sucesso,.gps-story__sucesso-marca path{animation:none}
+}
