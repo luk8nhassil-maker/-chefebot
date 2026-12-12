@@ -3714,7 +3714,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                 {pedeLocalizacao ? (
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     {gpsEstrito&&<p className="checkout-localizacao__selo">Ajude o motoboy a chegar mais rápido.</p>}
-                    {gpsEstrito&&gpsModal!=="fechado"&&<GpsConfirmacao estado={gpsModal} tentar={buscarLocalizacao} voltar={fecharModalGps} buscando={gpsEmBusca} tentativa={gpsTremida} avisoRepetido={gpsAvisoRepetido} chromeIos={gpsChromeIos} marcarMapa={oferecerPinoManual?abrirMapaAposFalha:undefined}/>}
+                    {gpsEstrito&&gpsModal!=="fechado"&&<GpsConfirmacao estado={gpsModal} tentar={buscarLocalizacao} voltar={fecharModalGps} buscando={gpsEmBusca} tentativa={gpsTremida} repeticoes={gpsRecuperacao?.repeticoes??0} avisoRepetido={gpsAvisoRepetido} chromeIos={gpsChromeIos} marcarMapa={oferecerPinoManual?abrirMapaAposFalha:undefined}/>}
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
                       <p>{gpsObrigatorio ? "Use o GPS para marcar onde quer receber." : gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Se o GPS não funcionar, você pode marcar o ponto no mapa."}</p>

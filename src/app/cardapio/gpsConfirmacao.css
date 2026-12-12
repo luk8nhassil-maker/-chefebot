@@ -1,7 +1,9 @@
 /* Alerta de GPS: mesma moldura Stories e hierarquia do alerta de entrega do painel. */
 dialog.gps-story{position:fixed;inset:0;margin:auto;width:min(calc(100vw - 20px),30rem);width:min(calc(100dvw - 20px),30rem, max(18rem,calc((100dvh - 20px) * .5625)));aspect-ratio:9/16;max-height:calc(100dvh - 20px);box-sizing:border-box;padding:0;border:0;border-radius:clamp(15px,4vw,25px);background:#fff;color:#182230;box-shadow:0 22px 65px #131d393a;overflow:auto}
 .gps-story::backdrop{background:#1b23347a}
-.gps-story__corpo{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:8px;padding:clamp(14px,4vw,22px);box-shadow:inset 0 5px 0 #81560b}
+.gps-story__corpo{position:relative;box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:8px;padding:clamp(14px,4vw,22px);box-shadow:inset 0 5px 0 #81560b}
+.gps-story__contador{position:absolute;z-index:1;top:clamp(12px,3vw,18px);right:clamp(12px,3vw,18px);pointer-events:none}
+.gps-story__contador span{display:block;padding:4px 8px;border-radius:999px;background:#f6f5f2;color:#38362f;border:1px solid #dedbd3;font:750 12px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .gps-story__cena{flex:1 0 auto;min-height:100px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);place-items:center}
 .gps-story__decisao{display:grid;gap:9px}
 .gps-story h2{margin:0;font:850 clamp(35px,9.8vw,48px)/1.01 system-ui,sans-serif;letter-spacing:-.035em;color:#182230}

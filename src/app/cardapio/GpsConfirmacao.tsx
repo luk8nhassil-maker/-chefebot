@@ -3,14 +3,19 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import "./gpsConfirmacao.css";
 
 export type EstadoGps = "fechado" | "bloqueado" | "repetir" | "confirmado";
-export function GpsConfirmacao({estado, buscando, tentativa, avisoRepetido, chromeIos, tentar, marcarMapa, voltar}:{
-  estado: Exclude<EstadoGps,"fechado">; buscando:boolean; tentativa:number; avisoRepetido:boolean; chromeIos:boolean; tentar:()=>void; marcarMapa?:()=>void; voltar:()=>void;
+export function GpsConfirmacao({estado, buscando, tentativa, repeticoes, avisoRepetido, chromeIos, tentar, marcarMapa, voltar}:{
+  estado: Exclude<EstadoGps,"fechado">; buscando:boolean; tentativa:number; repeticoes:number; avisoRepetido:boolean; chromeIos:boolean; tentar:()=>void; marcarMapa?:()=>void; voltar:()=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const titulo=useRef<HTMLHeadingElement>(null);
   const sucesso=useRef<HTMLDivElement>(null);
   const aviso=useRef<HTMLParagraphElement>(null);
+  const acaoMapa=useRef<HTMLButtonElement>(null);
+  const mapaDisponivel=Boolean(marcarMapa)&&!buscando;
   const confirmado=estado==="confirmado";
+  useLayoutEffect(()=>{
+    if(mapaDisponivel&&!confirmado)acaoMapa.current?.focus({preventScroll:true});
+  },[mapaDisponivel,confirmado]);
   useLayoutEffect(()=>{
     const el=dialog.current;
     if(el&&!el.open){
@@ -46,6 +51,7 @@ export function GpsConfirmacao({estado, buscando, tentativa, avisoRepetido, chro
   return <dialog ref={dialog} className={confirmado?"gps-story gps-story--confirmada":"gps-story"} aria-labelledby={confirmado?"gps-story-confirmada":"gps-story-titulo"}
     onCancel={e=>{e.preventDefault();if(!confirmado)voltar()}}>
     <section className="gps-story__corpo">
+      {!confirmado&&<div className="gps-story__contador" aria-live="polite" aria-atomic="true">{repeticoes>0&&<span aria-label={`Tentativas sem localização: ${repeticoes} de 3`}>{repeticoes}/3</span>}</div>}
       <div className="gps-story__cena" aria-hidden="true"><div className="gps-story__arte">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/localizacao-v2/localizacao.webp" alt="" width={720} height={480} decoding="async" draggable={false}/>
@@ -73,11 +79,12 @@ export function GpsConfirmacao({estado, buscando, tentativa, avisoRepetido, chro
             <li>Volte e toque em <strong>Já liberei</strong>.</li>
           </>}
         </ol>
-        {marcarMapa&&<button type="button" className="gps-story__acao" onClick={marcarMapa} disabled={buscando||confirmado}>Marcar no mapa</button>}
-        <button type="button" className={marcarMapa?"gps-story__voltar":"gps-story__acao"} onClick={tentar} disabled={buscando||confirmado}>
-          {confirmado ? (avisoRepetido?"Tentar de novo":"Já liberei") : buscando?"Buscando localização…":estado==="repetir"?"Tentar de novo":"Já liberei"}
-        </button>
-        <button type="button" className="gps-story__voltar" onClick={voltar} disabled={confirmado}>Voltar ao mapa</button>
+        {marcarMapa ? <button ref={acaoMapa} type="button" className="gps-story__acao" onClick={marcarMapa} disabled={buscando||confirmado}>Marcar no mapa</button> : <>
+          <button type="button" className="gps-story__acao" onClick={tentar} disabled={buscando||confirmado}>
+            {confirmado ? (avisoRepetido?"Tentar de novo":"Já liberei") : buscando?"Buscando localização…":estado==="repetir"?"Tentar de novo":"Já liberei"}
+          </button>
+          <button type="button" className="gps-story__voltar" onClick={voltar} disabled={confirmado}>Voltar ao mapa</button>
+        </>}
       </div>
       {confirmado&&<div className="gps-story__sucesso" ref={sucesso} tabIndex={-1} role="status">
         <span className="gps-story__sucesso-marca" aria-hidden="true"><svg viewBox="0 0 48 48" focusable="false"><path d="M11 24l9 9 17-18" pathLength={1}/></svg></span>
