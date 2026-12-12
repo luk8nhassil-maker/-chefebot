@@ -178,23 +178,33 @@ it("fluxo aprovado: bloqueia mapa manual, confirma no mesmo card e só depois ab
   }finally{vi.useRealTimers()}
 });
 
-it("no Chrome iOS retoma a sacola após recarga sem pedir GPS até tocar de novo", async () => {
-  const {prepararRecargaGps}=await import("./gpsChromeIos");
+it("preserva sacola e duas falhas ao atualizar pelo Chrome, sem botão de recarga", async () => {
   vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
   vi.spyOn(navigator,"userAgent","get").mockReturnValue("Mozilla/5.0 (iPhone) CriOS/130.0");
   const buscar=vi.fn((_ok:PositionCallback,erro:PositionErrorCallback)=>erro({code:1} as GeolocationPositionError));
   Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition:buscar}});
-  const {cart}=JSON.parse(sessionStorage.getItem("cf_draft")!);
-  expect(prepararRecargaGps(sessionStorage,cart)).toBe(true);
+  const primeira=abrirEntrega();
+  const inicial=await screen.findByRole("button",{name:"Usar minha localização"});
+  fireEvent.click(inicial);
+  fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
+  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
+  expect(screen.queryByRole("button",{name:/Recarregar/})).toBeNull();
+  const rascunho=JSON.parse(sessionStorage.getItem("cf_draft")!);
+  expect(rascunho.cart).toMatchObject([{name:"Pepsi Lata",qty:1}]);
+  expect(rascunho.gpsRecuperacao).toMatchObject({repeticoes:2,aviso:"repetir"});
+  primeira.unmount();
   abrirEntrega();
   expect(await screen.findByRole("dialog")).toBeVisible();
-  expect(screen.getByText(/Serviços de Localização/)).toBeVisible();
-  expect(screen.getByRole("button",{name:"Recarregar sem perder a sacola"})).toBeVisible();
-  expect(buscar).not.toHaveBeenCalled();
-  expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
+  expect(buscar).toHaveBeenCalledTimes(4);
   fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
-  expect(buscar).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("alert")).toHaveTextContent("Chrome ainda não enviou");
+  const mapa=screen.getByRole("button",{name:"Marcar no mapa"});
+  const repetir=screen.getByRole("button",{name:"Tentar de novo"});
+  expect(mapa).toHaveClass("gps-story__acao");
+  expect(repetir).toHaveClass("gps-story__voltar");
+  expect(mapa.compareDocumentPosition(repetir) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("button",{name:/Recarregar/})).toBeNull();
   expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
   expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
 });
