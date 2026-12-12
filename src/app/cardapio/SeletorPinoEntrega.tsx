@@ -301,7 +301,8 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       {onDigitar && !ocupado && <button type="button" className="checkout-pino-tela__digitar" onClick={onDigitar}>Digitar endereço</button>}
       <button type="button" className="checkout-pino-tela__acao" disabled={ocupado || !escolheu || arrastando || gpsBuscando} onClick={() => {
         setGpsAviso("");
-        onUsar({ lng: (centro.x - 197) / ESCALA - 44.451, lat: (385 - centro.y) / ESCALA - 4.211 },houveArrasto.current);
+        const ponto={ lng: (centro.x - 197) / ESCALA - 44.451, lat: (385 - centro.y) / ESCALA - 4.211 };
+        if(houveArrasto.current)onUsar(ponto,true);else onUsar(ponto);
       }}>{ocupado ? "Conferindo ponto…" : "Usar este ponto"}</button>
       <small>
         <a href={CREDITO_SATELITE} target="_blank" rel="noopener noreferrer" title="CBERS-4A · 29/08/2026">© INPE</a>{" · "}
