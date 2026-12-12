@@ -1,3 +1,5 @@
+import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
+import { verificarGpsCheckout } from "@/lib/gpsCheckoutToken.server";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
@@ -83,6 +85,7 @@ type PedidoApp = {
   itens: ItemApp[];
   tipoEntrega: "delivery" | "retirada" | "dine_in";
   pinoCheckout?: unknown;
+  gpsConfirmacao?: unknown;
   taxaEntregaVista?: unknown; // Confirmação visual, nunca fonte da taxa.
   bairro?: string;
   rua?: string;
@@ -948,7 +951,8 @@ async function processarPedidoApp(
     clientRequestId = idempotenciaAtiva ? sanitizeClientRequestId(body.clientRequestId) : null;
     const deliveryPublico = !opts.sessaoAdministrativaPermitida && !envioInternoSalao &&
       !pixTestePrivado && body.tipoEntrega === "delivery";
-    const pinoObrigatorio = deliveryPublico && process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1";
+    const gpsObrigatorioV2 = deliveryPublico && gpsCheckoutObrigatorio();
+    const pinoObrigatorio = deliveryPublico && (gpsObrigatorioV2 || process.env.NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO === "1");
     // Vincula apenas as coordenadas normalizadas à tentativa, guardando só o hash.
     // O formato anterior (sem pino) fica byte a byte igual para recuperar pedidos antigos.
     const pinoDaTentativa = deliveryPublico ? lerPontoConfirmado(body.pinoCheckout, pontoNaJanelaEndereco) : null;
@@ -1080,6 +1084,11 @@ async function processarPedidoApp(
     // token/telefone válido agora.
     // Nunca interromper a recuperação idempotente de um Pix antigo já iniciado.
     // Só as novas tentativas são reavaliadas pelas áreas publicadas do mapa.
+    if (!attemptRecuperado && gpsObrigatorioV2 &&
+        (!pinoDaTentativa || (body.pinoCheckout as { origem?: unknown })?.origem === "mapa" ||
+          !verificarGpsCheckout(body.gpsConfirmacao,pinoDaTentativa,body.bairro ?? ""))) {
+      return NextResponse.json({ok:false,error:GPS_CHECKOUT_REPETIR,code:"gps_obrigatorio"},{status:422});
+    }
     let mapaEntrega: Awaited<ReturnType<typeof lerMapaEntregaPublicado>> | undefined;
     if (!attemptRecuperado && body.tipoEntrega === "delivery") {
       try { mapaEntrega = await lerMapaEntregaPublicado(); }
