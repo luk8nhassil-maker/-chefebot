@@ -19,7 +19,9 @@ function abrirEntrega() {
   return render(<PublicCardapio menu={menu} />);
 }
 
+const scrollIntoViewOriginal=Object.getOwnPropertyDescriptor(HTMLElement.prototype,"scrollIntoView");
 beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype,"scrollIntoView",{configurable:true,value:vi.fn()});
   vi.stubEnv("NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO", "1");
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", vi.fn(async (_url: string, op?: RequestInit) =>
@@ -34,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  if(scrollIntoViewOriginal)Object.defineProperty(HTMLElement.prototype,"scrollIntoView",scrollIntoViewOriginal);else Reflect.deleteProperty(HTMLElement.prototype,"scrollIntoView");
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -247,87 +250,54 @@ it("depois da negativa permite marcar, mas só abre o endereço com bairro confi
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByRole("group",{name:"Ponto selecionado para a entrega"})).toBeVisible();
   expect(screen.getByText(/^Entrega: R\$\s*3,00 · Total:/)).toBeVisible();
-  expect(screen.getByRole("button",{name:"Salvar como minha casa"})).toBeVisible();
+  expect(screen.getByRole("button",{name:"Chamar de Minha casa"})).toBeVisible();
   expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
 });
 
-it("salva a Casa só por escolha do cliente e recupera após apagar dados do navegador", async () => {
-  vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
-  const buscar=vi.fn((ok:PositionCallback)=>ok({coords:{latitude:-4.2109,longitude:-44.451,accuracy:10}} as GeolocationPosition));
-  Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition:buscar}});
-  let casa: Record<string, unknown> | null = null;
-  const chamadas = vi.fn(async (url:string, op?:RequestInit) => {
-    if (url === "/api/cliente/casa-entrega") {
-      if (op?.method === "PUT") {
-        const body=JSON.parse(String(op.body));
-        expect(body.origem).toBe("gps");
-        expect(body.gpsConfirmacao).toMatch(/^\d{13}\.[a-f0-9]{64}$/);
-        casa=body.casa;
-      } else if (op?.method === "DELETE") casa=null;
-      return Response.json({casa});
-    }
-    if (url === "/api/localizacao-endereco") {
-      return Response.json({status:"endereco",bairro:"Centro",rua:"Rua de teste",gpsConfirmacao:Date.now()+"."+"a".repeat(64),gpsValidoAte:Date.now()+900_000});
-    }
-    return new Response(null,{status:503});
-  });
-  vi.stubGlobal("fetch",chamadas);
-  const draft=sessionStorage.getItem("cf_draft")!;
-  const primeira=abrirEntrega();
-  fireEvent.click(await screen.findByRole("button",{name:"Usar minha localização"}));
-  const salvar=await screen.findByRole("button",{name:"Salvar como minha casa"});
-  expect(salvar).toHaveClass("casa-form-acao__botao");
-  expect(casa).toBeNull();
-  const ruaInput=screen.getByDisplayValue("Rua de teste");
-  const numeroInput=screen.getByDisplayValue("25");
-  const referenciaInput=screen.getByPlaceholderText("Perto do mercado");
-  fireEvent.change(ruaInput,{target:{value:""}});
-  fireEvent.change(numeroInput,{target:{value:""}});
-  fireEvent.click(salvar);
-  expect(screen.getByRole("alert")).toHaveTextContent("Preencha os campos em vermelho");
-  expect(ruaInput).toHaveAttribute("aria-invalid","true");
-  expect(numeroInput).toHaveAttribute("aria-invalid","true");
-  expect(referenciaInput).not.toHaveAttribute("aria-invalid");
-  expect(casa).toBeNull();
-  fireEvent.change(ruaInput,{target:{value:"Rua de teste"}});
-  expect(ruaInput).not.toHaveAttribute("aria-invalid");
-  expect(numeroInput).toHaveAttribute("aria-invalid","true");
-  fireEvent.change(numeroInput,{target:{value:"25"}});
-  fireEvent.click(salvar);
-  expect(await screen.findByText("Minha casa salva na sua conta.")).toBeVisible();
-  expect(screen.getByRole("button",{name:"Minha casa"})).toBeEnabled();
-  expect(screen.getByRole("button",{name:"Minha casa"})).toHaveClass("casa-form-acao__botao--salvo");
-  expect(casa).toMatchObject({bairro:"Centro",rua:"Rua de teste",numero:"25"});
-  expect(localStorage.getItem("cf_casa_entrega_v1")).toBeNull();
-  primeira.unmount();
-  sessionStorage.clear();
-  localStorage.clear();
-  sessionStorage.setItem("cf_draft",draft);
-  abrirEntrega();
-  const usarGps=await screen.findByRole("button",{name:"Usar minha localização"});
-  expect(screen.queryByRole("button",{name:"Usar minha casa"})).toBeNull();
-  expect(screen.queryByRole("button",{name:"Remover Casa salva"})).toBeNull();
-  expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
-  fireEvent.click(usarGps);
-  expect(await screen.findByRole("button",{name:"Minha casa"})).toBeEnabled();
-  expect(screen.queryByRole("button",{name:"Usar minha casa"})).toBeNull();
-  expect(screen.getByRole("button",{name:"Confirmar endereço"})).toBeVisible();
-  expect(screen.getByText(/^Entrega: R\$\s*3,00 · Total:/)).toBeVisible();
-  expect(buscar).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole("button",{name:"Remover Casa salva"})).toHaveClass("casa-form-acao__remover");
-  fireEvent.click(screen.getByRole("button",{name:"Remover Casa salva"}));
-  expect(await screen.findByText("Minha casa removida da sua conta.")).toBeVisible();
-  expect(casa).toBeNull();
-  expect(chamadas).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
+it.each([true,false])("a entrega aceita sozinha lembra o endereço de visitante (título %s)",async nomear=>{
+ vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
+ Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition:(ok:PositionCallback)=>ok({coords:{latitude:-4.2109,longitude:-44.451,accuracy:10}} as GeolocationPosition)}});
+ const ordem=Date.now();
+ localStorage.setItem("cf_nome","Cliente teste");
+ localStorage.setItem("cf_tel","99999999999");
+ const chamadas=vi.fn(async (url:string,op?:RequestInit)=>{
+  if(url==="/api/cliente/ultimo-endereco")return new Response(null,{status:401});
+  if(url==="/api/localizacao-endereco"&&op?.method==="POST")return Response.json({status:"endereco",bairro:"Centro",rua:"Rua de teste",gpsConfirmacao:Date.now()+"."+"a".repeat(64),gpsValidoAte:Date.now()+60000});
+  if(url==="/api/pedido-app"&&op?.method==="POST"){
+   expect(JSON.parse(String(op.body)).nomearMinhaCasa).toBe(nomear);
+   expect(localStorage.getItem("cf_ultimo_endereco_entrega_v1")).toBeNull();
+   return Response.json({ok:true,pedidoId:"pedido-teste",numero:101,total:8,memoriaEndereco:{tipo:"dispositivo",ordem}});
+  }
+  return new Response(null,{status:404});
+ });
+ vi.stubGlobal("fetch",chamadas);
+ abrirEntrega();
+ fireEvent.click(await screen.findByRole("button",{name:"Usar minha localização"}));
+ const titulo=await screen.findByRole("button",{name:"Chamar de Minha casa"});
+ expect(titulo).toHaveClass("casa-form-acao__botao");
+ if(nomear)fireEvent.click(titulo);
+ expect(localStorage.getItem("cf_ultimo_endereco_entrega_v1")).toBeNull();
+ expect(chamadas.mock.calls.some(([u,o])=>u.startsWith("/api/cliente/")&&o?.method==="PUT")).toBe(false);
+ fireEvent.click(screen.getByRole("button",{name:"Confirmar endereço"}));
+ fireEvent.click(await screen.findByRole("button",{name:/^Dinheiro/}));
+ fireEvent.click(await screen.findByRole("button",{name:"Não preciso"}));
+ await act(async()=>fireEvent.click(await screen.findByRole("button",{name:"Finalizar pedido"})));
+ await waitFor(()=>expect(JSON.parse(localStorage.getItem("cf_ultimo_endereco_entrega_v1")??"null")).toMatchObject({endereco:{bairro:"Centro",rua:"Rua de teste",numero:"25"},minhaCasa:nomear,ordem}));
+ fireEvent.click(await screen.findByRole("button",{name:/Fazer novo pedido/}));
+ const convite=await screen.findByRole("dialog",{name:"Usar este endereço?"});
+ expect(convite).toHaveTextContent("Rua de teste");
+ if(nomear){
+  expect(convite).toHaveTextContent("Minha casa");
+  expect(convite.querySelector(".casa-convite-nome + dl")).toHaveTextContent("Rua de teste");
+ }
 });
-
 
 it.each([true,false])("casa salva: escolha %s muda o botão da sacola e preserva a troca",async aceita=>{
  vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
  const casa={bairro:"Centro",rua:"Rua de teste",numero:"sem número",referencia:"Portão azul",lat:-4.2109,lng:-44.451};
  sessionStorage.setItem("cf_draft",JSON.stringify({cart:[{kind:"simple",name:"Pepsi Lata",detail:"",price:5,qty:1}],screen:"sc-cart"}));
  const fetchMock=vi.fn(async (url:string,op?:RequestInit)=>{
-  if(url==="/api/cliente/casa-entrega")return Response.json({casa});
+  if(url==="/api/cliente/ultimo-endereco")return Response.json({ultimo:{endereco:casa,minhaCasa:true,ordem:42}});
   if(url==="/api/localizacao-endereco"&&op?.method==="POST")return Response.json({status:"bairro",bairro:casa.bairro,gpsConfirmacao:Date.now()+"."+"b".repeat(64),gpsValidoAte:Date.now()+60000});
   return new Response(null,{status:404});
  });

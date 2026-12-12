@@ -1,11 +1,13 @@
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
 import { verificarGpsCheckout } from "@/lib/gpsCheckoutToken.server";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { ranking3, ranking3Ativo } from "@/lib/ranking3/server";
 import { materializarPizza } from "@/lib/ranking3/domain";
 import { redis } from "@/lib/redis";
+import { validarCasaEntrega } from "@/app/cardapio/casaEntrega";
+import { gravarUltimoEnderecoEntrega } from "@/lib/ultimoEnderecoEntrega.server";
 import { gravarDestinoAntesDoPix, lerPontoConfirmado } from "@/lib/destinoEntrega.server";
 import { validarPinoAntesDoPix } from "@/lib/pinoCheckoutAntesDoPix.server";
 import { normalizarBairroDoPino, pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
@@ -86,6 +88,7 @@ type PedidoApp = {
   tipoEntrega: "delivery" | "retirada" | "dine_in";
   pinoCheckout?: unknown;
   gpsConfirmacao?: unknown;
+  nomearMinhaCasa?: unknown;
   taxaEntregaVista?: unknown; // Confirmação visual, nunca fonte da taxa.
   bairro?: string;
   rua?: string;
@@ -133,6 +136,7 @@ type ConfigPizzariaPix = {
  * (ex.: serialização do Pix) não pôde ser recuperado nesta resposta. */
 type PedidoAppRespostaSucesso = {
   ok: true;
+  memoriaEndereco?: { tipo: "conta"|"dispositivo"; ordem: number };
   pedidoId: string;
   numero: number;
   total: number;
@@ -1688,6 +1692,7 @@ async function processarPedidoApp(
     // mesmo que o provider já tenha sido chamado antes de uma exceção.
     let numeroPedido: number;
     let statusToken: string;
+    let ordemEndereco=0;
     let pix: PixMetadata | undefined;
 
     // 7ª revisão de segurança, ponto 4: o valor Pix efetivamente cobrado
@@ -1805,6 +1810,7 @@ async function processarPedidoApp(
       // src/lib/pedidosConcorrencia.ts): a leitura de `pedidos` é feita
       // FRESCA, DENTRO do lock, depois de toda preparação externa (Pix)
       // já concluída acima — nunca sobre um snapshot lido antes do lock.
+      ordemEndereco=Date.now();
       await mutarPedidos<unknown, void>((pedidosFrescos) => ({
         persistir: true,
         pedidos: [...pedidosFrescos, novoPedido],
@@ -2111,6 +2117,27 @@ async function processarPedidoApp(
       }
     }
 
+    let memoriaEndereco: PedidoAppRespostaSucesso["memoriaEndereco"];
+    // O pedido já foi registrado. Memória é independente da venda e não
+    // guarda rascunhos ou recria uma gravação em resposta idempotente antiga.
+    if (gpsObrigatorioV2 && pinoDoNovoPedido && ordemEndereco) {
+      const casa = validarCasaEntrega({
+        bairro: body.bairro,rua: body.rua,numero: body.numero,referencia: body.referencia ?? "",
+        lat: pinoDoNovoPedido.lat,lng:pinoDoNovoPedido.lng,
+      });
+      if(casa){
+        try{
+          const sessao=await lerSessaoCliente(req);
+          const telefoneConta=sessao?sanitizeTelefoneCliente(sessao.telefone):null;
+          if(sessao&&telefoneConta&&telefoneConta===sanitizeTelefoneCliente(telefonePedido??"")){
+            memoriaEndereco={tipo:"conta",ordem:ordemEndereco};
+            after(async()=>{try{await gravarUltimoEnderecoEntrega(sessao.clienteId,{endereco:casa,minhaCasa:body.nomearMinhaCasa===true,ordem:ordemEndereco})}catch{/* Não interferir em pedido já aceito. */}});
+          }else if(!sessao&&!req.cookies.get(CLIENTE_COOKIE)?.value&&!req.headers.get("authorization")){
+            memoriaEndereco={tipo:"dispositivo",ordem:ordemEndereco};
+          }
+        }catch{/* Sessão incerta: não persistir no dispositivo. */}
+      }
+    }
     const resposta: PedidoAppRespostaSucesso = {
       ok: true,
       pedidoId,
@@ -2119,6 +2146,7 @@ async function processarPedidoApp(
       statusToken,
       ...(pixCliente ? { pix: pixCliente } : {}),
       ...(degradado ? { degradado: true } : {}),
+      ...(memoriaEndereco ? { memoriaEndereco } : {}),
     };
     return NextResponse.json(resposta);
   } catch (error) {

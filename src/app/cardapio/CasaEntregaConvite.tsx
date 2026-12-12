@@ -4,7 +4,7 @@ import type { CasaEntrega } from "./casaEntrega";
 import { numeroCasaPadrao } from "./casaEntrega";
 import "./casaEntregaAprovada.css";
 
-export function CasaEntregaConvite({casa,onEscolher}:{casa:CasaEntrega;onEscolher:(usar:boolean)=>void}){
+export function CasaEntregaConvite({casa,minhaCasa,onEscolher}:{casa:CasaEntrega;minhaCasa:boolean;onEscolher:(usar:boolean)=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{const el=dialog.current;if(el&&!el.open){if(typeof el.showModal==="function")el.showModal();else el.setAttribute("open","")}},[]);
  function decidir(sim:boolean){dialog.current?.close?.();onEscolher(sim)}
@@ -17,6 +17,7 @@ export function CasaEntregaConvite({casa,onEscolher}:{casa:CasaEntrega;onEscolhe
      <img className="casa-entrega-cena__pino" src="/localizacao-v2/localizacao-pino.webp" alt="" width={144} height={144} />
    </div>
    <h2 id="casa-convite-titulo">Usar este endereço?</h2>
+   {minhaCasa&&<p className="casa-convite-nome">Minha casa</p>}
    <dl id="casa-convite-destino"><div className="casa-convite-rua"><dt>Rua</dt><dd>{casa.rua}</dd></div>
      <div><dt>Número</dt><dd>{numeroCasaPadrao(casa.numero)}</dd></div>
      <div><dt>Bairro</dt><dd>{casa.bairro}</dd></div>

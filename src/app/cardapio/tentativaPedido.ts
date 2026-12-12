@@ -19,7 +19,7 @@ export function lerTentativaCheckout(storage: StorageTentativa): Tentativa | nul
   } catch { return null; }
 }
 
-type RespostaCheckout<Pix> = { ok: true; pedidoId: string; numero: number; total: number; pix?: Pix; statusToken?: string }
+type RespostaCheckout<Pix> = { ok: true; pedidoId: string; numero: number; total: number; pix?: Pix; statusToken?: string; memoriaEndereco?: { tipo: "conta"|"dispositivo"; ordem:number } }
   | { ok: false; error?: unknown; unresolved?: unknown; code?: unknown };
 
 export async function enviarCheckout<Pix = unknown>(
