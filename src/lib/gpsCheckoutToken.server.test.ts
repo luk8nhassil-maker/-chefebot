@@ -17,3 +17,10 @@ it("vincula GPS, ponto, bairro e prazo sem carregar as coordenadas no token",()=
   expect(emitirGpsCheckout(ponto,"Centro",agora)).toBeNull();
   expect(verificarGpsCheckout(gpsConfirmacao,ponto,"Centro",agora)).toBe(false);
 });
+
+it("separa a confirmação do GPS da confirmação de um ponto marcado",()=>{
+  vi.stubEnv("AUTH_SECRET","a".repeat(32));
+  const manual=emitirGpsCheckout(ponto,"Centro",agora,"mapa")!;
+  expect(verificarGpsCheckout(manual.gpsConfirmacao,ponto,"Centro",agora,"mapa")).toBe(true);
+  expect(verificarGpsCheckout(manual.gpsConfirmacao,ponto,"Centro",agora,"gps")).toBe(false);
+});

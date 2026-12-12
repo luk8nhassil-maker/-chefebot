@@ -35,6 +35,7 @@ import PixPagamentoCard from "./PixPagamentoCard";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
+import { chromeNoIOS, consumirRecargaGps, prepararRecargaGps } from "./gpsChromeIos";
 import { GpsConfirmacao, type EstadoGps } from "./GpsConfirmacao";
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
 import { GPS_PRAZO_MS, pedirAltaPrecisao, pontoDoDispositivo } from "./localizacaoDispositivo";
@@ -1278,6 +1279,10 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [gpsModal, setGpsModal] = useState<EstadoGps>("fechado");
   const [gpsTremida, setGpsTremida] = useState(0);
   const [gpsAvisoRepetido, setGpsAvisoRepetido] = useState(false);
+  const [gpsChromeIos, setGpsChromeIos] = useState(false);
+  const [gpsFalhouRecarga, setGpsFalhouRecarga] = useState(false);
+  const [gpsTentativaFalhou, setGpsFalhou] = useState(false);
+  const gpsRepeticoes = useRef(0);
   const pararSomGps = useCallback(() => {gpsSom.current?.pause(); gpsSom.current=null;}, []);
   useEffect(() => pararSomGps, [pararSomGps]);
   const gpsAindaValido = (bairro: string) => gpsProva.current?.bairro === bairro && gpsProva.current.validade > Date.now();
@@ -1303,7 +1308,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [cooperarComMapa, setCooperarComMapa] = useState(false);
   const [enderecoAberto, setEnderecoAberto] = useState(false);
   const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";
-  const pedeLocalizacao = !enderecoAberto || gpsEstrito && !gpsProva.current;
+  const pedeLocalizacao = !marcandoPinoEntrega && (!enderecoAberto || gpsEstrito && !gpsProva.current);
   const gpsPedido = useRef({ id: 0 });
   const analyticsVisita = useRef<ReturnType<typeof criarMedicaoLocalizacao> | null>(null);
   const gpsSugestaoAplicada = useRef<{bairro:string; rua:string} | null>(null);
@@ -1494,6 +1499,9 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       try {
         tentativaCheckout.current = lerTentativaCheckout(sessionStorage);
         setEnvioCheckoutIncerto(tentativaCheckout.current?.pendente === true);
+        const chromeIos = chromeNoIOS(navigator.userAgent, navigator.maxTouchPoints);
+        setGpsChromeIos(chromeIos);
+        const retomarGps = gpsCheckoutObrigatorio() && chromeIos ? consumirRecargaGps(sessionStorage) : null;
         const raw = sessionStorage.getItem("cf_draft");
         if (raw) {
           const d = JSON.parse(raw);
@@ -1525,6 +1533,14 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
             }
             const safeScreens = ["sc-cart", "sc-delivery", "sc-pay"];
             setScreen(safeScreens.includes(d.screen) ? d.screen : "sc-cart");
+            if (retomarGps!==null && d.delType === "delivery" && d.screen === "sc-delivery" && !tentativaCheckout.current?.pendente) {
+              setEnderecoAberto(false);
+              setGpsModal("repetir");
+              setGpsAvisoRepetido(true);
+              setGpsFalhou(true);
+              gpsRepeticoes.current=retomarGps;
+              setOferecerPinoManual(retomarGps>=3);
+            }
             setRestoredDraft(true);
           }
         }
@@ -2428,6 +2444,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const enderecoErroAtivo = delType === "delivery" && !!erroEntrega;
   function selecionarDelivery() {
     if (gpsEstrito) {
+      gpsRepeticoes.current=0;
+      setGpsFalhou(false);
       pararSomGps();
       const som=new Audio("/localizacao-v2/buzina-piloto-bibi.wav");
       som.volume=.85;
@@ -2445,17 +2463,25 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     setErroEntrega("");
     window.scrollTo(0, 0);
   }
+  function recarregarParaPermitirGps() {
+    if (!gpsChromeIos || gpsEmBusca || gpsModal !== "repetir" || tentativaCheckout.current?.pendente) return;
+    try {
+      if (prepararRecargaGps(sessionStorage, cart, Date.now(), gpsRepeticoes.current)) { window.location.reload(); return; }
+    } catch {}
+    setGpsFalhouRecarga(true);
+  }
   function fecharModalGps() {
     gpsPedido.current.id++;
     gpsProva.current=null;
     setGpsEmBusca(false);
     setGpsTremida(0);
     setGpsAvisoRepetido(false);
+    setGpsFalhouRecarga(false);
     setGpsModal("fechado");
   }
   function voltarEndereco() {
     pararSomGps();
-    if (gpsEstrito) fecharModalGps();
+    if (gpsEstrito) { fecharModalGps(); gpsRepeticoes.current=0; setGpsFalhou(false); }
     gpsPedido.current.id++;
     setOferecerPinoManual(false);
     setGpsEmBusca(false);
@@ -2477,8 +2503,9 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   }
   function buscarLocalizacao() {
     if (gpsEmBusca || gpsModal==="confirmado" || delType !== "delivery") return;
-    if(gpsEstrito){gpsProva.current=null;setGpsTremida(0)}
+    if(gpsEstrito){gpsProva.current=null;setGpsTremida(0);setGpsFalhouRecarga(false)}
     const modalAoTentar = gpsModal;
+    const clicouTentarDeNovo = gpsEstrito && (gpsModal==="repetir" || gpsModal==="fechado" && gpsTentativaFalhou);
     const tentativa = ++gpsPedido.current.id;
     const iniciou = agoraEmMs();
     medirLocalizacao("tentou");
@@ -2498,6 +2525,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       pararSomGps();
       setGpsEmBusca(false);
       setEnderecoAberto(false);
+      setGpsFalhou(true);
+      if(clicouTentarDeNovo && ++gpsRepeticoes.current>=3)setOferecerPinoManual(true);
       setGpsNota(nota);
       if(evento==="negou"){
         if(modalAoTentar==="repetir")setGpsTremida(tentativa);
@@ -2615,6 +2644,9 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               setGpsModal("fechado");
             }
             gpsProva.current=prova;
+            setOferecerPinoManual(false);
+            setGpsFalhou(false);
+            gpsRepeticoes.current=0;
             pararSomGps();
           }
           if (!ajuste) {
@@ -2655,6 +2687,12 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     } catch {
       if (encerrarGps()) gpsFalhou("falhou", "Não conseguimos usar o GPS. Arraste o mapa até o endereço da entrega.");
     }
+  }
+
+  function abrirMapaAposFalha() {
+    if(!oferecerPinoManual || gpsEmBusca || gpsModal==="confirmado")return;
+    if(gpsEstrito)fecharModalGps();
+    abrirMapaEntrega(null,true);
   }
 
   function abrirMapaEntrega(ponto?: { lat: number; lng: number } | null, aproximado = false) {
@@ -2719,6 +2757,15 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       const q = r.ok ? await r.json() : null;
       if (gpsPedido.current.id !== tentativa) return;
       const ajuste = preencherEnderecoGps({ rua: "" }, q, menu.neighborhoods);
+      if(gpsEstrito){
+        const token=q?.gpsConfirmacao, validade=q?.gpsValidoAte;
+        if(!ajuste||typeof token!=="string"||!/^\d{13}\.[a-f0-9]{64}$/.test(token)||typeof validade!=="number"||validade<=Date.now()){
+          setMapaSemArea(true);
+          setGpsNota("Não conseguimos confirmar um bairro atendido nesse ponto. Ajuste o pino e tente novamente.");
+          return;
+        }
+        gpsProva.current={token,validade,bairro:ajuste.sugestao.bairro};
+      }
       if (!ajuste) {
         if (gpsObrigatorio && !casa && pontoNaJanelaEndereco(ponto)) {
           pontoGpsEntrega.current = { ...ponto, origem: "mapa", bairro: "", ruaSugerida: "", medidoEm: agoraEmMs() };
@@ -3668,15 +3715,15 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                 {pedeLocalizacao ? (
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     {gpsEstrito&&<p className="checkout-localizacao__selo">Ajude o motoboy a chegar mais rápido.</p>}
-                    {gpsEstrito&&gpsModal!=="fechado"&&<GpsConfirmacao estado={gpsModal} tentar={buscarLocalizacao} voltar={fecharModalGps} buscando={gpsEmBusca} tentativa={gpsTremida} avisoRepetido={gpsAvisoRepetido}/>}
+                    {gpsEstrito&&gpsModal!=="fechado"&&<GpsConfirmacao estado={gpsModal} tentar={buscarLocalizacao} voltar={fecharModalGps} buscando={gpsEmBusca} tentativa={gpsTremida} avisoRepetido={gpsAvisoRepetido} chromeIos={gpsChromeIos} recarregar={recarregarParaPermitirGps} falhouRecarga={gpsFalhouRecarga} marcarMapa={oferecerPinoManual?abrirMapaAposFalha:undefined}/>}
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
                       <p>{gpsObrigatorio ? "Use o GPS para marcar onde quer receber." : gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Se o GPS não funcionar, você pode marcar o ponto no mapa."}</p>
                       <button type="button" className={`btn checkout-localizacao__acao ${gpsEstrito?"checkout-localizacao__acao--fosca":"checkout-localizacao__acao--guiada"}`} disabled={gpsEmBusca} onClick={buscarLocalizacao}>
-                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : "Usar minha localização"}
+                        <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsEstrito&&gpsTentativaFalhou&&gpsModal==="fechado" ? "Tentar de novo" : "Usar minha localização"}
                       </button>
                       {gpsNota && <p role="status">{gpsNota}</p>}
-                      {!gpsEstrito && oferecerPinoManual && <button type="button" className="checkout-localizacao__manual checkout-localizacao__alternativa" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(null, true)}>
+                      {oferecerPinoManual && gpsModal==="fechado" && <button type="button" className="checkout-localizacao__manual checkout-localizacao__alternativa" disabled={gpsEmBusca} onClick={abrirMapaAposFalha}>
                         <MapPin aria-hidden="true" size={17} /> Marcar no mapa
                       </button>}
                     </div>
@@ -3715,7 +3762,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       </div>
                     )}
                     <h2>Endereço de entrega</h2>
-                    {!gpsEstrito && (gpsObrigatorio || gpsDisponivel === true) && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
+                    {(!gpsEstrito && (gpsObrigatorio || gpsDisponivel === true) || gpsEstrito && oferecerPinoManual && !!mapaConfirmado) && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
                     {!gpsObrigatorio && casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}

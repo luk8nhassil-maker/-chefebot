@@ -1511,7 +1511,7 @@ describe("endereço em card isolado", () => {
     expect(fonte).toContain('onClick={selecionarDelivery}');
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
     const escolha = fonte.split('{pedeLocalizacao ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
-    expect(escolha).toContain('{!gpsEstrito && oferecerPinoManual && <button');
+    expect(escolha).toContain('{oferecerPinoManual && gpsModal==="fechado" && <button');
     expect(escolha).not.toContain("Escolher no mapa");
     expect(escolha).not.toContain("Usar Casa");
     expect(escolha).toContain('Usar minha localização');
