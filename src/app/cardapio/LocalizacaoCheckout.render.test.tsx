@@ -314,6 +314,7 @@ it("salva a Casa só por escolha do cliente e recupera após apagar dados do nav
   expect(screen.getByRole("button",{name:"Confirmar endereço"})).toBeVisible();
   expect(screen.getByText(/^Entrega: R\$\s*3,00 · Total:/)).toBeVisible();
   expect(buscar).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button",{name:"Remover Casa salva"})).toHaveClass("casa-form-acao__remover");
   fireEvent.click(screen.getByRole("button",{name:"Remover Casa salva"}));
   expect(await screen.findByText("Minha casa removida da sua conta.")).toBeVisible();
   expect(casa).toBeNull();

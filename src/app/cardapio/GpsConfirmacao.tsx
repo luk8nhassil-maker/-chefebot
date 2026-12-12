@@ -44,10 +44,15 @@ export function GpsConfirmacao({estado, buscando, tentativa, repeticoes, avisoRe
   },[confirmado]);
   useEffect(()=>{
     const card=dialog.current;
-    if(!tentativa||!card?.animate||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)return;
-    const shake=card.animate([0,-10,9,-7,5,-2,0].map(x=>({transform:`translateX(${x}px)`})),{duration:420,easing:"ease-out"});
-    const destaque=aviso.current?.animate([{backgroundColor:"#ffd47e"},{backgroundColor:"#fff0d2"}],{duration:500});
-    return ()=>{shake.cancel();destaque?.cancel()};
+    if(!tentativa||!card?.open)return;
+    const reduzido=window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const shake=!reduzido&&card.animate?.([0,-11,10,-7,5,-2,0].map((x,i)=>({transform:`translateX(${x}px)`,offset:[0,.14,.30,.46,.62,.78,1][i]})),{duration:410,iterations:1,fill:"none",easing:"ease-out"});
+    const destaque=aviso.current?.animate?.([
+      {backgroundColor:"#fff0d2",boxShadow:"inset 0 0 0 1px #d5940030"},
+      {backgroundColor:"#ffdf8a",boxShadow:"inset 0 0 0 1px #d59400a0",offset:.3},
+      {backgroundColor:"#fff0d2",boxShadow:"inset 0 0 0 1px #d5940000"},
+    ],{duration:400,delay:reduzido?0:145,iterations:1,fill:"none",easing:"ease-out"});
+    return ()=>{shake?.cancel();destaque?.cancel()};
   },[tentativa]);
   return <dialog ref={dialog} className={confirmado?"gps-story gps-story--confirmada":soMapa?"gps-story gps-story--so-mapa":"gps-story"}
     aria-label={soMapa?"Escolher endereço no mapa":undefined} aria-labelledby={soMapa?undefined:confirmado?"gps-story-confirmada":"gps-story-titulo"}
