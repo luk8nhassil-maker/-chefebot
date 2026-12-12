@@ -1552,7 +1552,7 @@ describe("endereço em card isolado", () => {
     expect(gps).toContain('abrirManual("gps_impreciso"');
     expect(gps).toContain('abrirManual("sem_sugestao"');
     expect(gps).toContain('setBairroGpsConfirmado(true)');
-    expect(fonte).toContain('{bairroGpsConfirmado && bairroSelecionado ? (');
+    expect(fonte).toContain('{!gpsEstrito && bairroGpsConfirmado && bairroSelecionado ? (');
     expect(fonte).toContain('medirLocalizacao("avancou_pagamento")');
   });
   test("a permissão do GPS não substitui a validação do pino escolhido", () => {

@@ -5,7 +5,7 @@ export type CasaEntrega = {
 
 const CHAVE = "cf_casa_entrega_v1";
 
-function validar(valor: unknown): CasaEntrega | null {
+export function validarCasaEntrega(valor: unknown): CasaEntrega | null {
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) return null;
   const { bairro, rua, numero, referencia, lat, lng } = valor as Record<string, unknown>;
   if (typeof bairro !== "string" || !bairro.trim() || bairro.length > 100 ||
@@ -18,11 +18,11 @@ function validar(valor: unknown): CasaEntrega | null {
 }
 
 export function lerCasaEntrega(storage: Pick<Storage, "getItem">): CasaEntrega | null {
-  try { return validar(JSON.parse(storage.getItem(CHAVE) ?? "null")); } catch { return null; }
+  try { return validarCasaEntrega(JSON.parse(storage.getItem(CHAVE) ?? "null")); } catch { return null; }
 }
 
 export function salvarCasaEntrega(storage: Pick<Storage, "setItem">, casa: CasaEntrega): CasaEntrega | null {
-  const validada = validar(casa);
+  const validada = validarCasaEntrega(casa);
   if (!validada) return null;
   try { storage.setItem(CHAVE, JSON.stringify(validada)); return validada; } catch { return null; }
 }
