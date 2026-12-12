@@ -43,6 +43,7 @@ import { GpsConfirmacao, type EstadoGps } from "./GpsConfirmacao";
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
 import { GPS_PRAZO_MS, pedirAltaPrecisao, pontoDoDispositivo } from "./localizacaoDispositivo";
 import { pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
+import { ultimoEnderecoDispositivo, guardarUltimoEnderecoDispositivo, esquecerUltimoEnderecoDispositivo, validarUltimoEndereco, type TipoMemoriaEndereco } from "@/lib/ultimoEnderecoEntrega";
 import { CasaEntregaConvite, ResumoEnderecoEntrega } from "./CasaEntregaConvite";
 import { mesmaCasa, numeroCasaPadrao, lerCasaEntrega, removerCasaEntrega, salvarCasaEntrega, validarCasaEntrega, type CasaEntrega } from "./casaEntrega";
 import { criarConfirmacaoPinoCheckout, recuperarPinoConfirmadoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
@@ -1297,10 +1298,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [casaEscolha, setCasaEscolha] = useState<CasaEntrega | false | null>(null);
   const casaConferindo=useRef(false);
   const casaDireto=gpsEstrito&&mesmaCasa(casaEscolha,casaEntrega);
-  const [casaFormularioEditado, setCasaFormularioEditado] = useState(false);
+  const [memoriaEnderecoTipo,setMemoriaEnderecoTipo]=useState<TipoMemoriaEndereco|null>(null);
+  const [ultimoEhCasa,setUltimoEhCasa]=useState(false);
+  const [nomeMinhaCasa,setNomeMinhaCasa]=useState<boolean|null>(null);
   const [casaOcupada, setCasaOcupada] = useState(false);
   const [validandoCamposCasa, setValidandoCamposCasa] = useState(false);
-  const [casaPrecisaEntrar, setCasaPrecisaEntrar] = useState(false);
   const casaRevisao = useRef(0);
   useEffect(() => {
     if (!gpsEstrito) {
@@ -1312,10 +1314,18 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     if (screen !== "sc-start" && (delType !== "delivery" || screen !== "sc-delivery")) return;
     const abort = new AbortController();
     const revisao = casaRevisao.current;
-    void fetchCliente("/api/cliente/casa-entrega", { cache: "no-store", signal: abort.signal })
-      .then(async r => { if (r.ok) return validarCasaEntrega((await r.json()).casa); return null; })
-      .then(casa => { if (!abort.signal.aborted && casaRevisao.current === revisao) setCasaEntrega(casa); })
-      .catch(() => {});
+    void fetchCliente("/api/cliente/ultimo-endereco", { cache: "no-store", signal: abort.signal })
+      .then(async r => {
+        if (abort.signal.aborted || casaRevisao.current !== revisao) return;
+        if (r.status===401) {
+          const anterior=ultimoEnderecoDispositivo(localStorage);
+          setMemoriaEnderecoTipo("dispositivo");setCasaEntrega(anterior?.endereco??null);setUltimoEhCasa(anterior?.minhaCasa??false);
+          return;
+        }
+        if(!r.ok){setMemoriaEnderecoTipo(null);setCasaEntrega(null);setUltimoEhCasa(false);return}
+        const salvo=validarUltimoEndereco((await r.json()).ultimo);
+        if(!abort.signal.aborted&&casaRevisao.current===revisao){setMemoriaEnderecoTipo("conta");setCasaEntrega(salvo?.endereco??null);setUltimoEhCasa(salvo?.minhaCasa??false)}
+      }).catch(()=>{if(!abort.signal.aborted&&casaRevisao.current===revisao){setMemoriaEnderecoTipo(null);setCasaEntrega(null);setUltimoEhCasa(false)}});
     return () => abort.abort();
   }, [gpsEstrito, delType, screen]);
   const [marcandoPinoEntrega, setMarcandoPinoEntrega] = useState(false);
@@ -2473,7 +2483,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     casaEntrega.lat===pontoCasaAtual.lat && casaEntrega.lng===pontoCasaAtual.lng &&
     casaEntrega.bairro===bairroSelecionado?.name && casaEntrega.rua===rua.trim() &&
     casaEntrega.numero===numero.trim() && casaEntrega.referencia===referencia.trim());
-  const casaPodeReusar = !!casaEntrega && (casaJaSalva || !casaFormularioEditado);
+  const tituloMinhaCasa=nomeMinhaCasa??(casaJaSalva&&ultimoEhCasa);
   useEffect(()=>{
     if(!enderecoIsolado||!enderecoAberto)return;
     const form=document.getElementById("endereco-entrega"),vv=window.visualViewport;
@@ -2505,8 +2515,9 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     casaConferindo.current=true;
     setGpsEmBusca(true);
     try {
-      const conta=await fetchCliente("/api/cliente/casa-entrega",{cache:"no-store",signal:AbortSignal.timeout(5000)});
-      const salva=conta.ok?validarCasaEntrega((await conta.json()).casa):null;
+      const conta=await fetchCliente("/api/cliente/ultimo-endereco",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      const memoria=conta.ok?validarUltimoEndereco((await conta.json()).ultimo):conta.status===401&&memoriaEnderecoTipo==="dispositivo"?ultimoEnderecoDispositivo(localStorage):null;
+      const salva=memoria?.endereco??null;
       if(id!==gpsPedido.current.id)return;
       if(!mesmaCasa(casa,salva))throw Error();
       const resposta=await fetch("/api/localizacao-endereco",{
@@ -2522,7 +2533,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       if(!pino)throw Error();
       gpsProva.current={token:q.gpsConfirmacao,validade:q.gpsValidoAte,bairro:casa.bairro};
       pontoGpsEntrega.current=ponto;pinoConfirmadoCheckout.current=pino;gpsSugestaoAplicada.current=null;
-      setBairroIdx(String(idx));setRua(casa.rua);setNumero(numeroCasaPadrao(casa.numero));setReferencia(casa.referencia);
+      setNomeMinhaCasa(memoria?.minhaCasa??false);setBairroIdx(String(idx));setRua(casa.rua);setNumero(numeroCasaPadrao(casa.numero));setReferencia(casa.referencia);
       setDelType("delivery");setEnderecoAberto(true);setMarcandoPinoEntrega(false);setGpsModal("fechado");
       setMapaConfirmado(viewBoxLocalizacaoEntrega(casa.lat,casa.lng));setBairroGpsConfirmado(false);setComprovanteMapa(null);setCooperarComMapa(false);
       setErroEntrega("");setGpsNota("");casaConferindo.current=false;go("sc-pay");
@@ -2534,13 +2545,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     if(sending||delType!=="delivery")return;
     gpsPedido.current.id++;
     medicaoTentativas().limpar();
-    setCasaEscolha(false);setBairroIdx("");setRua("");setNumero("");setReferencia("");
+    setCasaEscolha(false);setNomeMinhaCasa(null);setBairroIdx("");setRua("");setNumero("");setReferencia("");
     pontoGpsEntrega.current=null;pinoConfirmadoCheckout.current=null;gpsSugestaoAplicada.current=null;
     setMapaConfirmado(null);setBairroGpsConfirmado(false);setMarcandoPinoEntrega(false);setComprovanteMapa(null);setCooperarComMapa(false);
     selecionarDelivery();go("sc-delivery");
   }
   function selecionarDelivery() {
-    setCasaFormularioEditado(false);
+    setNomeMinhaCasa(null);
     setValidandoCamposCasa(false);
     if (gpsEstrito) {
       gpsRepeticoes.current=0;
@@ -2811,100 +2822,38 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     void usarPontoDoMapa(casaEntrega, casaEntrega);
   }
 
-  async function marcarCasaEntrega() {
-    const pino = pontoGpsEntrega.current;
-    if (!delOk) {
-      setValidandoCamposCasa(true);
-      setGpsNota("");
-      setErroEntrega("");
-      focarCampoEndereco();
-      return;
+  function marcarCasaEntrega() {
+    // A loja com GPS estrito já não salva por botão. Mantém o caminho
+    // legado onde o GPS opcional e o antigo endereço local seguem ativos.
+    if(gpsEstrito)return;
+    const pino=pontoGpsEntrega.current;
+    if(!delOk){
+      setValidandoCamposCasa(true);setGpsNota("");setErroEntrega("");focarCampoEndereco();return;
     }
-    setValidandoCamposCasa(false);
-    if (!pino || !bairroSelecionado) return;
-    if (gpsEstrito && !gpsAindaValido(bairroSelecionado.name)) {
-      setGpsNota("Confirme o ponto no mapa antes de salvar sua casa.");
-      return;
-    }
-    const confirmado = criarConfirmacaoPinoCheckout(pino, {bairro: bairroSelecionado.name, rua, numero, referencia}, agoraEmMs(), gpsObrigatorio);
-    if (!confirmado) {
-      setGpsNota("Confira o ponto no mapa antes de salvar como Casa.");
-      return;
-    }
-    if (gpsEstrito) {
-      if (casaOcupada || !gpsProva.current) return;
-      casaRevisao.current++;
-      setCasaOcupada(true);
-      setCasaPrecisaEntrar(false);
-      try {
-        const resposta = await fetchCliente("/api/cliente/casa-entrega", {
-          method: "PUT", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            casa: { bairro: bairroSelecionado.name, rua, numero, referencia, lat: pino.lat, lng: pino.lng },
-            origem: pino.origem === "mapa" ? "mapa" : "gps",
-            gpsConfirmacao: gpsProva.current.token,
-          }),
-        });
-        if (resposta.status === 401) {
-          setCasaPrecisaEntrar(true);
-          setGpsNota("Entre na sua conta para guardar sua casa.");
-          return;
-        }
-        const salva = resposta.ok ? validarCasaEntrega((await resposta.json()).casa) : null;
-        if (!salva) {
-          setGpsNota(resposta.status === 422 ? "Confirme o ponto de novo para salvar sua casa." : "Não conseguimos salvar sua casa. Tente de novo.");
-          return;
-        }
-        setCasaEntrega(salva);
-        setGpsNota("Minha casa salva na sua conta.");
-      } catch {
-        setGpsNota("Não conseguimos salvar sua casa. Tente de novo.");
-      } finally {
-        setCasaOcupada(false);
-      }
-      return;
-    }
-    try {
-      const salva = salvarCasaEntrega(window.localStorage, {
-        bairro: bairroSelecionado.name, rua, numero, referencia, lat: pino.lat, lng: pino.lng,
-      });
-      if (salva) {
-        setCasaEntrega(salva);
-        setGpsNota("Minha casa salva neste navegador.");
-        return;
-      }
-    } catch {}
-    setGpsNota("Não conseguimos salvar a Casa neste navegador.");
+    if(!pino||!bairroSelecionado)return;
+    const confirmado=criarConfirmacaoPinoCheckout(pino,{bairro:bairroSelecionado.name,rua,numero,referencia},agoraEmMs(),gpsObrigatorio);
+    if(!confirmado){setGpsNota("Confira o ponto no mapa antes de salvar como Casa.");return}
+    const salva=salvarCasaEntrega(window.localStorage,{bairro:bairroSelecionado.name,rua,numero,referencia,lat:pino.lat,lng:pino.lng});
+    if(salva){setCasaEntrega(salva);setGpsNota("Minha casa salva neste navegador.");}
+    else setGpsNota("Não conseguimos salvar a Casa neste navegador.");
   }
-
-  async function esquecerCasaEntrega() {
-    if (gpsEstrito) {
-      if (casaOcupada) return;
-      casaRevisao.current++;
-      setCasaOcupada(true);
-      try {
-        const resposta = await fetchCliente("/api/cliente/casa-entrega", { method: "DELETE" });
-        if (!resposta.ok) {
-          setGpsNota("Não conseguimos remover sua casa. Tente de novo.");
-          return;
-        }
-        setCasaEntrega(null);
-        setGpsNota("Minha casa removida da sua conta.");
-      } catch {
-        setGpsNota("Não conseguimos remover sua casa. Tente de novo.");
-      } finally {
-        setCasaOcupada(false);
-      }
+  async function esquecerCasaEntrega(){
+    if(casaOcupada)return;
+    if(!gpsEstrito){
+      if(removerCasaEntrega(localStorage)){setCasaEntrega(null);setGpsNota("Minha casa removida deste navegador.");}
       return;
     }
-    try {
-      if (removerCasaEntrega(window.localStorage)) {
-        setCasaEntrega(null);
-        setGpsNota("Casa removida deste navegador.");
-        return;
-      }
-    } catch {}
-    setGpsNota("Não conseguimos remover a Casa deste navegador.");
+    casaRevisao.current++;
+    setCasaOcupada(true);
+    try{
+      const ok=memoriaEnderecoTipo==="conta"
+        ? (await fetchCliente("/api/cliente/ultimo-endereco",{method:"DELETE"})).ok
+        : memoriaEnderecoTipo==="dispositivo"&&esquecerUltimoEnderecoDispositivo(localStorage);
+      if(!ok){setGpsNota("Não conseguimos esquecer o endereço. Tente novamente.");return}
+      setCasaEntrega(null);setUltimoEhCasa(false);setCasaEscolha(false);setNomeMinhaCasa(null);
+      setGpsNota("O endereço foi removido dos próximos pedidos.");
+    }catch{setGpsNota("Não conseguimos esquecer o endereço. Tente novamente.");}
+    finally{setCasaOcupada(false)}
   }
 
   async function usarPontoDoMapa(ponto: { lat: number; lng: number }, casa?: CasaEntrega,arrastou=false) {
@@ -2976,8 +2925,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       setMarcandoPinoEntrega(false);
       const destino = menu.neighborhoods[Number(ajuste.indice)];
       if (gpsEstrito && casa) {
-        setCasaFormularioEditado(false);
-        gpsRepeticoes.current=0;
+            gpsRepeticoes.current=0;
         setGpsFalhou(false);
         setGpsRecuperacao(null);
       }
@@ -3335,8 +3283,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       );
       tentativaCheckout.current = guardarEstadoTentativa(tentativa, true, storage);
       iniciouEnvio = true;
-      const { resposta: r, dados: data } = await enviarCheckout<PixClientePedido>(itemPremioRanking ? fetchCliente : fetch,
-        { ...payloadSemId, ...(delType === "delivery" ? { taxaEntregaVista: fee, ...(gpsEstrito?{gpsConfirmacao:gpsProva.current?.token}:{}) } : {}), clientRequestId: itemPremioRanking?.premioRanking?.clientRequestId ?? tentativa.id });
+      const { resposta: r, dados: data } = await enviarCheckout<PixClientePedido>(itemPremioRanking || (gpsEstrito&&delType==="delivery") ? fetchCliente : fetch,
+        { ...payloadSemId, ...(delType === "delivery" ? { taxaEntregaVista: fee, ...(gpsEstrito?{gpsConfirmacao:gpsProva.current?.token,nomearMinhaCasa:tituloMinhaCasa}:{}) } : {}), clientRequestId: itemPremioRanking?.premioRanking?.clientRequestId ?? tentativa.id });
       if (!data.ok && data.code==="gps_obrigatorio") {
         tentativaCheckout.current=guardarEstadoTentativa(tentativa,false,storage);
         setEnvioCheckoutIncerto(false);
@@ -3363,6 +3311,15 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         confirmarPino, { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia },
         { id: data.pedidoId, token: data.statusToken }, agoraEmMs(),
       );
+      if(data.ok && gpsEstrito && delType==="delivery" && pinoParaEnvio && data.memoriaEndereco){
+        const endereco=validarCasaEntrega({bairro:payloadSemId.bairro,rua:payloadSemId.rua,numero:payloadSemId.numero,referencia:payloadSemId.referencia??"",lat:pinoParaEnvio.lat,lng:pinoParaEnvio.lng});
+        const {tipo,ordem}=data.memoriaEndereco;
+        try{
+          if(endereco&&tipo==="dispositivo"&&guardarUltimoEnderecoDispositivo(localStorage,{endereco,ordem,minhaCasa:tituloMinhaCasa})){
+            setCasaEntrega(endereco);setUltimoEhCasa(tituloMinhaCasa);setMemoriaEnderecoTipo("dispositivo");
+          }
+        }catch{/* Armazenamento desativado não transforma pedido aceito em erro. */}
+      }
       if (data.ok) {
         pontoGpsEntrega.current = null;
         pinoConfirmadoCheckout.current = null;
@@ -3378,7 +3335,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         : "Não foi possível preparar o pedido. Tente de novo.");
     } finally { envioEmCurso.current = false; setSending(false); }
   }
-  function resetAll() { gpsRepeticoes.current=0; setGpsRecuperacao(null); setGpsFalhou(false); setOferecerPinoManual(false); conviteRankingPagamentoAvaliadoRef.current = null; medicaoTentativas().limpar(); setCasaEscolha(null); setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
+  function resetAll() { gpsRepeticoes.current=0; setGpsRecuperacao(null); setGpsFalhou(false); setOferecerPinoManual(false); conviteRankingPagamentoAvaliadoRef.current = null; medicaoTentativas().limpar(); setNomeMinhaCasa(null); if(gpsEstrito){setCasaEntrega(null);setUltimoEhCasa(false)} setCasaEscolha(null); setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
 
   const stepMap: Record<string, number> = { "sc-start": 0, "sc-build": 0, "sc-border": 0, "sc-addons": 0, "sc-list": 0, "sc-novidades": 0, "sc-suco-leite": 0, "sc-macarronada-size": 0, "sc-macarronada-addon": 0, "sc-promo": 0, "sc-cart": 1, "sc-delivery": 2, "sc-pay": 3, "sc-done": 3 };
   const stepIdx = stepMap[screen] ?? 0;
@@ -3441,7 +3398,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         <main>
           {screen === "sc-start" && (
             <section className="screen active home-screen">
-              {gpsEstrito&&casaEntrega&&casaEscolha===null&&<CasaEntregaConvite casa={casaEntrega} onEscolher={sim=>setCasaEscolha(sim?casaEntrega:false)}/>}
+              {gpsEstrito&&casaEntrega&&casaEscolha===null&&<CasaEntregaConvite casa={casaEntrega} minhaCasa={ultimoEhCasa} onEscolher={sim=>setCasaEscolha(sim?casaEntrega:false)}/>}
               <div className="pilot-shop-status-row" role="status">
                 <span className="pilot-shop-status" data-state={menu.horario?.aberto === true ? "open" : menu.horario?.aberto === false ? "closed" : "unknown"}>
                   {menu.horario?.aberto === true ? "Aceitando pedidos" : menu.horario?.aberto === false ? "Fechado no momento" : "Horário não confirmado"}
@@ -3950,15 +3907,16 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                     )}
                     <h2>Endereço de entrega</h2>
                     {gpsEstrito && mapaConfirmado && !marcandoPinoEntrega && <div className="casa-form-acao">
-                      <button type="button" className={`casa-form-acao__botao${casaPodeReusar ? " casa-form-acao__botao--salvo" : ""}`} disabled={gpsEmBusca||casaOcupada} onClick={casaPodeReusar?usarCasaEntrega:marcarCasaEntrega}>
-                        {casaPodeReusar ? <><Check size={19} aria-hidden="true" /> Minha casa</> : <><House size={19} aria-hidden="true" /> Salvar como minha casa</>}
+                      <button type="button" aria-pressed={tituloMinhaCasa} className={`casa-form-acao__botao${tituloMinhaCasa ? " casa-form-acao__botao--salvo" : ""}`} disabled={gpsEmBusca||casaOcupada} onClick={()=>setNomeMinhaCasa(!tituloMinhaCasa)}>
+                        {tituloMinhaCasa ? <Check size={19} aria-hidden="true" /> : <House size={19} aria-hidden="true" />} {tituloMinhaCasa?"Minha casa":"Chamar de Minha casa"}
                       </button>
-                      {casaEntrega && <button type="button" className="casa-form-acao__remover" onClick={esquecerCasaEntrega} disabled={gpsEmBusca||casaOcupada}>Remover Casa salva</button>}
+                      {tituloMinhaCasa&&<p className="casa-form-acao__nota casa-form-acao__destino">{[rua.trim(),numeroCasaPadrao(numero),bairroSelecionado?.name,referencia.trim()].filter(Boolean).join(" · ")}</p>}
+                      <small className="casa-form-acao__nota">Depois do pedido, este endereço fica salvo para a próxima entrega.</small>
+                      {casaEntrega&&<button type="button" className="casa-form-acao__remover" onClick={esquecerCasaEntrega} disabled={gpsEmBusca||casaOcupada}>Esquecer endereço salvo</button>}
                     </div>}
                     {(!gpsEstrito && (gpsObrigatorio || gpsDisponivel === true) || gpsEstrito && !!mapaConfirmado) && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
                     {!gpsObrigatorio && casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
-                    {gpsEstrito && casaPrecisaEntrar && <Link className="checkout-localizacao__manual checkout-pino-ajustar" href="/cliente">Entrar na minha conta</Link>}
                   {validandoCamposCasa && !delOk && <p role="alert" className="checkout-localizacao__nota">Preencha os campos em vermelho para salvar sua casa.</p>}
                   {erroEntrega && <div style={{ color: "var(--danger)", fontSize: 12, fontWeight: 700, margin: "-4px 0 10px" }}>{erroEntrega}</div>}
                   <div className="field">
@@ -4007,7 +3965,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                           {bairrosFiltrados.length === 0 ? (
                             <div className="combo-empty">Nenhum bairro encontrado.<br />Confira o nome e tente novamente.</div>
                           ) : bairrosFiltrados.map((b) => (
-                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); setCasaFormularioEditado(true); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{b.name}</span>
                               <span className="combo-opt-fee">{money(b.fee)}</span>
                             </div>
@@ -4028,7 +3986,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                         aria-haspopup="listbox"
                         aria-controls="rua-combo-list"
                         value={rua}
-                        onChange={(e) => { setCasaFormularioEditado(true); setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
+                        onChange={(e) => { setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
                         onFocus={() => setRuaDropdownOpen(true)}
                         data-casa-campo="rua" placeholder="Rua das Flores"
                         aria-invalid={ruaErro||undefined}
@@ -4037,7 +3995,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       {ruaDropdownOpen && ruaSugestoes.length > 0 && (
                         <div className="combo-dropdown" id="rua-combo-list" role="listbox">
                           {ruaSugestoes.map((r) => (
-                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setCasaFormularioEditado(true); setRua(r); setRuaDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setRua(r); setRuaDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{r}</span>
                             </div>
                           ))}
@@ -4049,12 +4007,12 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                   <div className="field">
                     <label>Número</label>
                     <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
-                      <input value={numero} onChange={(e) => { setCasaFormularioEditado(true); setNumero(e.target.value); if (erroEntrega) setErroEntrega(""); }} onBlur={()=>setNumero(numeroCasaPadrao(numero))} data-casa-campo="numero" inputMode="text" placeholder="123" aria-invalid={numeroErro||undefined} style={numeroErro ? enderecoErroStyle : undefined} />
-                      <button type="button" onClick={() => { setCasaFormularioEditado(true); setNumero("S/N"); if (erroEntrega) setErroEntrega(""); }} style={{ flex: "0 0 auto", border: "1px solid var(--line-strong)", borderRadius: 13, background: numero.trim().toUpperCase() === "S/N" ? "var(--brand-soft)" : "var(--surface2)", color: numero.trim().toUpperCase() === "S/N" ? "var(--brand)" : "var(--text)", fontSize: 12, fontWeight: 700, padding: "0 12px" }}>S/N</button>
+                      <input value={numero} onChange={(e) => { setNumero(e.target.value); if (erroEntrega) setErroEntrega(""); }} onBlur={()=>setNumero(numeroCasaPadrao(numero))} data-casa-campo="numero" inputMode="text" placeholder="123" aria-invalid={numeroErro||undefined} style={numeroErro ? enderecoErroStyle : undefined} />
+                      <button type="button" onClick={() => { setNumero("S/N"); if (erroEntrega) setErroEntrega(""); }} style={{ flex: "0 0 auto", border: "1px solid var(--line-strong)", borderRadius: 13, background: numero.trim().toUpperCase() === "S/N" ? "var(--brand-soft)" : "var(--surface2)", color: numero.trim().toUpperCase() === "S/N" ? "var(--brand)" : "var(--text)", fontSize: 12, fontWeight: 700, padding: "0 12px" }}>S/N</button>
                     </div>
                     {numeroErro && <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>Preencha o número</div>}
                   </div>
-                  <div className="field"><label>Referência (opcional)</label><input value={referencia} onChange={(e) => {setCasaFormularioEditado(true);setReferencia(e.target.value)}} placeholder="Perto do mercado" /></div>
+                  <div className="field"><label>Referência (opcional)</label><input value={referencia} onChange={(e) => {setReferencia(e.target.value)}} placeholder="Perto do mercado" /></div>
                     {bairroSelecionado && <div className="checkout-summary">Entrega: {money(bairroSelecionado.fee)} · Total: {money(finalTotal)}</div>}
                     {bairroGpsConfirmado && comprovanteMapa && <label style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13,margin:"0 0 10px"}}>
                       <input type="checkbox" checked={cooperarComMapa} onChange={e=>setCooperarComMapa(e.target.checked)} />

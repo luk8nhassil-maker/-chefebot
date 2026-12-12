@@ -30,3 +30,6 @@ dialog.casa-entrega-convite[open]{animation:casa-entrada .36s cubic-bezier(.19,.
 .casa-form-acao__remover{justify-self:start;display:flex;min-height:44px;align-items:center;border:0;background:transparent;padding:9px;color:#a5212e;font:750 13px system-ui;text-decoration:underline;border-radius:12px;cursor:pointer}
 .casa-form-acao__remover:focus-visible,.casa-entrega-resumo button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .casa-entrega-resumo{box-sizing:border-box;color:inherit;text-align:left}
+
+.casa-convite-nome{font-size:.82rem;margin:.3rem 0 0;font-weight:800;color:#155d35}.casa-form-acao__nota{font-size:.8rem;color:var(--text-sub);line-height:1.35}
+.casa-form-acao__destino{margin:0;overflow-wrap:anywhere;text-align:center;font-weight:650}

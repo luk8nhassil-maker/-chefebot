@@ -1,5 +1,11 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
+const efeitosPosResposta=vi.hoisted(()=>[] as Array<()=>Promise<void>>);
+vi.mock("next/server",async importOriginal=>{
+ const original=await importOriginal<typeof import("next/server")>();
+ return {...original,after:(f:()=>Promise<void>)=>{efeitosPosResposta.push(f)}};
+});
+
 const { store, redisMock, defaultSetImpl, defaultGetImpl } = vi.hoisted(() => {
   const store = new Map<string, unknown>();
   // Respeita semântica NX real (SET NX falha se a chave já existe) — sem
@@ -40,6 +46,11 @@ const { store, redisMock, defaultSetImpl, defaultGetImpl } = vi.hoisted(() => {
     //   principal (KEYS[1]), devolvendo
     //   "removido"/"ja_ausente"/"incerto"/"substituido_por_outro".
     eval: vi.fn(async (_script: string, keys: string[], args: string[]): Promise<unknown> => {
+      if(keys[0]?.startsWith("cliente:ultimo-endereco-entrega:v1:")){
+        const atual=store.get(keys[0]) as {ordem?:number}|undefined;
+        if((atual?.ordem??0)>=Number(args[0]))return 0;
+        store.set(keys[0],JSON.parse(args[1]));return 1;
+      }
       if (keys?.[0] === "pedidos:mutex:global" && keys[1] === "pedidos") {
         if (store.get(keys[0]) !== args[0]) return 0;
         await redisMock.set(keys[1], JSON.parse(args[1]));
@@ -2967,6 +2978,28 @@ describe("GPS confirmado no fluxo novo, sem cobrança real",()=>{
     expect(certo.status).toBe(200);
     expect(store.get("pedidos")).toMatchObject([{bairro:"Centro",taxaEntrega:3}]);
     expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+  });
+  it.each([false,true])("só lembra depois da entrega registrada: título %s",async nomear=>{
+    efeitosPosResposta.length=0;
+    const {emitirGpsCheckout}=await import("@/lib/gpsCheckoutToken.server");
+    const prova=emitirGpsCheckout(centro,"Centro")!;
+    const cookie=await criarTokenCliente({clienteId:"cliente-teste-a",telefone:"99999999999"});
+    const req=(body:unknown,auth?:string)=>new NextRequest("https://chefedapizza.com.br/api/pedido-app",{
+      method:"POST",headers:{"content-type":"application/json",...(auth?{cookie:"cliente-token="+auth}:{})},body:JSON.stringify(body)
+    });
+    const a=await POST(req({...dados,pinoCheckout:centro,nomearMinhaCasa:nomear},cookie));
+    expect(a.status).toBe(422);
+    expect(efeitosPosResposta).toHaveLength(0);
+    const b=await POST(req({...dados,pinoCheckout:centro,...prova,nomearMinhaCasa:nomear},cookie));
+    expect(b.status).toBe(200);
+    expect(await b.json()).toMatchObject({memoriaEndereco:{tipo:"conta"}});
+    expect(store.get("pedidos")).toHaveLength(1);
+    expect(efeitosPosResposta).toHaveLength(1);
+    await efeitosPosResposta[0]();
+    const registro=[...store].find(([k])=>k.startsWith("cliente:ultimo-endereco-entrega:v1:"))?.[1];
+    expect(registro).toMatchObject({endereco:{bairro:"Centro",rua:dados.rua,numero:dados.numero},minhaCasa:nomear});
+    await POST(req({...dados,pinoCheckout:centro,...prova,nomearMinhaCasa:nomear},cookie));
+    expect(efeitosPosResposta).toHaveLength(1);
   });
   it("continua aceitando retirada sem GPS",async()=>{
     const r=await POST(postReq({...dados,tipoEntrega:"retirada",pagamento:"Dinheiro",troco:"Sem troco"}));
