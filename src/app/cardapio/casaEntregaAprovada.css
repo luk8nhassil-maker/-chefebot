@@ -20,3 +20,13 @@ dialog.casa-entrega-convite[open]{animation:casa-entrada .36s cubic-bezier(.19,.
 .casa-entrega-resumo button{flex:none;background:transparent;color:inherit;border:1px solid var(--line-strong);border-radius:11px;padding:5px 9px;min-height:44px;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer}
 @media(max-width:340px){.casa-entrega-resumo{align-items:flex-start;flex-direction:column}}
 .checkout-localizacao--formulario{padding-bottom:calc(12px + var(--casa-teclado,0px))}
+
+.casa-form-acao{display:grid;gap:8px;margin:0 0 10px}
+.casa-form-acao__botao{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:1px solid #e6e1d3;border-radius:12px;padding:9px;background:#fff;color:#302b20;font:750 15px system-ui;cursor:pointer}
+.casa-form-acao__botao--salvo{background:#dff4e7;color:#155d35;border-color:#a7d8ba;font-weight:850;opacity:1}
+.casa-form-acao__botao:disabled{cursor:wait;opacity:.7}
+.casa-form-acao__botao:focus-visible{outline:2px solid #81560b;outline-offset:2px}
+
+.casa-form-acao__remover{justify-self:start;display:flex;min-height:44px;align-items:center;border:0;background:transparent;padding:9px;color:#a5212e;font:750 13px system-ui;text-decoration:underline;border-radius:12px;cursor:pointer}
+.casa-form-acao__remover:focus-visible,.casa-entrega-resumo button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.casa-entrega-resumo{box-sizing:border-box;color:inherit;text-align:left}

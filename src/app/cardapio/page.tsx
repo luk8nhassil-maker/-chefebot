@@ -1297,6 +1297,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [casaEscolha, setCasaEscolha] = useState<CasaEntrega | false | null>(null);
   const casaConferindo=useRef(false);
   const casaDireto=gpsEstrito&&mesmaCasa(casaEscolha,casaEntrega);
+  const [casaFormularioEditado, setCasaFormularioEditado] = useState(false);
   const [casaOcupada, setCasaOcupada] = useState(false);
   const [validandoCamposCasa, setValidandoCamposCasa] = useState(false);
   const [casaPrecisaEntrar, setCasaPrecisaEntrar] = useState(false);
@@ -2472,6 +2473,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     casaEntrega.lat===pontoCasaAtual.lat && casaEntrega.lng===pontoCasaAtual.lng &&
     casaEntrega.bairro===bairroSelecionado?.name && casaEntrega.rua===rua.trim() &&
     casaEntrega.numero===numero.trim() && casaEntrega.referencia===referencia.trim());
+  const casaPodeReusar = !!casaEntrega && (casaJaSalva || !casaFormularioEditado);
   useEffect(()=>{
     if(!enderecoIsolado||!enderecoAberto)return;
     const form=document.getElementById("endereco-entrega"),vv=window.visualViewport;
@@ -2538,6 +2540,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     selecionarDelivery();go("sc-delivery");
   }
   function selecionarDelivery() {
+    setCasaFormularioEditado(false);
     setValidandoCamposCasa(false);
     if (gpsEstrito) {
       gpsRepeticoes.current=0;
@@ -2973,6 +2976,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       setMarcandoPinoEntrega(false);
       const destino = menu.neighborhoods[Number(ajuste.indice)];
       if (gpsEstrito && casa) {
+        setCasaFormularioEditado(false);
         gpsRepeticoes.current=0;
         setGpsFalhou(false);
         setGpsRecuperacao(null);
@@ -3897,14 +3901,15 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                     {gpsEstrito&&gpsModal!=="fechado"&&<GpsConfirmacao estado={gpsModal} tentar={buscarLocalizacao} voltar={fecharModalGps} buscando={gpsEmBusca} tentativa={gpsTremida} repeticoes={gpsRecuperacao?.repeticoes??0} avisoRepetido={gpsAvisoRepetido} chromeIos={gpsChromeIos} marcarMapa={oferecerPinoManual?abrirMapaAposFalha:undefined}/>}
                     <div className="checkout-localizacao__cartao">
                       <h2>Localização da entrega</h2>
-                      <p>{gpsObrigatorio ? "Use o GPS para marcar onde quer receber." : gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Se o GPS não funcionar, você pode marcar o ponto no mapa."}</p>
+                      {gpsEstrito ? (gpsModal==="fechado"&&!oferecerPinoManual&&<p role="status">{gpsNota||"Permita o uso da sua localização para continuar."}</p>) :
+                        <p>{gpsObrigatorio ? "Use o GPS para marcar onde quer receber." : gpsDisponivel === false ? "Digite o endereço onde quer receber." : "Se o GPS não funcionar, você pode marcar o ponto no mapa."}</p>}
                       {gpsEstrito && oferecerPinoManual && gpsModal==="fechado" && <button type="button" className="btn checkout-localizacao__acao checkout-localizacao__acao--fosca" disabled={gpsEmBusca} onClick={abrirMapaAposFalha}>
                         <MapPin aria-hidden="true" size={17} /> Marcar no mapa
                       </button>}
-                      <button type="button" className={gpsEstrito&&oferecerPinoManual?"checkout-localizacao__manual checkout-localizacao__alternativa":`btn checkout-localizacao__acao ${gpsEstrito?"checkout-localizacao__acao--fosca":"checkout-localizacao__acao--guiada"}`} disabled={gpsEmBusca} onClick={buscarLocalizacao}>
+                      {(!gpsEstrito||!oferecerPinoManual)&&<button type="button" className={`btn checkout-localizacao__acao ${gpsEstrito?"checkout-localizacao__acao--fosca":"checkout-localizacao__acao--guiada"}`} disabled={gpsEmBusca} onClick={buscarLocalizacao}>
                         <MapPin aria-hidden="true" size={20} /> {gpsEmBusca ? "Buscando localização…" : gpsEstrito&&gpsTentativaFalhou&&gpsModal==="fechado" ? "Tentar de novo" : "Usar minha localização"}
-                      </button>
-                      {gpsNota && <p role="status">{gpsNota}</p>}
+                      </button>}
+                      {!gpsEstrito && gpsNota && <p role="status">{gpsNota}</p>}
                       {!gpsEstrito && oferecerPinoManual && gpsModal==="fechado" && <button type="button" className="checkout-localizacao__manual checkout-localizacao__alternativa" disabled={gpsEmBusca} onClick={abrirMapaAposFalha}>
                         <MapPin aria-hidden="true" size={17} /> Marcar no mapa
                       </button>}
@@ -3944,12 +3949,14 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       </div>
                     )}
                     <h2>Endereço de entrega</h2>
+                    {gpsEstrito && mapaConfirmado && !marcandoPinoEntrega && <div className="casa-form-acao">
+                      <button type="button" className={`casa-form-acao__botao${casaPodeReusar ? " casa-form-acao__botao--salvo" : ""}`} disabled={gpsEmBusca||casaOcupada} onClick={casaPodeReusar?usarCasaEntrega:marcarCasaEntrega}>
+                        {casaPodeReusar ? <><Check size={19} aria-hidden="true" /> Minha casa</> : <><House size={19} aria-hidden="true" /> Salvar como minha casa</>}
+                      </button>
+                      {casaEntrega && <button type="button" className="casa-form-acao__remover" onClick={esquecerCasaEntrega} disabled={gpsEmBusca||casaOcupada}>Remover Casa salva</button>}
+                    </div>}
                     {(!gpsEstrito && (gpsObrigatorio || gpsDisponivel === true) || gpsEstrito && !!mapaConfirmado) && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
                     {!gpsObrigatorio && casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
-                    {gpsEstrito && mapaConfirmado && !marcandoPinoEntrega && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca||casaOcupada} onClick={casaJaSalva?usarCasaEntrega:marcarCasaEntrega}
-                      style={casaJaSalva ? {background:"#dff4e7",color:"#155d35",borderColor:"#a7d8ba",fontWeight:850,opacity:1} : undefined}>
-                      {casaJaSalva ? <><Check size={19} aria-hidden="true" /> Minha casa salva</> : <><House size={17} aria-hidden="true" /> Salvar como minha casa</>}
-                    </button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                     {gpsEstrito && casaPrecisaEntrar && <Link className="checkout-localizacao__manual checkout-pino-ajustar" href="/cliente">Entrar na minha conta</Link>}
                   {validandoCamposCasa && !delOk && <p role="alert" className="checkout-localizacao__nota">Preencha os campos em vermelho para salvar sua casa.</p>}
@@ -4000,7 +4007,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                           {bairrosFiltrados.length === 0 ? (
                             <div className="combo-empty">Nenhum bairro encontrado.<br />Confira o nome e tente novamente.</div>
                           ) : bairrosFiltrados.map((b) => (
-                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={b.i} className="combo-opt combo-opt-bairro" role="option" aria-selected={String(b.i) === bairroIdx} onMouseDown={(e) => { e.preventDefault(); setBairroIdx(String(b.i)); setBairroQuery(""); setBairroDropdownOpen(false); setCasaFormularioEditado(true); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{b.name}</span>
                               <span className="combo-opt-fee">{money(b.fee)}</span>
                             </div>
@@ -4021,7 +4028,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                         aria-haspopup="listbox"
                         aria-controls="rua-combo-list"
                         value={rua}
-                        onChange={(e) => { setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
+                        onChange={(e) => { setCasaFormularioEditado(true); setRua(e.target.value); setRuaDropdownOpen(true); if (erroEntrega) setErroEntrega(""); }}
                         onFocus={() => setRuaDropdownOpen(true)}
                         data-casa-campo="rua" placeholder="Rua das Flores"
                         aria-invalid={ruaErro||undefined}
@@ -4030,7 +4037,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       {ruaDropdownOpen && ruaSugestoes.length > 0 && (
                         <div className="combo-dropdown" id="rua-combo-list" role="listbox">
                           {ruaSugestoes.map((r) => (
-                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setRua(r); setRuaDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
+                            <div key={r} className="combo-opt" role="option" aria-selected={r === rua} onMouseDown={(e) => { e.preventDefault(); setCasaFormularioEditado(true); setRua(r); setRuaDropdownOpen(false); if (erroEntrega) setErroEntrega(""); }}>
                               <span>{r}</span>
                             </div>
                           ))}
@@ -4042,12 +4049,12 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                   <div className="field">
                     <label>Número</label>
                     <div style={{ display: "flex", gap: 8, alignItems: "stretch" }}>
-                      <input value={numero} onChange={(e) => { setNumero(e.target.value); if (erroEntrega) setErroEntrega(""); }} onBlur={()=>setNumero(numeroCasaPadrao(numero))} data-casa-campo="numero" inputMode="text" placeholder="123" aria-invalid={numeroErro||undefined} style={numeroErro ? enderecoErroStyle : undefined} />
-                      <button type="button" onClick={() => { setNumero("S/N"); if (erroEntrega) setErroEntrega(""); }} style={{ flex: "0 0 auto", border: "1px solid var(--line-strong)", borderRadius: 13, background: numero.trim().toUpperCase() === "S/N" ? "var(--brand-soft)" : "var(--surface2)", color: numero.trim().toUpperCase() === "S/N" ? "var(--brand)" : "var(--text)", fontSize: 12, fontWeight: 700, padding: "0 12px" }}>S/N</button>
+                      <input value={numero} onChange={(e) => { setCasaFormularioEditado(true); setNumero(e.target.value); if (erroEntrega) setErroEntrega(""); }} onBlur={()=>setNumero(numeroCasaPadrao(numero))} data-casa-campo="numero" inputMode="text" placeholder="123" aria-invalid={numeroErro||undefined} style={numeroErro ? enderecoErroStyle : undefined} />
+                      <button type="button" onClick={() => { setCasaFormularioEditado(true); setNumero("S/N"); if (erroEntrega) setErroEntrega(""); }} style={{ flex: "0 0 auto", border: "1px solid var(--line-strong)", borderRadius: 13, background: numero.trim().toUpperCase() === "S/N" ? "var(--brand-soft)" : "var(--surface2)", color: numero.trim().toUpperCase() === "S/N" ? "var(--brand)" : "var(--text)", fontSize: 12, fontWeight: 700, padding: "0 12px" }}>S/N</button>
                     </div>
                     {numeroErro && <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>Preencha o número</div>}
                   </div>
-                  <div className="field"><label>Referencia (opcional)</label><input value={referencia} onChange={(e) => setReferencia(e.target.value)} placeholder="Perto do mercado" /></div>
+                  <div className="field"><label>Referência (opcional)</label><input value={referencia} onChange={(e) => {setCasaFormularioEditado(true);setReferencia(e.target.value)}} placeholder="Perto do mercado" /></div>
                     {bairroSelecionado && <div className="checkout-summary">Entrega: {money(bairroSelecionado.fee)} · Total: {money(finalTotal)}</div>}
                     {bairroGpsConfirmado && comprovanteMapa && <label style={{display:"flex",alignItems:"flex-start",gap:8,fontSize:13,margin:"0 0 10px"}}>
                       <input type="checkbox" checked={cooperarComMapa} onChange={e=>setCooperarComMapa(e.target.checked)} />
@@ -4056,7 +4063,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                     <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8,margin:"0 0 10px"}}>
                       {!gpsEstrito && mapaConfirmado && delOk && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={marcarCasaEntrega}
                         aria-describedby="casa-entrega-ajuda">{casaEntrega ? "Atualizar Casa" : "Salvar como Casa"}</button>}
-                      {casaEntrega && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" onClick={esquecerCasaEntrega} disabled={gpsEmBusca||casaOcupada} style={{color:"var(--danger)"}}>Remover Casa salva</button>}
+                      {!gpsEstrito && casaEntrega && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" onClick={esquecerCasaEntrega} disabled={gpsEmBusca||casaOcupada} style={{color:"var(--danger)"}}>Remover Casa salva</button>}
                     </div>
                     {!gpsEstrito && mapaConfirmado && delOk && <p id="casa-entrega-ajuda" className="checkout-localizacao__nota">Se salvar como Casa, o endereço fica guardado neste navegador.</p>}
                     <button type="button" className="btn checkout-localizacao__acao" onClick={continueToPayment}>Confirmar endereço</button>

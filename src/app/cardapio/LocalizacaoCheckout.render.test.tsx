@@ -276,6 +276,7 @@ it("salva a Casa só por escolha do cliente e recupera após apagar dados do nav
   const primeira=abrirEntrega();
   fireEvent.click(await screen.findByRole("button",{name:"Usar minha localização"}));
   const salvar=await screen.findByRole("button",{name:"Salvar como minha casa"});
+  expect(salvar).toHaveClass("casa-form-acao__botao");
   expect(casa).toBeNull();
   const ruaInput=screen.getByDisplayValue("Rua de teste");
   const numeroInput=screen.getByDisplayValue("25");
@@ -294,7 +295,8 @@ it("salva a Casa só por escolha do cliente e recupera após apagar dados do nav
   fireEvent.change(numeroInput,{target:{value:"25"}});
   fireEvent.click(salvar);
   expect(await screen.findByText("Minha casa salva na sua conta.")).toBeVisible();
-  expect(screen.getByRole("button",{name:"Minha casa salva"})).toBeEnabled();
+  expect(screen.getByRole("button",{name:"Minha casa"})).toBeEnabled();
+  expect(screen.getByRole("button",{name:"Minha casa"})).toHaveClass("casa-form-acao__botao--salvo");
   expect(casa).toMatchObject({bairro:"Centro",rua:"Rua de teste",numero:"25"});
   expect(localStorage.getItem("cf_casa_entrega_v1")).toBeNull();
   primeira.unmount();
@@ -307,11 +309,12 @@ it("salva a Casa só por escolha do cliente e recupera após apagar dados do nav
   expect(screen.queryByRole("button",{name:"Remover Casa salva"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
   fireEvent.click(usarGps);
-  expect(await screen.findByRole("button",{name:"Minha casa salva"})).toBeEnabled();
+  expect(await screen.findByRole("button",{name:"Minha casa"})).toBeEnabled();
   expect(screen.queryByRole("button",{name:"Usar minha casa"})).toBeNull();
   expect(screen.getByRole("button",{name:"Confirmar endereço"})).toBeVisible();
   expect(screen.getByText(/^Entrega: R\$\s*3,00 · Total:/)).toBeVisible();
   expect(buscar).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button",{name:"Remover Casa salva"})).toHaveClass("casa-form-acao__remover");
   fireEvent.click(screen.getByRole("button",{name:"Remover Casa salva"}));
   expect(await screen.findByText("Minha casa removida da sua conta.")).toBeVisible();
   expect(casa).toBeNull();
