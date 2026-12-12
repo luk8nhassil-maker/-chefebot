@@ -52,8 +52,8 @@ export async function POST(req:NextRequest) {
     const found=inferAddress({...p,accuracy:precisao},mapa,publicado.areas,(name:string)=>distritos.has(name));
     if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district))
       return reply({status:'manual'});
-    const exigeGps=gpsCheckoutObrigatorio()&&raw?.origem!=="mapa";
-    const gps=exigeGps?emitirGpsCheckout({lat:p.lat,lng:p.lon},found.district):null;
+    const exigeGps=gpsCheckoutObrigatorio();
+    const gps=exigeGps?emitirGpsCheckout({lat:p.lat,lng:p.lon},found.district,Date.now(),raw?.origem==="mapa"?"mapa":"gps"):null;
     if(exigeGps&&!gps)return reply({status:"manual"},503);
     const quadra=raw?.origem!=='mapa'&&mapaColaborativoAtivo()?quadraColaborativa(found.district,p.lat,p.lon):null;
     return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:publicado.versao,...gps,...(quadra?{mapaColaborativo:criarComprovanteMapa(quadra,process.env.AUTH_SECRET!)}:{})});

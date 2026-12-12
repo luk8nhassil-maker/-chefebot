@@ -3,8 +3,8 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import "./gpsConfirmacao.css";
 
 export type EstadoGps = "fechado" | "bloqueado" | "repetir" | "confirmado";
-export function GpsConfirmacao({estado, buscando, tentativa, avisoRepetido, tentar, voltar}:{
-  estado: Exclude<EstadoGps,"fechado">; buscando:boolean; tentativa:number; avisoRepetido:boolean; tentar:()=>void; voltar:()=>void;
+export function GpsConfirmacao({estado, buscando, tentativa, avisoRepetido, chromeIos, recarregar, falhouRecarga, tentar, marcarMapa, voltar}:{
+  estado: Exclude<EstadoGps,"fechado">; buscando:boolean; tentativa:number; avisoRepetido:boolean; chromeIos:boolean; recarregar?:()=>void; falhouRecarga:boolean; tentar:()=>void; marcarMapa?:()=>void; voltar:()=>void;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const titulo=useRef<HTMLHeadingElement>(null);
@@ -61,15 +61,24 @@ export function GpsConfirmacao({estado, buscando, tentativa, avisoRepetido, tent
       </div></div>
       <div className="gps-story__decisao" inert={confirmado} aria-hidden={confirmado||undefined}>
         <h2 id="gps-story-titulo" ref={titulo} tabIndex={-1} aria-label="Para continuar, permita a localização"><span className="gps-story__titulo-principal">Para continuar</span><span className="gps-story__titulo-acao">permita a localização</span></h2>
-        {(estado==="repetir"||confirmado&&avisoRepetido)&&<p ref={aviso} className="gps-story__reaviso" role={buscando||confirmado?undefined:"alert"}>Ainda bloqueada. Nos ajustes do site, escolha Permitir.</p>}
+        {(estado==="repetir"||confirmado&&avisoRepetido)&&<p ref={aviso} className="gps-story__reaviso" role={buscando||confirmado?undefined:"alert"}>{chromeIos ? "O Chrome ainda não enviou sua localização. Se você já permitiu, recarregue esta página." : "Ainda bloqueada. Nos ajustes do site, escolha Permitir."}</p>}
         <ol className="gps-story__passos">
-          <li>Abra os ajustes do site no navegador.</li>
-          <li>Em Localização, toque em <strong>Permitir</strong>.</li>
-          <li>Volte e toque em <strong>Já liberei</strong>.</li>
+          {chromeIos ? <>
+            <li>No iPhone, abra <strong>Ajustes → Privacidade e Segurança → Serviços de Localização</strong>.</li>
+            <li>Em <strong>Chrome</strong>, marque <strong>Durante o Uso do App</strong> e ative <strong>Localização Precisa</strong>.</li>
+            <li>Volte aqui e tente de novo. Se o Chrome perguntar, toque em <strong>Permitir</strong>.</li>
+          </> : <>
+            <li>Abra os ajustes do site no navegador.</li>
+            <li>Em Localização, toque em <strong>Permitir</strong>.</li>
+            <li>Volte e toque em <strong>Já liberei</strong>.</li>
+          </>}
         </ol>
         <button type="button" className="gps-story__acao" onClick={tentar} disabled={buscando||confirmado}>
           {confirmado ? (avisoRepetido?"Tentar de novo":"Já liberei") : buscando?"Buscando localização…":estado==="repetir"?"Tentar de novo":"Já liberei"}
         </button>
+        {marcarMapa&&<button type="button" className="gps-story__voltar" onClick={marcarMapa} disabled={buscando||confirmado}>Marcar no mapa</button>}
+        {chromeIos&&avisoRepetido&&<button type="button" className="gps-story__voltar" onClick={recarregar} disabled={buscando||confirmado}>Recarregar sem perder a sacola</button>}
+        {falhouRecarga&&!confirmado&&<p role="alert" className="gps-story__reaviso">A sacola não está salva. Mantivemos esta página aberta.</p>}
         <button type="button" className="gps-story__voltar" onClick={voltar} disabled={confirmado}>Voltar ao mapa</button>
       </div>
       {confirmado&&<div className="gps-story__sucesso" ref={sucesso} tabIndex={-1} role="status">

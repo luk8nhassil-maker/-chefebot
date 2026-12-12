@@ -1085,8 +1085,8 @@ async function processarPedidoApp(
     // Nunca interromper a recuperação idempotente de um Pix antigo já iniciado.
     // Só as novas tentativas são reavaliadas pelas áreas publicadas do mapa.
     if (!attemptRecuperado && gpsObrigatorioV2 &&
-        (!pinoDaTentativa || (body.pinoCheckout as { origem?: unknown })?.origem === "mapa" ||
-          !verificarGpsCheckout(body.gpsConfirmacao,pinoDaTentativa,body.bairro ?? ""))) {
+        (!pinoDaTentativa || !verificarGpsCheckout(body.gpsConfirmacao,pinoDaTentativa,body.bairro ?? "",Date.now(),
+          (body.pinoCheckout as { origem?: unknown })?.origem === "mapa" ? "mapa" : "gps"))) {
       return NextResponse.json({ok:false,error:GPS_CHECKOUT_REPETIR,code:"gps_obrigatorio"},{status:422});
     }
     let mapaEntrega: Awaited<ReturnType<typeof lerMapaEntregaPublicado>> | undefined;

@@ -2956,6 +2956,18 @@ describe("GPS confirmado no fluxo novo, sem cobrança real",()=>{
     expect((await outro.json()).pedidoId).toBe((await r.json()).pedidoId);
     expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
   });
+  it("aceita pino manual validado e mantém a taxa do bairro",async()=>{
+    const {emitirGpsCheckout}=await import("@/lib/gpsCheckoutToken.server");
+    const pinoCheckout={lat:centro.lat,lng:centro.lng,origem:"mapa",confirmado:true};
+    const errado=emitirGpsCheckout(pinoCheckout,"Centro")!;
+    expect((await POST(postReq({...dados,pinoCheckout,...errado}))).status).toBe(422);
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+    const prova=emitirGpsCheckout(pinoCheckout,"Centro",Date.now(),"mapa")!;
+    const certo=await POST(postReq({...dados,pinoCheckout,...prova}));
+    expect(certo.status).toBe(200);
+    expect(store.get("pedidos")).toMatchObject([{bairro:"Centro",taxaEntrega:3}]);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+  });
   it("continua aceitando retirada sem GPS",async()=>{
     const r=await POST(postReq({...dados,tipoEntrega:"retirada",pagamento:"Dinheiro",troco:"Sem troco"}));
     expect(r.status).toBe(200);

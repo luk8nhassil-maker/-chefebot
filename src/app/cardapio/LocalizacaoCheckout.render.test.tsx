@@ -177,3 +177,58 @@ it("fluxo aprovado: bloqueia mapa manual, confirma no mesmo card e só depois ab
     expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
   }finally{vi.useRealTimers()}
 });
+
+it("no Chrome iOS retoma a sacola após recarga sem pedir GPS até tocar de novo", async () => {
+  const {prepararRecargaGps}=await import("./gpsChromeIos");
+  vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
+  vi.spyOn(navigator,"userAgent","get").mockReturnValue("Mozilla/5.0 (iPhone) CriOS/130.0");
+  const buscar=vi.fn((_ok:PositionCallback,erro:PositionErrorCallback)=>erro({code:1} as GeolocationPositionError));
+  Object.defineProperty(navigator,"geolocation",{configurable:true,value:{getCurrentPosition:buscar}});
+  const {cart}=JSON.parse(sessionStorage.getItem("cf_draft")!);
+  expect(prepararRecargaGps(sessionStorage,cart)).toBe(true);
+  abrirEntrega();
+  expect(await screen.findByRole("dialog")).toBeVisible();
+  expect(screen.getByText(/Serviços de Localização/)).toBeVisible();
+  expect(screen.getByRole("button",{name:"Recarregar sem perder a sacola"})).toBeVisible();
+  expect(buscar).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  expect(buscar).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("alert")).toHaveTextContent("Chrome ainda não enviou");
+  expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
+  expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
+});
+
+it("depois da negativa permite marcar, mas só abre o endereço com bairro confirmado e taxa oficial", async () => {
+  vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
+  Object.defineProperty(navigator,"geolocation",{configurable:true,value:{
+    getCurrentPosition:vi.fn((_ok:PositionCallback,erro:PositionErrorCallback)=>erro({code:1} as GeolocationPositionError)),
+  }});
+  let aceita=false;
+  vi.stubGlobal("fetch",vi.fn(async (url:string,init?:RequestInit)=>{
+    if(url!=="/api/localizacao-endereco"||init?.method!=="POST")return new Response(null,{status:503});
+    expect(JSON.parse(String(init.body)).origem).toBe("mapa");
+    return aceita?Response.json({status:"endereco",bairro:"Centro",rua:"Rua de teste",gpsConfirmacao:Date.now()+"."+"a".repeat(64),gpsValidoAte:Date.now()+900_000}):Response.json({status:"manual"});
+  }));
+  abrirEntrega();
+  const usar=await screen.findByRole("button",{name:"Usar minha localização"});
+  expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
+  fireEvent.click(usar);
+  expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
+  for(let i=0;i<3;i++){
+    expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  }
+  fireEvent.click(screen.getByRole("button",{name:"Marcar no mapa"}));
+  fireEvent.keyDown(screen.getByLabelText("Mapa ajustável"),{key:"ArrowRight"});
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Usar este ponto"}))});
+  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.queryByRole("group",{name:"Ponto selecionado para a entrega"})).toBeNull();
+  aceita=true;
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Usar este ponto"}))});
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("group",{name:"Ponto selecionado para a entrega"})).toBeVisible();
+  expect(screen.getByText(/Ponto marcado: Centro · entrega R\$\s*3,00/)).toBeVisible();
+  expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
+});
