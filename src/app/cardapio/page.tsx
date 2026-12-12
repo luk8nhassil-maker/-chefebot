@@ -3944,12 +3944,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       </div>
                     )}
                     <h2>Endereço de entrega</h2>
+                    {gpsEstrito && mapaConfirmado && !marcandoPinoEntrega && <div className="casa-form-acao">
+                      <button type="button" className={`casa-form-acao__botao${casaJaSalva ? " casa-form-acao__botao--salvo" : ""}`} disabled={gpsEmBusca||casaOcupada} onClick={casaJaSalva?usarCasaEntrega:marcarCasaEntrega}>
+                        {casaJaSalva ? <><Check size={19} aria-hidden="true" /> Minha casa</> : <><House size={19} aria-hidden="true" /> Salvar como minha casa</>}
+                      </button>
+                    </div>}
                     {(!gpsEstrito && (gpsObrigatorio || gpsDisponivel === true) || gpsEstrito && !!mapaConfirmado) && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={() => abrirMapaEntrega(pontoGpsEntrega.current ?? (gpsObrigatorio ? centroPinoManual : null), gpsObrigatorio && !pontoGpsEntrega.current)}><MapPin size={17} aria-hidden="true" />{gpsObrigatorio || mapaConfirmado ? "Ajustar ponto no mapa" : "Marcar no mapa"}</button>}
                     {!gpsObrigatorio && casaEntrega && gpsDisponivel === true && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca} onClick={usarCasaEntrega}>Usar Casa</button>}
-                    {gpsEstrito && mapaConfirmado && !marcandoPinoEntrega && <button type="button" className="checkout-localizacao__manual checkout-pino-ajustar" disabled={gpsEmBusca||casaOcupada} onClick={casaJaSalva?usarCasaEntrega:marcarCasaEntrega}
-                      style={casaJaSalva ? {background:"#dff4e7",color:"#155d35",borderColor:"#a7d8ba",fontWeight:850,opacity:1} : undefined}>
-                      {casaJaSalva ? <><Check size={19} aria-hidden="true" /> Minha casa salva</> : <><House size={17} aria-hidden="true" /> Salvar como minha casa</>}
-                    </button>}
                     {gpsNota && <p role="status" className="checkout-localizacao__nota">{gpsNota}</p>}
                     {gpsEstrito && casaPrecisaEntrar && <Link className="checkout-localizacao__manual checkout-pino-ajustar" href="/cliente">Entrar na minha conta</Link>}
                   {validandoCamposCasa && !delOk && <p role="alert" className="checkout-localizacao__nota">Preencha os campos em vermelho para salvar sua casa.</p>}
