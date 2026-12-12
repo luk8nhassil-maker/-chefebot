@@ -160,7 +160,6 @@ it("fluxo aprovado: bloqueia mapa manual, confirma no mesmo card e só depois ab
   const modal=screen.getByRole("dialog");
   expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
-  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
   expect(screen.getByRole("alert")).toHaveTextContent("Ainda bloqueada");
   expect(screen.queryByText("Localização confirmada")).toBeNull();
   aceitou=true;
@@ -173,7 +172,7 @@ it("fluxo aprovado: bloqueia mapa manual, confirma no mesmo card e só depois ab
     await act(async()=>{await vi.advanceTimersByTimeAsync(1300)});
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button",{name:"Confirmar endereço"})).toBeVisible();
-    expect(buscar).toHaveBeenCalledTimes(4);
+    expect(buscar).toHaveBeenCalledTimes(3);
     expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
   }finally{vi.useRealTimers()}
 });
@@ -186,11 +185,8 @@ it("preserva sacola e duas falhas ao atualizar pelo Chrome, sem botão de recarg
   const primeira=abrirEntrega();
   const inicial=await screen.findByRole("button",{name:"Usar minha localização"});
   fireEvent.click(inicial);
-  fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
-  expect(screen.queryByText(/^[1-3]\/3$/)).toBeNull();
-  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
   expect(screen.getByText("1/3")).toBeVisible();
-  fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
+  fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
   expect(screen.getByText("2/3")).toBeVisible();
   expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
   expect(screen.queryByRole("button",{name:/Recarregar/})).toBeNull();
@@ -200,13 +196,18 @@ it("preserva sacola e duas falhas ao atualizar pelo Chrome, sem botão de recarg
   primeira.unmount();
   abrirEntrega();
   expect(await screen.findByRole("dialog")).toBeVisible();
-  expect(buscar).toHaveBeenCalledTimes(4);
+  expect(buscar).toHaveBeenCalledTimes(2);
   expect(screen.getByText("2/3")).toBeVisible();
   fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
-  expect(screen.getByText("3/3")).toBeVisible();
+  const card=screen.getByRole("dialog",{name:"Escolher endereço no mapa"});
   const mapa=screen.getByRole("button",{name:"Marcar no mapa"});
   expect(mapa).toHaveClass("gps-story__acao");
-  expect(screen.getByRole("dialog").querySelectorAll("button")).toHaveLength(1);
+  expect(card.querySelectorAll("button")).toHaveLength(1);
+  expect(card.textContent?.trim()).toBe("Marcar no mapa");
+  expect(card.querySelector(".gps-story__cena img")).toBeInTheDocument();
+  expect(card.querySelector(".gps-story__pergunta")).toBeInTheDocument();
+  expect(card.querySelector(".gps-story__cadeado")).toBeInTheDocument();
+  expect(card.querySelector(".gps-story__pino")).toBeInTheDocument();
   expect(screen.queryByRole("button",{name:"Tentar de novo"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Voltar ao mapa"})).toBeNull();
   expect(mapa).toHaveFocus();
@@ -232,7 +233,7 @@ it("depois da negativa permite marcar, mas só abre o endereço com bairro confi
   fireEvent.click(usar);
   expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Já liberei"}));
-  for(let i=0;i<3;i++){
+  for(let i=0;i<1;i++){
     expect(screen.queryByRole("button",{name:"Marcar no mapa"})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Tentar de novo"}));
   }
@@ -276,9 +277,24 @@ it("salva a Casa só por escolha do cliente e recupera após apagar dados do nav
   fireEvent.click(await screen.findByRole("button",{name:"Usar minha localização"}));
   const salvar=await screen.findByRole("button",{name:"Salvar como minha casa"});
   expect(casa).toBeNull();
+  const ruaInput=screen.getByDisplayValue("Rua de teste");
+  const numeroInput=screen.getByDisplayValue("25");
+  const referenciaInput=screen.getByPlaceholderText("Perto do mercado");
+  fireEvent.change(ruaInput,{target:{value:""}});
+  fireEvent.change(numeroInput,{target:{value:""}});
+  fireEvent.click(salvar);
+  expect(screen.getByRole("alert")).toHaveTextContent("Preencha os campos em vermelho");
+  expect(ruaInput).toHaveAttribute("aria-invalid","true");
+  expect(numeroInput).toHaveAttribute("aria-invalid","true");
+  expect(referenciaInput).not.toHaveAttribute("aria-invalid");
+  expect(casa).toBeNull();
+  fireEvent.change(ruaInput,{target:{value:"Rua de teste"}});
+  expect(ruaInput).not.toHaveAttribute("aria-invalid");
+  expect(numeroInput).toHaveAttribute("aria-invalid","true");
+  fireEvent.change(numeroInput,{target:{value:"25"}});
   fireEvent.click(salvar);
   expect(await screen.findByText("Minha casa salva na sua conta.")).toBeVisible();
-  expect(screen.getByRole("button",{name:"Minha casa salva"})).toBeDisabled();
+  expect(screen.getByRole("button",{name:"Minha casa salva"})).toBeEnabled();
   expect(casa).toMatchObject({bairro:"Centro",rua:"Rua de teste",numero:"25"});
   expect(localStorage.getItem("cf_casa_entrega_v1")).toBeNull();
   primeira.unmount();
@@ -286,16 +302,50 @@ it("salva a Casa só por escolha do cliente e recupera após apagar dados do nav
   localStorage.clear();
   sessionStorage.setItem("cf_draft",draft);
   abrirEntrega();
-  const usarCasa=await screen.findByRole("button",{name:"Usar minha casa"});
+  const usarGps=await screen.findByRole("button",{name:"Usar minha localização"});
+  expect(screen.queryByRole("button",{name:"Usar minha casa"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Remover Casa salva"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Confirmar endereço"})).toBeNull();
-  fireEvent.click(usarCasa);
-  expect(await screen.findByRole("button",{name:"Confirmar endereço"})).toBeVisible();
-  expect(screen.getByDisplayValue("25")).toBeVisible();
+  fireEvent.click(usarGps);
+  expect(await screen.findByRole("button",{name:"Minha casa salva"})).toBeEnabled();
+  expect(screen.queryByRole("button",{name:"Usar minha casa"})).toBeNull();
+  expect(screen.getByRole("button",{name:"Confirmar endereço"})).toBeVisible();
   expect(screen.getByText(/^Entrega: R\$\s*3,00 · Total:/)).toBeVisible();
-  expect(buscar).toHaveBeenCalledTimes(1);
-  expect(chamadas.mock.calls.some(([url,op])=>url==="/api/localizacao-endereco"&&op?.method==="POST"&&JSON.parse(String(op.body)).origem==="mapa")).toBe(true);
+  expect(buscar).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button",{name:"Remover Casa salva"}));
   expect(await screen.findByText("Minha casa removida da sua conta.")).toBeVisible();
   expect(casa).toBeNull();
   expect(chamadas).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
+});
+
+
+it.each([true,false])("casa salva: escolha %s muda o botão da sacola e preserva a troca",async aceita=>{
+ vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2","1");
+ const casa={bairro:"Centro",rua:"Rua de teste",numero:"sem número",referencia:"Portão azul",lat:-4.2109,lng:-44.451};
+ sessionStorage.setItem("cf_draft",JSON.stringify({cart:[{kind:"simple",name:"Pepsi Lata",detail:"",price:5,qty:1}],screen:"sc-cart"}));
+ const fetchMock=vi.fn(async (url:string,op?:RequestInit)=>{
+  if(url==="/api/cliente/casa-entrega")return Response.json({casa});
+  if(url==="/api/localizacao-endereco"&&op?.method==="POST")return Response.json({status:"bairro",bairro:casa.bairro,gpsConfirmacao:Date.now()+"."+"b".repeat(64),gpsValidoAte:Date.now()+60000});
+  return new Response(null,{status:404});
+ });
+ vi.stubGlobal("fetch",fetchMock);
+ abrirEntrega();
+ // Volta da sacola para as categorias; só daí o endereço pode ser oferecido.
+ fireEvent.click(await screen.findByRole("button",{name:/adicionar mais/i}));
+ const convite=await screen.findByRole("dialog",{name:"Usar este endereço?"});
+ expect(convite).toHaveTextContent("S/N");
+ expect(convite).toHaveTextContent("Portão azul");
+ fireEvent.click(screen.getByRole("button",{name:aceita?"Sim":"Não"}));
+ fireEvent.click(await screen.findByRole("button",{name:/sacola/i}));
+ fireEvent.click(await screen.findByRole("button",{name:aceita?"Ir para o pagamento":"Ir para entrega"}));
+ if(aceita){
+  const trocar=await screen.findByRole("button",{name:"Trocar endereço"});
+  expect(screen.getByText("Rua de teste, S/N")).toBeVisible();
+  fireEvent.click(trocar);
+  expect(await screen.findByRole("button",{name:"Usar minha localização"})).toBeVisible();
+ }else{
+  expect(await screen.findByText("Como prefere receber?")).toBeVisible();
+  expect(fetchMock).not.toHaveBeenCalledWith("/api/localizacao-endereco",expect.objectContaining({method:"POST"}));
+ }
+ expect(fetchMock).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
 });

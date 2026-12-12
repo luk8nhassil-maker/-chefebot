@@ -1,5 +1,7 @@
 /* Alerta de GPS: mesma moldura Stories e hierarquia do alerta de entrega do painel. */
 dialog.gps-story{position:fixed;inset:0;margin:auto;width:min(calc(100vw - 20px),30rem);width:min(calc(100dvw - 20px),30rem, max(18rem,calc((100dvh - 20px) * .5625)));aspect-ratio:9/16;max-height:calc(100dvh - 20px);box-sizing:border-box;padding:0;border:0;border-radius:clamp(15px,4vw,25px);background:#fff;color:#182230;box-shadow:0 22px 65px #131d393a;overflow:auto}
+dialog.gps-story.gps-story--so-mapa{aspect-ratio:auto}
+.gps-story--so-mapa .gps-story__corpo{gap:16px}
 .gps-story::backdrop{background:#1b23347a}
 .gps-story__corpo{position:relative;box-sizing:border-box;min-height:100%;display:flex;flex-direction:column;gap:8px;padding:clamp(14px,4vw,22px);box-shadow:inset 0 5px 0 #81560b}
 .gps-story__contador{position:absolute;z-index:1;top:clamp(12px,3vw,18px);right:clamp(12px,3vw,18px);pointer-events:none}

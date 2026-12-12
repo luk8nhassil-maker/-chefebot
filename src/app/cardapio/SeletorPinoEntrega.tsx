@@ -33,13 +33,14 @@ function paraCentro(ponto?: Ponto | null): Centro {
   return limitar(197 + ((ponto?.lng ?? -44.451) + 44.451) * ESCALA, 385 - ((ponto?.lat ?? -4.211) + 4.211) * ESCALA);
 }
 
-export default function SeletorPinoEntrega({ inicial, inicialAproximado = false, ocupado, endereco, aviso, onUsar, onVoltar, onDigitar }: {
+export default function SeletorPinoEntrega({ inicial, inicialAproximado = false, ocupado, endereco, aviso, onUsar, onVoltar, onDigitar,onArrastar }: {
   inicial?: Ponto | null;
   inicialAproximado?: boolean;
   ocupado: boolean;
   endereco?: string;
   aviso?: string;
-  onUsar: (ponto: Ponto) => void;
+  onUsar: (ponto: Ponto,arrastou?:boolean) => void;
+  onArrastar?:()=>void;
   onVoltar: () => void;
   onDigitar?: () => void;
 }) {
@@ -47,6 +48,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
   const [proporcao, setProporcao] = useState(LARGURA / ALTURA);
   const [centro, setCentro] = useState(() => paraCentro(inicial));
   const [escolheu, setEscolheu] = useState(Boolean(inicial) && !inicialAproximado);
+  const houveArrasto=useRef(false);
   const [arrastando, setArrastando] = useState(false);
   const [satelite, setSatelite] = useState(false);
   const [falhaSatelite, setFalhaSatelite] = useState(false);
@@ -140,6 +142,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
     const dy = e.clientY - inicio.y;
     if (!inicio.moveu && Math.hypot(dx, dy) < 3) return;
     inicio.moveu = true;
+    if(!houveArrasto.current){houveArrasto.current=true;onArrastar?.();}
     // O mapa segue o dedo; o centro sob o pino é o ponto escolhido.
     setCentro(limitar(inicio.centro.x - dx / inicio.escala, inicio.centro.y - dy / inicio.escala));
     setEscolheu(true);
@@ -298,7 +301,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
       {onDigitar && !ocupado && <button type="button" className="checkout-pino-tela__digitar" onClick={onDigitar}>Digitar endereço</button>}
       <button type="button" className="checkout-pino-tela__acao" disabled={ocupado || !escolheu || arrastando || gpsBuscando} onClick={() => {
         setGpsAviso("");
-        onUsar({ lng: (centro.x - 197) / ESCALA - 44.451, lat: (385 - centro.y) / ESCALA - 4.211 });
+        onUsar({ lng: (centro.x - 197) / ESCALA - 44.451, lat: (385 - centro.y) / ESCALA - 4.211 },houveArrasto.current);
       }}>{ocupado ? "Conferindo ponto…" : "Usar este ponto"}</button>
       <small>
         <a href={CREDITO_SATELITE} target="_blank" rel="noopener noreferrer" title="CBERS-4A · 29/08/2026">© INPE</a>{" · "}

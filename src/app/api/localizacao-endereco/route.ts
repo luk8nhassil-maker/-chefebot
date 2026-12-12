@@ -1,7 +1,9 @@
 import { gpsCheckoutObrigatorio } from "@/lib/gpsCheckout";
 import { emitirGpsCheckout } from "@/lib/gpsCheckoutToken.server";
 import { lerMapaEntregaPublicado } from '@/lib/editorAreasMapaPublicacao.server';
-import { NextRequest, NextResponse } from 'next/server';
+import { gravarTentativa } from '@/lib/localizacaoTentativasStore.server';
+import type { ResultadoLocalizacaoServidor } from '@/lib/localizacaoTentativas';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { toleranciaPontoEntrega } from '@/lib/toleranciaPontoEntrega';
 import { getMENUDinamico } from '@/lib/menu.server';
 import { inferAddress } from '@/lib/delivery-local-fixtures/geo.mjs';
@@ -38,23 +40,27 @@ export async function POST(req:NextRequest) {
       const {done,value}=await reader.read();
       if(done)break;
       bytes+=value.byteLength;
-      if(bytes>256){void reader.cancel().catch(()=>{});return reply({status:'invalido'},413);}
+      if(bytes>768){void reader.cancel().catch(()=>{});return reply({status:'invalido'},413);}
       text+=decoder.decode(value,{stream:true});
     }
-    const raw=JSON.parse(text+decoder.decode()) as {lat?:unknown;lon?:unknown;accuracy?:unknown;origem?:unknown}|null;
+    const raw=JSON.parse(text+decoder.decode()) as {lat?:unknown;lon?:unknown;accuracy?:unknown;origem?:unknown;medicao?:unknown}|null;
+    const manual=raw?.origem==="mapa";
+    function registrar(evento:ResultadoLocalizacaoServidor){
+      const m=raw?.medicao;if(!m)return;
+      after(()=>gravarTentativa(m,evento,req.headers.get('user-agent')??'').then(()=>{},()=>{}));
+    }
     const p=lerPonto(raw);
     const precisao = toleranciaPontoEntrega({ origem: raw?.origem, precisao: raw?.accuracy }, 35);
-    if(!p||precisao===null)
-      return reply({status:'manual'});
+    if(!p||precisao===null){registrar(manual?'mapa_rejeitado':'gps_sem_area');return reply({status:'manual'});}
     const publicado=await lerMapaEntregaPublicado();
     const menu=await getMENUDinamico({mapaEntrega:publicado});
     const distritos=new Set(menu.neighborhoods.filter(x=>Number.isFinite(x.fee)&&x.fee>=0).map(x=>x.name));
     const found=inferAddress({...p,accuracy:precisao},mapa,publicado.areas,(name:string)=>distritos.has(name));
-    if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district))
-      return reply({status:'manual'});
+    if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district)){registrar(manual?'mapa_rejeitado':found?.edge?'gps_divisa':'gps_sem_area');return reply({status:'manual'});}
     const exigeGps=gpsCheckoutObrigatorio();
     const gps=exigeGps?emitirGpsCheckout({lat:p.lat,lng:p.lon},found.district,Date.now(),raw?.origem==="mapa"?"mapa":"gps"):null;
     if(exigeGps&&!gps)return reply({status:"manual"},503);
+    if(gps)registrar(!manual?'gps_validado':(raw?.medicao as {arrastou?:unknown})?.arrastou===true?'mapa_validado_arrastando':'mapa_validado');
     const quadra=raw?.origem!=='mapa'&&mapaColaborativoAtivo()?quadraColaborativa(found.district,p.lat,p.lon):null;
     return reply({status:found.street?'endereco':'bairro',bairro:found.district,...(found.street?{rua:found.street}:{}),mapRevision:publicado.versao,...gps,...(quadra?{mapaColaborativo:criarComprovanteMapa(quadra,process.env.AUTH_SECRET!)}:{})});
   } catch (err) {
