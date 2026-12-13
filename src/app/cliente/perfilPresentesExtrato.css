@@ -86,3 +86,15 @@
 @media (prefers-reduced-motion: reduce) {
   .cf-profile-pocket-hero img { animation: none; }
 }
+
+.cf-profile-pocket-dialog .cf-mobile-sheet-row a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-weight: 750;
+  color: inherit; text-underline-offset: 3px;
+}
+.cf-preview-stars .cf-ranking-prize-summary {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  width: 100%; min-height: 44px; margin: 10px 0 0; padding: 7px 12px; border: 1px solid #c89e32;
+  border-radius: 12px; background: #fff6d6; color: #493608; font: inherit; font-size: 13px;
+  font-weight: 750; text-align: left; cursor: pointer;
+}
+.cf-ranking-prize-summary:focus-visible { outline: 2px solid #765008; outline-offset: 2px; }

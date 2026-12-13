@@ -56,3 +56,16 @@
 .po-historico__acoes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 
 .po-card__selos .po-card__reserva{color:var(--info);background:color-mix(in srgb,var(--info) 10%,var(--surface));max-width:100%;overflow-wrap:anywhere}
+
+/* Bilhete e ação ocupam linhas distintas somente no desktop. */
+.po-card__detalhes-icone{display:none}
+@media(min-width:768px){
+ .po-card__identidade{grid-row:2;padding-block:16px;align-self:center}
+ .po-card__tempo:has(.po-card__anel){grid-row:2;align-self:center}
+ .po-card__rodape{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+ .po-card__acoes{display:contents}
+ .po-card__acoes>button:not(.po-card__detalhes){grid-column:1/-1;width:100%}
+ .po-card__detalhes{display:grid;place-items:center;min-width:44px;padding:0}
+ .po-card__detalhes-texto{display:none}
+ .po-card__detalhes-icone{display:block}
+}

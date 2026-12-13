@@ -7,6 +7,7 @@ import Image from 'next/image'
 import './perfilAprovado.css'
 import './perfilPresentesExtrato.css'
 import { PerfilPresentesExtrato } from './PerfilPresentesExtrato'
+import { contarPremiosRankingDisponiveis } from './premiosRankingPerfil'
 import './rankingConviteAprovado.css'
 import { convitePizzaDoRanking } from './rankingConviteApresentacao'
 import '../cardapio/navegacaoAprovada.css'
@@ -521,6 +522,7 @@ type FidelidadeMobileScreenProps = {
   faltam: number
   progresso: number
   diasRestantes: number | null
+  premiosRankingDisponiveis: number
   convitePizza?: string | null
   ranking: PainelFidelidade['ranking']
   statusSocial: StatusTemporadaSocial
@@ -542,7 +544,7 @@ type FidelidadeMobileScreenProps = {
  * O componente só recebe dados já calculados pelo servidor; não cria regra,
  * pontuação, recompensa ou posição localmente. */
 function FidelidadeMobileScreen({
-  nome, saldo, meta, faltam, progresso, diasRestantes, convitePizza, ranking, statusSocial, aviso,
+  nome, saldo, meta, faltam, progresso, diasRestantes, premiosRankingDisponiveis, convitePizza, ranking, statusSocial, aviso,
   onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null, onEditarFoto,
 }: FidelidadeMobileScreenProps) {
   const primeiroNome = nome.split(' ')[0] || 'Cliente'
@@ -594,6 +596,9 @@ function FidelidadeMobileScreen({
           <p className="pilot-stars-caption">{metaAlcancada ? 'Meta alcançada' : faltam === 1 ? 'Falta 1 estrela' : `Faltam ${faltam} estrelas`}</p>
         </div>
         {diasValidos && <div className="cf-preview-season"><Clock3 size={14} aria-hidden="true" /> Temporada · {diasRestantes === 1 ? '1 dia restante' : `${diasRestantes} dias restantes`}</div>}
+        {premiosRankingDisponiveis > 0 && <button type="button" className="cf-ranking-prize-summary" onClick={onPresentes} aria-haspopup="dialog">
+          <Gift aria-hidden="true" size={20} /><span>Você tem {premiosRankingDisponiveis === 1 ? '1 prêmio do Ranking' : `${premiosRankingDisponiveis} prêmios do Ranking`}</span><span aria-hidden="true">›</span>
+        </button>}
         <div className="cf-preview-actions cf-profile-pocket-actions">
           <button type="button" onClick={onPresentes} aria-haspopup="dialog"><Gift size={18} /> Meus presentes</button>
           <button type="button" onClick={onExtrato} aria-haspopup="dialog"><List size={18} /> Extrato</button>
@@ -772,6 +777,8 @@ export default function ClientePage() {
   const [fidelidade, setFidelidade] = useState<Fidelidade | null>(null)
   const [jornada, setJornada] = useState<Jornada | null>(null)
   const [painel, setPainel] = useState<PainelFidelidade | null>(null)
+  // O painel já é autenticado e devolve só os direitos da própria conta.
+  const premiosRankingDisponiveis = contarPremiosRankingDisponiveis(painel?.ranking3?.premios)
   const convitePizza = convitePizzaDoRanking(painel?.temporada, Boolean(painel?.ranking3))
   const [resultadoRankingAnterior, setResultadoRankingAnterior] = useState<ResultadoRankingRevelado | null>(null)
   const [privacidadeRanking, setPrivacidadeRanking] = useState<PreferenciasPrivacidadeRanking | null>(null)
@@ -1985,6 +1992,7 @@ export default function ClientePage() {
                   faltam={fidelidade.pontosFaltantes}
                   progresso={fidelidade.progressoPercentual}
                   diasRestantes={painel?.temporada?.estado === 'ativa' ? painel.temporada.diasRestantes : null}
+                  premiosRankingDisponiveis={premiosRankingDisponiveis}
                   convitePizza={convitePizza}
                   ranking={painel?.ranking ?? null}
                   statusSocial={painel?.ranking?.participaCampanha ? (painel?.gamificacao?.statusSocial ?? null) : null}
@@ -2020,11 +2028,15 @@ export default function ClientePage() {
               <PerfilPresentesExtrato kind={mobilePanel} onClose={() => setMobilePanel(null)}>
                 {mobilePanel === 'presentes' && (
                   <>
+                    {premiosRankingDisponiveis > 0 && <div className="cf-mobile-sheet-row">
+                      <span>Prêmios do Ranking<small>{premiosRankingDisponiveis === 1 ? '1 prêmio disponível no Ranking' : `${premiosRankingDisponiveis} prêmios disponíveis no Ranking`}</small></span>
+                      <Link href="/cliente/premios">Ver prêmio{premiosRankingDisponiveis === 1 ? '' : 's'}</Link>
+                    </div>}
                     {fidelidade?.recompensas.length ? fidelidade.recompensas.map((recompensa) => (
                       <div key={recompensa.recompensaId} className="cf-mobile-sheet-row">
                         <span>{recompensa.descricao}<small>{recompensa.bloqueadaPorFoto ? 'Presente garantido · falta uma missão' : recompensa.status}</small></span>
                       </div>
-                    )) : <p>Seu próximo presente vai aparecer aqui.</p>}
+                    )) : premiosRankingDisponiveis === 0 && <p>Seu próximo presente vai aparecer aqui.</p>}
                     {presenteBloqueadoPorFoto && (
                       <div className="cf-photo-mission">
                         <strong>🎁 Seu presente está garantido</strong>
