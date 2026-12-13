@@ -295,7 +295,7 @@ export function filtrarPedidosPorBusca(pedidos: PedidoClienteResumo[], termo: st
 // Allowlist explícita de destinos internos aceitos no parâmetro `next` do
 // login da Área do Cliente — nunca aceitar URL externa/absoluta/protocol-
 // relative aqui, para nunca virar open redirect.
-const DESTINOS_NEXT_PERMITIDOS = ["/cliente/pedidos"] as const;
+const DESTINOS_NEXT_PERMITIDOS = ["/cliente/pedidos", "/cliente/ranking/campeoes"] as const;
 
 export function destinoNextPermitido(next: string | null | undefined): string | null {
   if (next === "/cliente/premios") return next;

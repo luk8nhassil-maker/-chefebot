@@ -807,3 +807,8 @@ html[data-theme=dark] [data-pilot-ranking-look="glow-1"] .pilot-ranking-deadline
 [data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .cf-ranking-header > button {font-size:26px;}
 [data-pilot-ranking-look="glow-1"] .pilot-ranking-sticky .pilot-takeoff-title .cf-ranking-cta-primary {width:auto;}
 [data-pilot-ranking-look="glow-1"] .pilot-rank-prize-head button {padding:0;}
+
+.cf-ranking-screen .cf-ranking-champs-link, .ranking3-card .cf-ranking-champs-link {
+  display: inline-flex; align-items: center; min-height: 44px; margin: 0 12px; padding: 0 6px; border: 0;
+  background: none; color: inherit; font-size: 13px; font-weight: 700; text-underline-offset: 3px;
+}
