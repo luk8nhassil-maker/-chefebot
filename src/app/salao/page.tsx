@@ -1,5 +1,5 @@
 "use client"
-import SalaoImprimirPedido from "./SalaoImprimirPedido"
+import SalaoImprimirPedido, { type StatusCozinhaConfirmado } from "./SalaoImprimirPedido"
 import CancelarConcluidoSalao, { useCancelamentosSalao } from "./CancelarConcluidoSalao"
 import EquipeSalao, { useAcessoEquipeSalao } from "./EquipeSalao"
 
@@ -400,6 +400,22 @@ export default function SalaoPage() {
   const [filtroComandas, setFiltroComandas] = useState<FiltroComanda>("all")
   const [buscaComanda, setBuscaComanda] = useState("")
   const [testeDesde, setTesteDesde] = useState<number | null>(null)
+  const [ocultas, setOcultas] = useState<string[]>([])
+  useEffect(() => {
+    queueMicrotask(() => {
+      try {
+        const dados: unknown = JSON.parse(localStorage.getItem("cf-salao-concluidas-ocultas") || "[]")
+        if (Array.isArray(dados)) setOcultas(dados.filter((id): id is string => typeof id === "string").slice(-2000))
+      } catch { /* limpar a visualização continua possível nesta sessão */ }
+    })
+  }, [])
+  function excluirConcluidaDaTela(id: string) {
+    const lista = [...new Set([...ocultas, id])].slice(-2000)
+    setOcultas(lista)
+    try { localStorage.setItem("cf-salao-concluidas-ocultas", JSON.stringify(lista)) } catch {}
+    setRegistro(atual => atual?.comandaId === id ? null : atual)
+    voltarParaInicio()
+  }
   useEffect(() => {
     queueMicrotask(() => {
       try {
@@ -595,7 +611,16 @@ export default function SalaoPage() {
   }
 
   const comandaAtual = (id: string) => comandas.find((c) => c.id === id) || null
-  const comandasRegistradas = comandas.filter(foiRegistradaNoSalao)
+  const comandasRegistradas = comandas.filter(c => foiRegistradaNoSalao(c) && !(c.status === "fechada" && ocultas.includes(c.id)))
+  function confirmarCozinha(comandaId: string, rodadaId: string, status: StatusCozinhaConfirmado, abrirBilhete = false) {
+    consultaComandas.current?.abort()
+    setComandas(lista => lista.map(c => c.id === comandaId ? {
+      ...c, rodadas: c.rodadas?.map(r => r.id === rodadaId ? { ...r, pedidoStatus: status, edicaoOficialDisponivel: false } : r),
+    } : c))
+    setRegistro(atual => atual?.comandaId === comandaId ? { ...atual, rodada: { ...atual.rodada, pedidoStatus: status } } : atual)
+    if (abrirBilhete && comandaAtual(comandaId)) setTela({ tipo: "comanda", comandaId })
+    void carregarComandas()
+  }
   const abertasParaBadge = comandasRegistradas.filter((c) => c.status !== "fechada" && (testeDesde === null || Date.parse(c.abertaEm) >= testeDesde)).length
   const identificacaoTerminal = "Terminal do salão"
 
@@ -676,6 +701,8 @@ export default function SalaoPage() {
         comanda={comanda}
         onVoltar={voltarParaInicio}
         onAtualizado={carregarComandas}
+        onExcluirDaTela={() => excluirConcluidaDaTela(comanda.id)}
+        onCozinha={(rodadaId, status) => confirmarCozinha(comanda.id, rodadaId, status)}
         edicaoSalva={edicaoSalvaId === comanda.id}
         equipeAutorizada={equipeAutorizada}
         onEditarOficial={(rodadaId) => { setEdicaoSalvaId(null); setTela({ tipo: "edicao-oficial", comandaId: comanda.id, rodadaId }) }}
@@ -719,10 +746,12 @@ export default function SalaoPage() {
           )}
           {aba === "abertos" && (
             <>
-              {registro && <div role="status" className="sal-registro" style={{ ...card, display: "flex", alignItems: "center", gap: 8, color: "var(--success)" }}>
+              {registro && comandaAtual(registro.comandaId)?.status !== "fechada" && <div role="status" className="sal-registro" style={{ ...card, display: "flex", alignItems: "center", gap: 8, color: "var(--success)" }}>
                 <CheckCircle2 size={18} aria-hidden="true" />
                 <strong>Pedido registrado na comanda{registro.numero == null ? "" : ` · #${registro.numero}`}</strong>
-                <SalaoImprimirPedido comandaId={registro.comandaId} rodada={registro.rodada} />
+                <SalaoImprimirPedido comandaId={registro.comandaId} rodada={registro.rodada}
+                  confirmarCozinha={!registro.rodada.pedidoStatus || registro.rodada.pedidoStatus === "novo"}
+                  onCozinha={status => confirmarCozinha(registro.comandaId, registro.rodada.id, status, true)} />
               </div>}
               {situacaoComandas === "carregando" && <p role="status">Carregando comandas…</p>}
               {situacaoComandas === "erro" && <div style={{ ...card, display: "grid", gap: 8 }}>
@@ -1806,7 +1835,7 @@ function DetalhesItemSalao({ item }: { item: ItemApp }) {
   })}</>
 }
 
-function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onContinuarPedido, onRevisarETentarNovamente, onEditarOficial, edicaoSalva, equipeAutorizada }: { comanda: Comanda; onVoltar: () => void; onAtualizado: () => void; onAdicionarItens: () => void | Promise<void>; onContinuarPedido: () => void; onRevisarETentarNovamente: () => void; onEditarOficial: (rodadaId: string) => void; edicaoSalva: boolean; equipeAutorizada: boolean }) {
+function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onContinuarPedido, onRevisarETentarNovamente, onEditarOficial, edicaoSalva, equipeAutorizada, onExcluirDaTela, onCozinha }: { comanda: Comanda; onVoltar: () => void; onAtualizado: () => void; onAdicionarItens: () => void | Promise<void>; onContinuarPedido: () => void; onRevisarETentarNovamente: () => void; onEditarOficial: (rodadaId: string) => void; edicaoSalva: boolean; equipeAutorizada: boolean; onExcluirDaTela: () => void; onCozinha: (rodadaId: string, status: StatusCozinhaConfirmado) => void }) {
   const rodadas = comanda.rodadas || []
   const [expandidas, setExpandidas] = useState<Set<string>>(() => { const ultima = rodadas[rodadas.length - 1]; return new Set(ultima ? [ultima.id] : []) })
   const [processandoAcao, setProcessandoAcao] = useState(false)
@@ -1822,8 +1851,10 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
     if (recebendo) painelRecebimentoRef.current?.focus()
     else if (restaurarFocoReceber.current) { restaurarFocoReceber.current = false; botaoReceberRef.current?.focus() }
   }, [recebendo])
+  const fechado = comanda.status === "fechada" && comanda.conta?.status !== "fechando"
+  const [confirmarExcluir, setConfirmarExcluir] = useState(false)
   const registrosCancelamento = useCancelamentosSalao(comanda.id,
-    rodadas.some(r => r.status === "enviada" && (comanda.status === "fechada" || r.pedidoStatus === "entregue")))
+    !fechado && rodadas.some(r => r.status === "enviada" && r.pedidoStatus === "entregue"))
   const [erroConta, setErroConta] = useState<string | null>(null)
   function alternarExpandido(id: string) { setExpandidas((atual) => { const novo = new Set(atual); if (novo.has(id)) novo.delete(id); else novo.add(id); return novo }) }
   const ativa = rodadaAtiva(comanda)
@@ -1872,8 +1903,29 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
     } catch { setErroConta("Não foi possível pedir a conta agora. Verifique a conexão.") }
     finally { fechandoRef.current = false; setFechando(false) }
   }
+  async function retomarItens() {
+    if (fechandoRef.current) return
+    fechandoRef.current = true
+    setFechando(true)
+    setErroConta(null)
+    try {
+      const r = await fetch(`/api/salao/comandas/${encodeURIComponent(comanda.id)}/conta`, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao: "reabrir" }),
+      })
+      const data = await r.json().catch(() => null)
+      if (!r.ok || data?.ok !== true) { setErroConta(data?.error || "Não consegui liberar a comanda para itens."); return }
+      await onAtualizado()
+    } catch { setErroConta("Não consegui liberar a comanda para itens. Tente novamente.") }
+    finally { fechandoRef.current = false; setFechando(false) }
+  }
+  const contaAberta = !comanda.conta || comanda.conta.status === "aberta"
   const temRodadaEditavel = rodadas.some(podeEditarRodadaOficial)
-  const podeReceber = comanda.status === "enviada" && seloComanda(comanda) === "served"
+  const rodadasAtivas = rodadas.filter(r => r.status === "enviada" && r.pedidoId && r.pedidoStatus !== "cancelado")
+  const podeReceber = !fechado && (comanda.conta?.status === "fechando" || (
+    comanda.status === "enviada" && !ativa && rodadasAtivas.length > 0 &&
+    rodadasAtivas.every(r => r.pedidoStatus === "em_preparo" || r.pedidoStatus === "saiu_entrega" || r.pedidoStatus === "entregue")
+  ))
   const rotuloAcao = !ativa ? "Adicionar itens" : ativa.status === "enviando" ? "Enviando para cozinha…" : ativa.status === "falha_envio" ? "Revisar e tentar novamente" : ativa.itens.length ? "Editar pedido" : "Continuar pedido"
   const acaoDesabilitada = processandoAcao || ativa?.status === "enviando"
   return (
@@ -1908,7 +1960,8 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                   {aberta ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
                 </span>
               </button>
-              <SalaoImprimirPedido comandaId={comanda.id} rodada={r} disabled={recebendo || fechando} />
+              {!fechado && <SalaoImprimirPedido comandaId={comanda.id} rodada={r} disabled={recebendo || fechando}
+                confirmarCozinha={r.pedidoStatus === "novo" || !r.pedidoStatus} onCozinha={status => onCozinha(r.id, status)} />}
               {registrosCancelamento.estado?.canceladas.includes(r.id)
                 ? <p role="status" style={{ margin: 0 }}>Cancelamento registrado. Caixa não alterado.</p>
                 : registrosCancelamento.estado?.podeRegistrar && r.status === "enviada" && r.pedidoId && r.pedidoStatus !== "cancelado" &&
@@ -1922,7 +1975,7 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
                 {r.observacao && r.observacao !== comanda.observacao && <p style={{ margin: 0, fontSize: 12 }}><strong>Observação: </strong>{r.observacao}</p>}
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 900, borderTop: "1px solid var(--surface-secondary)", paddingTop: 8 }}><span style={{ color: "var(--foreground-secondary)" }}>Subtotal</span><span>{money(r.subtotal)}</span></div>
                 {visual.orientacao && <p style={{ margin: 0, fontSize: 12, color: "var(--foreground-secondary)" }}>{visual.orientacao}</p>}
-                {podeEditarRodadaOficial(r) && <button type="button" onClick={() => onEditarOficial(r.id)}
+                {!fechado && podeEditarRodadaOficial(r) && <button type="button" onClick={() => onEditarOficial(r.id)}
                   disabled={processandoAcao || fechando || recebendo} style={btnSecundario}>Editar pedido</button>}
 
 
@@ -1935,12 +1988,22 @@ function ComandaDetail({ comanda, onVoltar, onAtualizado, onAdicionarItens, onCo
           <ReceberContaSalao comandaId={comanda.id} dentroDoBilhete
             onSessaoExpirada={sessaoExpirada}
             onVoltar={() => { restaurarFocoReceber.current = true; setRecebendo(false); onAtualizado() }}
-            onFechada={onVoltar} />
+            onFechada={onVoltar}
+            onExcluirDaTela={onExcluirDaTela} />
         </div>}
       </main>
-      {!recebendo && <div className="sal-action-footer">
+      {fechado && !recebendo && <div className="sal-action-footer">
+        <strong>Pedido realizado com sucesso</strong>
+        {confirmarExcluir
+          ? <><p>Este bilhete sai só desta tela. A venda continua registrada no caixa.</p>
+              <button type="button" onClick={onExcluirDaTela} style={btnPrimario}>Confirmar exclusão da tela</button>
+              <button type="button" onClick={() => setConfirmarExcluir(false)} style={btnSecundario}>Voltar sem excluir</button></>
+          : <button type="button" onClick={() => setConfirmarExcluir(true)} style={btnSecundario}>Excluir da tela</button>}
+      </div>}
+      {!fechado && !recebendo && <div className="sal-action-footer">
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 900 }}><span style={{ color: "var(--foreground-secondary)" }}>Total parcial</span><span>{money(comanda.totalParcial ?? 0)}</span></div>
-        {comanda.status !== "fechada" && (ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
+        {contaAberta && comanda.status !== "fechada" && (ativa || !temRodadaEditavel) && <button onClick={acaoPrincipal} disabled={acaoDesabilitada || fechando} style={{ ...btnPrimario, ...(acaoDesabilitada || fechando ? btnDesabilitado : {}) }}>{rotuloAcao}</button>}
+        {comanda.conta?.status === "conta_solicitada" && <button type="button" onClick={retomarItens} disabled={fechando} style={btnSecundario}>Reabrir para adicionar itens</button>}
         {erroAcao && <p role="alert" style={{ color: "var(--danger)", margin: 0 }}>{erroAcao}</p>}
         {erroConta && <p role="alert" aria-live="assertive" style={{ fontSize: 12.5, fontWeight: 700, color: "var(--danger)", margin: 0, textAlign: "center" }}>{erroConta}</p>}
         {podeReceber && <button ref={botaoReceberRef} onClick={pedirConta} disabled={fechando || processandoAcao} className="sl-button sl-receive-button"
