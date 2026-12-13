@@ -1,0 +1,3 @@
+# Proteção do estoque (laboratório, sem loja)
+As rotinas acima são primitivas isoladas: leitura coerente e escrita condicional em uma operação. A leitura carrega bytes exatos prefixados, distingue chave ausente de JSON inválido e evita a desserialização automática de JSON pelo SDK REST. A escrita valida expectativas, chaves, revisão e todo o lote antes de gravar em um MSET; o chamador precisa gerar a revisão no servidor.
+Não conectar estas rotinas à loja enquanto qualquer gravador atual puder ignorar o contrato. Disponibilidade manual, revisão manual, migração e reversão precisam usar a mesma proteção, com suíte de paridade, backup, conflito, recuperação e histórico. Validação de catálogo/ID para o futuro modal e integração Upstash permanecem pendentes.
