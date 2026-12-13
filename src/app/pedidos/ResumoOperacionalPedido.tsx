@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import Image from "next/image"
-import { Banknote, Bike, CreditCard, Gift, Store, UtensilsCrossed } from "lucide-react"
+import { Banknote, Bike, CreditCard, Gift, Store, Ticket, UtensilsCrossed } from "lucide-react"
 import "./resumo-operacional.css"
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
@@ -80,7 +80,7 @@ export default function ResumoOperacionalPedido({
         {troco && <span className="po-card__forma">Troco para {troco}</span>}
       </div>
       <div className="po-card__acoes" onClick={event => event.stopPropagation()}>
-        <button type="button" className="po-card__detalhes" aria-expanded={aberto} aria-label={`Ver pedido ${numero ?? id}`} onClick={verDetalhes}>Detalhes</button>
+        <button type="button" className="po-card__detalhes" aria-expanded={aberto} aria-label={`Ver pedido ${numero ?? id}`} onClick={verDetalhes}><span className="po-card__detalhes-texto">Detalhes</span><Ticket className="po-card__detalhes-icone" size={21} strokeWidth={1.8} aria-hidden="true" /></button>
         {acao}
       </div>
     </div>
