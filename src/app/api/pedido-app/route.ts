@@ -1666,13 +1666,6 @@ async function processarPedidoApp(
     // etc.), nenhum pedido chega a ser criado — nunca é preciso compensar
     // reescrevendo a lista inteira de "pedidos". `confirmarReservaNoPedido`
     // já é idempotente e protegida por lock por cliente.
-    if (premioRankingId && titularPremio) {
-      try {
-        await ranking3().transicionar(premioRankingId, titularPremio, pedidoId, "associado", Date.now(), clientRequestId ?? undefined);
-      } catch {
-        return NextResponse.json({ ok: false, error: "Prêmio já associado ou confirmação pendente. Consulte seus prêmios antes de tentar novamente." }, { status: 409 });
-      }
-    }
     if (recompensaJornadaId && clienteIdJornada) {
       try {
         await confirmarReservaNoPedido(clienteIdJornada, recompensaJornadaId, pedidoId);
@@ -1735,6 +1728,15 @@ async function processarPedidoApp(
       }, pinoDoNovoPedido);
       const numeroNormal = pixTestePrivado ? 0 : await proximoNumeroPedido();
       statusToken = criarTokenPublicoAcompanhamento();
+      // Só vincule após validar e preparar o que não cobra nem cria pedido.
+      // Preserve o vínculo se depois houver incerteza de cobrança ou gravação.
+      if (premioRankingId && titularPremio) {
+        try {
+          await ranking3().transicionar(premioRankingId, titularPremio, pedidoId, "associado", Date.now(), clientRequestId ?? undefined);
+        } catch {
+          return NextResponse.json({ ok: false, error: "Prêmio já associado ou confirmação pendente. Consulte seus prêmios antes de tentar novamente." }, { status: 409 });
+        }
+      }
       const pixBase = premioRankingId && total === 0 ? undefined : criarPixMetadata(pedidoId, body.pagamento, total);
       pix = await prepararPixProviderMercadoPago({
         pedidoId,

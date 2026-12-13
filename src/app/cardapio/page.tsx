@@ -1586,6 +1586,20 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     return () => clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    if (!hydrated || tentativaCheckout.current?.pendente || !cart.some((item) => item.premioRanking)) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("resgatar-premio") !== "1") return;
+    url.searchParams.delete("resgatar-premio");
+    window.history.replaceState(window.history.state, "", url);
+    // Nunca pula a conferência de uma sacola com itens cobrados.
+    const destino = cart.length === 1 && cart[0].premioRanking && cart[0].price === 0 ? "sc-delivery" : "sc-cart";
+    queueMicrotask(() => {
+      setScreen(destino);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+  }, [cart, hydrated]);
+
   // Autocomplete de rua (objetivo 8): busca sugestões da memória universal
   // com debounce, só quando o campo tem >=2 caracteres. Puramente aditivo —
   // erro de rede não bloqueia nada, só deixa a lista vazia.
@@ -3305,7 +3319,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       }
       tentativaCheckout.current = guardarEstadoTentativa(tentativa, false, storage);
       setEnvioCheckoutIncerto(false);
-      if (data.ok && itemPremioRanking) localStorage.removeItem(PREMIO_CARRINHO);
+      if (data.ok && itemPremioRanking) { try { localStorage.removeItem(PREMIO_CARRINHO); } catch { /* O pedido já foi aceito. */ } }
       const confirmarPino = delType === "delivery" ? pinoConfirmadoCheckout.current : null;
       const salvouPino = !!pinoParaEnvio || !confirmarPino || !data.ok || await salvarPinoDoCheckout(
         confirmarPino, { bairro: bairroSelecionado?.name ?? "", rua, numero, referencia },
@@ -3326,7 +3340,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         setMapaConfirmado(null);
         setBairroGpsConfirmado(false);
       }
-      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (payment?.toLowerCase().includes("pix") && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = payment?.toLowerCase().includes("pix") ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido recebido. Não conseguimos salvar o ponto; confira no acompanhamento."); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
+      const pedidoConfirmadoFoiPix = !premioSemCobranca && !!payment?.toLowerCase().includes("pix");
+      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (pedidoConfirmadoFoiPix && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido recebido. Não conseguimos salvar o ponto; confira no acompanhamento."); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch (error) {
       if (iniciouEnvio || error instanceof TentativaPendente) setEnvioCheckoutIncerto(true);
       trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" });
@@ -4322,7 +4337,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               <div className="delivery-cta-total">{money(finalTotal)}</div>
             </div>
             <button className="delivery-cta-cart" onClick={() => go("sc-cart")}>Sacola</button>
-            <button className="btn delivery-cta-btn" disabled={!delType} onClick={continueToPayment}>Continuar para pagamento</button>
+            <button className="btn delivery-cta-btn" disabled={!delType} onClick={continueToPayment}>{premioSemCobranca ? "Revisar prêmio" : "Continuar para pagamento"}</button>
           </div>
         </div>
       )}

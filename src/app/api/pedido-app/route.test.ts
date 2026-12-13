@@ -218,6 +218,19 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
     expect((store.get("pedidos") as { premioRankingId: string; itensDetalhados: { price: number; qty: number }[] }[])[0]).toMatchObject({ premioRankingId: premio.id, itensDetalhados: [{ price: 0, qty: 1 }] });
     expect(premio.estado).toBe("associado");
   });
+  it("se a numeração falhar antes de criar o pedido, o prêmio não fica preso", async () => {
+    redisMock.incr.mockRejectedValueOnce(new Error("Falha sintética antes da cobrança"));
+    const falha = await POST(await req(payload()));
+    expect(falha.status).toBe(500);
+    expect(premio.estado).toBe("disponivel");
+    expect(store.get("pedidos")).toBeUndefined();
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+
+    expect((await POST(await req(payload()))).status).toBe(200);
+    expect(premio.estado).toBe("associado");
+    expect(store.get("pedidos")).toHaveLength(1);
+  });
+
   it("retry da MESMA tentativa devolve o mesmo pedido sem duplicar", async () => {
     const body = payload();
     const a = await (await POST(await req(body))).json();
@@ -270,6 +283,47 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
     expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
   });
 
+  const enderecoPremio = () => ({ ...payload(), tipoEntrega: "delivery", bairro: "Centro", rua: "Rua Sintética", numero: "1" });
+  it("prêmio entregue com taxa zero não gera Pix nem exige outro pagamento", async () => {
+    vi.stubEnv("PIX_PROVIDER", "mercadopago");
+    store.set("cardapio", { neighborhoods: [{ name: "Centro", fee: 0 }] });
+    const r = await POST(await req({ ...enderecoPremio(), taxaEntregaVista: 0, pagamento: "Prêmio (sem cobrança)" }));
+    expect(r.status).toBe(200);
+    const data = await r.json();
+    expect(data).toMatchObject({ ok: true, total: 0 });
+    expect(data.pix).toBeUndefined();
+    expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+    const salvo = (store.get("pedidos") as PedidoSalvo[])[0];
+    expect(salvo.pagamento).toBe("Prêmio (sem cobrança)");
+    expect(salvo.taxaEntrega ?? 0).toBe(0);
+  });
+  it("entrega do prêmio cobra só a taxa oficial, sem cobrar a pizza", async () => {
+    const taxa = MENU.neighborhoods.find((n) => n.name === "Centro")!.fee;
+    const r = await POST(await req({ ...enderecoPremio(), taxaEntregaVista: taxa, pagamento: "Cartao" }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ok: true, total: taxa });
+    expect((store.get("pedidos") as PedidoSalvo[])[0]).toMatchObject({ taxaEntrega: taxa, total: taxa, itensDetalhados: [{ price: 0, qty: 1 }] });
+  });
+  it("Pix de entrega do prêmio usa somente o valor da taxa e não duplica", async () => {
+    vi.stubEnv("PIX_PROVIDER", "mercadopago");
+    const taxa = MENU.neighborhoods.find((n) => n.name === "Centro")!.fee;
+    const body = { ...enderecoPremio(), taxaEntregaVista: taxa, pagamento: "Pix", email: "teste@example.com" };
+    const primeira = await POST(await req(body));
+    expect(primeira.status).toBe(200);
+    const resposta = await primeira.json();
+    expect(resposta).toMatchObject({ total: taxa, pix: { provider: "mercadopago" } });
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledWith(expect.objectContaining({ valorEsperado: taxa }));
+    const repeticao = await (await POST(await req(body))).json();
+    expect(repeticao.pedidoId).toBe(resposta.pedidoId);
+    expect(criarCobrancaPixMercadoPagoMock).toHaveBeenCalledTimes(1);
+  });
+  it("endereço incompleto ou valor exibido antigo não consomem o presente", async () => {
+    const semRua = await POST(await req({ ...enderecoPremio(), rua: "" }));
+    expect(semRua.status).toBe(400); expect(premio.estado).toBe("disponivel");
+    const taxaAntiga = await POST(await req({ ...enderecoPremio(), taxaEntregaVista: 999 }));
+    expect(taxaAntiga.status).toBe(409); expect(premio.estado).toBe("disponivel");
+    expect(store.get("pedidos")).toBeUndefined(); expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
+  });
   it("delivery cobra só a taxa normal mais extras opcionais a preço oficial", async () => {
     const body = { ...payload(), tipoEntrega: "delivery", bairro: "Centro", rua: "Rua Sintética", numero: "1", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 0, qty: 1 }] };
     const r = await POST(await req(body));
