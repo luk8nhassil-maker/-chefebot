@@ -7,6 +7,8 @@ on:
       - "src/app/api/orders/route.metricasPreparo.test.ts"
       - "src/app/pedidos/page.tsx"
       - "src/app/pedidos/page.metricas.test.ts"
+      - "src/app/pedidos/ResumoOperacionalPedido*.tsx"
+      - "src/app/pedidos/resumo-operacional.css"
       - "src/lib/pedidosMetricas.ts"
       - "src/lib/pedidosMetricas.test.ts"
       - ".github/workflows/pedidos-metricas-ci.yml"
@@ -36,6 +38,7 @@ jobs:
           npm test --
           src/lib/pedidosMetricas.test.ts
           src/app/pedidos/page.metricas.test.ts
+          src/app/pedidos/ResumoOperacionalPedido.test.tsx
           src/app/pedidos/page.test.ts
           src/app/api/orders/route.metricasPreparo.test.ts
           src/app/api/orders/route.notificacaoStatus.test.ts
