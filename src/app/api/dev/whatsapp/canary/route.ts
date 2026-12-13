@@ -96,10 +96,10 @@ export async function GET(req: NextRequest) {
   const config = obterConfigEvolution();
   const destino = obterTelefoneCanario();
 
-  const [diag, canary, botAtivo] = await Promise.all([
+  const [diag, canary, botGlobalEnabled] = await Promise.all([
     lerDiagnosticoWhatsapp(),
     lerCanarioAtual(),
-    redis.get<boolean>("bot_ativo").catch(() => null),
+    redis.get<boolean>("bot_ativo").then((botAtivo) => botAtivo !== false).catch(() => null),
   ]);
 
   const manualConversation = destino.configured
@@ -181,7 +181,7 @@ export async function GET(req: NextRequest) {
     webhookConfigured,
     inboundLastSeenAt: diag.inboundLastSeenAt,
     outboundLastSuccessAt: diag.outboundLastSuccessAt,
-    botGlobalEnabled: botAtivo !== false,
+    botGlobalEnabled,
     canaryPhoneConfigured: destino.configured,
     canaryPhoneMascarado: destino.configured ? maskPhone(destino.phone) : null,
     manualConversation: manualConversation === true,

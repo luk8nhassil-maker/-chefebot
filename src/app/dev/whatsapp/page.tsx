@@ -35,7 +35,7 @@ type Diagnostico = {
   webhookConfigured: { erro?: string; urlConfigurada?: string; apontaParaProducao?: boolean; eventosOk?: boolean }
   inboundLastSeenAt: number | null
   outboundLastSuccessAt: number | null
-  botGlobalEnabled: boolean
+  botGlobalEnabled: boolean | null
   canaryPhoneConfigured: boolean
   canaryPhoneMascarado: string | null
   manualConversation: boolean
@@ -227,7 +227,7 @@ export default function WhatsappDiagPage() {
                   )}
               </Card>
               <Card title="Bot global (bot_ativo)">
-                <Pill ok={data.botGlobalEnabled} texto={data.botGlobalEnabled ? 'Ativo' : 'Pausado'} />
+                <Pill ok={data.botGlobalEnabled} texto={data.botGlobalEnabled === true ? 'Ativo' : data.botGlobalEnabled === false ? 'Pausado' : 'Não foi possível conferir'} />
               </Card>
               <Card title="Último inbound real">
                 <p style={{ fontSize: 13, color: 'var(--foreground)', margin: 0 }}>{fmt(data.inboundLastSeenAt)}</p>

@@ -11,6 +11,8 @@ on:
       - "vitest.outbox-redis.config.mts"
       - "src/lib/whatsappCanary.ts"
       - "src/lib/whatsappCanary.test.ts"
+      - "src/app/api/dev/whatsapp/canary/**"
+      - "src/app/dev/whatsapp/page.tsx"
       - ".github/workflows/whatsapp-outbox-ci.yml"
 
 permissions:
