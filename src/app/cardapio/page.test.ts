@@ -99,7 +99,7 @@ describe("/cardapio (PublicCardapio) — Etapa 2: home limpa + barra global de P
 
   test("salva a referência mínima local só quando o pagamento é Pix, nunca QR/copia-e-cola/chave", () => {
     expect(fonte).toContain("salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero:");
-    expect(fonte).toMatch(/if \(payment\?\.toLowerCase\(\)\.includes\("pix"\) && typeof data\.statusToken === "string"\)/);
+    expect(fonte).toMatch(/if \(pedidoConfirmadoFoiPix && typeof data\.statusToken === "string"\)/);
   });
 });
 
