@@ -294,7 +294,7 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
     expect(data.pix).toBeUndefined();
     expect(criarCobrancaPixMercadoPagoMock).not.toHaveBeenCalled();
     const salvo = (store.get("pedidos") as PedidoSalvo[])[0];
-    expect(salvo.pagamento).toBe("Prêmio (sem cobrança)");
+    expect(salvo).toMatchObject({ pagamento: "Prêmio (sem cobrança)" });
     expect(salvo.taxaEntrega ?? 0).toBe(0);
   });
   it("entrega do prêmio cobra só a taxa oficial, sem cobrar a pizza", async () => {
