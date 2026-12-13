@@ -1,4 +1,13 @@
-.pagina { box-sizing: border-box; width: min(100dvw, 1050px); min-width: 0; margin-inline: auto; padding: 16px 16px 100px; color: var(--foreground); }
+.pagina {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #111611;
+}
 .pagina h1 { margin: 10px 0 4px; font-size: clamp(25px, 4vw, 34px); }
 .pagina p { margin: 6px 0 12px; line-height: 1.5; }
 .voltar { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--foreground); font-size: 14px; font-weight: 800; text-decoration: none; }
@@ -23,4 +32,9 @@
 .mira { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; text-shadow: 0 1px 6px #000; font-size: 24px; pointer-events: none; }
 .mapa:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
-.editorMapa{display:block;width:100%;height:calc(100dvh - 92px);min-height:480px;border:0;border-radius:16px;background:#111611}
+.editorMapa {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

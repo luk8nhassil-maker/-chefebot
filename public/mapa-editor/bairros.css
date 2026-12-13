@@ -447,3 +447,28 @@ details{margin-left:auto;max-width:100%}summary{display:flex;gap:6px;align-items
 
 #limit-target{display:grid;gap:5px;border-top:1px solid #ded9ca;padding-block:6px;font-size:13px}
 #limit-target button{min-height:44px;justify-self:start}
+
+
+/* A volta ocupa a mesma faixa do título; as ferramentas seguem no mesmo lugar. */
+.delivery-editor-heading { position: relative; min-width: 0; padding-inline-start: 37px; }
+.map-editor-back {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 0;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  text-decoration: none;
+  color: #322917;
+  -webkit-tap-highlight-color: transparent;
+}
+.map-editor-back::before { content: ""; position: absolute; inset: -5px; border-radius: inherit; }
+.map-editor-back:focus-visible { outline: 2px solid #71531b; outline-offset: 2px; }
+@media (hover: hover) {
+  .map-editor-back:hover { background: #f5eedc; }
+}
+.delivery-editor-heading h1 { min-width: 0; }
+.delivery-editor-heading #editor-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

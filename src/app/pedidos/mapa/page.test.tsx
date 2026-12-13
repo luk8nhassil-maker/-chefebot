@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from "react"
+import { readFileSync } from "node:fs"
+import { documentoEditor } from "@/app/api/atendimento/mapa/editor/documento"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import MapaDeEntrega from "./page"
@@ -23,7 +25,23 @@ describe("Editor de mapa no Atendimento", () => {
     render(await MapaDeEntrega())
     expect(screen.getByRole("heading", { name: "Mapa de entrega" })).toBeInTheDocument()
     expect(screen.getByTitle("Editor de bairros e taxas")).toHaveAttribute("src", "/api/atendimento/mapa/editor")
-    expect(screen.getByRole("link", { name: "Voltar aos pedidos" })).toHaveAttribute("href", "/pedidos")
+    expect(screen.getByRole("main")).toContainElement(screen.getByTitle("Editor de bairros e taxas"))
+  })
+
+  it("preenche a tela sem margem e mantém a volta dentro dos controles flutuantes", () => {
+    const css = readFileSync("src/app/pedidos/mapa/mapa.module.css", "utf8")
+    expect(css).toMatch(/\.pagina\s*\{[^}]*position: fixed;[^}]*inset: 0;[^}]*height: 100dvh;/)
+    expect(css).toMatch(/\.editorMapa\s*\{[^}]*width: 100%;[^}]*height: 100%;[^}]*border: 0;/)
+    const html = new DOMParser().parseFromString(documentoEditor, "text/html")
+    const voltar = html.querySelector(".floating-head .map-editor-back")
+    expect(voltar?.getAttribute("href")).toBe("/pedidos")
+    expect(voltar?.getAttribute("target")).toBe("_top")
+    expect(voltar?.getAttribute("aria-label")).toBe("Voltar aos pedidos")
+    expect(voltar?.textContent).toBe("")
+    expect(voltar?.querySelector("svg path")?.getAttribute("d")).toBe("m15 18-6-6 6-6")
+    expect(html.querySelector("#floating-top #filter-all")).not.toBeNull()
+    expect(html.querySelector("#floating-bottom #publish")).not.toBeNull()
+    expect(html.querySelector(".zone-stage .zoom")).not.toBeNull()
   })
 
   it("pede o login do Atendimento quando não há sessão", async () => {

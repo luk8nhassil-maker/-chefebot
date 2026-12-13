@@ -188,6 +188,30 @@ describe("preflight de segurança da quarentena", () => {
 });
 
 describe("GET — diagnóstico agregado", () => {
+  test.each([true, false, null])("distingue configuração disponível: %s", async (flag) => {
+    if (flag !== null) store.set("bot_ativo", flag);
+    const res = await GET(req("token-dev"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).botGlobalEnabled).toBe(flag !== false);
+  });
+
+  test("não marca bot ativo quando Redis não responde", async () => {
+    const original = redisMock.get.getMockImplementation()!;
+    redisMock.get.mockImplementation(async (key) => {
+      if (key === "bot_ativo") throw new Error("redis_test_indisponivel");
+      return original(key);
+    });
+    try {
+      const res = await GET(req("token-dev"));
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(JSON.parse(body).botGlobalEnabled).toBeNull();
+      expect(body).not.toContain("redis_test_indisponivel");
+    } finally {
+      redisMock.get.mockImplementation(original);
+    }
+  });
+
   test("admin autenticado recebe o diagnóstico completo", async () => {
     vi.mocked(fetch).mockResolvedValue({
       ok: true,

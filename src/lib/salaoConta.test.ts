@@ -39,15 +39,19 @@ describe("Salão — estado operacional", () => {
 });
 
 describe("Salão — pedir conta", () => {
-  it("permite somente quando todos os envios ativos estão servidos", () => {
+  it("permite quando todos os envios ativos já estão na cozinha", () => {
     expect(avaliarSolicitacaoConta({ envios: [envio(), envio({ rodadaId: "r2", numero: 2, pedidoId: "pedido-2" })], temRodadaEmAndamento: false })).toEqual({
       ok: true,
       totalCentavos: 2000,
     });
   });
 
-  it("bloqueia pedido em preparo", () => {
-    expect(avaliarSolicitacaoConta({ envios: [envio({ status: "em_preparo" })], temRodadaEmAndamento: false })).toMatchObject({ ok: false, code: "envio_pendente" });
+  it.each(["em_preparo", "saiu_entrega"] as const)("permite pagar com o pedido em %s", status => {
+    expect(avaliarSolicitacaoConta({ envios: [envio({ status })], temRodadaEmAndamento: false })).toEqual({ ok: true, totalCentavos: 1000 });
+  });
+
+  it("bloqueia quando um complemento ainda não chegou à cozinha", () => {
+    expect(avaliarSolicitacaoConta({ envios: [envio({ status: "em_preparo" }), envio({ rodadaId: "r2", numero: 2, pedidoId: "pedido-2", status: "novo" })], temRodadaEmAndamento: false })).toMatchObject({ ok: false, code: "envio_pendente" });
   });
 
   it("bloqueia sincronização sem status oficial", () => {
