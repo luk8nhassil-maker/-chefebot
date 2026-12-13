@@ -135,10 +135,14 @@ try:
     assert snapshot() == corrupt
 
     admin.call("DEL", keys[2])
-    assert snapshot()[2] == b"0"
+    before_wrong_type = snapshot()
+    assert before_wrong_type[2] == b"0"
     admin.call("RPUSH", keys[2], "tipo-incompatível")
     denied(snapshot)
-    denied(lambda: apply(admin, before, {2: "{}"}))
+    # Stale earlier keys may reject as conflict before reaching the wrong type.
+    assert apply(admin, before, {2: "{}"}) == 0
+    # With fresh expectations for earlier keys, Redis must reject the wrong type.
+    denied(lambda: apply(admin, before_wrong_type, {2: "{}"}))
     assert admin.call("LRANGE", keys[2], 0, -1) == ["tipo-incompatível".encode()]
     print("Redis descartável: chaves sujeitas a corrida, revisão, ABA e validação sem gravação parcial passaram.")
 finally:
