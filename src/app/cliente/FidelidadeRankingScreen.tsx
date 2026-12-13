@@ -360,6 +360,7 @@ function FidelidadeRankingLegado({
             premio={temporada.premio?.descricao && temporada.premio.quantidadePremiados > 0
               ? { descricao: temporada.premio.descricao, quantidade: temporada.premio.quantidadePremiados } : null} />}
         </header>
+        <a className="cf-ranking-champs-link" href="/cliente/ranking/campeoes">Campeões</a>
       </div>
 
       <section className="cf-ranking-list" aria-label="Classificação do Ranking">

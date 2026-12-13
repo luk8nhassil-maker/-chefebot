@@ -27,6 +27,7 @@ export function Ranking3Experience({ painel, onClose, previewSeguro = false }: {
             comoRetirar: 'Após a confirmação do resultado, resgate em Meus prêmios. Retirada grátis ou entrega com a taxa normal. Extras são opcionais e pagos.',
           } : null} />
       </header>
+        {!previewSeguro && <a className="cf-ranking-champs-link" href="/cliente/ranking/campeoes">Campeões</a>}
     </div>
     {painel.atualizando ? <p role="status">Atualizando o resultado da temporada. Suas Estrelas e seus prêmios estão preservados.</p> : <>
       {painel.liga !== 3 && (painel.posicao !== null || painel.lista.length > 0) && <RankingPodio lugares={painel.lista.filter(e => e.posicao >= 1 && e.posicao <= 3).map(e => ({
