@@ -322,3 +322,74 @@ it.each([true,false])("casa salva: escolha %s muda o botão da sacola e preserva
  }
  expect(fetchMock).not.toHaveBeenCalledWith("/api/pedido-app",expect.anything());
 });
+
+it.each([false, true])("resgate abre a etapa certa sem finalizar o pedido (com itens cobrados: %s)", async (itensPagos) => {
+  const path = window.location.pathname;
+  const initial = path + window.location.search;
+  const premio = {
+    kind: "pizza", name: "Pizza Família do Ranking", price: 0, qty: 1, detail: "Presunto", emoji: "🎁",
+    premioRanking: { id: "premio-teste", clientRequestId: "tentativa-sintetica-premio", selecao: { sizeId: "size-f", flavorIds: ["flavor-presunto"] } },
+  };
+  sessionStorage.setItem("cf_draft", JSON.stringify({
+    cart: itensPagos ? [premio, { kind: "simple", name: "Pepsi Lata", price: 5, qty: 1, detail: "", emoji: "🥤" }] : [premio],
+    screen: "sc-start",
+  }));
+  window.history.replaceState({}, "", path + "?resgatar-premio=1");
+  try {
+    abrirEntrega();
+    if (itensPagos) {
+      expect(await screen.findByText("Pepsi Lata")).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Usar minha localização" })).not.toBeInTheDocument();
+    } else expect(await screen.findByText(/Como prefere receber/i)).toBeVisible();
+    expect(window.location.search).not.toContain("resgatar-premio");
+    expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
+  } finally { window.history.replaceState({}, "", initial); }
+});
+
+it.each([
+  { tipo: "pickup", taxa: 0 },
+  { tipo: "delivery", taxa: 3 },
+])("prêmio em $tipo com taxa $taxa registra Pix pendente só se houver cobrança", async ({ tipo, taxa }) => {
+  vi.stubEnv("NEXT_PUBLIC_CHEFE_CHECKOUT_GPS_OBRIGATORIO", "0");
+  vi.stubEnv("NEXT_PUBLIC_CHEFE_GPS_CONFIRMACAO_V2", "0");
+  localStorage.setItem("cf_nome", "Cliente Fictício");
+  localStorage.setItem("cf_tel", "99912345678");
+  const premio = {
+    kind: "pizza", name: "Pizza Família do Ranking", price: 0, qty: 1, detail: "Presunto", emoji: "🎁",
+    premioRanking: { id: "premio-teste", clientRequestId: "tentativa-sintetica-premio", selecao: { sizeId: "size-f", flavorIds: ["flavor-presunto"] } },
+  };
+  sessionStorage.setItem("cf_draft", JSON.stringify({
+    cart: [premio], screen: "sc-pay", delType: tipo, payment: "Pix",
+    bairroIdx: "0", rua: "Rua de teste", numero: "25",
+  }));
+  const token = "token-sintetico-sem-dados-pessoais";
+  const postagem = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, op?: RequestInit) => {
+    if (url === "/api/pedido-app" && op?.method === "POST") {
+      postagem(JSON.parse(String(op.body)));
+      return Response.json({
+        ok: true, pedidoId: "pedido-sintetico-premio", numero: 321, total: taxa, statusToken: token,
+        ...(taxa > 0 ? {pix: {copiaECola:"pix-ficticio",qrCode:"qr-ficticio"}} : {}),
+      });
+    }
+    return new Response(null, { status: 404 });
+  }));
+  render(<PublicCardapio menu={{...menu, payments: ["Pix"]}} />);
+  if (taxa === 0) expect(await screen.findByText("Confirme seu prêmio")).toBeVisible();
+  else expect(await screen.findByText("Como você quer pagar?")).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", {name: /Finalizar pedido|Confirmar pedido/i}));
+  await waitFor(() => expect(postagem).toHaveBeenCalledOnce());
+  await screen.findByRole("button", {name:/Fazer novo pedido/});
+  expect(postagem).toHaveBeenCalledWith(expect.objectContaining({
+    pagamento: taxa === 0 ? "Prêmio (sem cobrança)" : "Pix",
+  }));
+  const persistido=localStorage.getItem("cf_pix_pendente");
+  if (taxa === 0) {
+    expect(persistido).toBeNull();
+    expect(screen.queryByText("pix-ficticio")).not.toBeInTheDocument();
+  } else {
+    expect(JSON.parse(persistido ?? "null")).toMatchObject({pedidoId:"pedido-sintetico-premio",statusToken:token,numero:321});
+    expect(persistido).not.toContain("pix-ficticio");
+    expect(persistido).not.toContain("qr-ficticio");
+  }
+});

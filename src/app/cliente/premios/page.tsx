@@ -29,7 +29,7 @@ export default function PremiosPage() {
     if (!flavorIds.length || flavorIds.length > 2) return
     try {
       localStorage.setItem(PREMIO_CARRINHO, JSON.stringify({ id: premio.id, selecao: { sizeId: 'size-f', flavorIds }, clientRequestId: gerarClientRequestId() }))
-      router.push('/cardapio')
+      router.push('/cardapio?resgatar-premio=1')
     } catch { setErro('Seu navegador não permitiu guardar a seleção. O prêmio continua disponível.') }
   }
   return <main className="ranking3-wallet" style={{ width: '100%', maxWidth: 540, padding: 24, margin: '0 auto' }}>
