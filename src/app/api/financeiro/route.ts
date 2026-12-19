@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
+import { lerArquivoFinanceiroPedidos, prepararPedidoFinanceiro } from '@/lib/arquivoFinanceiroPedidos.server'
 import { autenticarRequisicao, exigirRole } from '@/lib/apiAuth'
 import { chaveOperacionalPedidoDashboard, type PedidoDashboardTemporal } from '@/lib/adminDashboardPedidos'
 import { chaveExpedienteOperacional } from '@/lib/expedienteOperacional'
@@ -8,6 +9,7 @@ import { dataFinanceira, mesFinanceiro, somarValoresFinanceiros, type CustoFinan
 type PedidoFinanceiro = PedidoDashboardTemporal & {
   id: string
   status?: string
+  snapshotOficial?: { totalCents?: number }
   escalonado?: boolean
   total?: number | string
   cliente?: string
@@ -49,6 +51,11 @@ async function lerExtrato(mes: string, periodo: string, agora: number) {
   if (historico != null && !Array.isArray(historico)) throw new Error('pedidos_invalidos')
   if (status != null && typeof status.fechado !== 'boolean') throw new Error('status_mes_invalido')
 
+  // A lista operacional deve ser lida ANTES do arquivo: o cron grava o arquivo
+  // antes de remover a origem. A deduplicação também cobre falha parcial do cron.
+  const arquivos = await Promise.all(meses.map(lerArquivoFinanceiroPedidos))
+  const noPeriodo = (dia: string) => periodo === 'mes' ? dia.slice(0, 7) === mes : dia >= inicio && dia <= hoje
+  const idsOperacionais = new Set((historico ?? []).map(pedido => pedido.id))
   const custos = listasCustos.flat().filter(custo => {
     if (periodo === 'mes') return true
     const dia = dataISO(custo.data)
@@ -57,13 +64,29 @@ async function lerExtrato(mes: string, periodo: string, agora: number) {
   const pedidos = (historico ?? []).flatMap(pedido => {
     if (pedido.status !== 'entregue' || pedido.escalonado) return []
     const chave = chaveOperacionalPedidoDashboard(pedido, agora)
-    if (!chave || (periodo === 'mes' ? chave.slice(0, 7) !== mes : chave < inicio || chave > hoje)) return []
+    if (!chave || !noPeriodo(chave)) return []
 
-    const total = Number(pedido.total)
-    if (pedido.total == null || pedido.total === '' || !Number.isFinite(total)) throw new Error('total_pedido_invalido')
-    return [{ id: pedido.id, cliente: pedido.cliente ?? '', total, horario: pedido.horario ?? '', data: dataBR(chave) }]
+    const registro = prepararPedidoFinanceiro({ ...pedido, status: 'entregue' }, agora)
+    if (!registro || registro.totalCentavos === null) throw new Error('total_pedido_invalido')
+    return [{ id: pedido.id, cliente: pedido.cliente ?? '', total: registro.totalCentavos / 100, horario: pedido.horario ?? '', data: dataBR(chave) }]
   })
-  return { custos, pedidos, status: status ?? { fechado: false }, faturamento: somarValoresFinanceiros(pedidos, pedido => pedido.total) }
+  const porId = new Map(pedidos.map(pedido => [pedido.id, pedido]))
+  for (const [indice, registros] of arquivos.entries()) {
+    for (const registro of registros) {
+      if (!registro || typeof registro.pedidoId !== 'string' || !registro.pedidoId ||
+          typeof registro.expediente !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(registro.expediente) ||
+          registro.expediente.slice(0, 7) !== meses[indice] ||
+          !['entregue', 'cancelado'].includes(registro.status)) throw new Error('arquivo_pedido_invalido')
+      if (!noPeriodo(registro.expediente) || idsOperacionais.has(registro.pedidoId) || registro.status === 'cancelado') continue
+      // O formato anterior não preservava essa regra. Não inventar elegibilidade.
+      if (typeof registro.escalonado !== 'boolean') throw new Error('arquivo_pedido_sem_elegibilidade')
+      if (registro.escalonado) continue
+      if (registro.totalCentavos === null || !Number.isSafeInteger(registro.totalCentavos) || registro.totalCentavos < 0 || porId.has(registro.pedidoId)) throw new Error('arquivo_pedido_invalido')
+      porId.set(registro.pedidoId, { id: registro.pedidoId, cliente: '', horario: '', data: dataBR(registro.expediente), total: registro.totalCentavos / 100 })
+    }
+  }
+  const vendas = [...porId.values()]
+  return { custos, pedidos: vendas, status: status ?? { fechado: false }, faturamento: somarValoresFinanceiros(vendas, pedido => pedido.total) }
 }
 
 // GET: lido por /financeiro (financeiro) e /contador (contador), além de /admin.
