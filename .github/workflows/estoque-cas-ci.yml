@@ -1,0 +1,39 @@
+name: estoque-cas-ci
+
+on:
+  pull_request:
+    paths:
+      - "docs/laboratorios/estoque-cas/**"
+      - ".github/workflows/estoque-cas-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: estoque-cas-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  estoque-cas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      redis:
+        image: redis:6.2.14
+        ports:
+          - "127.0.0.1:6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 6
+    steps:
+      - name: Checkout do commit em prova
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Testa somente o Redis descartável
+        env:
+          CHEFE_ESTOQUE_CAS_TEST: "1"
+        run: python3 docs/laboratorios/estoque-cas/teste_redis.py
