@@ -54,6 +54,7 @@ import { inboxWhatsappHabilitadaPara } from "@/lib/whatsappInboxRollout";
 import { registrarTrafegoWhatsapp } from "@/lib/whatsappTrafficPeak";
 import { EVOLUTION_WEBHOOK_AUTH_HEADER, verificarWebhookEvolution } from "@/lib/evolutionWebhookAuth";
 import { adquirirMutexConversaWhatsapp, liberarMutexConversaWhatsapp, type MutexConversaWhatsapp } from "@/lib/whatsappInboundMutex";
+import { cabecalhoPushInterno } from "@/lib/pushInterno";
 
 export const maxDuration = 30;
 
@@ -326,7 +327,7 @@ async function salvarPedido(session: BotSession, phone: string, _config: ConfigP
     const itensResumo = itens.slice(0, 2).join(", ") + (itens.length > 2 ? "..." : "");
     await fetch(`${baseUrl}/api/push`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...cabecalhoPushInterno() },
       body: JSON.stringify({
         action: "notify",
         title: `Pedido #${numeroPedido} — ${firstName} 🍕`,

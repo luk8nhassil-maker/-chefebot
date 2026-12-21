@@ -72,6 +72,7 @@ import {
 } from "@/survival/pedidoIdempotencia";
 
 import { autorizarPixTeste, NOME_PIX_TESTE, NOTA_PIX_TESTE, VALOR_PIX_TESTE } from "@/lib/pixTestePrivado";
+import { cabecalhoPushInterno } from "@/lib/pushInterno";
 
 export const maxDuration = 20;
 
@@ -1444,6 +1445,15 @@ async function processarPedidoApp(
         resgateAplicado = { clienteId: clienteIdResgate, resgateId: reserva.resgateId };
       }
 
+      // Checkout público: entrega só para bairro atendido. Sem esta checagem,
+      // um bairro fora da lista (ou adulterado) caía em taxa 0 e o pedido era
+      // aceito com entrega grátis. O cardápio sempre envia um nome da lista;
+      // pedidos do painel (sessão administrativa) mantêm o comportamento atual.
+      if (body.tipoEntrega === "delivery" && !sessaoAdmin && !envioInternoSalao &&
+          !menu.neighborhoods.some((n) => Number.isFinite(n.fee) && n.fee >= 0 &&
+            n.name.toLowerCase().trim() === (body.bairro ?? "").toLowerCase().trim())) {
+        return NextResponse.json({ ok: false, error: "Bairro não atendido. Nenhuma cobrança foi gerada.", code: "bairro_nao_atendido" }, { status: 422 });
+      }
       taxa = computeTaxaApp(body.tipoEntrega, body.bairro, menu.neighborhoods as Array<{ name: string; fee: number }>);
       // Não cobre um valor diferente do que foi exibido ao cliente caso a
       // publicação de uma taxa aconteça enquanto o checkout está aberto.
@@ -2061,7 +2071,7 @@ async function processarPedidoApp(
       const itensResumo = itens.slice(0, 2).join(", ") + (itens.length > 2 ? "..." : "");
       await fetch(`${baseUrl}/api/push`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...cabecalhoPushInterno() },
         // Notificação é best-effort e nunca pode atrasar ou derrubar a
         // confirmação do pedido quando o canal push está indisponível.
         signal: AbortSignal.timeout(1500),

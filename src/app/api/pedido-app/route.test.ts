@@ -3060,3 +3060,17 @@ describe("GPS confirmado no fluxo novo, sem cobrança real",()=>{
     expect(r.status).toBe(200);
   });
 });
+
+describe("POST /api/pedido-app — bairro não atendido", () => {
+  it("recusa delivery público para bairro fora da lista, sem gravar e sem cobrar taxa zero", async () => {
+    const r = await POST(postReq({ ...basePayload, pagamento: "Dinheiro", troco: "Sem troco", bairro: "Bairro Inexistente Sintético" }));
+    expect(r.status).toBe(422);
+    expect((await r.json()).code).toBe("bairro_nao_atendido");
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+
+  it("bairro da lista com caixa/espaços diferentes continua aceito", async () => {
+    const r = await POST(postReq({ ...basePayload, pagamento: "Dinheiro", troco: "Sem troco", bairro: "  centro " }));
+    expect(r.status).toBe(200);
+  });
+});

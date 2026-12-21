@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
+import { autenticarRequisicao, exigirRole } from '@/lib/apiAuth'
 
 const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
 const CATEGORIAS = ['ingredientes', 'embalagens', 'energia', 'funcionarios', 'aluguel', 'marketing', 'manutencao', 'outros']
 
 export async function POST(req: NextRequest) {
+  // Usado só pelo /admin (lançamento de custos). Antes era público: qualquer
+  // pessoa podia gastar a chave da Anthropic da loja mandando imagens.
+  const negado = exigirRole(await autenticarRequisicao(req), ['admin', 'dev', 'financeiro'])
+  if (negado) return negado
   try {
     const { base64, mimeType } = await req.json()
 
