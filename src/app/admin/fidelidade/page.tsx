@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import PanelShell from '@/components/PanelShell'
 import FidelidadeAnalyticsDashboard from '@/components/FidelidadeAnalyticsDashboard'
@@ -461,6 +462,9 @@ export default function FidelidadePage() {
           <p style={{ fontSize: 13, color: 'var(--foreground-muted)', margin: '4px 0 0' }}>
             Temporada, estrelas, indicações, ranking, missões e analytics.
           </p>
+          <Link href="/admin/fidelidade/auditoria" style={{ display: 'inline-block', marginTop: 10, fontSize: 13, fontWeight: 700, color: 'var(--foreground)', textDecoration: 'underline' }}>
+            Investigar pontos de um cliente
+          </Link>
         </div>
 
         {mensagemAcao && (
