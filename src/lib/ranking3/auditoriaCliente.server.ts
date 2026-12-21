@@ -3,7 +3,7 @@ import { buscarClientePorTelefone, clienteIdDoTelefone, sanitizeTelefoneCliente 
 import { obterExtratoPontos } from "../fidelidade";
 import { consultarEventosCliente, TENANT_PADRAO_ANALYTICS } from "../historicoAnalitico";
 import { obterMovimentosBonusTemporada } from "../rankingBonusTemporada";
-import { montarAuditoriaCliente, type AuditoriaCliente, type CicloFonte } from "./auditoriaCliente";
+import { indicadoDoMovimento, montarAuditoriaCliente, type AuditoriaCliente, type CicloFonte } from "./auditoriaCliente";
 import { janelaTemporada } from "./domain";
 import { ranking3 } from "./server";
 
@@ -48,8 +48,11 @@ export async function lerAuditoriaPorTelefone(telefone: string, agora = Date.now
       janela, resultado: resultados[i],
       bonus: await obterMovimentosBonusTemporada(store.tenant, janela.id, clienteId),
     })));
+    const indicados = [...new Set(movimentos.map(indicadoDoMovimento).filter((id) => id !== null))];
+    const pedidosIndicados = Object.fromEntries(await Promise.all(indicados.map(async (id) =>
+      [id, await consultarEventosCliente(TENANT_PADRAO_ANALYTICS, id, 0, agora)] as const)));
     return montarAuditoriaCliente({
-      clienteId, nome: perfil?.nome ?? null, cadastradoEm: perfil?.createdAt ?? null, movimentos, pedidos, ciclos, premios,
+      clienteId, nome: perfil?.nome ?? null, cadastradoEm: perfil?.createdAt ?? null, movimentos, pedidos, ciclos, premios, pedidosIndicados,
     });
   }));
   return contas.filter((conta) => conta !== null);

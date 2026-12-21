@@ -2,7 +2,7 @@
 // Cruza três registros independentes: o extrato de pontos, o histórico
 // permanente de pedidos entregues e o resultado congelado de cada ciclo.
 // Aponta divergências para uma pessoa conferir; nunca acusa fraude.
-import type { MovimentoPontos } from "../fidelidade";
+import { calcularSaldoEstrelas, classificarOrigemMovimentoPontos, type MovimentoPontos } from "../fidelidade";
 import type { EventoAnalitico } from "../historicoAnalitico";
 import type { MovimentoBonusTemporada } from "../rankingBonusTemporada";
 import { calcularEstrelasPorValorElegivel, REGRA_ESTRELAS_V1 } from "../estrelas";
@@ -23,7 +23,13 @@ export type FontesAuditoria = {
   pedidos: EventoAnalitico[];
   ciclos: CicloFonte[];
   premios: Premio[];
+  /** Pedidos de quem este cliente indicou, pelo id do indicado: provam de onde veio o ponto. */
+  pedidosIndicados: Record<string, EventoAnalitico[]>;
 };
+
+export type OrigemAuditoria = "compra" | "indicacao" | "apoio" | "bonus" | "presente" | "ajuste" | "desconhecida";
+/** "ambos" = ranking e 50 pontos. null = não mexe em saldo nenhum. */
+export type ValePara = "ambos" | "ranking" | "cinquenta" | null;
 
 export type Alerta = { nivel: "conferir" | "atencao"; texto: string; pedidoId?: string };
 
@@ -33,6 +39,38 @@ const VALOR_BAIXO_CENTS = 1500;
 const final4 = (clienteId: string) => clienteId.replace(/\D/g, "").slice(-4);
 const reais = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dia = (ms: number) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", year: "numeric" }).format(ms);
+
+const PREFIXO_REVERSAO = "reversao-resgate:";
+const ehReversaoResgate = (m: MovimentoPontos) => m.eventoId?.startsWith(PREFIXO_REVERSAO) ?? false;
+
+/** A retirada de uma indicação é gravada como "estorno:" + evento original. */
+const eventoOriginal = (m: MovimentoPontos) => m.eventoId?.replace(/^estorno:/, "");
+
+function origemDe(m: MovimentoPontos): OrigemAuditoria {
+  if (m.tipo === "resgatado" || ehReversaoResgate(m)) return "presente";
+  const origem = classificarOrigemMovimentoPontos(eventoOriginal(m));
+  if (origem === "indicacao" || origem === "apoio") return origem;
+  if (m.tipo === "ajuste") return "ajuste";
+  return origem === "pedido" ? "compra" : "desconhecida";
+}
+
+const deIndicado = (origem: OrigemAuditoria) => origem === "indicacao" || origem === "apoio";
+
+/** `indicacao:{indicadoId}:primeira-compra:{pedido}` ou `apoio:{indicadoId}:expediente:{id}`. */
+export function indicadoDoMovimento(m: MovimentoPontos): string | null {
+  return deIndicado(origemDe(m)) ? eventoOriginal(m)?.split(":")[1] || null : null;
+}
+
+/** Espelha scoreCompetitivo (ranking) e calcularSaldoEstrelas (50 pontos). */
+function valeParaDe(m: MovimentoPontos): ValePara {
+  if (m.tipo === "resgatado" || ehReversaoResgate(m)) return "cinquenta";
+  return ["confirmado", "estornado", "ajuste"].includes(m.tipo) ? "ambos" : null;
+}
+
+const pontosLiquidos = (m: MovimentoPontos) =>
+  m.tipo === "estornado" || m.tipo === "resgatado" ? -m.pontos : m.tipo === "confirmado" || m.tipo === "ajuste" ? m.pontos : 0;
+const somarPontos = (movimentos: MovimentoPontos[], origens: OrigemAuditoria[]) =>
+  movimentos.reduce((soma, m) => origens.includes(origemDe(m)) ? soma + pontosLiquidos(m) : soma, 0);
 
 /** Mesma chave de deduplicação da apuração oficial (ver Ranking3Store.classificacao). */
 function semRepetidos(movimentos: MovimentoPontos[]): MovimentoPontos[] {
@@ -52,9 +90,16 @@ function auditarCiclo(clienteId: string, movimentos: MovimentoPontos[], { janela
     : null;
   const lista = nivel === 2 ? resultado!.top10 : nivel === 1 ? resultado!.normal : [];
   const indice = lista.findIndex((e) => e.clienteId === clienteId);
+  const doCiclo = movimentos.filter((m) => {
+    const ms = Date.parse(m.createdAt);
+    return m.regraVersao === REGRA_ESTRELAS_V1 && ms >= Date.parse(janela.inicio) && ms < Date.parse(janela.fim);
+  });
   return {
     id: janela.id, inicio: janela.inicio, fim: janela.fim, fechado: resultado !== null,
-    pontosRecalculados: scoreCompetitivo(movimentos, bonus, janela).score,
+    pontosRecalculados: scoreCompetitivo(movimentos.filter((m) => !ehReversaoResgate(m)), bonus, janela).score,
+    pontosCompras: somarPontos(doCiclo, ["compra"]),
+    pontosIndicacao: somarPontos(doCiclo, ["indicacao", "apoio"]),
+    pontosOutros: somarPontos(doCiclo, ["ajuste", "desconhecida"]),
     pontosBonus: bonus.reduce((soma, b) => soma + b.pontos, 0),
     pontosOficiais: indice >= 0 ? lista[indice].score : null,
     nivel, posicao: indice >= 0 ? indice + 1 : null,
@@ -69,14 +114,34 @@ export function montarAuditoriaCliente(fontes: FontesAuditoria) {
   const movimentos = semRepetidos(fontes.movimentos).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const estrelas = movimentos.filter((m) => m.regraVersao === REGRA_ESTRELAS_V1);
   const pedidoPorId = new Map(pedidos.map((p) => [p.pedidoId, p]));
-  const estornados = new Set(estrelas.filter((m) => m.tipo === "estornado").map((m) => m.pedidoId));
+  const estornados = new Set(estrelas.filter((m) => m.tipo === "estornado" && !deIndicado(origemDe(m))).map((m) => m.pedidoId));
+  const eventosEstornados = new Set(estrelas.filter((m) => m.tipo === "estornado").map(eventoOriginal));
+  // Ponto de indicação aponta para o pedido do INDICADO, nunca deste cliente.
+  const pedidoDe = (m: MovimentoPontos) => {
+    const indicado = indicadoDoMovimento(m);
+    if (!indicado) return m.pedidoId ? pedidoPorId.get(m.pedidoId) : undefined;
+    return fontes.pedidosIndicados[indicado]?.find((p) => p.pedidoId === m.pedidoId);
+  };
   const alertas: Alerta[] = [];
 
   const creditos = estrelas.filter((m) => m.tipo === "confirmado");
   const creditadosPorPedido = new Map<string, number>();
   for (const credito of creditos) {
     const pedidoId = credito.pedidoId;
-    const pedido = pedidoId ? pedidoPorId.get(pedidoId) : undefined;
+    const pedido = pedidoDe(credito);
+    const origem = origemDe(credito);
+    if (deIndicado(origem)) {
+      const indicado = indicadoDoMovimento(credito);
+      if (indicado === clienteId) {
+        alertas.push({ nivel: "conferir", pedidoId, texto: `${credito.pontos} pontos por indicar a si mesmo.` });
+      } else if (!pedido) {
+        alertas.push({ nivel: "conferir", pedidoId, texto: `${credito.pontos} pontos de indicação em ${dia(Date.parse(credito.createdAt))} sem compra entregue da pessoa indicada.` });
+      } else if (origem === "indicacao" && pedido.statusAnalitico === "estornado" && !eventosEstornados.has(credito.eventoId)) {
+        // Só na primeira compra: no apoio, outro pedido do mesmo dia pode sustentar o ponto.
+        alertas.push({ nivel: "conferir", pedidoId, texto: `A compra da pessoa indicada foi cancelada, mas os ${credito.pontos} pontos não foram retirados.` });
+      }
+      continue;
+    }
     if (pedidoId) creditadosPorPedido.set(pedidoId, (creditadosPorPedido.get(pedidoId) ?? 0) + 1);
     if (!pedido) {
       alertas.push({ nivel: "conferir", pedidoId, texto: `${credito.pontos} pontos em ${dia(Date.parse(credito.createdAt))} sem pedido entregue correspondente no histórico.` });
@@ -93,7 +158,7 @@ export function montarAuditoriaCliente(fontes: FontesAuditoria) {
   for (const [pedidoId, vezes] of creditadosPorPedido) {
     if (vezes > 1) alertas.push({ nivel: "conferir", pedidoId, texto: `O mesmo pedido deu pontos ${vezes} vezes.` });
   }
-  for (const ajuste of estrelas.filter((m) => m.tipo === "ajuste" && !m.eventoId?.startsWith("reversao-resgate:"))) {
+  for (const ajuste of estrelas.filter((m) => m.tipo === "ajuste" && !ehReversaoResgate(m))) {
     alertas.push({ nivel: "conferir", pedidoId: ajuste.pedidoId, texto: `Ajuste de ${ajuste.pontos} pontos em ${dia(Date.parse(ajuste.createdAt))}: ${ajuste.motivo}` });
   }
 
@@ -129,27 +194,40 @@ export function montarAuditoriaCliente(fontes: FontesAuditoria) {
   const manuais = validos.filter((p) => p.canal === "painel").length;
   if (manuais) alertas.push({ nivel: "atencao", texto: `${manuais} pedido(s) lançado(s) pela equipe no painel, não pelo cliente.` });
 
-  const cicloDe = (ms: number) => ciclos.find((c) => ms >= Date.parse(c.inicio) && ms < Date.parse(c.fim))?.id ?? null;
   return {
     final: final4(clienteId), nome: fontes.nome, cadastradoEm: fontes.cadastradoEm,
     resumo: {
       pedidosEntregues: validos.length,
       totalComprasCents: validos.reduce((soma, p) => soma + p.valorElegivelCents, 0),
-      pontosDeCompras: creditos.reduce((soma, m) => soma + m.pontos, 0),
+      pontosDeCompras: somarPontos(estrelas, ["compra"]),
+      pontosDeIndicacao: somarPontos(estrelas, ["indicacao", "apoio"]),
+      pontosDeBonus: fontes.ciclos.flatMap((c) => c.bonus).reduce((soma, b) => soma + b.pontos, 0),
+      saldoCinquenta: calcularSaldoEstrelas(estrelas),
       premios: premios.length,
     },
     alertas: alertas.sort((a, b) => Number(a.nivel === "atencao") - Number(b.nivel === "atencao")),
     ciclos: ciclos.sort((a, b) => b.inicio.localeCompare(a.inicio)),
     premios: premios.map((p) => ({ id: p.id, nivel: p.liga, concedidoEm: p.concedidoEm, estado: p.estado, tetoCents: p.tetoCents, pedidoId: p.pedidoId ?? null })),
-    movimentos: estrelas.map((m) => {
-      const pedido = m.pedidoId ? pedidoPorId.get(m.pedidoId) : undefined;
-      return {
-        id: m.movimentoId, quando: m.createdAt, tipo: m.tipo, pontos: m.pontos, motivo: m.motivo,
-        pedidoId: m.pedidoId ?? null, valorCents: pedido?.valorElegivelCents ?? null, canal: pedido?.canal ?? null,
-        cicloId: cicloDe(Date.parse(m.createdAt)),
-      };
-    }).reverse(),
-    bonus: fontes.ciclos.flatMap((c) => c.bonus.map((b) => ({ id: b.movimentoId, quando: b.createdAt, tipo: b.tipo, pontos: b.pontos, motivo: b.motivo, cicloId: c.janela.id }))),
+    // O débito e a devolução do presente guardam o mesmo id de resgate no fim do evento.
+    presentes: estrelas.filter((m) => m.tipo === "resgatado").map((m) => ({
+      id: m.movimentoId, quando: m.createdAt, pontos: m.pontos, pedidoId: m.pedidoId ?? null,
+      devolvido: estrelas.some((d) => ehReversaoResgate(d) && d.eventoId!.split(":").pop() === m.eventoId?.split(":").pop()),
+    })),
+    movimentos: [
+      ...estrelas.map((m) => {
+        const pedido = pedidoDe(m), indicado = indicadoDoMovimento(m);
+        return {
+          id: m.movimentoId, quando: m.createdAt, tipo: m.tipo as string, pontos: m.pontos, motivo: m.motivo,
+          origem: origemDe(m), valePara: valeParaDe(m), indicadoFinal: indicado ? final4(indicado) : null,
+          pedidoId: m.pedidoId ?? null, valorCents: pedido?.valorElegivelCents ?? null, canal: pedido?.canal ?? null,
+        };
+      }),
+      ...fontes.ciclos.flatMap((c) => c.bonus.map((b) => ({
+        id: b.movimentoId, quando: b.createdAt, tipo: b.pontos < 0 ? "estornado" : "confirmado", pontos: Math.abs(b.pontos), motivo: b.motivo,
+        origem: "bonus" as OrigemAuditoria, valePara: "ranking" as ValePara, indicadoFinal: null,
+        pedidoId: null, valorCents: null, canal: null,
+      }))),
+    ].sort((a, b) => Date.parse(b.quando) - Date.parse(a.quando)),
   };
 }
 

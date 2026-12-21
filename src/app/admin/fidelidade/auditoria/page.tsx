@@ -2,12 +2,17 @@
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import PanelShell from '@/components/PanelShell'
-import type { AuditoriaCliente } from '@/lib/ranking3/auditoriaCliente'
+import type { AuditoriaCliente, OrigemAuditoria } from '@/lib/ranking3/auditoriaCliente'
 
 const TIPOS: Record<string, string> = {
   confirmado: 'Ganhou', estornado: 'Retirado', resgatado: 'Usou', ajuste: 'Ajuste', previsto: 'Previsto', cancelado: 'Cancelado',
 }
 const CANAIS: Record<string, string> = { app: 'Site', painel: 'Painel (equipe)', whatsapp: 'WhatsApp', salao: 'Salão', desconhecido: 'Não informado' }
+const ORIGENS: Record<OrigemAuditoria, string> = {
+  compra: 'Compra própria', indicacao: 'Indicação (1ª compra)', apoio: 'Indicação (nova compra)', bonus: 'Bônus',
+  presente: 'Presente dos 50 pontos', ajuste: 'Ajuste manual', desconhecida: 'Não identificada',
+}
+const VALE = { ambos: 'Ranking e 50 pontos', ranking: 'Só ranking', cinquenta: 'Só 50 pontos' }
 const ESTADOS: Record<string, string> = {
   disponivel: 'Ainda não usou', associado: 'Em um pedido', em_preparo: 'Em preparo', saiu_entrega: 'Saiu para entrega', entregue: 'Entregue',
 }
@@ -27,7 +32,11 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
     ['Pedidos entregues', String(conta.resumo.pedidosEntregues)],
     ['Total em compras', reais(conta.resumo.totalComprasCents)],
     ['Pontos de compras', String(conta.resumo.pontosDeCompras)],
+    ['Pontos de indicação', String(conta.resumo.pontosDeIndicacao)],
+    ['Pontos de bônus', String(conta.resumo.pontosDeBonus)],
+    ['Saldo para os 50 pontos', String(conta.resumo.saldoCinquenta)],
     ['Prêmios do ranking', String(conta.resumo.premios)],
+    ['Presentes dos 50 pontos', String(conta.presentes.filter((p) => !p.devolvido).length)],
   ]
   return (
     <article aria-label={`Conta final ${conta.final}`}>
@@ -63,12 +72,25 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
         )}
       </section>
 
+      <section style={card}>
+        <h3 style={titulo}>Presentes dos 50 pontos</h3>
+        {conta.presentes.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhum presente usado.</p> : (
+          <div className="aud-rolagem"><table><thead><tr>{['Usou em', 'Pontos', 'Situação', 'Pedido'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
+            <tbody>{conta.presentes.map((p) => <tr key={p.id}>
+              <td style={celula}>{dataHora(p.quando)}</td><td style={celula}>{p.pontos}</td><td style={celula}>{p.devolvido ? 'Cancelado, pontos devolvidos' : 'Usado'}</td><td style={celula}>{p.pedidoId ?? '-'}</td>
+            </tr>)}</tbody></table></div>
+        )}
+      </section>
+
       {conta.ciclos.map((c) => (
         <section key={c.id} style={card}>
           <h3 style={titulo}>Ciclo de {data(c.inicio)} a {data(c.fim)}{c.fechado ? '' : ' (em andamento)'}</h3>
           <p style={{ fontSize: 13, margin: '0 0 10px' }}>
             {c.posicao ? `Fechou em ${c.posicao}º no Nível ${c.nivel}, com ${c.pontosOficiais} pontos.` : c.fechado ? 'Não entrou na classificação deste ciclo.' : 'A classificação sai no fechamento.'}
-            {' '}Pelo extrato: {c.pontosRecalculados} pontos{c.pontosBonus ? `, sendo ${c.pontosBonus} de bônus` : ''}.
+            {' '}Pelo extrato: {c.pontosRecalculados} pontos ({[
+              `${c.pontosCompras} de compras`, `${c.pontosIndicacao} de indicação`, `${c.pontosBonus} de bônus`,
+              ...(c.pontosOutros ? [`${c.pontosOutros} de outros lançamentos`] : []),
+            ].join(', ')}).
             {c.campeaoNivel && <strong> Campeão do Nível {c.campeaoNivel}.</strong>}
           </p>
           {c.classificacao.length > 0 && (
@@ -83,17 +105,13 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
       <section style={card}>
         <h3 style={titulo}>Extrato de pontos</h3>
         {conta.movimentos.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhum movimento.</p> : (
-          <div className="aud-rolagem"><table><thead><tr>{['Quando', 'Movimento', 'Pontos', 'Compra', 'Origem', 'Pedido', 'Motivo'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
+          <div className="aud-rolagem"><table><thead><tr>{['Quando', 'Movimento', 'Pontos', 'De onde veio', 'Vale para', 'Valor da compra', 'Pedido feito por', 'Pedido', 'Motivo'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
             <tbody>{conta.movimentos.map((m) => <tr key={m.id}>
               <td style={celula}>{dataHora(m.quando)}</td><td style={celula}>{TIPOS[m.tipo] ?? m.tipo}</td><td style={{ ...celula, fontWeight: 800 }}>{sinal(m.tipo, m.pontos)}</td>
+              <td style={celula}>{ORIGENS[m.origem]}{m.indicadoFinal && `, final ${m.indicadoFinal}`}</td><td style={celula}>{m.valePara ? VALE[m.valePara] : '-'}</td>
               <td style={celula}>{m.valorCents === null ? '-' : reais(m.valorCents)}</td><td style={celula}>{m.canal ? CANAIS[m.canal] ?? m.canal : '-'}</td><td style={celula}>{m.pedidoId ?? '-'}</td><td style={celula}>{m.motivo}</td>
             </tr>)}</tbody></table></div>
         )}
-        {conta.bonus.length > 0 && <>
-          <h3 style={{ ...titulo, marginTop: 20 }}>Pontos de bônus</h3>
-          <div className="aud-rolagem"><table><thead><tr>{['Quando', 'Pontos', 'Motivo'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
-            <tbody>{conta.bonus.map((b) => <tr key={b.id}><td style={celula}>{dataHora(b.quando)}</td><td style={{ ...celula, fontWeight: 800 }}>{sinal('bonus', b.pontos)}</td><td style={celula}>{b.motivo}</td></tr>)}</tbody></table></div>
-        </>}
       </section>
     </article>
   )

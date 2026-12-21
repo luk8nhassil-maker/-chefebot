@@ -23,7 +23,7 @@ function honesto(): FontesAuditoria {
   return {
     clienteId: ID, nome: "Cliente Teste", cadastradoEm: null,
     movimentos: [credito("p1", 5, 1), credito("p2", 5, 8)], pedidos: [pedido("p1", 5500, 1), pedido("p2", 6300, 8)],
-    ciclos: [{ janela, resultado, bonus: [] }], premios: concederPremios(resultado),
+    ciclos: [{ janela, resultado, bonus: [] }], premios: concederPremios(resultado), pedidosIndicados: {},
   };
 }
 const conferir = (f: FontesAuditoria) => montarAuditoriaCliente(f).alertas.filter((a) => a.nivel === "conferir").map((a) => a.texto);
@@ -33,7 +33,7 @@ describe("auditoria de pontos por cliente", () => {
     const r = montarAuditoriaCliente(honesto());
     expect(r.alertas).toEqual([]);
     expect(r.ciclos[0]).toMatchObject({ nivel: 1, posicao: 1, campeaoNivel: 1, pontosOficiais: 10, pontosRecalculados: 10 });
-    expect(r.resumo).toEqual({ pedidosEntregues: 2, totalComprasCents: 11800, pontosDeCompras: 10, premios: 1 });
+    expect(r.resumo).toEqual({ pedidosEntregues: 2, totalComprasCents: 11800, pontosDeCompras: 10, pontosDeIndicacao: 0, pontosDeBonus: 0, saldoCinquenta: 10, premios: 1 });
   });
   it("não expõe telefone nem ID de outros clientes", () => {
     const texto = JSON.stringify(montarAuditoriaCliente(honesto()));
@@ -74,6 +74,63 @@ describe("auditoria de pontos por cliente", () => {
     const r = montarAuditoriaCliente(f);
     expect(r.alertas.every((a) => a.nivel === "atencao")).toBe(true);
     expect(r.alertas.map((a) => a.texto).join(" ")).toMatch(/1 pontos vieram de bônus.*3 pedidos no mesmo dia.*3 pedido\(s\) abaixo.*3 pedido\(s\) lançado/);
+  });
+});
+
+describe("de onde veio cada ponto", () => {
+  const AMIGO = "cli_5599970000003";
+  function comIndicacao(): FontesAuditoria {
+    const f = honesto();
+    f.movimentos.push(
+      credito("i1", 6, 3, { movimentoId: "ind", eventoId: `indicacao:${AMIGO}:primeira-compra:i1` }),
+      credito("i2", 1, 4, { movimentoId: "apo", eventoId: `apoio:${AMIGO}:expediente:e1` }),
+    );
+    f.pedidosIndicados = { [AMIGO]: [pedido("i1", 9000, 3, { clienteId: AMIGO }), pedido("i2", 3000, 4, { clienteId: AMIGO })] };
+    f.ciclos[0].resultado!.normal[0].score = 17;
+    return f;
+  }
+  const linha = (f: FontesAuditoria, id: string) => montarAuditoriaCliente(f).movimentos.find((m) => m.id === id);
+
+  it("separa indicação de compra própria sem falso alarme, e a conta fecha", () => {
+    const f = comIndicacao(), r = montarAuditoriaCliente(f);
+    expect(r.alertas).toEqual([]);
+    expect(r.resumo).toMatchObject({ pontosDeCompras: 10, pontosDeIndicacao: 7, saldoCinquenta: 17, pedidosEntregues: 2 });
+    expect(r.ciclos[0]).toMatchObject({ pontosRecalculados: 17, pontosCompras: 10, pontosIndicacao: 7, pontosBonus: 0, pontosOutros: 0 });
+    expect(linha(f, "m-p1")).toMatchObject({ origem: "compra", valePara: "ambos", indicadoFinal: null, valorCents: 5500 });
+    expect(linha(f, "ind")).toMatchObject({ origem: "indicacao", valePara: "ambos", indicadoFinal: "0003", valorCents: 9000 });
+    expect(linha(f, "apo")).toMatchObject({ origem: "apoio", valorCents: 3000 });
+    expect(JSON.stringify(r)).not.toContain("5599970000003");
+  });
+  it("aponta indicação sem compra, compra indicada cancelada e indicação de si mesmo", () => {
+    const sem = comIndicacao(); sem.pedidosIndicados = {};
+    expect(conferir(sem)).toEqual([expect.stringContaining("6 pontos de indicação"), expect.stringContaining("1 pontos de indicação")]);
+    const cancelada = comIndicacao(); cancelada.pedidosIndicados[AMIGO][0].statusAnalitico = "estornado";
+    expect(conferir(cancelada)).toEqual([expect.stringContaining("indicada foi cancelada")]);
+    cancelada.movimentos.push(credito("i1", 6, 5, { movimentoId: "est", eventoId: `estorno:indicacao:${AMIGO}:primeira-compra:i1`, tipo: "estornado" }));
+    cancelada.ciclos[0].resultado!.normal[0].score = 11;
+    expect(conferir(cancelada)).toEqual([]);
+    expect(montarAuditoriaCliente(cancelada).resumo).toMatchObject({ pontosDeCompras: 10, pontosDeIndicacao: 1 });
+    const proprio = honesto(); proprio.movimentos = [credito("p1", 6, 1, { eventoId: `indicacao:${ID}:primeira-compra:p1` })];
+    expect(conferir(proprio)).toContain("6 pontos por indicar a si mesmo.");
+  });
+  it("bônus vale só para o ranking e entra no mesmo extrato", () => {
+    const f = honesto();
+    f.ciclos[0].bonus = [{ movimentoId: "b1", eventoId: "b1", tipo: "ajuste", pontos: 4, motivo: "Missão", createdAt: janela.inicio }];
+    expect(linha(f, "b1")).toMatchObject({ origem: "bonus", valePara: "ranking", tipo: "confirmado", pontos: 4 });
+    expect(montarAuditoriaCliente(f).resumo).toMatchObject({ pontosDeBonus: 4, saldoCinquenta: 10 });
+  });
+  it("presente dos 50 pontos não mexe no ranking e mostra quando foi devolvido", () => {
+    const f = honesto();
+    f.movimentos.push(credito("p9", 50, 10, { movimentoId: "uso", eventoId: "resgatado:p9:rsg1", tipo: "resgatado" }));
+    let r = montarAuditoriaCliente(f);
+    expect(r.presentes).toEqual([expect.objectContaining({ pedidoId: "p9", pontos: 50, devolvido: false })]);
+    expect(r.ciclos[0].pontosRecalculados).toBe(10);
+    expect(linha(f, "uso")).toMatchObject({ origem: "presente", valePara: "cinquenta" });
+    f.movimentos.push(credito("p9", 50, 11, { movimentoId: "volta", eventoId: "reversao-resgate:rsg1", tipo: "ajuste" }));
+    r = montarAuditoriaCliente(f);
+    expect(r.presentes[0].devolvido).toBe(true);
+    expect(r.alertas).toEqual([]);
+    expect(r.resumo.saldoCinquenta).toBe(10);
   });
 });
 
