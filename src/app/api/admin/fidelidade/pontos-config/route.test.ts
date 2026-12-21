@@ -169,4 +169,11 @@ describe("POST /api/admin/fidelidade/pontos-config", () => {
     const data = await res.json();
     expect(data.config.metaEstrelas).toBe(50);
   });
+
+  test("tetoPizzaEstrelas pode ser alterado; valor inválido preserva o atual; sair das Estrelas limpa", async () => {
+    store.set("config:fidelidade:pontos", { ativo: true, regraVersao: "estrelas-faixas-v1", descricaoRecompensa: "Pizza" });
+    expect((await (await POST(req(adminToken, { tetoPizzaEstrelas: 55 }))).json()).config.tetoPizzaEstrelas).toBe(55);
+    expect((await (await POST(req(adminToken, { tetoPizzaEstrelas: 0 }))).json()).config.tetoPizzaEstrelas).toBe(55);
+    expect((await (await POST(req(adminToken, { regraVersao: null }))).json()).config.tetoPizzaEstrelas).toBeUndefined();
+  });
 });

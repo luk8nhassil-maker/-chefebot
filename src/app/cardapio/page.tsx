@@ -2476,7 +2476,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   // é quem de fato calcula e cobra o valor final.
   const descontoResgate = resgatePontos && !cart.some((item) => item.premioRanking) ? Math.max(0, Math.min(resgatePontos.valorDescontoMaximo, cartTotal)) : 0;
   const finalTotal = Math.max(0, cartTotal - descontoResgate) + fee;
-  const premioSemCobranca = cart.some((item) => item.premioRanking) && finalTotal === 0;
+  const premioSemCobranca = finalTotal === 0 && (cart.some((item) => item.premioRanking) || descontoResgate > 0);
   // Pagamento misto confirmado: re-parseado do próprio `payment` (fonte única
   // de verdade), então some sozinho se o cliente trocar para outro método.
   const hibridoAtual = extrairPagamentoComposto(payment);
@@ -3290,7 +3290,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         ? { ...payload, pagamento: premioSemCobranca ? "Prêmio (sem cobrança)" : payload.pagamento,
             premioRanking: { id: itemPremioRanking.premioRanking.id, selecao: itemPremioRanking.premioRanking.selecao },
             whatsappToken: undefined, resgateId: undefined }
-        : payload;
+        : premioSemCobranca ? { ...payload, pagamento: "Prêmio (sem cobrança)" } : payload;
       const tentativa = await identificarTentativa(
         { ...payloadSemId, behaviorSessionId: undefined, premioRequestId: itemPremioRanking?.premioRanking?.clientRequestId },
         tentativaCheckout.current, storage,

@@ -36,6 +36,7 @@ export async function GET(req: NextRequest) {
 //   regraVersao: "estrelas-faixas-v1" | null — null ou ausente = modelo legado
 //   coberturaEconomicaAprovada: boolean    — libera apresentação de presentes ao cliente
 //   metaEstrelas: number                    — meta de estrelas para o presente (padrão 50)
+//   tetoPizzaEstrelas: number               — valor máximo (R$) da pizza do presente (padrão 50)
 //   descricaoRecompensa: string             — texto do presente exibido ao cliente
 //
 // descricaoRecompensa é OPCIONAL: ativar Estrelas sem enviá-lo deixa o campo ausente
@@ -82,6 +83,11 @@ export async function POST(req: NextRequest) {
       ? Math.round(Number(body.metaEstrelas))
       : existing.metaEstrelas;
 
+  const tetoPizzaEstrelas =
+    "tetoPizzaEstrelas" in body && Number.isFinite(Number(body.tetoPizzaEstrelas)) && Number(body.tetoPizzaEstrelas) > 0
+      ? Math.round(Number(body.tetoPizzaEstrelas) * 100) / 100
+      : existing.tetoPizzaEstrelas;
+
   // descricaoRecompensa: só persiste se foi enviada no body ou já estava salva no Redis.
   // rawSalva?.descricaoRecompensa garante que o padrao "1 Pizza Família" nunca é escrito
   // sem aprovação explícita do admin.
@@ -96,6 +102,7 @@ export async function POST(req: NextRequest) {
     ...(regraVersao !== undefined ? { regraVersao } : {}),
     ...(coberturaEconomicaAprovada !== undefined ? { coberturaEconomicaAprovada } : {}),
     ...(metaEstrelas !== undefined ? { metaEstrelas } : {}),
+    ...(tetoPizzaEstrelas !== undefined ? { tetoPizzaEstrelas } : {}),
   };
 
   // Aplicar descricaoRecompensa sem usar o padrão inventado
@@ -110,6 +117,7 @@ export async function POST(req: NextRequest) {
     delete novaConfig.regraVersao;
     delete novaConfig.coberturaEconomicaAprovada;
     delete novaConfig.metaEstrelas;
+    delete novaConfig.tetoPizzaEstrelas;
   }
 
   await salvarConfigFidelidadePontos(novaConfig as ConfigFidelidadePontos);

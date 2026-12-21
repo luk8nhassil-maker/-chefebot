@@ -40,6 +40,12 @@ export type ItemApp = {
   simpleSelection?: { productId: string; sizeId?: string; flavorId?: string; milk?: "com" | "sem"; addOnId?: string };
 };
 
+/** Pizza Família paga: seleção por ID ou, em itens legados, o nome já validado no cardápio. */
+export function ehPizzaFamilia(item: Pick<ItemApp, "kind" | "name" | "pizzaSelection">): boolean {
+  if (item.kind !== "pizza") return false;
+  return item.pizzaSelection ? item.pizzaSelection.sizeId === "size-f" : /^pizza f(am[ií]lia)?\b/i.test(item.name.trim());
+}
+
 export type MenuSimpleItem = {
   name: string;
   price: number;

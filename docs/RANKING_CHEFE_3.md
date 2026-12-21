@@ -68,7 +68,9 @@ permanece fixo, sem estender a competição durante atraso de processamento.
 ## Prêmio e checkout
 
 Uma pizza F, um ou dois sabores, cada sabor disponível e com preço F atual
-no catálogo oficial até 4700/5000 centavos (Ligas 1/2). Não duplica tabela
+no catálogo oficial até 5000 centavos nas Ligas 1 e 2 (`TETO_PREMIO_CENTS`,
+em `src/lib/ranking3/domain.ts`). Prêmio já concedido guarda o teto da época:
+os da Liga 1 anteriores à mudança seguem com 4700. Não duplica tabela
 comercial. Sem borda/adicional grátis. Nada é confiado ao navegador.
 
 `/cliente/premios` exige sessão de cliente e abre o checkout existente.

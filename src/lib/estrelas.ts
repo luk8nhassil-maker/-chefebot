@@ -1,6 +1,12 @@
 /** Regra pública interna da progressão de Estrelas V1. */
 export const REGRA_ESTRELAS_V1 = "estrelas-faixas-v1" as const;
 export const META_ESTRELAS_V1 = 50;
+/** Valor máximo (R$) que o presente de Estrelas cobre numa Pizza Família.
+ *  Padrão do programa; `tetoPizzaEstrelas` na configuração salva prevalece. */
+export const TETO_PIZZA_ESTRELAS_REAIS = 50;
+
+/** Devolução de um resgate cancelado: volta ao saldo, mas nunca é mérito no ranking. */
+export const PREFIXO_REVERSAO_RESGATE = "reversao-resgate:";
 
 export type ResultadoEstrelas = {
   estrelas: number;

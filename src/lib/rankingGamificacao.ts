@@ -1,3 +1,4 @@
+import { PREFIXO_REVERSAO_RESGATE } from "./estrelas";
 // Motor de domínio da Gamificação V2 do Ranking do Chefe — só funções puras,
 // sem I/O. Nada aqui decide "quando" algo acontece no mundo real (isso é do
 // chamador, tipicamente rankingGamificacaoEstado.ts ou fidelidadeEfeitos.ts);
@@ -373,9 +374,11 @@ export type NivelChef = {
 };
 
 /** XP = pontos confirmados na vida do cliente, líquido de estornos — nunca de resgates (resgatar não apaga conquista). */
-export function calcularXpChefDosMovimentos(movimentos: { tipo: string; pontos: number }[]): number {
+export function calcularXpChefDosMovimentos(movimentos: { tipo: string; pontos: number; eventoId?: string }[]): number {
   let xp = 0;
   for (const m of movimentos) {
+    // O resgate não tirou XP, então a devolução dele também não pode somar.
+    if (m.eventoId?.startsWith(PREFIXO_REVERSAO_RESGATE)) continue;
     if (m.tipo === "confirmado" || m.tipo === "ajuste") xp += m.pontos;
     if (m.tipo === "estornado") xp -= m.pontos;
   }

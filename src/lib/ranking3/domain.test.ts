@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avisoDevido, concederPremios, copyPremio, corteCivil, fechar, janelaAtual, janelaTemporada, materializarPizza, QUINZE_DIAS, saboresElegiveis, scoreCompetitivo, transicionarPremio, type Classificado, type Cohort } from "./domain";
+import { avisoDevido, concederPremios, copyPremio, corteCivil, fechar, janelaAtual, janelaTemporada, materializarPizza, QUINZE_DIAS, saboresElegiveis, scoreCompetitivo, TETO_PREMIO_CENTS, transicionarPremio, type Classificado, type Cohort } from "./domain";
 import { buildPizzaCatalog } from "../catalog/pizzas";
 import type { Menu } from "../menu";
 import type { MovimentoPontos } from "../fidelidade";
@@ -35,6 +35,10 @@ describe("Ranking 3 — calendário civil e mérito", () => {
     const movimento = (tipo: MovimentoPontos["tipo"], pontos: number, createdAt = janela.inicio) => ({ tipo, pontos, createdAt, regraVersao: REGRA_ESTRELAS_V1 }) as MovimentoPontos;
     expect(scoreCompetitivo([movimento("confirmado", 12), movimento("resgatado", 10), movimento("previsto", 80), movimento("estornado", 2), movimento("confirmado", 100, janela.fim)], [], janela).score).toBe(10);
   });
+  it("cancelar um pedido com presente devolve estrelas à carteira, mas não ao ranking", () => {
+    const mov = (tipo: MovimentoPontos["tipo"], pontos: number, eventoId: string) => ({ tipo, pontos, eventoId, createdAt: janela.inicio, regraVersao: REGRA_ESTRELAS_V1 }) as MovimentoPontos;
+    expect(scoreCompetitivo([mov("confirmado", 60, "confirmado:p1"), mov("resgatado", 50, "resgatado:p2"), mov("ajuste", 50, "reversao-resgate:r1")], [], janela).score).toBe(60);
+  });
   it.each([0, 5, 6, 9, 10])("fecha %i participantes sem inventar campeão/meta", (n) => {
     const resultado = fechar(janela, participantes(n), vazio);
     expect(resultado.campeoes).toHaveLength(n ? 1 : 0);
@@ -65,9 +69,10 @@ describe("Ranking 3 — calendário civil e mérito", () => {
 });
 
 describe("Ranking 3 — economia, catálogo e pedido", () => {
-  it("usa preço oficial F: um sabor N1 e nove N2, sem tabela duplicada", () => {
+  it("usa preço oficial F: nove sabores nos dois níveis; prêmio antigo mantém o teto de R$ 47", () => {
     expect(saboresElegiveis({ tetoCents: 4700 }, catalogo).map((f) => f.name)).toEqual(["Presunto"]);
-    expect(saboresElegiveis({ tetoCents: 5000 }, catalogo)).toHaveLength(9);
+    for (const liga of [1, 2] as const) expect(saboresElegiveis({ tetoCents: TETO_PREMIO_CENTS[liga] }, catalogo)).toHaveLength(9);
+    expect(premio().tetoCents).toBe(TETO_PREMIO_CENTS[1]);
   });
   it("materializa exatamente uma F, até duas metades permitidas, sem nova fidelidade", () => {
     const p = { ...premio(), tetoCents: 5000 as const };
@@ -80,7 +85,7 @@ describe("Ranking 3 — economia, catálogo e pedido", () => {
   it.each([
     { sizeId: "size-g", flavorIds: ["flavor-presunto"] },
     { sizeId: "size-f", flavorIds: [] },
-    { sizeId: "size-f", flavorIds: ["flavor-calabresa"] },
+    { sizeId: "size-f", flavorIds: ["flavor-portuguesa"] },
     { sizeId: "size-f", flavorIds: ["flavor-presunto", "flavor-presunto"] },
     { sizeId: "size-f", flavorIds: ["flavor-presunto"], borderId: "border-catupiry" },
     { sizeId: "size-f", flavorIds: ["flavor-presunto"], addOnIds: ["addon-bacon"] },

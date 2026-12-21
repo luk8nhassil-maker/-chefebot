@@ -388,6 +388,15 @@ describe("calcularXpChefDosMovimentos", () => {
     expect(xp).toBe(100);
   });
 
+  test("devolver um resgate cancelado NÃO soma XP", () => {
+    const xp = calcularXpChefDosMovimentos([
+      { tipo: "confirmado", pontos: 60 },
+      { tipo: "resgatado", pontos: 50 },
+      { tipo: "ajuste", pontos: 50, eventoId: "reversao-resgate:rsg_1" },
+    ]);
+    expect(xp).toBe(60);
+  });
+
   test("nunca fica negativo", () => {
     const xp = calcularXpChefDosMovimentos([{ tipo: "estornado", pontos: 50 }]);
     expect(xp).toBe(0);
