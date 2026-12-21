@@ -35,6 +35,8 @@ import { tabAtivaCardapio, consumirFlagAbrirSacola } from "@/lib/pedidoAtivoClie
 import { salvarReferenciaPixPendente } from "@/lib/pixPendenteLocal";
 import PixPendenteBar, { usePixPendente, PIX_PENDENTE_BAR_HEIGHT_PX } from "@/components/PixPendenteBar";
 import PixPagamentoCard from "./PixPagamentoCard";
+import IdentificacaoPremio from "./IdentificacaoPremio";
+import { CODIGO_IDENTIFICACAO_NECESSARIA, type PremioEmUso } from "@/lib/identificacaoPremio";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
@@ -1130,6 +1132,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     })();
   }, [menu.pizzaCatalog]);
   const [sending, setSending] = useState(false);
+  const [premioParaIdentificar, setPremioParaIdentificar] = useState<PremioEmUso | null>(null);
   const envioEmCurso = useRef(false);
   const tentativaCheckout = useRef<Tentativa | null>(null);
   const [envioCheckoutIncerto, setEnvioCheckoutIncerto] = useState(false);
@@ -3305,6 +3308,12 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         pedirGpsNovamente();
         return;
       }
+      if (!data.ok && data.code === CODIGO_IDENTIFICACAO_NECESSARIA && data.premio) {
+        tentativaCheckout.current = guardarEstadoTentativa(tentativa, false, storage);
+        setEnvioCheckoutIncerto(false);
+        setPremioParaIdentificar(data.premio);
+        return;
+      }
       if (!data.ok && (data.code === "taxa_entrega_mudou" || data.code === "mapa_entrega_indisponivel")) {
         tentativaCheckout.current = guardarEstadoTentativa(tentativa, false, storage);
         setEnvioCheckoutIncerto(false);
@@ -4294,6 +4303,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                 </button>
               </div>
             </section>
+          )}
+          {premioParaIdentificar && (
+            <IdentificacaoPremio
+              premio={premioParaIdentificar}
+              onFechar={() => setPremioParaIdentificar(null)}
+              onLiberado={() => { setPremioParaIdentificar(null); void finish(); }}
+            />
           )}
           {screen === "sc-done" && conviteRankingPedido && (
             <RankingInviteModal

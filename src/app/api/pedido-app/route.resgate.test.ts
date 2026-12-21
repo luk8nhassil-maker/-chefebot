@@ -97,6 +97,13 @@ vi.mock("@/lib/clienteAuth", () => ({
   verificarTokenCliente: vi.fn(async () => null),
 }));
 
+// A identificação de quem usa o prêmio tem testes próprios (route.test.ts e
+// identificacaoPremio.server.test.ts); aqui o cliente já está identificado.
+vi.mock("@/lib/identificacaoPremio.server", () => ({
+  estadoLiberacao: vi.fn(async () => "liberado"),
+  vincularPedido: vi.fn(async () => {}),
+}));
+
 vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
 import { POST } from "./route";

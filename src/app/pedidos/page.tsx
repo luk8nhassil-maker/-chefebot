@@ -66,6 +66,7 @@ type Pedido = {
   horarioEscalonado?: number
   cancelamentoSolicitado?: boolean
   observacao?: string
+  alertaPremio?: string
   pagamento?: string
   troco?: string
   pixConfirmado?: boolean
@@ -1889,6 +1890,7 @@ export default function PedidosPage() {
               </div>
             </div>
           ))}
+          {p.alertaPremio && <div style={{ marginTop: 8, fontSize: 12, fontWeight: 800, color: "var(--danger-text)", background: "var(--danger-surface)", borderRadius: 8, padding: "6px 10px" }}>Atenção: {p.alertaPremio}</div>}
           {p.observacao && <div style={{ marginTop: 8, fontSize: 12, fontWeight: 700, color: "var(--brand-text)", background: "color-mix(in srgb, var(--primary) 8%, transparent)", borderRadius: 8, padding: "6px 10px" }}>Obs: {p.observacao}</div>}
         </div>
 

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import PanelShell from '@/components/PanelShell'
 import FidelidadeAnalyticsDashboard from '@/components/FidelidadeAnalyticsDashboard'
 import GamificacaoConfigPanel from './GamificacaoConfigPanel'
+import LinkIdentificacoes from './LinkIdentificacoes'
 
 type EstrelasStatus = {
   ativa: boolean
@@ -457,6 +458,7 @@ export default function FidelidadePage() {
 
         {/* Cabeçalho */}
         <div style={{ marginBottom: 24 }}>
+          <LinkIdentificacoes />
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Fidelidade</h1>
           <p style={{ fontSize: 13, color: 'var(--foreground-muted)', margin: '4px 0 0' }}>
             Temporada, estrelas, indicações, ranking, missões e analytics.

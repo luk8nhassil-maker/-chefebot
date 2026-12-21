@@ -71,6 +71,8 @@ import {
   type SnapshotFinanceiroAttempt,
 } from "@/survival/pedidoIdempotencia";
 
+import { CODIGO_IDENTIFICACAO_NECESSARIA, type PremioEmUso } from "@/lib/identificacaoPremio";
+import { estadoLiberacao, vincularPedido } from "@/lib/identificacaoPremio.server";
 import { autorizarPixTeste, NOME_PIX_TESTE, NOTA_PIX_TESTE, VALOR_PIX_TESTE } from "@/lib/pixTestePrivado";
 
 export const maxDuration = 20;
@@ -114,6 +116,13 @@ type PedidoApp = {
    * contrário. Nunca contém PII (ver src/survival/clientRequestId.ts). */
   clientRequestId?: string;
 };
+
+function premioDoPedido(
+  titularRanking: string | undefined, premioRankingId: string | undefined, resgate: { clienteId: string; resgateId: string } | null,
+): { clienteId: string; premio: PremioEmUso } | null {
+  if (premioRankingId && titularRanking) return { clienteId: titularRanking, premio: { tipo: "ranking", ref: premioRankingId } };
+  return resgate ? { clienteId: resgate.clienteId, premio: { tipo: "estrelas", ref: resgate.resgateId } } : null;
+}
 
 function paymentFamilyBehaviorServer(pagamento: string): NonNullable<BehaviorContext["paymentFamily"]> {
   const normalizado = String(pagamento || "").toLowerCase();
@@ -1460,6 +1469,16 @@ async function processarPedidoApp(
       total = subtotal - descontoFidelidade + taxa;
       if ((premioRankingId || resgateAplicado) && total > 0 && /pr[eê]mio|cortesia|sem\s*cobran[cç]a/i.test(body.pagamento)) return NextResponse.json({ ok: false, error: "Selecione uma forma normal de pagamento para a taxa ou os extras" }, { status: 400 });
 
+      // Quem usa um prêmio se identifica e confirma o código do WhatsApp antes.
+      // Fica aqui, depois da recuperação de idempotência: um retry de pedido já
+      // criado nunca volta a pedir dados.
+      const premioIdentificado = premioDoPedido(titularPremio, premioRankingId, resgateAplicado);
+      if (premioIdentificado) {
+        const estado = await estadoLiberacao(premioIdentificado.clienteId, premioIdentificado.premio);
+        if (estado === "bloqueado") return NextResponse.json({ ok: false, error: "Seus prêmios estão bloqueados. Fale com a pizzaria." }, { status: 403 });
+        if (estado === "falta_identificar") return NextResponse.json({ ok: false, code: CODIGO_IDENTIFICACAO_NECESSARIA, premio: premioIdentificado.premio, error: "Confirme seus dados para liberar o prêmio." }, { status: 409 });
+      }
+
       // Fase 3 — snapshot oficial estruturado (aditivo): construído aqui
       // porque só aqui temos, item a item, o preço unitário oficial
       // (`itensResolvidos[i].unitPrice`, nunca o `price` que o cliente
@@ -2027,6 +2046,12 @@ async function processarPedidoApp(
         // deste campo mudar.
         await marcarAttemptComoCompleted(clientRequestId, requestFingerprint);
       }
+    }
+
+    const premioUsado = premioDoPedido(titularPremio, premioRankingId, resgateAplicado);
+    if (premioUsado) {
+      await vincularPedido(premioUsado.clienteId, premioUsado.premio, { id: pedidoId, numero: numeroPedido })
+        .catch((err) => console.error("[ChefeBot] Prêmio identificado sem vínculo com o pedido (ignorado):", err instanceof Error ? err.name : "erro"));
     }
 
     // Pontos previstos (modelo novo): a identidade canonica e o telefone do
