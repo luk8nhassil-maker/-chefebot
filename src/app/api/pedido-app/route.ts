@@ -71,8 +71,8 @@ import {
   type SnapshotFinanceiroAttempt,
 } from "@/survival/pedidoIdempotencia";
 
-import { CODIGO_IDENTIFICACAO_NECESSARIA, type PremioEmUso } from "@/lib/identificacaoPremio";
-import { estadoLiberacao, vincularPedido } from "@/lib/identificacaoPremio.server";
+import { CODIGO_IDENTIFICACAO_NECESSARIA, type MotivoIdentificacao } from "@/lib/identificacaoPremio";
+import { clienteDoTelefone, estadoLiberacao, identificacaoPendente, vincularPedido } from "@/lib/identificacaoPremio.server";
 import { autorizarPixTeste, NOME_PIX_TESTE, NOTA_PIX_TESTE, VALOR_PIX_TESTE } from "@/lib/pixTestePrivado";
 
 export const maxDuration = 20;
@@ -116,13 +116,6 @@ type PedidoApp = {
    * contrário. Nunca contém PII (ver src/survival/clientRequestId.ts). */
   clientRequestId?: string;
 };
-
-function premioDoPedido(
-  titularRanking: string | undefined, premioRankingId: string | undefined, resgate: { clienteId: string; resgateId: string } | null,
-): { clienteId: string; premio: PremioEmUso } | null {
-  if (premioRankingId && titularRanking) return { clienteId: titularRanking, premio: { tipo: "ranking", ref: premioRankingId } };
-  return resgate ? { clienteId: resgate.clienteId, premio: { tipo: "estrelas", ref: resgate.resgateId } } : null;
-}
 
 function paymentFamilyBehaviorServer(pagamento: string): NonNullable<BehaviorContext["paymentFamily"]> {
   const normalizado = String(pagamento || "").toLowerCase();
@@ -1469,14 +1462,24 @@ async function processarPedidoApp(
       total = subtotal - descontoFidelidade + taxa;
       if ((premioRankingId || resgateAplicado) && total > 0 && /pr[eê]mio|cortesia|sem\s*cobran[cç]a/i.test(body.pagamento)) return NextResponse.json({ ok: false, error: "Selecione uma forma normal de pagamento para a taxa ou os extras" }, { status: 400 });
 
-      // Quem usa um prêmio se identifica e confirma o código do WhatsApp antes.
+      // Quem ganha prêmio se identifica uma vez, com código no WhatsApp: no
+      // primeiro uso, ou em qualquer pedido do site se já recebeu um prêmio antes.
       // Fica aqui, depois da recuperação de idempotência: um retry de pedido já
       // criado nunca volta a pedir dados.
-      const premioIdentificado = premioDoPedido(titularPremio, premioRankingId, resgateAplicado);
-      if (premioIdentificado) {
-        const estado = await estadoLiberacao(premioIdentificado.clienteId, premioIdentificado.premio);
+      const usaPremio = Boolean(premioRankingId || resgateAplicado);
+      const clienteIdentificavel = clienteDoTelefone(telefonePedido);
+      const pedirDados = (motivo: MotivoIdentificacao) => NextResponse.json({ ok: false, code: CODIGO_IDENTIFICACAO_NECESSARIA, motivo, error: "Confirme seus dados para continuar." }, { status: 409 });
+      if (usaPremio) {
+        const estado = clienteIdentificavel ? await estadoLiberacao(clienteIdentificavel) : "falta_identificar";
         if (estado === "bloqueado") return NextResponse.json({ ok: false, error: "Seus prêmios estão bloqueados. Fale com a pizzaria." }, { status: 403 });
-        if (estado === "falta_identificar") return NextResponse.json({ ok: false, code: CODIGO_IDENTIFICACAO_NECESSARIA, premio: premioIdentificado.premio, error: "Confirme seus dados para liberar o prêmio." }, { status: 409 });
+        if (estado === "falta_identificar") return pedirDados("usar_premio");
+      } else if (clienteIdentificavel && !sessaoAdmin && !sessaoSalao && !pixTestePrivado) {
+        // Compra paga: se esta consulta falhar, a venda segue.
+        const pendente = await identificacaoPendente(clienteIdentificavel).catch((err) => {
+          console.error("[ChefeBot] Identificação não consultada (pedido segue):", err instanceof Error ? err.name : "erro");
+          return false;
+        });
+        if (pendente) return pedirDados("ja_recebeu");
       }
 
       // Fase 3 — snapshot oficial estruturado (aditivo): construído aqui
@@ -2048,9 +2051,9 @@ async function processarPedidoApp(
       }
     }
 
-    const premioUsado = premioDoPedido(titularPremio, premioRankingId, resgateAplicado);
-    if (premioUsado) {
-      await vincularPedido(premioUsado.clienteId, premioUsado.premio, { id: pedidoId, numero: numeroPedido })
+    const clientePremiado = premioRankingId || resgateAplicado ? clienteDoTelefone(telefonePedido) : null;
+    if (clientePremiado) {
+      await vincularPedido(clientePremiado, { id: pedidoId, numero: numeroPedido })
         .catch((err) => console.error("[ChefeBot] Prêmio identificado sem vínculo com o pedido (ignorado):", err instanceof Error ? err.name : "erro"));
     }
 

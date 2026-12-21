@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
-import { derivarClienteIdPorTelefone } from "@/lib/fidelidade";
+import { validarTokenCardapio } from "@/lib/cardapioToken";
 import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
-import { validarDados, type PremioEmUso } from "@/lib/identificacaoPremio";
+import { validarDados } from "@/lib/identificacaoPremio";
 import {
-  CODIGO_TTL_SEGUNDOS, confirmarCodigo, estadoLiberacao, liberarNovoEnvio, premioPertenceAoCliente, prepararCodigo,
+  clienteDoTelefone, CODIGO_TTL_SEGUNDOS, confirmarCodigo, estadoLiberacao, identificacaoPendente, liberarNovoEnvio, podeSeIdentificar, prepararCodigo,
 } from "@/lib/identificacaoPremio.server";
 
 const responder = (corpo: Record<string, unknown>, status = 200) =>
@@ -30,7 +30,7 @@ async function enviarCodigo(telefone: string, codigo: string): Promise<boolean> 
   }
   const digitos = telefone.replace(/\D/g, "");
   const destino = digitos.startsWith("55") && digitos.length >= 12 ? digitos : `55${digitos}`;
-  const texto = `Seu código para liberar o prêmio é: *${codigo}*\n\nVale por 10 minutos. Não passe este código para ninguém.`;
+  const texto = `Seu código para confirmar seus dados é: *${codigo}*\n\nVale por 10 minutos. Não passe este código para ninguém.`;
   const r = await enviarTextoWhatsApp(destino, texto, {
     prioridade: "critica", maxAttempts: 1, expiresAt: Date.now() + CODIGO_TTL_SEGUNDOS * 1000,
   });
@@ -39,42 +39,59 @@ async function enviarCodigo(telefone: string, codigo: string): Promise<boolean> 
   return !(r.motivo === "provider_not_configured" || (r.statusHttp !== undefined && r.statusHttp >= 400 && r.statusHttp < 500));
 }
 
-// O telefone do código é SEMPRE o do perfil da sessão, nunca um do corpo.
+async function telefoneDaSessao(req: NextRequest): Promise<string | null> {
+  const sessao = await lerSessaoCliente(req);
+  return (sessao ? await buscarClientePorId(sessao.clienteId) : null)?.telefone ?? null;
+}
+
+/** A área do cliente pergunta se precisa mostrar a janela. */
+export async function GET(req: NextRequest) {
+  try {
+    const telefone = await telefoneDaSessao(req);
+    const cliente = telefone ? clienteDoTelefone(telefone) : null;
+    if (!cliente) return erro("Entre na sua conta.", 401);
+    return responder({ ok: true, exigida: await identificacaoPendente(cliente) });
+  } catch (e) {
+    console.error("[ChefeBot] Consulta de identificação indisponível:", e instanceof Error ? e.name : "erro");
+    return erro("Não conseguimos conferir agora.", 503);
+  }
+}
+
+// No checkout sem login vale o telefone do pedido. O código vai sempre para esse
+// mesmo número, então só o dono do WhatsApp consegue concluir.
 export async function POST(req: NextRequest) {
   try {
     if (!req.headers.get("content-type")?.startsWith("application/json") || req.headers.get("sec-fetch-site") === "cross-site") {
       return erro("Pedido inválido.", 400);
     }
-    const sessao = await lerSessaoCliente(req);
-    const cliente = sessao ? await buscarClientePorId(sessao.clienteId) : null;
-    if (!cliente) return erro("Entre na sua conta para liberar o prêmio.", 401);
-    const clienteId = derivarClienteIdPorTelefone(cliente.telefone) ?? cliente.clienteId;
-
     const corpo = await req.json().catch(() => null) as Record<string, unknown> | null;
-    const tipo = corpo?.tipo, ref = corpo?.ref;
-    if (!corpo || (tipo !== "ranking" && tipo !== "estrelas") || typeof ref !== "string" || !ref || ref.length > 120) return erro("Prêmio inválido.", 400);
-    const premio: PremioEmUso = { tipo, ref };
+    if (!corpo) return erro("Pedido inválido.", 400);
+    const telefone = typeof corpo.whatsappToken === "string" && corpo.whatsappToken
+      ? (await validarTokenCardapio(corpo.whatsappToken))?.phone ?? null
+      : typeof corpo.telefone === "string" && corpo.telefone ? corpo.telefone : await telefoneDaSessao(req);
+    const cliente = telefone ? clienteDoTelefone(telefone) : null;
+    if (!telefone || !cliente) return erro("Entre na sua conta para confirmar seus dados.", 401);
 
-    const estado = await estadoLiberacao(clienteId, premio);
+    const estado = await estadoLiberacao(cliente);
     if (estado === "bloqueado") return erro("Seus prêmios estão bloqueados. Fale com a pizzaria.", 403);
     if (estado === "liberado") return responder({ ok: true, liberado: true });
-    if (!(await premioPertenceAoCliente(clienteId, premio))) return erro("Este prêmio não está disponível. Volte e escolha de novo.", 409);
+    if (!(await podeSeIdentificar(cliente))) return erro("Não há prêmio para confirmar neste número.", 409);
 
     if (corpo.acao === "enviar") {
       const v = validarDados(corpo);
       if (!v.ok) return erro(v.erro, 400, { campo: v.campo });
-      const r = await prepararCodigo(clienteId, premio, v.dados);
+      const r = await prepararCodigo(cliente, v.dados);
       if (!r.ok) return recusar(r.motivo);
-      if (!(await enviarCodigo(cliente.telefone, r.codigo))) {
-        await liberarNovoEnvio(clienteId);
+      if (!(await enviarCodigo(telefone, r.codigo))) {
+        await liberarNovoEnvio(cliente);
         return erro("Não conseguimos enviar o código agora. Tente de novo.", 503);
       }
-      return responder({ ok: true, final: cliente.telefone.replace(/\D/g, "").slice(-4) });
+      return responder({ ok: true, ticket: r.ticket, final: cliente.slice(-4) });
     }
     if (corpo.acao === "confirmar") {
       const codigo = typeof corpo.codigo === "string" ? corpo.codigo.trim() : "";
       if (!/^\d{6}$/.test(codigo)) return erro("Digite os 6 números do código.", 400);
-      const r = await confirmarCodigo(clienteId, premio, codigo);
+      const r = await confirmarCodigo(cliente, typeof corpo.ticket === "string" ? corpo.ticket.slice(0, 64) : "", codigo);
       return r.ok ? responder({ ok: true, liberado: true }) : recusar(r.motivo);
     }
     return erro("Pedido inválido.", 400);

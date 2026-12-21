@@ -100,7 +100,9 @@ vi.mock("@/lib/clienteAuth", () => ({
 // A identificação de quem usa o prêmio tem testes próprios (route.test.ts e
 // identificacaoPremio.server.test.ts); aqui o cliente já está identificado.
 vi.mock("@/lib/identificacaoPremio.server", () => ({
+  clienteDoTelefone: (t: string) => t.replace(/\D/g, ""),
   estadoLiberacao: vi.fn(async () => "liberado"),
+  identificacaoPendente: vi.fn(async () => false),
   vincularPedido: vi.fn(async () => {}),
 }));
 

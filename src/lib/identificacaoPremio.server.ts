@@ -2,10 +2,12 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { redis } from "./redis";
 import { obterReservasResgatePontos } from "./fidelidade";
 import { ranking3 } from "./ranking3/server";
+import { PRIMEIRA_TEMPORADA_HISTORICA } from "./ranking3/historico";
+import { obterResgatePremio } from "./temporadaPremioResgate";
 import { mutarPedidos } from "./pedidosConcorrencia";
 import {
   ALERTA_DADOS_ERRADOS, formatarCpf,
-  type DadosIdentificacao, type IdentificacaoPainel, type PremioEmUso, type SituacaoIdentificacao, type TipoPremio,
+  type DadosIdentificacao, type IdentificacaoPainel, type SituacaoIdentificacao,
 } from "./identificacaoPremio";
 
 export const CODIGO_TTL_SEGUNDOS = 10 * 60;
@@ -16,7 +18,7 @@ const INDICE = "premio:identificacoes";
 
 type Pendente = { nome: string; cpfHash: string; dadosCifrados: string; codigoHash: string };
 type Registro = {
-  clienteId: string; tipo: TipoPremio; ref: string; nome: string; cpfFinal: string; cpfHash: string;
+  cliente: string; nome: string; cpfFinal: string; cpfHash: string;
   /** CPF e nascimento cifrados; apagados quando a loja confere e aprova. */
   dadosCifrados?: string;
   confirmadoEm: string; situacao: SituacaoIdentificacao; revisadoEm?: string; revisadoPor?: string;
@@ -48,70 +50,101 @@ function decifrar(valor: string): Pick<DadosIdentificacao, "cpf" | "nascimento">
   }
 }
 
-const idDe = (clienteId: string, p: PremioEmUso) => hmac("id", `${clienteId}|${p.tipo}|${p.ref}`).slice(0, 32);
+// O mesmo número aparece com e sem o 55 no sistema; aqui é uma pessoa só.
+export function clienteDoTelefone(telefone: string): string | null {
+  const d = telefone.replace(/\D/g, "");
+  const nacional = d.length >= 12 && d.startsWith("55") ? d.slice(2) : d;
+  return nacional.length >= 10 && nacional.length <= 11 ? nacional : null;
+}
+const contasDe = (cliente: string) => [`cli_${cliente}`, `cli_55${cliente}`];
+const idDe = (cliente: string) => hmac("id", cliente).slice(0, 32);
 const chaveRegistro = (id: string) => `premio:identificacao:${id}`;
 const chavePedido = (id: string) => `premio:identificacao:${id}:pedido`;
 const chavePendente = (id: string) => `premio:identificacao:${id}:pendente`;
 const chaveTentativas = (id: string) => `premio:identificacao:${id}:tentativas`;
 const chaveCpf = (hash: string) => `premio:cpf:${hash}`;
-const chaveBloqueio = (clienteId: string) => `premio:bloqueio:${clienteId}`;
+const chaveBloqueio = (cliente: string) => `premio:bloqueio:${cliente}`;
 
 export type EstadoLiberacao = "liberado" | "falta_identificar" | "bloqueado";
 
 /** Consultado na criação do pedido: a decisão é sempre do servidor. */
-export async function estadoLiberacao(clienteId: string, premio: PremioEmUso): Promise<EstadoLiberacao> {
-  if (await redis.get(chaveBloqueio(clienteId))) return "bloqueado";
-  return (await redis.get(chaveRegistro(idDe(clienteId, premio)))) ? "liberado" : "falta_identificar";
+export async function estadoLiberacao(cliente: string): Promise<EstadoLiberacao> {
+  if (await redis.get(chaveBloqueio(cliente))) return "bloqueado";
+  const registro = await redis.get<Registro>(chaveRegistro(idDe(cliente)));
+  // Dados reprovados não valem: depois de desbloqueado, o cliente preenche de novo.
+  return registro && registro.situacao !== "dados_errados" ? "liberado" : "falta_identificar";
 }
 
-export async function premioPertenceAoCliente(clienteId: string, p: PremioEmUso): Promise<boolean> {
-  if (p.tipo === "ranking") {
-    const premio = await ranking3().premio(p.ref);
-    return premio?.clienteId === clienteId && premio.estado === "disponivel";
-  }
-  const reserva = (await obterReservasResgatePontos(clienteId)).find((r) => r.resgateId === p.ref);
-  return reserva?.status === "reservado" && Date.parse(reserva.expiraEm) > Date.now();
+/** Já usou algum prêmio: ranking, primeira temporada ou pizza dos 50 pontos. */
+export async function jaRecebeuPremio(cliente: string): Promise<boolean> {
+  const achados = await Promise.all(contasDe(cliente).map(async (conta) => {
+    const [carteira, legado, reservas] = await Promise.all([
+      ranking3().carteira(conta), obterResgatePremio("default", PRIMEIRA_TEMPORADA_HISTORICA, conta), obterReservasResgatePontos(conta),
+    ]);
+    return carteira.some((p) => p.estado !== "disponivel") || Boolean(legado) || reservas.some((r) => r.status === "confirmado");
+  }));
+  return achados.includes(true);
 }
 
-async function cpfDeOutraConta(cpfHash: string, clienteId: string): Promise<boolean> {
+async function temPremioParaUsar(cliente: string): Promise<boolean> {
+  const achados = await Promise.all(contasDe(cliente).map(async (conta) =>
+    (await ranking3().carteira(conta)).some((p) => p.estado === "disponivel") ||
+    (await obterReservasResgatePontos(conta)).some((r) => r.status === "reservado" && Date.parse(r.expiraEm) > Date.now())));
+  return achados.includes(true);
+}
+
+/** Só quem tem ou teve prêmio recebe código; ninguém dispara mensagem para um número qualquer. */
+export async function podeSeIdentificar(cliente: string): Promise<boolean> {
+  return (await jaRecebeuPremio(cliente)) || temPremioParaUsar(cliente);
+}
+
+/** Quem já recebeu prêmio e nunca se identificou precisa preencher para seguir usando o site. */
+export async function identificacaoPendente(cliente: string): Promise<boolean> {
+  return (await estadoLiberacao(cliente)) === "falta_identificar" && jaRecebeuPremio(cliente);
+}
+
+async function cpfDeOutraConta(cpfHash: string, cliente: string): Promise<boolean> {
   const dono = await redis.get<string>(chaveCpf(cpfHash));
-  return dono !== null && dono !== undefined && dono !== clienteId;
+  return dono !== null && dono !== undefined && dono !== cliente;
 }
 
-export async function prepararCodigo(clienteId: string, premio: PremioEmUso, dados: DadosIdentificacao): Promise<
-  { ok: true; codigo: string } | { ok: false; motivo: "cpf_em_uso" | "aguarde" | "muitos_envios" }
+export async function prepararCodigo(cliente: string, dados: DadosIdentificacao): Promise<
+  { ok: true; codigo: string; ticket: string } | { ok: false; motivo: "cpf_em_uso" | "aguarde" | "muitos_envios" }
 > {
-  const id = idDe(clienteId, premio);
+  const id = idDe(cliente);
   const cpfHash = hmac("cpf", dados.cpf);
-  if (await cpfDeOutraConta(cpfHash, clienteId)) return { ok: false, motivo: "cpf_em_uso" };
-  if (!(await redis.set(`premio:codigo:espera:${clienteId}`, 1, { nx: true, ex: COOLDOWN_SEGUNDOS }))) return { ok: false, motivo: "aguarde" };
-  const chaveEnvios = `premio:codigo:envios:${clienteId}`;
+  if (await cpfDeOutraConta(cpfHash, cliente)) return { ok: false, motivo: "cpf_em_uso" };
+  if (!(await redis.set(`premio:codigo:espera:${cliente}`, 1, { nx: true, ex: COOLDOWN_SEGUNDOS }))) return { ok: false, motivo: "aguarde" };
+  const chaveEnvios = `premio:codigo:envios:${cliente}`;
   const envios = await redis.incr(chaveEnvios);
   if (envios === 1) await redis.expire(chaveEnvios, 3600);
   if (envios > MAX_ENVIOS_POR_HORA) return { ok: false, motivo: "muitos_envios" };
 
   const codigo = String(randomInt(100000, 1000000));
+  // Prende o código a quem digitou os dados: se outra pessoa pedir um código para
+  // este número, o dono do WhatsApp não confirma sem querer os dados dela.
+  const ticket = randomBytes(16).toString("hex");
   const pendente: Pendente = {
-    nome: dados.nome, cpfHash, codigoHash: hmac("codigo", `${id}|${codigo}`),
+    nome: dados.nome, cpfHash, codigoHash: hmac("codigo", `${id}|${ticket}|${codigo}`),
     dadosCifrados: cifrar({ cpf: dados.cpf, nascimento: dados.nascimento }),
   };
   await redis.del(chaveTentativas(id));
   await redis.set(chavePendente(id), pendente, { ex: CODIGO_TTL_SEGUNDOS });
-  return { ok: true, codigo };
+  return { ok: true, codigo, ticket };
 }
 
 /** O envio falhou com certeza: o cliente pode tentar de novo sem esperar. */
-export async function liberarNovoEnvio(clienteId: string): Promise<void> {
-  await redis.del(`premio:codigo:espera:${clienteId}`);
+export async function liberarNovoEnvio(cliente: string): Promise<void> {
+  await redis.del(`premio:codigo:espera:${cliente}`);
 }
 
-export async function confirmarCodigo(clienteId: string, premio: PremioEmUso, codigo: string): Promise<
+export async function confirmarCodigo(cliente: string, ticket: string, codigo: string): Promise<
   { ok: true } | { ok: false; motivo: "codigo_invalido" | "codigo_expirado" | "cpf_em_uso" }
 > {
-  const id = idDe(clienteId, premio);
+  const id = idDe(cliente);
   const pendente = await redis.get<Pendente>(chavePendente(id));
   // Reenvio da mesma confirmação (rede caiu na volta): já está liberado.
-  if (!pendente) return (await redis.get(chaveRegistro(id))) ? { ok: true } : { ok: false, motivo: "codigo_expirado" };
+  if (!pendente) return (await estadoLiberacao(cliente)) === "liberado" ? { ok: true } : { ok: false, motivo: "codigo_expirado" };
 
   // Contador atômico ANTES de comparar: tentativas simultâneas também contam.
   const tentativas = await redis.incr(chaveTentativas(id));
@@ -121,26 +154,26 @@ export async function confirmarCodigo(clienteId: string, premio: PremioEmUso, co
     return { ok: false, motivo: "codigo_expirado" };
   }
   const esperado = Buffer.from(pendente.codigoHash, "hex");
-  if (!timingSafeEqual(esperado, Buffer.from(hmac("codigo", `${id}|${codigo}`), "hex"))) return { ok: false, motivo: "codigo_invalido" };
+  if (!timingSafeEqual(esperado, Buffer.from(hmac("codigo", `${id}|${ticket}|${codigo}`), "hex"))) return { ok: false, motivo: "codigo_invalido" };
 
   // Um CPF pertence a uma conta só. O NX decide quando duas contas confirmam juntas.
-  const reservou = await redis.set(chaveCpf(pendente.cpfHash), clienteId, { nx: true });
-  if (!reservou && await cpfDeOutraConta(pendente.cpfHash, clienteId)) return { ok: false, motivo: "cpf_em_uso" };
+  const reservou = await redis.set(chaveCpf(pendente.cpfHash), cliente, { nx: true });
+  if (!reservou && await cpfDeOutraConta(pendente.cpfHash, cliente)) return { ok: false, motivo: "cpf_em_uso" };
 
   const registro: Registro = {
-    clienteId, ...premio, nome: pendente.nome, cpfHash: pendente.cpfHash,
+    cliente, nome: pendente.nome, cpfHash: pendente.cpfHash,
     cpfFinal: decifrar(pendente.dadosCifrados)?.cpf.slice(-2) ?? "", dadosCifrados: pendente.dadosCifrados,
     confirmadoEm: new Date().toISOString(), situacao: "pendente",
   };
-  // Índice primeiro: um registro nunca pode liberar prêmio sem aparecer para a loja.
+  // Índice primeiro: um registro nunca pode liberar o cliente sem aparecer para a loja.
   await redis.sadd(INDICE, id);
   await redis.set(chaveRegistro(id), registro);
   await redis.del(chavePendente(id));
   return { ok: true };
 }
 
-export async function vincularPedido(clienteId: string, premio: PremioEmUso, pedido: { id: string; numero: number }): Promise<void> {
-  await redis.set(chavePedido(idDe(clienteId, premio)), pedido);
+export async function vincularPedido(cliente: string, pedido: { id: string; numero: number }): Promise<void> {
+  await redis.set(chavePedido(idDe(cliente)), pedido);
 }
 
 export async function listarIdentificacoes(): Promise<IdentificacaoPainel[]> {
@@ -149,11 +182,11 @@ export async function listarIdentificacoes(): Promise<IdentificacaoPainel[]> {
     const r = await redis.get<Registro>(chaveRegistro(id));
     if (!r) return null;
     const [bloqueio, pedido] = await Promise.all([
-      redis.get(chaveBloqueio(r.clienteId)), redis.get<{ numero: number }>(chavePedido(id)),
+      redis.get(chaveBloqueio(r.cliente)), redis.get<{ numero: number }>(chavePedido(id)),
     ]);
     const dados = r.dadosCifrados ? decifrar(r.dadosCifrados) : null;
     return {
-      id, tipo: r.tipo, final: r.clienteId.slice(-4), nome: r.nome,
+      id, final: r.cliente.slice(-4), nome: r.nome,
       cpf: dados ? formatarCpf(dados.cpf) : `•••.•••.•••-${r.cpfFinal}`, nascimento: dados?.nascimento ?? null,
       confirmadoEm: r.confirmadoEm, situacao: r.situacao, revisadoEm: r.revisadoEm ?? null, revisadoPor: r.revisadoPor ?? null,
       bloqueado: Boolean(bloqueio), pedidoNumero: pedido?.numero ?? null,
@@ -180,15 +213,15 @@ export async function revisarIdentificacao(id: string, acao: AcaoRevisao, por: s
   const r = await redis.get<Registro>(chaveRegistro(id));
   if (!r) return false;
   const soltarCpf = async () => {
-    if (await redis.get<string>(chaveCpf(r.cpfHash)) === r.clienteId) await redis.del(chaveCpf(r.cpfHash));
+    if (await redis.get<string>(chaveCpf(r.cpfHash)) === r.cliente) await redis.del(chaveCpf(r.cpfHash));
   };
   if (acao === "liberar_cpf") { await soltarCpf(); return true; }
-  if (acao === "desbloquear") { await redis.del(chaveBloqueio(r.clienteId)); return true; }
+  if (acao === "desbloquear") { await redis.del(chaveBloqueio(r.cliente)); return true; }
 
   const revisao = { situacao: acao, revisadoEm: new Date().toISOString(), revisadoPor: por };
   if (acao === "dados_errados") {
     // Bloqueia antes de registrar: uma falha no meio nunca deixa o prêmio aberto.
-    await redis.set(chaveBloqueio(r.clienteId), { ...revisao, id });
+    await redis.set(chaveBloqueio(r.cliente), { ...revisao, id });
     // O dono verdadeiro do CPF pode ser vítima; não fica preso à conta de quem usou.
     await soltarCpf();
     await redis.set(chaveRegistro(id), { ...r, ...revisao });
@@ -196,8 +229,8 @@ export async function revisarIdentificacao(id: string, acao: AcaoRevisao, por: s
     return true;
   }
   // Corrigir um "dados errados" desfaz a punição que veio deste mesmo registro.
-  if ((await redis.get<{ id?: string }>(chaveBloqueio(r.clienteId)))?.id === id) await redis.del(chaveBloqueio(r.clienteId));
-  await redis.set(chaveCpf(r.cpfHash), r.clienteId, { nx: true });
+  if ((await redis.get<{ id?: string }>(chaveBloqueio(r.cliente)))?.id === id) await redis.del(chaveBloqueio(r.cliente));
+  await redis.set(chaveCpf(r.cpfHash), r.cliente, { nx: true });
   const { dadosCifrados: _apagado, ...semDados } = r;
   void _apagado;
   await redis.set(chaveRegistro(id), { ...semDados, ...revisao });

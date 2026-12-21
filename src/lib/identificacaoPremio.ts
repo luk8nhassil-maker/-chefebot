@@ -1,12 +1,11 @@
-/** Regras puras da identificação de quem usa um prêmio (sem I/O, usável no navegador). */
-export type TipoPremio = "ranking" | "estrelas";
-export type PremioEmUso = { tipo: TipoPremio; ref: string };
+/** Regras puras da identificação de quem ganha prêmio (sem I/O, usável no navegador).
+ * É pedida uma vez por cliente: no primeiro prêmio, ou já, se ele recebeu um antes. */
+export type MotivoIdentificacao = "usar_premio" | "ja_recebeu";
 export type DadosIdentificacao = { nome: string; cpf: string; nascimento: string };
 export type SituacaoIdentificacao = "pendente" | "conferido" | "dados_errados";
 
 export type IdentificacaoPainel = {
   id: string;
-  tipo: TipoPremio;
   final: string;
   nome: string;
   cpf: string;

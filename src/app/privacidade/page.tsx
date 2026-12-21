@@ -70,7 +70,7 @@ export default function PrivacidadePage() {
 
       <h2>Uso de prêmios</h2>
       <p>
-        Para usar um prêmio, pedimos nome completo, CPF e data de nascimento. Usamos esses dados só para
+        Para usar um prêmio, ou seguir usando o site depois de receber um, pedimos uma vez nome completo, CPF e data de nascimento. Usamos esses dados só para
         conferir quem recebe o prêmio e evitar fraudes. Eles ficam protegidos e só o responsável pela
         pizzaria pode ver. Depois da conferência, a data de nascimento e o CPF completo são apagados. Ficam o
         nome, os dois últimos números do CPF e um código que impede o uso do mesmo CPF em outra conta.

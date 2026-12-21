@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Pencil, Clock3, Gift, Info, List, Phone, MessageCircle, Receipt, ShieldCheck, Sparkles, Pizza, Trophy, Users, Star } from 'lucide-react'
 import { calcularMissaoAtual } from '@/lib/missoes'
 import ClientBottomNav from '@/components/ClientBottomNav'
+import ExigirIdentificacao from '@/components/ExigirIdentificacao'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
 import { destinoNextPermitido } from '@/lib/clientePedidos'
@@ -1765,6 +1766,7 @@ export default function ClientePage() {
 
   return (
     <div className={!modoPreview ? "wrap-cliente-visual" : undefined} style={{ background: step === 'perfil' ? 'linear-gradient(180deg, #f8f9fb 0%, #f0f2f5 100%)' : cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
+      {!modoPreview && step === 'perfil' && <ExigirIdentificacao sessaoRef={sessaoMemRef} />}
       {!modoPreview && step === 'perfil' && mobilePanel !== 'ranking' && (
         <header className="pilot-profile-header">
           <Link href="/pedido" aria-label="Voltar ao cardápio"><ChevronLeft size={24} aria-hidden="true" /></Link>

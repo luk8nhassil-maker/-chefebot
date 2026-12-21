@@ -35,6 +35,7 @@ const { store, redisMock, defaultSetImpl, defaultGetImpl } = vi.hoisted(() => {
     }),
     expire: vi.fn(async () => 1),
     sadd: vi.fn(async () => 1),
+    smembers: vi.fn(async (): Promise<string[]> => []),
     // Simula os TRÊS scripts Lua reais usados pela rota, dispatch por
     // keys.length + args.length (as duas chaves de result/invalidação têm o
     // mesmo número de KEYS, mas número de ARGV diferente):
@@ -194,11 +195,10 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
   const titular = `cli_${telefone}`;
   const premioInicial: Premio = { id: "r3-2026-10-20-0-liga-1", temporadaId: "r3-2026-10-20-0", clienteId: titular, liga: 1, tetoCents: 4700, concedidoEm: "2026-11-19T06:00:00.000Z", estado: "disponivel", proximoAvisoEm: 0, revisao: 0 };
   let premio: Premio;
-  const emUso = { tipo: "ranking", ref: premioInicial.id } as const;
   const identificar = async () => {
-    const c = await prepararCodigo(titular, emUso, { nome: "Cliente Sintético", cpf: "52998224725", nascimento: "01/02/1990" });
+    const c = await prepararCodigo(telefone, { nome: "Cliente Sintético", cpf: "52998224725", nascimento: "01/02/1990" });
     if (!c.ok) throw new Error(c.motivo);
-    expect(await confirmarCodigo(titular, emUso, c.codigo)).toEqual({ ok: true });
+    expect(await confirmarCodigo(telefone, c.ticket, c.codigo)).toEqual({ ok: true });
   };
   beforeEach(async () => {
     premio = { ...premioInicial };
@@ -223,17 +223,38 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
     store.set(`perfil-cliente:${telefone}`, { telefone, clienteId: titular, nome: "Sintético" });
     const r = await POST(await req(payload()));
     expect(r.status).toBe(409);
-    expect(await r.json()).toMatchObject({ ok: false, code: "identificacao_premio_necessaria", premio: emUso });
+    expect(await r.json()).toMatchObject({ ok: false, code: "identificacao_premio_necessaria", motivo: "usar_premio" });
     expect(store.get("pedidos")).toBeUndefined(); expect(premio.estado).toBe("disponivel");
     await identificar();
     expect((await POST(await req(payload()))).status).toBe(200);
     expect(premio.estado).toBe("associado");
     expect(JSON.stringify(store.get("pedidos"))).not.toMatch(/52998224725|1990/);
   });
+  it("quem já recebeu prêmio só faz pedido pago no site depois de preencher, uma vez", async () => {
+    const pago = { cliente: "Sintético", telefone, itens: [{ kind: "pizza", name: "Pizza", price: 1, qty: 1, pizzaSelection: { sizeId: "size-f", flavorIds: ["flavor-presunto"] } }], tipoEntrega: "retirada", pagamento: "Cartao" };
+    const enviar = async () => POST(await req(pago, false));
+    const chaveRegistro = [...store.keys()].find((k) => /^premio:identificacao:[a-f0-9]{32}$/.test(k))!;
+    const registro = store.get(chaveRegistro); store.delete(chaveRegistro);
+    vi.spyOn(Ranking3Store.prototype, "carteira").mockImplementation(async (c) => (c === titular ? [{ ...premioInicial, estado: "entregue" }] : []));
+    const barrado = await enviar();
+    expect(barrado.status).toBe(409); expect(await barrado.json()).toMatchObject({ code: "identificacao_premio_necessaria", motivo: "ja_recebeu" });
+    expect(store.get("pedidos")).toBeUndefined();
+    store.set(chaveRegistro, registro);
+    expect((await enviar()).status).toBe(200);
+    // Quem foi punido perde os prêmios, não o direito de comprar.
+    store.set(`premio:bloqueio:${telefone}`, {});
+    expect((await enviar()).status).toBe(200);
+  });
+  it("se a consulta de identificação falhar, a compra paga segue", async () => {
+    vi.spyOn(Ranking3Store.prototype, "carteira").mockRejectedValue(new Error("falha sintética"));
+    store.delete([...store.keys()].find((k) => /^premio:identificacao:[a-f0-9]{32}$/.test(k))!);
+    const r = await POST(await req({ cliente: "Sintético", telefone, itens: [{ kind: "pizza", name: "Pizza", price: 1, qty: 1, pizzaSelection: { sizeId: "size-f", flavorIds: ["flavor-presunto"] } }], tipoEntrega: "retirada", pagamento: "Cartao" }, false));
+    expect(r.status).toBe(200);
+  });
   it("cliente punido não usa prêmio, mas o pedido já criado continua recuperável", async () => {
     const body = payload();
     const a = await (await POST(await req(body))).json();
-    store.set(`premio:bloqueio:${titular}`, { situacao: "dados_errados" });
+    store.set(`premio:bloqueio:${telefone}`, { situacao: "dados_errados" });
     expect((await (await POST(await req(body))).json()).pedidoId).toBe(a.pedidoId);
     premio = { ...premioInicial };
     const novo = await POST(await req({ ...body, clientRequestId: "ranking3-tentativa-sintetica-0002" }));

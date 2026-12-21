@@ -238,9 +238,9 @@ suite("Ranking3 — Redis real isolado, scripts e recuperação", () => {
       await redis!.set("pedidos", []);
       const cookie = await criarTokenCliente({ clienteId, telefone });
       const { prepararCodigo, confirmarCodigo } = await import("../identificacaoPremio.server");
-      const codigo = await prepararCodigo(clienteId, { tipo: "ranking", ref: id }, { nome: "Cliente Sintético", cpf: "52998224725", nascimento: "01/02/1990" });
+      const codigo = await prepararCodigo(telefone, { nome: "Cliente Sintético", cpf: "52998224725", nascimento: "01/02/1990" });
       if (!codigo.ok) throw new Error(codigo.motivo);
-      expect(await confirmarCodigo(clienteId, { tipo: "ranking", ref: id }, codigo.codigo)).toEqual({ ok: true });
+      expect(await confirmarCodigo(telefone, codigo.ticket, codigo.codigo)).toEqual({ ok: true });
       const body = { cliente: "Cliente sintético", telefone, itens: [], tipoEntrega: "retirada", pagamento: "Prêmio (sem cobrança)", clientRequestId: randomUUID(), premioRanking: { id, selecao: { sizeId: "size-f", flavorIds: ["flavor-presunto", "flavor-calabresa"] } } };
       const solicitar = async () => {
         const req = new NextRequest("http://localhost/api/pedido-app", { method: "POST", body: JSON.stringify(body) });

@@ -8,7 +8,6 @@ import type { IdentificacaoPainel } from '@/lib/identificacaoPremio'
 const RECEITA = 'https://servicos.receita.fazenda.gov.br/Servicos/CPF/ConsultaSituacao/ConsultaPublica.asp'
 const API = '/api/admin/fidelidade/identificacoes'
 const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
-const TIPOS = { ranking: 'Prêmio do ranking', estrelas: 'Pizza dos 50 pontos' }
 const SITUACOES = { pendente: 'Falta conferir', conferido: 'Dados conferidos', dados_errados: 'Dados errados' }
 
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 16, marginBottom: 14 }
@@ -19,7 +18,7 @@ type Acao = 'conferido' | 'dados_errados' | 'desbloquear' | 'liberar_cpf'
 const PERGUNTAS: Record<Acao, { titulo: string; descricao: string; confirmar: string; tom: 'perigo' | 'sucesso' | 'neutro' }> = {
   conferido: { titulo: 'Os dados estão certos?', descricao: 'O CPF completo e a data de nascimento serão apagados do sistema.', confirmar: 'Sim, conferi', tom: 'sucesso' },
   dados_errados: { titulo: 'Punir este cliente?', descricao: 'Ele não poderá usar novos prêmios, e o pedido fica marcado com uma observação. Você pode desbloquear depois.', confirmar: 'Punir', tom: 'perigo' },
-  desbloquear: { titulo: 'Desbloquear este cliente?', descricao: 'Ele volta a poder usar prêmios.', confirmar: 'Desbloquear', tom: 'neutro' },
+  desbloquear: { titulo: 'Desbloquear este cliente?', descricao: 'Ele preenche os dados de novo e volta a poder usar prêmios.', confirmar: 'Desbloquear', tom: 'neutro' },
   liberar_cpf: { titulo: 'Liberar este CPF para outra conta?', descricao: 'Use quando o cliente trocou de telefone e precisa usar o mesmo CPF.', confirmar: 'Liberar CPF', tom: 'neutro' },
 }
 
@@ -62,11 +61,11 @@ export default function IdentificacoesPage() {
     <PanelShell pedidosCount={0} conversasCount={0} conversasUrgent={false} showGestaoNav>
       <div style={{ padding: '20px 16px 40px', maxWidth: 1100 }}>
         <Link href="/admin/fidelidade" style={{ fontSize: 13, color: 'var(--foreground-secondary)' }}>Voltar para Fidelidade</Link>
-        <h1 style={{ fontSize: 20, fontWeight: 700, margin: '10px 0 4px' }}>Quem usou prêmio</h1>
+        <h1 style={{ fontSize: 20, fontWeight: 700, margin: '10px 0 4px' }}>Dados de quem ganhou prêmio</h1>
         <p style={{ ...fraco, margin: '0 0 16px' }}>Abra o site da Receita, cole o CPF e a data e veja se o nome é o mesmo.</p>
         {erro && <p role="alert" style={{ ...card, color: 'var(--danger-text)', fontSize: 13 }}>{erro}</p>}
         {!lista && !erro && <p style={{ ...card, ...fraco }}>Carregando…</p>}
-        {lista?.length === 0 && <p style={{ ...card, ...fraco }}>Ninguém usou prêmio ainda.</p>}
+        {lista?.length === 0 && <p style={{ ...card, ...fraco }}>Ninguém preencheu os dados ainda.</p>}
         {lista?.map((i) => (
           <article key={i.id} aria-label={i.nome} style={card}>
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 }}>
@@ -76,7 +75,7 @@ export default function IdentificacoesPage() {
               </strong>
             </div>
             <p style={{ ...fraco, margin: '4px 0 10px' }}>
-              {TIPOS[i.tipo]} · {i.pedidoNumero ? `pedido #${i.pedidoNumero}` : 'pedido não finalizado'} · WhatsApp final {i.final} · {quando(i.confirmadoEm)}
+              {i.pedidoNumero ? `Último prêmio no pedido #${i.pedidoNumero}` : 'Sem pedido com prêmio desde o cadastro'} · WhatsApp final {i.final} · {quando(i.confirmadoEm)}
               {i.revisadoEm && ` · conferido por ${i.revisadoPor} em ${quando(i.revisadoEm)}`}
             </p>
             <p style={{ fontSize: 14, margin: '0 0 12px' }}>CPF <strong>{i.cpf}</strong>{i.nascimento && <> · Nascimento <strong>{i.nascimento}</strong></>}</p>
