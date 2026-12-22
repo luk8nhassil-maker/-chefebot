@@ -1,6 +1,8 @@
 import type { ReactNode } from "react"
 import Image from "next/image"
 import { Banknote, Bike, CreditCard, Gift, Store, Ticket, UtensilsCrossed } from "lucide-react"
+import type { PremioDoPedido } from "@/lib/premioDoPedido"
+import { SeloPremio } from "./SeloPremio"
 import "./resumo-operacional.css"
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" })
@@ -40,11 +42,12 @@ type Props = {
   itens: string[]; quantidade?: number; status: string; tomStatus: string; origem?: string; editando?: boolean; alterado?: boolean;
   cancelamentoSolicitado?: boolean; reservaMotoboy?: string; semPino?: boolean; pagamento: string; total: number; horario: string; troco?: string;
   tempo?: { minutos: number; meta: number; cor: string; rotulo: string };
+  premio?: PremioDoPedido | null;
   aberto: boolean; verDetalhes: () => void; acao?: ReactNode;
 }
 export default function ResumoOperacionalPedido({
   id, numero, cliente, entrega, bairro, itens, quantidade, status, tomStatus, origem, editando, alterado, cancelamentoSolicitado,
-  pagamento, total, horario, troco, tempo, aberto, verDetalhes, acao, reservaMotoboy, semPino,
+  pagamento, total, horario, troco, tempo, aberto, verDetalhes, acao, reservaMotoboy, semPino, premio,
 }: Props) {
   const IconeEntrega = entrega === "local" ? UtensilsCrossed : entrega === "retirada" ? Store : Bike
   const modalidade = entrega === "local" ? "Consumo no local" : entrega === "retirada" ? "Retirada" : "Entrega"
@@ -68,6 +71,7 @@ export default function ResumoOperacionalPedido({
       {descricaoItens && <><span aria-hidden="true">·</span><span title={descricaoItens}>{descricaoItens}</span></>}
     </p>
     <div className="po-card__selos">
+      {premio && <SeloPremio premio={premio} />}
       <span style={{ color: tomStatus, background: `color-mix(in srgb, ${tomStatus} 11%, var(--surface))` }}>{status}</span>{origem && <span data-origem={origem}>{origem}</span>}
       {editando ? <strong>Em edição pelo cliente</strong> : alterado && <strong>✎ Alterado pelo cliente</strong>}
       {cancelamentoSolicitado && <strong>Cancelamento solicitado</strong>}

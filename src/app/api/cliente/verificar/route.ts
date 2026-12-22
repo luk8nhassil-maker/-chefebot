@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verificarOtp, criarTokenCliente, criarTicketSessao, criarSessaoPortatil, criarTicketAtivacaoPerfil, CLIENTE_COOKIE } from "@/lib/clienteAuth";
+import { contaDoTelefone } from "@/lib/contaCliente";
 import { obterOuCriarCliente, sanitizeTelefoneCliente, normalizarNomeCliente, clienteProximaEtapa } from "@/lib/clientes";
 import { validarTokenCardapio } from "@/lib/cardapioToken";
 
@@ -36,7 +37,8 @@ export async function POST(req: NextRequest) {
     }
 
     const nome = normalizarNomeCliente(body?.nome);
-    const cliente = await obterOuCriarCliente(telefone, nome || undefined);
+    // O código provou o número; a conta é sempre a mesma, com ou sem o 55.
+    const cliente = await obterOuCriarCliente(await contaDoTelefone(telefone), nome || undefined);
     const token = await criarTokenCliente({ clienteId: cliente.clienteId, telefone: cliente.telefone });
 
     // Ticket de ativação por navegação (uso único, 60s): fallback para

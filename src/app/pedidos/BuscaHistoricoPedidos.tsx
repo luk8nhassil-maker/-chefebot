@@ -2,6 +2,7 @@
 
 import { leituraComPrazo } from "./leituraComPrazo"
 import { useEffect, useState } from "react"
+import { SeloPremio } from "./SeloPremio"
 import { LIMITE_BUSCA_PEDIDOS, consultaPedidoValida, type ResultadoBuscaPedido } from "@/lib/buscaPedidosPainel"
 
 const statusLegivel: Record<string, string> = {
@@ -15,10 +16,10 @@ export function buscaLocalDeSalao(busca: string) {
   return /^(?:mesa|comanda)\s+\d/i.test(busca.trim())
 }
 
-export function BuscaHistoricoPedidos({ busca, abrirPedido, pedidosAtivos }: {
+export function BuscaHistoricoPedidos({ busca, abrirPedido, abertoId }: {
   busca: string
   abrirPedido: (id: string) => void
-  pedidosAtivos: ReadonlySet<string>
+  abertoId: string | null
 }) {
   const consulta = busca.trim()
   const [pagina, setPagina] = useState<{ consulta: string; inicio: number } | null>(null)
@@ -83,23 +84,18 @@ export function BuscaHistoricoPedidos({ busca, abrirPedido, pedidosAtivos }: {
         const dataExibicao = Number.isFinite(data)
           ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(data)
           : ""
-        return <article key={p.id} style={{
-          background: "var(--surface)", borderRadius: 14, padding: "12px 14px",
-          boxShadow: "0 5px 16px rgba(var(--overlay-rgb), .08)",
-        }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 10px", alignItems: "baseline" }}>
-            {<strong>#{p.numero ?? p.id}</strong>}
+        const quando = dataExibicao || [p.data, p.horario].filter(Boolean).join(" ")
+        return <button key={p.id} type="button" className="po-busca__card" data-premio={p.premio ?? undefined}
+          aria-pressed={abertoId === p.id} onClick={() => abrirPedido(p.id)}>
+          <span className="po-busca__linha">
+            <strong>#{p.numero ?? p.id}</strong>
             <strong>{p.cliente || "Pedido"}</strong>
-            <span style={{ color: "var(--foreground-secondary)", fontSize: 12 }}>
-              {[statusLegivel[p.status], p.arquivado && "Arquivado"].filter(Boolean).join(" · ")}
-            </span>
-          </div>
-          {(p.bairro || dataExibicao) && <div style={{ marginTop: 5, color: "var(--foreground-muted)", fontSize: 12 }}>
-            {[p.bairro, dataExibicao].filter(Boolean).join(" · ")}
-          </div>}
-          {!p.arquivado && pedidosAtivos.has(p.id) &&
-            <button type="button" onClick={() => abrirPedido(p.id)}>Ver pedido</button>}
-        </article>
+            {p.premio && <SeloPremio premio={p.premio} />}
+            <span className="po-busca__situacao">{[statusLegivel[p.status], p.arquivado && "Arquivado"].filter(Boolean).join(" · ")}</span>
+            <span className="po-busca__abrir">Ver pedido</span>
+          </span>
+          {(p.bairro || quando) && <span className="po-busca__local">{[p.bairro, quando].filter(Boolean).join(" · ")}</span>}
+        </button>
       })}
       {(inicio > 0 || dados.proximo !== null) && <nav aria-label="Páginas da busca" style={{ display: "flex", gap: 12 }}>
         {inicio > 0 && <button type="button" onClick={() => setPagina({ consulta, inicio: Math.max(0, inicio - LIMITE_BUSCA_PEDIDOS) })}>Anteriores</button>}

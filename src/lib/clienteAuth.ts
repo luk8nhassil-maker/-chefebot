@@ -2,6 +2,7 @@ import { randomUUID, createHash } from "crypto";
 import { SignJWT, jwtVerify, EncryptJWT, jwtDecrypt } from "jose";
 import { redis } from "./redis";
 import { sanitizeTelefoneCliente } from "./clientes";
+import { obterAuthSecret } from "./authSecret";
 
 export const CLIENTE_COOKIE = "cliente-token";
 
@@ -21,9 +22,7 @@ type RegistroOtp = {
 };
 
 function getSecret() {
-  return new TextEncoder().encode(
-    process.env.AUTH_SECRET ?? "chefebot-dev-secret-troque-em-producao"
-  );
+  return new TextEncoder().encode(obterAuthSecret());
 }
 
 function chaveOtp(telefoneSanitizado: string): string {

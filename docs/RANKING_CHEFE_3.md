@@ -18,18 +18,18 @@ resgates legados. A âncora inicial e qualquer aproveitamento histórico só
 podem ser definidos depois dessa auditoria e aprovação. Não apontar a
 âncora para um período antigo para “recalcular” ou conceder prêmio novamente.
 
-## Calendário, ligas e score
+## Calendário e score
 
 - Cortes civis a cada 30 dias, às 03h `America/Sao_Paulo`, via Intl/IANA.
   Janelas semiabertas: um evento no corte pertence apenas ao novo ciclo.
-- Liga 1 e Liga Top 10 têm classificações separadas. Os dez promovidos
-  entram somente no ciclo seguinte. Meta: sexta pontuação decrescente.
-  Na Liga 2, todos os elegíveis que alcançam a meta avançam ao Nível 3;
-  os demais retornam ao Nível 1. Cada liga premia apenas seu campeão.
-- Menos de dez elegíveis: encerra e concede prêmio ao campeão válido,
-  preserva mérito em `pendentes`, sem inventar vagas ou limiar. A política
-  de promoção reduzida depende de decisão comercial. Sem elegíveis, sem
-  campeão. Nível 3 registra conquista; não inicia competição ou benefícios.
+- Ranking único (decisão do proprietário em 21/12/2026): todos os elegíveis
+  disputam juntos, inclusive campeões anteriores. Um campeão e um prêmio por
+  temporada; todos recomeçam do zero na seguinte. Sem elegíveis, sem campeão.
+- Temporadas fechadas antes disso têm uma segunda lista (`top10`, o antigo
+  Nível 2) e permanecem intactas. Os grupos gravados em `proximo` não são
+  mais lidos; os novos fechamentos os gravam vazios.
+- `/admin/fidelidade` mostra participantes por temporada a partir dos
+  resultados gravados, sem identificar clientes.
 - Usa ledger de Estrelas + bônus válidos; gasto de carteira (`resgatado`)
   não reduz mérito V3. Estornos reais reduzem. Mantém o desempate do
   projetor da main: primeiro crédito positivo, depois ID estável.
@@ -68,9 +68,7 @@ permanece fixo, sem estender a competição durante atraso de processamento.
 ## Prêmio e checkout
 
 Uma pizza F, um ou dois sabores, cada sabor disponível e com preço F atual
-no catálogo oficial até 5000 centavos nas Ligas 1 e 2 (`TETO_PREMIO_CENTS`,
-em `src/lib/ranking3/domain.ts`). Prêmio já concedido guarda o teto da época:
-os da Liga 1 anteriores à mudança seguem com 4700. Não duplica tabela
+no catálogo oficial até 5000 centavos (prêmios antigos guardam o próprio teto). Não duplica tabela
 comercial. Sem borda/adicional grátis. Nada é confiado ao navegador.
 
 `/cliente/premios` exige sessão de cliente e abre o checkout existente.
@@ -135,7 +133,7 @@ a tela reaproveita a projeção já existente, sem reler todos os ledgers, e
 o carrinho consulta a carteira uma vez por montagem, não a cada polling do
 catálogo. Avisos
 consultam índice devidos, até 50 por execução com cursor rotativo. O índice
-de prêmios cresce em até dois campeões por ciclo, sem prêmio do Nível 3.
+de prêmios cresce em um campeão por ciclo.
 Não se atribui preço monetário sem consumo/plano consultáveis. Nenhum
 agendamento, contratação, deploy ou alteração financeira foi efetuado.
 
@@ -155,7 +153,7 @@ extras, resgate concorrente, lease, Redis com falha/commit ambíguo, restauraç�
 prova de entrega, notificações/opt-out/pausa, Preview e recuperação do carrinho.
 CI usa Redis/SRH descartáveis sem credenciais de produção.
 
-Preview local de navegador: ligas 1–3, carteira, seleção F e checkout simulado
+Preview local de navegador: ranking, carteira, seleção F e checkout simulado
 com falha após reserva, recuperação com mesmo ID, zero requisições externas.
 `/dev/ranking3-preview` existe apenas em Preview e mantém a autenticação DEV.
 Não libera botões de efeitos reais. Fontes foram substituídas somente no

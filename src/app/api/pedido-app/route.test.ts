@@ -270,6 +270,13 @@ describe("Ranking 3 — checkout real da rota, integrações simuladas", () => {
     expect((store.get("pedidos") as { premioRankingId: string; itensDetalhados: { price: number; qty: number }[] }[])[0]).toMatchObject({ premioRankingId: premio.id, itensDetalhados: [{ price: 0, qty: 1 }] });
     expect(premio.estado).toBe("associado");
   });
+  it("mesmo número escrito com o 55 vale, fica na conta dona do prêmio e não promete pontos", async () => {
+    const body = { ...payload(), telefone: `55${telefone}`, tipoEntrega: "delivery", bairro: "Centro", rua: "Rua Sintética", numero: "1", itens: [{ kind: "simple", name: "Refrigerante 2L", price: 0, qty: 1 }] };
+    const r = await POST(await req(body));
+    expect(r.status).toBe(200);
+    expect((store.get("pedidos") as { telefone: string }[])[0].telefone).toBe(telefone);
+    expect([...store.keys()].filter((k) => k.startsWith("fidelidade:pontos:estado:"))).toEqual([]);
+  });
   it("se a numeração falhar antes de criar o pedido, o prêmio não fica preso", async () => {
     redisMock.incr.mockRejectedValueOnce(new Error("Falha sintética antes da cobrança"));
     const falha = await POST(await req(payload()));
@@ -3109,6 +3116,20 @@ describe("GPS confirmado no fluxo novo, sem cobrança real",()=>{
   });
   it("continua aceitando retirada sem GPS",async()=>{
     const r=await POST(postReq({...dados,tipoEntrega:"retirada",pagamento:"Dinheiro",troco:"Sem troco"}));
+    expect(r.status).toBe(200);
+  });
+});
+
+describe("POST /api/pedido-app — bairro não atendido", () => {
+  it("recusa delivery público para bairro fora da lista, sem gravar e sem cobrar taxa zero", async () => {
+    const r = await POST(postReq({ ...basePayload, pagamento: "Dinheiro", troco: "Sem troco", bairro: "Bairro Inexistente Sintético" }));
+    expect(r.status).toBe(422);
+    expect((await r.json()).code).toBe("bairro_nao_atendido");
+    expect(store.get("pedidos")).toBeUndefined();
+  });
+
+  it("bairro da lista com caixa/espaços diferentes continua aceito", async () => {
+    const r = await POST(postReq({ ...basePayload, pagamento: "Dinheiro", troco: "Sem troco", bairro: "  centro " }));
     expect(r.status).toBe(200);
   });
 });

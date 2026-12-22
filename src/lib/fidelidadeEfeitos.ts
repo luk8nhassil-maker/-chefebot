@@ -40,6 +40,8 @@ import {
 } from "./rankingIndicacaoConversao";
 import { estornarEstrelasIndicacaoValida, estornarEstrelaApoioRecorrente } from "./estrelasIndicacao";
 import type { ItemApp } from "./pedidoAppItens";
+import { pedidoNaContaDoCliente } from "./contaCliente";
+import { usaPizzaGratis } from "./premioDoPedido";
 import type { PedidoRedis } from "@/types/pedidoRedis";
 
 export type PedidoParaEfeitosFidelidade = PedidoParaJornada & {
@@ -312,10 +314,12 @@ async function reconciliarReservaOrfaIndicacao(reserva: ConversaoAtivaIndicado, 
  * retry retoma o próximo; se cair antes de persistir a marca, o consumidor
  * é chamado novamente e precisa ser idempotente.
  */
-export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFidelidade, opcoes?: { verificarStatusAtual?: boolean }): Promise<void> {
-  if (!pedido.id || pedido.status !== "entregue" || (pedido.entregaEfetivarDepoisDe ?? 0) > Date.now()) return;
-  const tenantId = pedido.tenantId ?? TENANT_PADRAO;
+export async function processarEfeitosPedidoEntregue(recebido: PedidoParaEfeitosFidelidade, opcoes?: { verificarStatusAtual?: boolean }): Promise<void> {
+  if (!recebido.id || recebido.status !== "entregue" || (recebido.entregaEfetivarDepoisDe ?? 0) > Date.now()) return;
+  const tenantId = recebido.tenantId ?? TENANT_PADRAO;
+  let pedido = recebido;
   try {
+    pedido = await pedidoNaContaDoCliente(recebido);
     const resultado = await comLockPedido(pedido.id, async () => {
     if (opcoes?.verificarStatusAtual) {
       const atual = ((await redis.get<PedidoRedis[]>("pedidos")) ?? []).find(p => p.id === pedido.id);
@@ -338,6 +342,7 @@ export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFi
       });
     });
     await executarEfeito(chave, estado, "pontos", async () => {
+      if (usaPizzaGratis(pedido)) return;
       await creditarPontosPedidoEntregue({
         id: pedido.id,
         status: "entregue",
@@ -376,6 +381,7 @@ export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFi
       await processarConclusaoPedidoJornada(pedido);
     });
     await executarEfeito(chave, estado, "indicacao", async () => {
+      if (usaPizzaGratis(pedido)) return;
       const clienteId = derivarClienteIdPorTelefone(pedido.telefone);
       if (!clienteId) return;
       await processarConversaoIndicacao(clienteId);
@@ -579,6 +585,7 @@ export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFi
         snapshotOficial: pedido.snapshotOficial,
         origem: pedido.origem,
         tipoEntrega: pedido.tipoEntrega,
+        semEstrelas: usaPizzaGratis(pedido),
       });
     });
 
@@ -599,10 +606,12 @@ export async function processarEfeitosPedidoEntregue(pedido: PedidoParaEfeitosFi
  * já existentes, mas torna a sequência retomável e impede que cada rota
  * execute uma parte diferente do mesmo fato.
  */
-export async function processarEfeitosPedidoCancelado(pedido: PedidoParaEfeitosFidelidade): Promise<void> {
-  if (!pedido.id || pedido.status !== "cancelado") return;
-  const tenantId = pedido.tenantId ?? TENANT_PADRAO;
+export async function processarEfeitosPedidoCancelado(recebido: PedidoParaEfeitosFidelidade): Promise<void> {
+  if (!recebido.id || recebido.status !== "cancelado") return;
+  const tenantId = recebido.tenantId ?? TENANT_PADRAO;
+  let pedido = recebido;
   try {
+    pedido = await pedidoNaContaDoCliente(recebido);
     const resultado = await comLockPedido(pedido.id, async () => {
     const chave = chaveEstado(pedido.id, "cancelado");
     let estado = await redis.get<EstadoProcessamento>(chave);

@@ -24,6 +24,9 @@ import { verificarTokenCliente, CLIENTE_COOKIE, lerSessaoCliente } from "@/lib/c
 import { registrarEventoServidorComportamento, validarVinculoCookieComportamento } from "@/lib/behaviorAnalytics";
 import type { BehaviorContext } from "@/lib/behaviorAnalyticsTypes";
 import { buscarClientePorId, sanitizeTelefoneCliente } from "@/lib/clientes";
+import { contaDoTelefone } from "@/lib/contaCliente";
+import { usaPizzaGratis } from "@/lib/premioDoPedido";
+import { telefonesCorrespondem } from "@/lib/telefone";
 import { calcularPontosElegiveisPedido, registrarMovimentoPontosIdempotente, construirEventoIdPontos, derivarClienteIdPorTelefone, obterReservasResgatePontos, confirmarResgatePontos } from "@/lib/fidelidade";
 import { type ItemApp, type MenuPedidoApp, formatItem, officialUnitPrice, makePromoUnitPrice, contarPizzasPagasParaFidelidade, ehPizzaFamilia } from "@/lib/pedidoAppItens";
 import {
@@ -74,6 +77,7 @@ import {
 import { CODIGO_IDENTIFICACAO_NECESSARIA, type MotivoIdentificacao } from "@/lib/identificacaoPremio";
 import { clienteDoTelefone, estadoLiberacao, identificacaoPendente, vincularPedido } from "@/lib/identificacaoPremio.server";
 import { autorizarPixTeste, NOME_PIX_TESTE, NOTA_PIX_TESTE, VALOR_PIX_TESTE } from "@/lib/pixTestePrivado";
+import { cabecalhoPushInterno } from "@/lib/pushInterno";
 
 export const maxDuration = 20;
 
@@ -855,12 +859,14 @@ async function processarPedidoApp(
     // adiada para a FASE 3, porque o status da recompensa é mutável.
     const premioRankingId = body.premioRanking?.id;
     let titularPremio: string | undefined;
+    let telefoneDoDono: string | undefined;
     if (body.premioRanking) {
       if (!ranking3Ativo() || !premioRankingId || body.recompensaJornada || body.resgateId || !["delivery", "retirada"].includes(body.tipoEntrega)) return NextResponse.json({ ok: false, error: "Resgate indisponível" }, { status: 400 });
       const sessao = await lerSessaoCliente(req);
       const perfil = sessao ? await buscarClientePorId(sessao.clienteId) : null;
       if (!perfil) return NextResponse.json({ ok: false, error: "Faça login para resgatar seu prêmio" }, { status: 401 });
-      if (sanitizeTelefoneCliente(telefoneDigitado) !== sanitizeTelefoneCliente(perfil.telefone) || body.whatsappToken) return NextResponse.json({ ok: false, error: "Use o telefone do seu perfil" }, { status: 403 });
+      if (!telefonesCorrespondem(telefoneDigitado, perfil.telefone) || body.whatsappToken) return NextResponse.json({ ok: false, error: "Use o telefone do seu perfil" }, { status: 403 });
+      telefoneDoDono = perfil.telefone;
       titularPremio = derivarClienteIdPorTelefone(perfil.telefone) ?? perfil.clienteId;
     }
     let recompensaJornadaId: string | undefined;
@@ -1119,7 +1125,15 @@ async function processarPedidoApp(
         return respostaClaimIncerto();
       }
     }
-    const telefonePedido = vinculoWhatsapp && !usarOutroWhatsapp ? vinculoWhatsapp.phone : telefoneDigitado;
+    let telefonePedido = vinculoWhatsapp && !usarOutroWhatsapp ? vinculoWhatsapp.phone : telefoneDigitado;
+    // Presente pertence à conta logada: mesmo número escrito de outra forma
+    // (sem o 55, por exemplo) segue com o telefone dessa conta.
+    if (!telefoneDoDono && (recompensaJornadaId || body.resgateId)) {
+      const tokenDono = req.cookies?.get(CLIENTE_COOKIE)?.value;
+      const sessaoDono = tokenDono ? await verificarTokenCliente(tokenDono) : null;
+      telefoneDoDono = (sessaoDono && await buscarClientePorId(sessaoDono.clienteId))?.telefone;
+    }
+    if (telefoneDoDono && telefonesCorrespondem(telefonePedido, telefoneDoDono)) telefonePedido = telefoneDoDono;
     const whatsappVinculado = !!vinculoWhatsapp && !usarOutroWhatsapp;
     // Pedido administrativo sem telefone: só é aceito com sessão administrativa
     // real verificada no servidor — nunca confiar apenas na flag vinda do body.
@@ -1451,6 +1465,15 @@ async function processarPedidoApp(
         resgateAplicado = { clienteId: clienteIdResgate, resgateId: reserva.resgateId };
       }
 
+      // Checkout público: entrega só para bairro atendido. Sem esta checagem,
+      // um bairro fora da lista (ou adulterado) caía em taxa 0 e o pedido era
+      // aceito com entrega grátis. O cardápio sempre envia um nome da lista;
+      // pedidos do painel (sessão administrativa) mantêm o comportamento atual.
+      if (body.tipoEntrega === "delivery" && !sessaoAdmin && !envioInternoSalao &&
+          !menu.neighborhoods.some((n) => Number.isFinite(n.fee) && n.fee >= 0 &&
+            n.name.toLowerCase().trim() === (body.bairro ?? "").toLowerCase().trim())) {
+        return NextResponse.json({ ok: false, error: "Bairro não atendido. Nenhuma cobrança foi gerada.", code: "bairro_nao_atendido" }, { status: 422 });
+      }
       taxa = computeTaxaApp(body.tipoEntrega, body.bairro, menu.neighborhoods as Array<{ name: string; fee: number }>);
       // Não cobre um valor diferente do que foi exibido ao cliente caso a
       // publicação de uma taxa aconteça enquanto o checkout está aberto.
@@ -2060,9 +2083,9 @@ async function processarPedidoApp(
     // Pontos previstos (modelo novo): a identidade canonica e o telefone do
     // pedido, nao a existencia de perfil ativo. A estimativa nunca afeta o
     // saldo confirmado e falhas aqui nao impedem a criacao do pedido.
-    const clienteIdPontos = derivarClienteIdPorTelefone(telefonePedido);
-    if (clienteIdPontos) {
+    if (derivarClienteIdPorTelefone(telefonePedido) && !usaPizzaGratis({ premioRankingId, resgateId: body.resgateId })) {
       try {
+        const clienteIdPontos = derivarClienteIdPorTelefone(await contaDoTelefone(telefonePedido))!;
         const pontosElegiveis = calcularPontosElegiveisPedido({ total, taxaEntrega: taxa });
         if (pontosElegiveis > 0) {
           await registrarMovimentoPontosIdempotente(clienteIdPontos, {
@@ -2100,7 +2123,7 @@ async function processarPedidoApp(
       const itensResumo = itens.slice(0, 2).join(", ") + (itens.length > 2 ? "..." : "");
       await fetch(`${baseUrl}/api/push`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...cabecalhoPushInterno() },
         // Notificação é best-effort e nunca pode atrasar ou derrubar a
         // confirmação do pedido quando o canal push está indisponível.
         signal: AbortSignal.timeout(1500),
@@ -2170,7 +2193,7 @@ async function processarPedidoApp(
         try{
           const sessao=await lerSessaoCliente(req);
           const telefoneConta=sessao?sanitizeTelefoneCliente(sessao.telefone):null;
-          if(sessao&&telefoneConta&&telefoneConta===sanitizeTelefoneCliente(telefonePedido??"")){
+          if(sessao&&telefoneConta&&telefonesCorrespondem(telefoneConta,telefonePedido)){
             memoriaEndereco={tipo:"conta",ordem:ordemEndereco};
             after(async()=>{try{await gravarUltimoEnderecoEntrega(sessao.clienteId,{endereco:casa,minhaCasa:body.nomearMinhaCasa===true,ordem:ordemEndereco})}catch{/* Não interferir em pedido já aceito. */}});
           }else if(!sessao&&!req.cookies.get(CLIENTE_COOKIE)?.value&&!req.headers.get("authorization")){

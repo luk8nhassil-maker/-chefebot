@@ -39,7 +39,7 @@ export default function PremiosPage() {
     <a href="/cliente">← Minha área</a><h1>Meus prêmios</h1>
     <p>Pizza Família grátis. Seu prêmio não vence. Escolha até dois sabores e finalize no site. Extras são opcionais e pagos normalmente.</p>
     {login ? <a href="/cliente?next=%2Fcliente%2Fpremios">Entrar para ver meus prêmios</a> : erro ? <p role="alert">{erro}</p> : premios === null ? <p role="status">Carregando…</p> : !premios.length ? <p>Você ainda não tem prêmio nesta carteira. Seus prêmios anteriores continuam na área original.</p> : premios.map((premio) => <article key={premio.id} style={{ border: '1px solid #888', borderRadius: 16, padding: 18, marginTop: 18 }}>
-      <h2>🎁 Pizza Família · Nível {premio.liga}</h2>
+      <h2>🎁 Pizza Família</h2>
       <p>Temporada {premio.temporadaId} · {premio.estado === 'associado' ? 'Pedido associado — não faça outro resgate' : premio.estado.replaceAll('_', ' ')}</p>
       {premio.estado === 'disponivel' && (premio.sabores.length ? <>
         <fieldset><legend>Escolha um ou dois sabores</legend>{premio.sabores.map((sabor) => {
