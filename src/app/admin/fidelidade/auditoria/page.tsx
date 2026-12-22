@@ -69,9 +69,9 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
       <section style={card}>
         <h3 style={titulo}>Prêmios do ranking</h3>
         {conta.premios.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhum prêmio.</p> : (
-          <div className="aud-rolagem"><table><thead><tr>{['Ganhou em', 'Nível', 'Pizza até', 'Situação', 'Pedido'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
+          <div className="aud-rolagem"><table><thead><tr>{['Ganhou em', 'Ranking', 'Pizza até', 'Situação', 'Pedido'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
             <tbody>{conta.premios.map((p) => <tr key={p.id}>
-              <td style={celula}>{dataHora(p.concedidoEm)}</td><td style={celula}>{p.nivel}</td><td style={celula}>{reais(p.tetoCents)}</td><td style={celula}>{ESTADOS[p.estado] ?? p.estado}</td><td style={celula}>{p.pedidoId ?? '-'}</td>
+              <td style={celula}>{dataHora(p.concedidoEm)}</td><td style={celula}>{p.nivel === 2 ? 'Antigo Nível 2' : 'Principal'}</td><td style={celula}>{reais(p.tetoCents)}</td><td style={celula}>{ESTADOS[p.estado] ?? p.estado}</td><td style={celula}>{p.pedidoId ?? '-'}</td>
             </tr>)}</tbody></table></div>
         )}
       </section>
@@ -90,12 +90,12 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
         <section key={c.id} style={card}>
           <h3 style={titulo}>Ciclo de {data(c.inicio)} a {data(c.fim)}{c.fechado ? '' : ' (em andamento)'}</h3>
           <p style={{ fontSize: 13, margin: '0 0 10px' }}>
-            {c.posicao ? `Fechou em ${c.posicao}º no Nível ${c.nivel}, com ${c.pontosOficiais} pontos.` : c.fechado ? 'Não entrou na classificação deste ciclo.' : 'A classificação sai no fechamento.'}
+            {c.posicao ? `Fechou em ${c.posicao}º${c.nivel === 2 ? ' no antigo Nível 2' : ''}, com ${c.pontosOficiais} pontos.` : c.fechado ? 'Não entrou na classificação deste ciclo.' : 'A classificação sai no fechamento.'}
             {' '}Pelo extrato: {c.pontosRecalculados} pontos ({[
               `${c.pontosCompras} de compras`, `${c.pontosIndicacao} de indicação`, `${c.pontosBonus} de bônus`,
               ...(c.pontosOutros ? [`${c.pontosOutros} de outros lançamentos`] : []),
             ].join(', ')}).
-            {c.campeaoNivel && <strong> Campeão do Nível {c.campeaoNivel}.</strong>}
+            {c.campeaoNivel && <strong> Campeão{c.campeaoNivel === 2 ? ' do antigo Nível 2' : ''}.</strong>}
           </p>
           {c.classificacao.length > 0 && (
             <div className="aud-rolagem"><table><thead><tr>{['Posição', 'Cliente', 'Pontos'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>

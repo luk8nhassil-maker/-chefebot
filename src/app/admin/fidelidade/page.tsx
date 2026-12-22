@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import PanelShell from '@/components/PanelShell'
 import FidelidadeAnalyticsDashboard from '@/components/FidelidadeAnalyticsDashboard'
 import GamificacaoConfigPanel from './GamificacaoConfigPanel'
+import ParticipantesRanking from './ParticipantesRanking'
 
 type EstrelasStatus = {
   ativa: boolean
@@ -489,6 +490,8 @@ export default function FidelidadePage() {
             </button>
           </div>
         )}
+
+        <ParticipantesRanking />
 
         {loadingAutopilot ? (
           <div style={{ ...cardEstilo, marginBottom: 16, color: 'var(--foreground-muted)', fontSize: 13 }}>

@@ -19,7 +19,7 @@ const pedido = (pedidoId: string, valorElegivelCents: number, dias: number, extr
   statusAnalitico: "entregue", canal: "app", estrelasGeradas: 0, schemaVersao: 1, regraVersao: "v1", ...extra,
 });
 function honesto(): FontesAuditoria {
-  const resultado = fechar(janela, [{ clienteId: ID, score: 10, atingidoEm: 1 }, { clienteId: RIVAL, score: 5, atingidoEm: 2 }], { top10: [], nivel3: [], pendentes: [], meta: null });
+  const resultado = fechar(janela, [{ clienteId: ID, score: 10, atingidoEm: 1 }, { clienteId: RIVAL, score: 5, atingidoEm: 2 }]);
   return {
     clienteId: ID, nome: "Cliente Teste", cadastradoEm: null,
     movimentos: [credito("p1", 5, 1), credito("p2", 5, 8)], pedidos: [pedido("p1", 5500, 1), pedido("p2", 6300, 8)],

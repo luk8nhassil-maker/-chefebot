@@ -44,19 +44,18 @@ suite("Ranking3 — Redis real isolado, scripts e recuperação", () => {
     });
   });
   afterAll(() => vi.unstubAllGlobals());
-  it("fecha duas temporadas, preserva ligas, meta, direitos e índices sem TTL", async () => {
+  it("fecha duas temporadas, ranking único, direitos e índices sem TTL", async () => {
     const { store, ids } = await fixture();
     const fim = Date.parse(janelaTemporada("2026-10-20", 1).fim);
     expect(await store.recuperar(fim, async () => true)).toEqual({ fechados: 2, pendentes: false });
     const primeiro = await store.resultado(0), segundo = await store.resultado(1);
-    expect(primeiro?.proximo.meta).toBe(25);
-    expect(segundo?.normal).toHaveLength(10); expect(segundo?.top10).toHaveLength(10);
-    expect(segundo?.proximo.nivel3).toHaveLength(6);
+    expect(primeiro?.normal).toHaveLength(20);
+    expect(segundo?.normal).toHaveLength(20); expect(segundo?.top10).toEqual([]);
     const carteira = await store.carteira(ids[0]);
     expect(carteira).toHaveLength(2);
     expect(new Set(carteira.map((p) => p.id)).size).toBe(2);
     for (const p of carteira) expect(await redis!.ttl(store.chave(`premio:${p.id}`))).toBe(-1);
-    expect(await redis!.zcard(store.chave("avisos"))).toBe(3);
+    expect(await redis!.zcard(store.chave("avisos"))).toBe(2);
     expect(await store.recuperar(fim, async () => true)).toEqual({ fechados: 0, pendentes: false });
   });
   it("dois fechamentos concorrentes não duplicam snapshots, direitos ou promoções", async () => {
