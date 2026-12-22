@@ -6,6 +6,7 @@ import { Ranking3Store, FECHAR_LUA, chaveClientes, chaveFonte, type BancoRanking
 import { janelaTemporada, QUINZE_DIAS } from "./domain";
 import { REGRA_ESTRELAS_V1 } from "../estrelas";
 import { INVALIDAR_FONTE_LUA } from "./source";
+import { MUDAR_RANKING_LUA } from "./interruptor";
 import { VERCEL_PROJECT_CHEFEBOT_OFICIAL } from "../vercelProjeto";
 
 const url = process.env.RANKING3_TEST_REDIS_URL;
@@ -57,6 +58,20 @@ suite("Ranking3 — Redis real isolado, scripts e recuperação", () => {
     for (const p of carteira) expect(await redis!.ttl(store.chave(`premio:${p.id}`))).toBe(-1);
     expect(await redis!.zcard(store.chave("avisos"))).toBe(2);
     expect(await store.recuperar(fim, async () => true)).toEqual({ fechados: 0, pendentes: false });
+  });
+  it("desligado no fim: fecha sem prêmio; religar depois não premia a temporada passada", async () => {
+    const { store, ids, janela } = await fixture(10);
+    const chave = store.chave("interruptor");
+    const mudar = (ligado: boolean, em: string) => redis!.eval(MUDAR_RANKING_LUA, [chave], [JSON.stringify({ ligado, em })]);
+    const fim = Date.parse(janela.fim);
+    expect(await mudar(true, new Date(fim - 9000).toISOString())).toBe(0);
+    expect(await mudar(false, new Date(fim - 5000).toISOString())).toBe(1);
+    expect(await mudar(false, new Date(fim - 4000).toISOString())).toBe(0);
+    expect(await mudar(true, new Date(fim + 5000).toISOString())).toBe(1);
+    expect(await redis!.get(chave)).toHaveLength(2);
+    expect(await store.recuperar(Date.parse(janelaTemporada("2026-10-20", 1).fim), async () => true)).toEqual({ fechados: 2, pendentes: false });
+    expect(await store.resultado(0)).toMatchObject({ campeoes: [], desligado: true });
+    expect((await store.carteira(ids[0])).map((p) => p.temporadaId)).toEqual([janelaTemporada("2026-10-20", 1).id]);
   });
   it("dois fechamentos concorrentes não duplicam snapshots, direitos ou promoções", async () => {
     const { store, ids, janela } = await fixture(10);

@@ -6,6 +6,9 @@ import type { AlvoRankingAtual, DisputaRelativa } from "@/lib/rankingRetencao"
 
 export type PainelFidelidade = {
   ranking3?: import('./Ranking3Experience').PainelRanking3 | null
+  /** Só vem quando o admin desligou o ranking; aí os prêmios já ganhos chegam por fora dele. */
+  rankingDesligado?: true
+  premiosRanking?: { estado: string }[]
   temporada: {
     nome: string | null
     diasRestantes: number | null
@@ -94,6 +97,7 @@ export type FinalidadePrivacidadeRanking = 'ranking_primeiro_nome' | 'ranking_no
 
 export type PreferenciasPrivacidadeRanking = {
   participaCampanha: boolean
+  rankingDesligado?: true
   regraJogo?: {
     versao: 'ranking-jogo-secreto-v1'
     aceitaRevelacao30d: boolean

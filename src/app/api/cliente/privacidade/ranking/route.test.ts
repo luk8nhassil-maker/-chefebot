@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { lerSessao, preferencias, ativas, participacao, regraJogo, ativar, registrar, revogarTodos, historico } = vi.hoisted(() => ({
+const { lerSessao, preferencias, ativas, participacao, regraJogo, ativar, registrar, revogarTodos, historico, ligado } = vi.hoisted(() => ({
+  ligado: vi.fn(),
   lerSessao: vi.fn(),
   preferencias: vi.fn(),
   ativas: vi.fn(),
@@ -13,6 +14,7 @@ const { lerSessao, preferencias, ativas, participacao, regraJogo, ativar, regist
   historico: vi.fn(),
 }));
 
+vi.mock("@/lib/ranking3/interruptor.server", () => ({ rankingLigado: ligado }));
 vi.mock("@/lib/clienteAuth", () => ({ lerSessaoCliente: lerSessao }));
 vi.mock("@/lib/consentimentoRanking", async () => {
   const actual = await vi.importActual<typeof import("@/lib/consentimentoRanking")>("@/lib/consentimentoRanking");
@@ -41,6 +43,7 @@ function req(method = "GET", body?: unknown, query = "") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  ligado.mockResolvedValue(true);
   lerSessao.mockResolvedValue({ clienteId: "cli_5511999990000", telefone: "5511999990000" });
   preferencias.mockResolvedValue([{ finalidade: "ranking_primeiro_nome", estado: "revogado" }]);
   ativas.mockResolvedValue(new Set());
@@ -154,5 +157,11 @@ describe("/api/cliente/privacidade/ranking", () => {
     const res = await DELETE(req("DELETE"));
     expect(res.status).toBe(200);
     expect(revogarTodos).toHaveBeenCalledWith("cli_5511999990000");
+  });
+
+  test("avisa a tela quando o ranking está desligado, para não convidar ninguém", async () => {
+    expect(await (await GET(req())).json()).not.toHaveProperty("rankingDesligado");
+    ligado.mockResolvedValue(false);
+    expect(await (await GET(req())).json()).toMatchObject({ rankingDesligado: true });
   });
 });

@@ -20,6 +20,8 @@ export type Resultado = {
   janela: Janela; normal: Classificado[]; top10: Classificado[];
   campeoes: { liga: 1 | 2; clienteId: string }[];
   proximo: Cohort; decisaoPendente: "menos_de_dez_promovidos" | "meta_indisponivel" | null;
+  /** Só existe quando o ranking estava desligado no fim: ninguém foi premiado. */
+  desligado?: true;
 };
 export type Premio = {
   id: string; temporadaId: string; clienteId: string; liga: 1 | 2;
@@ -101,12 +103,13 @@ export function ordenar(entradas: Classificado[]): Classificado[] {
   return [...entradas].sort((a, b) => b.score - a.score || (a.atingidoEm ?? Infinity) - (b.atingidoEm ?? Infinity) || a.clienteId.localeCompare(b.clienteId));
 }
 
-export function fechar(janela: Janela, entradas: Classificado[]): Resultado {
+export function fechar(janela: Janela, entradas: Classificado[], ligado = true): Resultado {
   const normal = ordenar(entradas);
   return {
     janela, normal, top10: [], decisaoPendente: null,
     proximo: { top10: [], nivel3: [], pendentes: [], meta: null },
-    campeoes: normal[0] ? [{ liga: 1, clienteId: normal[0].clienteId }] : [],
+    campeoes: ligado && normal[0] ? [{ liga: 1, clienteId: normal[0].clienteId }] : [],
+    ...(ligado ? {} : { desligado: true as const }),
   };
 }
 

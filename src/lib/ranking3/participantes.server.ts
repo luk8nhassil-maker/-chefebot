@@ -14,7 +14,7 @@ export async function lerParticipantesPorTemporada(agora = Date.now()): Promise<
   if (!config || !atual) return [];
   const encerradas = await Promise.all(Array.from({ length: atual.indice }, async (_, indice) => {
     const resultado = await store.resultado(indice);
-    return { janela: janelaTemporada(config.ancora, indice), emAndamento: false, entradas: resultado && todosDoResultado(resultado) };
+    return { janela: janelaTemporada(config.ancora, indice), emAndamento: false, entradas: resultado && todosDoResultado(resultado), desligado: resultado?.desligado };
   }));
   return evolucaoParticipantes([...encerradas, {
     janela: atual, emAndamento: true, entradas: await store.classificacao(atual, obterElegibilidadeRankingNoCorte),

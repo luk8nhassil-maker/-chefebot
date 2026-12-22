@@ -1,4 +1,5 @@
 import { concederPremios, fechar, janelaAtual, janelaTemporada, ordenar, scoreCompetitivo, transicionarPremio, type Janela, type Premio, type Resultado } from "./domain";
+import { lerMudancas, ligadoEm } from "./interruptor";
 import type { MovimentoPontos, EstadoPontosCliente } from "../fidelidade";
 import type { MovimentoBonusTemporada } from "../rankingBonusTemporada";
 import { createHash, randomUUID } from "node:crypto";
@@ -147,7 +148,9 @@ export class Ranking3Store {
       try {
         const fonte = String(await this.banco.get<number>(chaveFonte(this.tenant)) ?? 0);
         const entradas = await this.classificacao(janela, elegivel);
-        const resultado = fechar(janela, entradas);
+        // Vale o botão no instante do corte, não na hora em que o fechamento roda.
+        const ligado = ligadoEm(lerMudancas(await this.banco.get(this.chave("interruptor"))), Date.parse(janela.fim));
+        const resultado = fechar(janela, entradas, ligado);
         const snapshot = { ...resultado, auditoria: { versao: 3, fonteVersao: fonte, referencia: config.auditoriaHistoricaRef, sha256: createHash("sha256").update(JSON.stringify(resultado)).digest("hex") } };
         const premios = concederPremios(resultado);
         const keys = [this.chave(`resultado:${janela.indice}`), chaveFonte(this.tenant), this.chave("checkpoint"), this.chave("avisos")];
