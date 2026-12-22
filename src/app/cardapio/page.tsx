@@ -1431,6 +1431,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       const res = await fetch("/api/cliente/privacidade/ranking", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
+        if (data?.rankingDesligado === true) return;
         participaCampanha = typeof data?.participaCampanha === "boolean" ? data.participaCampanha : null;
       }
     } catch {}

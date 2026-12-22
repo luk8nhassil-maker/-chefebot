@@ -5,6 +5,7 @@ import PanelShell from '@/components/PanelShell'
 import FidelidadeAnalyticsDashboard from '@/components/FidelidadeAnalyticsDashboard'
 import GamificacaoConfigPanel from './GamificacaoConfigPanel'
 import LinkIdentificacoes from './LinkIdentificacoes'
+import InterruptorRanking from './InterruptorRanking'
 import ParticipantesRanking from './ParticipantesRanking'
 
 type EstrelasStatus = {
@@ -520,6 +521,7 @@ export default function FidelidadePage() {
           </div>
         )}
 
+        <InterruptorRanking />
         <ParticipantesRanking />
 
         {loadingAutopilot ? (

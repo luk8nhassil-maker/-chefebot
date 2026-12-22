@@ -24,6 +24,7 @@ import { installBehaviorPageExitTracking, trackBehavior } from '@/lib/behaviorCl
 import {
   detectarCreditoDoPedido,
   detectarConquistaRanking,
+  textoConviteAmigo,
   textoConviteAmigoRanking,
   textoConviteRanking,
 } from '@/lib/rankingRetencao'
@@ -538,6 +539,9 @@ type FidelidadeMobileScreenProps = {
   compartilhamentoLiberado: boolean
   fotoPerfilUrl?: string | null
   onEditarFoto?: () => void
+  rankingDesligado?: boolean
+  /** Até o painel responder não dá para saber se o ranking está ligado. */
+  mostrarRanking?: boolean
 }
 
 /** Tela oficial de Fidelidade usada pelo cliente autenticado e pelo Preview.
@@ -545,7 +549,7 @@ type FidelidadeMobileScreenProps = {
  * pontuação, recompensa ou posição localmente. */
 function FidelidadeMobileScreen({
   nome, saldo, meta, progresso, diasRestantes, premiosRankingDisponiveis, convitePizza, ranking, statusSocial, aviso,
-  onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null, onEditarFoto,
+  onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null, onEditarFoto, rankingDesligado = false, mostrarRanking = !rankingDesligado,
 }: FidelidadeMobileScreenProps) {
   const primeiroNome = nome.split(' ')[0] || 'Cliente'
   const inicial = primeiroNome.slice(0, 1).toUpperCase()
@@ -605,7 +609,7 @@ function FidelidadeMobileScreen({
         </div>
       </section>
 
-      {!ranking?.participaCampanha ? (
+      {!mostrarRanking ? null : !ranking?.participaCampanha ? (
         <button className="cf-rank-invite" type="button" onClick={onRanking} aria-haspopup="dialog">
           <span className="cf-rank-invite-top">
             {convitePizza ? <Image src="/assets/ranking/pizza-3d.webp" alt="" width={52} height={52} unoptimized /> : <Trophy size={28} aria-hidden="true" />}
@@ -648,12 +652,12 @@ function FidelidadeMobileScreen({
       <section className="cf-preview-referral">
         <div className="cf-preview-gift" aria-hidden="true">🎁</div>
         <p className="cf-preview-kicker">INDICAÇÃO</p>
-        <h2>{compartilhamentoLiberado ? 'Fortaleça sua posição' : 'Libere seus convites'}</h2>
+        <h2>{!compartilhamentoLiberado ? 'Libere seus convites' : rankingDesligado ? 'Convide um amigo' : 'Fortaleça sua posição'}</h2>
         <p>{compartilhamentoLiberado
           ? 'Convide alguém conhecido para conhecer o ChefeBot e fortalecer sua jornada.'
           : 'Seus convites ficam disponíveis depois do primeiro pedido confirmado.'}</p>
         <button type="button" onClick={compartilhamentoLiberado ? onIndicacao : () => { window.location.href = '/pedido' }} disabled={indicando}>
-          {indicando ? 'Aguarde...' : compartilhamentoLiberado ? 'Fortalecer minha posição' : 'Fazer primeiro pedido'}
+          {indicando ? 'Aguarde...' : !compartilhamentoLiberado ? 'Fazer primeiro pedido' : rankingDesligado ? 'Convidar amigo' : 'Fortalecer minha posição'}
         </button>
       </section>
     </main>
@@ -778,7 +782,8 @@ export default function ClientePage() {
   const [jornada, setJornada] = useState<Jornada | null>(null)
   const [painel, setPainel] = useState<PainelFidelidade | null>(null)
   // O painel já é autenticado e devolve só os direitos da própria conta.
-  const premiosRankingDisponiveis = contarPremiosRankingDisponiveis(painel?.ranking3?.premios)
+  const premiosRankingDisponiveis = contarPremiosRankingDisponiveis(painel?.ranking3?.premios ?? painel?.premiosRanking)
+  const rankingDesligado = painel?.rankingDesligado === true
   const convitePizza = convitePizzaDoRanking(painel?.temporada, Boolean(painel?.ranking3))
   const [resultadoRankingAnterior, setResultadoRankingAnterior] = useState<ResultadoRankingRevelado | null>(null)
   const [privacidadeRanking, setPrivacidadeRanking] = useState<PreferenciasPrivacidadeRanking | null>(null)
@@ -1101,9 +1106,9 @@ export default function ClientePage() {
       }
       if (!token) { setCompartilhandoIndicacao(false); return }
       const url = `${window.location.origin}/pedido?ref=${token}`
-      const textoConvite = textoConviteAmigoRanking()
+      const textoConvite = rankingDesligado ? textoConviteAmigo() : textoConviteAmigoRanking()
       if (navigator.share) {
-        await navigator.share({ title: 'Convite do Ranking do Chefe', text: textoConvite, url })
+        await navigator.share({ title: rankingDesligado ? 'Convite do Chefe da Pizza' : 'Convite do Ranking do Chefe', text: textoConvite, url })
       } else {
         await navigator.clipboard.writeText(`${textoConvite} ${url}`)
       }
@@ -1240,6 +1245,7 @@ export default function ClientePage() {
     if (convitePosPedidoRef.current) {
       carregarPrivacidadeRanking().then(async (preferencias) => {
         convitePosPedidoRef.current = false
+        if (preferencias?.rankingDesligado) return
         if (preferencias?.participaCampanha === true) {
           const painelAtual = await painelPromise
           if (!painelAtual?.ranking) {
@@ -2001,6 +2007,8 @@ export default function ClientePage() {
                   onPresentes={() => setMobilePanel('presentes')}
                   onExtrato={() => setMobilePanel('extrato')}
                   onRanking={abrirRanking}
+                  rankingDesligado={rankingDesligado}
+                  mostrarRanking={painel !== null && !rankingDesligado}
                   onIndicacao={() => void compartilharIndicacao()}
                   onCompartilharStatus={() => void compartilharStatusSocial()}
                   compartilhandoStatus={compartilhandoStatus}
@@ -2292,7 +2300,7 @@ export default function ClientePage() {
                 <div className="cf-glass" style={{ borderRadius: 16, padding: 20 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
                     <Users size={16} color={cores.textoTerciario} />
-                    <span style={{ fontSize: 11, color: cores.textoTerciario, textTransform: 'uppercase', letterSpacing: 0.5 }}>{painel?.indicacao?.compartilhamentoLiberado === true ? 'FORTALEÇA SUA POSIÇÃO' : 'CONVITES BLOQUEADOS'}</span>
+                    <span style={{ fontSize: 11, color: cores.textoTerciario, textTransform: 'uppercase', letterSpacing: 0.5 }}>{painel?.indicacao?.compartilhamentoLiberado !== true ? 'CONVITES BLOQUEADOS' : rankingDesligado ? 'CONVIDE UM AMIGO' : 'FORTALEÇA SUA POSIÇÃO'}</span>
                   </div>
                   <p style={{ fontSize: 14, color: cores.textoSecundario, margin: '0 0 12px' }}>
                     {painel?.indicacao?.compartilhamentoLiberado === true
@@ -2305,7 +2313,7 @@ export default function ClientePage() {
                     disabled={compartilhandoIndicacao}
                     style={{ ...botaoPrimario, opacity: compartilhandoIndicacao ? 0.6 : 1 }}
                   >
-                    {compartilhandoIndicacao ? 'Preparando...' : painel?.indicacao?.compartilhamentoLiberado === true ? 'Fortalecer minha posição' : 'Fazer primeiro pedido'}
+                    {compartilhandoIndicacao ? 'Preparando...' : painel?.indicacao?.compartilhamentoLiberado !== true ? 'Fazer primeiro pedido' : rankingDesligado ? 'Convidar amigo' : 'Fortalecer minha posição'}
                   </button>
                 </div>
               )}
