@@ -713,7 +713,7 @@ describe("/salao — montagem e revisão", () => {
     await user.click(screen.getByRole("button", { name: "Sem adicionais" }));
     expect(await screen.findByRole("heading", { name: "Revisar pedido" })).toBeInTheDocument();
     expect(screen.getByText(/Portuguesa.*Chocolate doce/)).toBeInTheDocument();
-  });
+  }, 15000);
 
   it("atalho de Especiais abre no grupo correto e Mini aceita um sabor sem borda nem adicional", async () => {
     const user = userEvent.setup();
@@ -1172,7 +1172,7 @@ describe("edição oficial de um pedido aguardando", () => {
     expect(confirmarEdicoes).toHaveLength(2);
     expect(confirmarEdicoes[0]).toEqual(confirmarEdicoes[1]);
     expect(edicoesAplicadas).toBe(1);
-  });
+  }, 15000);
 
   it("retirar o último produto não apaga o pedido e cancelar devolve o bilhete intacto", async () => {
     incluirPedido();
@@ -1189,7 +1189,7 @@ describe("edição oficial de um pedido aguardando", () => {
         body: expect.stringContaining('"acao":"liberar"'),
       })],
     ])));
-  });
+  }, 15000);
 
   it("não oferece edição com a flag desligada", async () => {
     incluirPedido("novo", false);

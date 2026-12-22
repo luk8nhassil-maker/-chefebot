@@ -51,6 +51,10 @@ import {
   reservarResgatePontos,
   confirmarResgatePontos,
   cancelarReservaResgatePontos,
+  comNovaMetaEstrelas,
+  metaEstrelasDoCliente,
+  type ConfigFidelidadePontos,
+  type MovimentoPontos,
   reverterResgateConfirmado,
   garantirPresenteEstrelas,
   registrarMovimentoPontosIdempotente,
@@ -308,6 +312,66 @@ describe("reverterResgateConfirmado — restauração idempotente no cancelament
     const progressoAntigo = await obterProgressoFidelidade("cli_legado_x");
     expect(progressoAntigo.progresso).toBe(5); // intacto, nao afetado pelo resgate do modelo novo
     expect(contarPizzas([{ kind: "pizza", qty: 1 }])).toBe(1);
+  });
+});
+
+describe("aumento da meta de Estrelas (50 para 100)", () => {
+  const CLIENTE = "cli_86999992009", V1 = { regraVersao: "estrelas-faixas-v1" as const, unidade: "estrelas" as const };
+  const ANTES = { ativo: true, metaPontos: 720, descricaoRecompensa: "1 Pizza Família", regraVersao: V1.regraVersao, metaEstrelas: 50, coberturaEconomicaAprovada: true };
+  const creditar = (pontos: number, pedidoId: string) => registrarMovimentoPontosIdempotente(CLIENTE, { pedidoId, tipo: "confirmado", pontos, motivo: "teste", ...V1 });
+  const abertas = async () => (await obterRecompensasPontos(CLIENTE)).filter((r) => r.status === "disponivel");
+  const extrato = () => (store.get(`fidelidade:pontos:estado:${CLIENTE}`) as { extrato: MovimentoPontos[] }).extrato;
+  const aumentar = async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    const nova = comNovaMetaEstrelas(ANTES, 100);
+    await salvarConfigFidelidadePontos(nova);
+    await new Promise((r) => setTimeout(r, 5));
+    return nova;
+  };
+  const usar = async (pedidoId: string) => {
+    const reserva = await reservarResgatePontos(CLIENTE, (await abertas())[0].recompensaId);
+    await confirmarResgatePontos(CLIENTE, reserva.resgateId, pedidoId);
+    return reserva;
+  };
+  beforeEach(() => salvarConfigFidelidadePontos(ANTES));
+
+  test("quem tinha menos de 50 guarda as estrelas e só ganha com 100", async () => {
+    await creditar(40, "p1");
+    const config = await aumentar();
+    await creditar(59, "p2");
+    expect(await abertas()).toHaveLength(0);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    await creditar(1, "p3");
+    expect((await usar("r1")).pontosReservados).toBe(100);
+    expect(extrato().at(-1)?.saldoApos).toBe(0);
+  });
+  test("quem já tinha 50 ainda ganha com 50, uma vez; depois passa a valer 100", async () => {
+    await creditar(60, "p1");
+    const config = await aumentar();
+    await creditar(5, "p2");
+    expect(await abertas()).toHaveLength(1);
+    const reserva = await usar("r1");
+    expect(reserva.pontosReservados).toBe(50);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    await creditar(50, "p3");
+    expect(await abertas()).toHaveLength(0);
+    await reverterResgateConfirmado(CLIENTE, reserva.resgateId, "cancelado");
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
+  });
+  test("pedido antigo cancelado tira a garantia; pedido novo cancelado não", async () => {
+    await creditar(45, "p1"); await creditar(5, "p2");
+    const config = await aumentar();
+    await creditar(9, "p3");
+    const estornar = (pedidoId: string, pontos: number) => registrarMovimentoPontosIdempotente(CLIENTE, { pedidoId, tipo: "estornado", pontos, motivo: "cancelado", ...V1 });
+    await estornar("p3", 9);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
+    await estornar("p2", 5);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    expect(await abertas()).toHaveLength(0);
+  });
+  test("diminuir a meta não guarda nada, e salvar a mesma meta não muda nada", () => {
+    expect(comNovaMetaEstrelas<Pick<ConfigFidelidadePontos, "metaEstrelas" | "metasEstrelasAnteriores">>({ metaEstrelas: 100 }, 60).metasEstrelasAnteriores).toEqual([]);
+    expect(comNovaMetaEstrelas({}, 50)).toEqual({ metaEstrelas: 50 });
   });
 });
 

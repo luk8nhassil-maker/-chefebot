@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
 import { redis } from "@/lib/redis";
 import {
+  comNovaMetaEstrelas,
   salvarConfigFidelidadePontos,
   CONFIG_FIDELIDADE_PONTOS_PADRAO,
   type ConfigFidelidadePontos,
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest) {
 //   ativo: boolean                          — liga/desliga o sistema de pontos
 //   regraVersao: "estrelas-faixas-v1" | null — null ou ausente = modelo legado
 //   coberturaEconomicaAprovada: boolean    — libera apresentação de presentes ao cliente
-//   metaEstrelas: number                    — meta de estrelas para o presente (padrão 50)
+//   metaEstrelas: number                    — meta de estrelas para o presente (padrão 50). Ao aumentar,
+//                                             quem já alcançou a meta antiga mantém o presente
 //   tetoPizzaEstrelas: number               — valor máximo (R$) da pizza do presente (padrão 50)
 //   descricaoRecompensa: string             — texto do presente exibido ao cliente
 //
@@ -97,11 +99,10 @@ export async function POST(req: NextRequest) {
       : rawSalva?.descricaoRecompensa;
 
   const novaConfig: Record<string, unknown> = {
-    ...existing,
+    ...(metaEstrelas !== undefined ? comNovaMetaEstrelas(existing, metaEstrelas) : existing),
     ativo,
     ...(regraVersao !== undefined ? { regraVersao } : {}),
     ...(coberturaEconomicaAprovada !== undefined ? { coberturaEconomicaAprovada } : {}),
-    ...(metaEstrelas !== undefined ? { metaEstrelas } : {}),
     ...(tetoPizzaEstrelas !== undefined ? { tetoPizzaEstrelas } : {}),
   };
 
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest) {
     delete novaConfig.regraVersao;
     delete novaConfig.coberturaEconomicaAprovada;
     delete novaConfig.metaEstrelas;
+    delete novaConfig.metasEstrelasAnteriores;
     delete novaConfig.tetoPizzaEstrelas;
   }
 

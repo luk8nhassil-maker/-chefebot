@@ -354,6 +354,8 @@ export type ConfigFidelidadePontos = {
   regraVersao?: typeof REGRA_ESTRELAS_V1;
   /** Meta visual da V1. O presente só é liberável com cobertura aprovada. */
   metaEstrelas?: number;
+  /** Metas menores que já valeram e até quando: quem as alcançou a tempo mantém o direito. */
+  metasEstrelasAnteriores?: { meta: number; ate: string }[];
   coberturaEconomicaAprovada?: boolean;
   /** Valor máximo (R$) coberto pelo presente de Estrelas. Ausente = TETO_PIZZA_ESTRELAS_REAIS. */
   tetoPizzaEstrelas?: number;
@@ -393,6 +395,42 @@ export function metaEstrelasDaConfig(config: Pick<ConfigFidelidadePontos, "metaE
   return Number.isFinite(meta) && meta > 0 ? Math.round(meta) : META_ESTRELAS_V1;
 }
 
+/**
+ * Troca a meta. Ao AUMENTAR, guarda a meta antiga com a data, para que
+ * quem já a tinha alcançado não perca o presente prometido.
+ */
+export function comNovaMetaEstrelas<T extends Pick<ConfigFidelidadePontos, "metaEstrelas" | "metasEstrelasAnteriores">>(config: T, novaMeta: number, agora = new Date()): T {
+  const atual = metaEstrelasDaConfig(config);
+  if (novaMeta === atual) return { ...config, metaEstrelas: novaMeta };
+  const anteriores = config.metasEstrelasAnteriores ?? [];
+  return {
+    ...config,
+    metaEstrelas: novaMeta,
+    metasEstrelasAnteriores: novaMeta > atual ? [...anteriores, { meta: atual, ate: agora.toISOString() }] : anteriores,
+  };
+}
+
+/** Saldo que sobra só das Estrelas ganhas até `ate`, já descontados resgates e estornos feitos depois. */
+function saldoEstrelasGanhasAte(extrato: MovimentoPontos[], ate: string): number {
+  const limite = Date.parse(ate);
+  const antes = (m: MovimentoPontos) => Date.parse(m.createdAt) <= limite;
+  const pedidosAntes = new Set(extrato.filter((m) => m.tipo === "confirmado" && antes(m)).map((m) => m.pedidoId));
+  return calcularSaldoEstrelas(extrato.filter((m) =>
+    antes(m)
+    || m.tipo === "resgatado"
+    || m.eventoId?.startsWith(PREFIXO_REVERSAO_RESGATE)
+    || (m.tipo === "estornado" && pedidosAntes.has(m.pedidoId))));
+}
+
+/** Meta que vale para ESTE cliente: a atual, ou uma anterior menor que ele alcançou antes da mudança e ainda não usou. */
+export function metaEstrelasDoCliente(config: ConfigFidelidadePontos, extrato: MovimentoPontos[]): number {
+  const atual = metaEstrelasDaConfig(config);
+  const garantidas = (config.metasEstrelasAnteriores ?? [])
+    .filter(({ meta, ate }) => meta > 0 && meta < atual && saldoEstrelasGanhasAte(extrato, ate) >= meta)
+    .map(({ meta }) => meta);
+  return Math.min(atual, ...garantidas);
+}
+
 export function tetoPizzaEstrelasDaConfig(config: Pick<ConfigFidelidadePontos, "tetoPizzaEstrelas">): number {
   const teto = Number(config.tetoPizzaEstrelas);
   return Number.isFinite(teto) && teto > 0 ? teto : TETO_PIZZA_ESTRELAS_REAIS;
@@ -403,7 +441,7 @@ export function tetoPizzaEstrelasDaConfig(config: Pick<ConfigFidelidadePontos, "
  * unidade. Estrelas nunca usam `metaPontos`/`valorPizzaFamiliaReferencia`
  * (modelo legado por R$), e seguem fechadas sem cobertura aprovada.
  */
-function regraDeResgate(config: ConfigFidelidadePontos) {
+function regraDeResgate(config: ConfigFidelidadePontos, extrato: MovimentoPontos[]) {
   if (!estrelasV1Ativa(config)) {
     return {
       regraVersao: undefined,
@@ -417,7 +455,7 @@ function regraDeResgate(config: ConfigFidelidadePontos) {
   }
   return {
     regraVersao: REGRA_ESTRELAS_V1,
-    meta: metaEstrelasDaConfig(config),
+    meta: metaEstrelasDoCliente(config, extrato),
     valorMaximo: tetoPizzaEstrelasDaConfig(config),
     saldo: calcularSaldoEstrelas,
   };
@@ -971,7 +1009,7 @@ export async function reservarResgatePontos(clienteId: string, recompensaId: str
 
     const config = await obterConfigFidelidadePontos();
     if (!config.ativo) throw new Error("Fidelidade nao esta ativa");
-    const { regraVersao, meta, valorMaximo: valorDescontoMaximo, saldo } = regraDeResgate(config);
+    const { regraVersao, meta, valorMaximo: valorDescontoMaximo, saldo } = regraDeResgate(config, estado.extrato);
     const saldoAtual = saldo(estado.extrato);
     if (meta <= 0 || saldoAtual < meta) {
       throw new Error("Saldo atual nao atende mais a meta da recompensa");
@@ -1040,7 +1078,7 @@ export async function confirmarResgatePontos(
     if (reservaResgateExpirada(reserva)) throw new Error("Reserva de resgate expirada");
 
     const config = await obterConfigFidelidadePontos();
-    const { regraVersao, meta, saldo } = regraDeResgate(config);
+    const { regraVersao, saldo } = regraDeResgate(config, estado.extrato);
     if (reserva.regraVersao !== regraVersao) throw new Error("Reserva criada por outra regra de fidelidade");
     if (regraVersao && saldo(estado.extrato) < reserva.pontosReservados) throw new Error("Saldo atual nao cobre mais o resgate");
 
@@ -1064,8 +1102,10 @@ export async function confirmarResgatePontos(
     let novasRecompensas = estado.recompensas.map((r) =>
       r.recompensaId === reserva.recompensaId ? { ...r, status: "resgatada" as StatusRecompensaPontos } : r
     );
+    // Depois do débito a meta pode mudar: a garantia da meta anterior já foi usada.
+    const { meta } = regraDeResgate(config, novoExtrato);
     novasRecompensas = aplicarQuedaAbaixoDaMeta(novasRecompensas, meta, saldoApos);
-    if (regraVersao) novasRecompensas = await abrirPresenteEstrelas(clienteId, config, novasRecompensas, saldoApos, pedidoId);
+    if (regraVersao) novasRecompensas = await abrirPresenteEstrelas(clienteId, config, meta, novasRecompensas, saldoApos, pedidoId);
 
     const novasReservas = estado.reservas.map((r) =>
       r.resgateId === resgateId ? { ...r, status: "confirmado" as StatusReservaResgatePontos, pedidoId } : r
@@ -1239,11 +1279,11 @@ function aplicarDeteccaoRecompensa(
 async function abrirPresenteEstrelas(
   clienteId: string,
   config: ConfigFidelidadePontos,
+  meta: number,
   recompensas: RecompensaPontosDesbloqueada[],
   saldo: number,
   pedidoId?: string,
 ): Promise<RecompensaPontosDesbloqueada[]> {
-  const meta = metaEstrelasDaConfig(config);
   if (saldo < meta || recompensas.some((r) => r.status === "disponivel" || r.status === "notificada")) return recompensas;
   const recomendacao = await obterRecomendacaoPresente(clienteId, config.descricaoRecompensa);
   return aplicarDeteccaoRecompensa(clienteId, recompensas, meta, { saldoAnterior: 0, saldoAtual: saldo, pedidoId, recomendacao });
@@ -1258,7 +1298,7 @@ export async function garantirPresenteEstrelas(clienteId: string): Promise<Recom
     const estado = await obterEstadoPontos(clienteId);
     const config = await obterConfigFidelidadePontos();
     if (!estrelasV1Ativa(config) || config.coberturaEconomicaAprovada !== true) return estado.recompensas;
-    const recompensas = await abrirPresenteEstrelas(clienteId, config, estado.recompensas, calcularSaldoEstrelas(estado.extrato));
+    const recompensas = await abrirPresenteEstrelas(clienteId, config, metaEstrelasDoCliente(config, estado.extrato), estado.recompensas, calcularSaldoEstrelas(estado.extrato));
     if (recompensas === estado.recompensas) return recompensas;
     if (!await persistirEstadoPontosSeDono(clienteId, token, { ...estado, recompensas })) {
       throw new Error("Fidelidade por pontos: lock expirou antes de abrir o presente");
@@ -1366,7 +1406,7 @@ export async function registrarMovimentoPontosIdempotente(
     // (expiração) são sempre revalidados a partir do saldo real — nunca só
     // incrementais. Tudo em memória; a escrita real é uma só, abaixo, junto
     // com o extrato.
-    const meta = usaEstrelas ? metaEstrelasDaConfig(config) : calcularMetaPontos(config);
+    const meta = usaEstrelas ? metaEstrelasDoCliente(config, novoExtrato) : calcularMetaPontos(config);
     let novasRecompensas = estado.recompensas;
     // Com Estrelas ativas, um movimento de outra unidade (ex.: "previsto" em
     // pontos) não abre nem expira presentes: a meta legada não vale para eles.
@@ -1375,7 +1415,7 @@ export async function registrarMovimentoPontosIdempotente(
       ? await obterRecomendacaoPresente(clienteId, config.descricaoRecompensa)
       : undefined;
     if (podeLiberarBeneficio && usaEstrelas) {
-      novasRecompensas = await abrirPresenteEstrelas(clienteId, config, novasRecompensas, saldoApos, evento.pedidoId);
+      novasRecompensas = await abrirPresenteEstrelas(clienteId, config, meta, novasRecompensas, saldoApos, evento.pedidoId);
     } else if (podeLiberarBeneficio && saldoApos > saldoAnterior) {
       novasRecompensas = aplicarDeteccaoRecompensa(clienteId, novasRecompensas, meta, {
         saldoAnterior,
