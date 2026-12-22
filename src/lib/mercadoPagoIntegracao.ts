@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { redis } from "@/lib/redis";
 import { emPreviewVercel } from "./previewSafety";
+import { obterAuthSecret } from "./authSecret";
 
 export type MercadoPagoIntegrationConfig = {
   provider: "mercadopago";
@@ -36,7 +37,7 @@ const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 
 function getEncryptionKey(): Buffer {
-  const secret = process.env.AUTH_SECRET || "chefebot-dev-secret-troque-em-producao";
+  const secret = obterAuthSecret();
   return createHash("sha256").update(secret).digest();
 }
 

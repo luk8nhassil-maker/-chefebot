@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { obterAuthSecret } from "./authSecret";
 
 export type Role = "admin" | "atendente" | "dev" | "contador" | "financeiro" | "entregador";
 
@@ -63,9 +64,7 @@ export const ROUTE_ROLES: Array<{ path: string; roles: Role[] }> = [
 // e validada.
 
 function getSecret() {
-  return new TextEncoder().encode(
-    process.env.AUTH_SECRET ?? "chefebot-dev-secret-troque-em-producao"
-  );
+  return new TextEncoder().encode(obterAuthSecret());
 }
 
 export function validateCredentials(

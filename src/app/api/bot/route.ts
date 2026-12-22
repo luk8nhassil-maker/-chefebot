@@ -5,6 +5,7 @@ import { redis } from "@/lib/redis";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
 import { criarPixMetadata, type PixMetadata } from "@/lib/pix";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
+import { autenticarRequisicao, exigirRole } from "@/lib/apiAuth";
 
 type Pedido = {
   id: string;
@@ -96,6 +97,14 @@ export async function POST(req: NextRequest) {
     currentSession.step === "confirm" &&
     (message.trim() === "1" || message.trim().toLowerCase() === "sim")
   ) {
+    // O simulador continua público para conversar, mas só grava na fila REAL
+    // de pedidos quando quem simula é da equipe logada. Antes, qualquer
+    // visitante podia injetar pedidos (com carrinho/preço vindos do próprio
+    // body) direto na cozinha.
+    const usuario = await autenticarRequisicao(req);
+    if (exigirRole(usuario, ["admin", "dev", "atendente"])) {
+      return NextResponse.json({ ...result, pedidoSimulado: true, aviso: "Simulação pública: pedido não enviado à loja." });
+    }
     try {
       await salvarPedido(currentSession, phone);
     } catch (err) {
@@ -116,6 +125,9 @@ export async function POST(req: NextRequest) {
 // sobrevive". Ver auditoria de lost update / ENTREGA para a lista completa
 // de escritores fora de escopo e o motivo de cada um.
 export async function DELETE(req: NextRequest) {
+  // Apaga TODOS os pedidos: só a equipe dev pode chamar (antes era aberto).
+  const negado = exigirRole(await autenticarRequisicao(req), ["dev"]);
+  if (negado) return negado;
   await redis.del("pedidos");
   return NextResponse.json({ ok: true });
 }

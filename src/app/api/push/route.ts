@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import webpush, { type PushSubscription } from "web-push";
 import { Redis } from "@upstash/redis";
 import { emPreviewVercel } from "@/lib/previewSafety";
+import { autenticarRequisicao } from "@/lib/apiAuth";
+import { CABECALHO_PUSH_INTERNO, pushInternoValido } from "@/lib/pushInterno";
 
 const redis = new Redis({
   url: process.env.KV_REST_API_URL!,
@@ -40,6 +42,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "action inválida" }, { status: 400 });
     }
     const { action, subscription, title, message } = body;
+    // Inscrição: só a equipe logada (tela /pedidos). Notificação: equipe
+    // logada ou as rotas internas do servidor (cabeçalho assinado).
+    const equipe = await autenticarRequisicao(req);
+    const interno = pushInternoValido(req.headers.get(CABECALHO_PUSH_INTERNO));
+    if (action === "subscribe" && !equipe) {
+      return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
+    }
+    if (action === "notify" && !equipe && !interno) {
+      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+    }
 
     if (action === "subscribe") {
       if (!isPushSubscription(subscription)) {
