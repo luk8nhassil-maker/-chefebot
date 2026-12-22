@@ -289,6 +289,10 @@ afterEach(() => {
 
 import SalaoPage from "./page";
 
+// Estes testes clicam por telas inteiras: levam até 3 s sozinhos e passam dos
+// 5 s padrão no GitHub, onde a suíte toda roda junto.
+vi.setConfig({ testTimeout: 15_000 });
+
 async function iniciarAtendimento(user: ReturnType<typeof userEvent.setup>) {
   render(<SalaoPage />);
   await user.click(await screen.findByRole("button", { name: "Buscar no cardápio" }));
