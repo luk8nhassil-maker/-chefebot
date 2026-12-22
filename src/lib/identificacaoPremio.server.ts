@@ -75,7 +75,7 @@ export async function estadoLiberacao(cliente: string): Promise<EstadoLiberacao>
   return registro && registro.situacao !== "dados_errados" ? "liberado" : "falta_identificar";
 }
 
-/** Já usou algum prêmio: ranking, primeira temporada ou pizza dos 50 pontos. */
+/** Já usou algum prêmio: ranking, primeira temporada ou pizza das estrelas. */
 export async function jaRecebeuPremio(cliente: string): Promise<boolean> {
   const achados = await Promise.all(contasDe(cliente).map(async (conta) => {
     const [carteira, legado, reservas] = await Promise.all([

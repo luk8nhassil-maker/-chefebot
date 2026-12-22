@@ -354,7 +354,7 @@ export type ConfigFidelidadePontos = {
   regraVersao?: typeof REGRA_ESTRELAS_V1;
   /** Meta visual da V1. O presente só é liberável com cobertura aprovada. */
   metaEstrelas?: number;
-  /** Metas menores que já valeram e até quando: quem as alcançou a tempo mantém o direito. */
+  /** Metas menores que já valeram e até quando: valem na primeira pizza de quem começou a juntar a tempo. */
   metasEstrelasAnteriores?: { meta: number; ate: string }[];
   coberturaEconomicaAprovada?: boolean;
   /** Valor máximo (R$) coberto pelo presente de Estrelas. Ausente = TETO_PIZZA_ESTRELAS_REAIS. */
@@ -397,7 +397,7 @@ export function metaEstrelasDaConfig(config: Pick<ConfigFidelidadePontos, "metaE
 
 /**
  * Troca a meta. Ao AUMENTAR, guarda a meta antiga com a data, para que
- * quem já a tinha alcançado não perca o presente prometido.
+ * quem já estava juntando termine o primeiro presente pela regra antiga.
  */
 export function comNovaMetaEstrelas<T extends Pick<ConfigFidelidadePontos, "metaEstrelas" | "metasEstrelasAnteriores">>(config: T, novaMeta: number, agora = new Date()): T {
   const atual = metaEstrelasDaConfig(config);
@@ -422,11 +422,27 @@ function saldoEstrelasGanhasAte(extrato: MovimentoPontos[], ate: string): number
     || (m.tipo === "estornado" && pedidosAntes.has(m.pedidoId))));
 }
 
-/** Meta que vale para ESTE cliente: a atual, ou uma anterior menor que ele alcançou antes da mudança e ainda não usou. */
+/** Já usou um presente depois de `ate` (resgate cancelado não conta)? */
+function usouPresenteDepoisDe(extrato: MovimentoPontos[], ate: string): boolean {
+  const devolvidos = new Set(extrato.flatMap((m) =>
+    m.eventoId?.startsWith(PREFIXO_REVERSAO_RESGATE) ? [m.eventoId.slice(PREFIXO_REVERSAO_RESGATE.length)] : []));
+  return extrato.some((m) => m.tipo === "resgatado" && m.regraVersao === REGRA_ESTRELAS_V1
+    && Date.parse(m.createdAt) > Date.parse(ate) && !devolvidos.has(m.eventoId?.split(":").pop() ?? ""));
+}
+
+/**
+ * Meta que vale para ESTE cliente. Quem tinha Estrelas quando a meta subiu
+ * termina a primeira pizza pela meta antiga; se já tinha o bastante para
+ * mais de uma, as que já estavam completas também valem. Depois, a atual.
+ */
 export function metaEstrelasDoCliente(config: ConfigFidelidadePontos, extrato: MovimentoPontos[]): number {
   const atual = metaEstrelasDaConfig(config);
   const garantidas = (config.metasEstrelasAnteriores ?? [])
-    .filter(({ meta, ate }) => meta > 0 && meta < atual && saldoEstrelasGanhasAte(extrato, ate) >= meta)
+    .filter(({ meta, ate }) => {
+      if (!(meta > 0 && meta < atual)) return false;
+      const ganhasAntes = saldoEstrelasGanhasAte(extrato, ate);
+      return ganhasAntes >= meta || (ganhasAntes > 0 && !usouPresenteDepoisDe(extrato, ate));
+    })
     .map(({ meta }) => meta);
   return Math.min(atual, ...garantidas);
 }
@@ -1102,7 +1118,7 @@ export async function confirmarResgatePontos(
     let novasRecompensas = estado.recompensas.map((r) =>
       r.recompensaId === reserva.recompensaId ? { ...r, status: "resgatada" as StatusRecompensaPontos } : r
     );
-    // Depois do débito a meta pode mudar: a garantia da meta anterior já foi usada.
+    // Depois do débito a meta pode mudar: a pizza pela regra antiga já foi usada.
     const { meta } = regraDeResgate(config, novoExtrato);
     novasRecompensas = aplicarQuedaAbaixoDaMeta(novasRecompensas, meta, saldoApos);
     if (regraVersao) novasRecompensas = await abrirPresenteEstrelas(clienteId, config, meta, novasRecompensas, saldoApos, pedidoId);

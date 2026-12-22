@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
 //   regraVersao: "estrelas-faixas-v1" | null — null ou ausente = modelo legado
 //   coberturaEconomicaAprovada: boolean    — libera apresentação de presentes ao cliente
 //   metaEstrelas: number                    — meta de estrelas para o presente (padrão 50). Ao aumentar,
-//                                             quem já alcançou a meta antiga mantém o presente
+//                                             quem já juntava ganha a 1ª pizza pela meta antiga
 //   tetoPizzaEstrelas: number               — valor máximo (R$) da pizza do presente (padrão 50)
 //   descricaoRecompensa: string             — texto do presente exibido ao cliente
 //

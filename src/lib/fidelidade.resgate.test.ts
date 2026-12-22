@@ -335,15 +335,26 @@ describe("aumento da meta de Estrelas (50 para 100)", () => {
   };
   beforeEach(() => salvarConfigFidelidadePontos(ANTES));
 
-  test("quem tinha menos de 50 guarda as estrelas e só ganha com 100", async () => {
-    await creditar(40, "p1");
+  test("cliente novo só ganha com 100", async () => {
     const config = await aumentar();
-    await creditar(59, "p2");
-    expect(await abertas()).toHaveLength(0);
+    await creditar(99, "p1");
     expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
-    await creditar(1, "p3");
+    expect(await abertas()).toHaveLength(0);
+    await creditar(1, "p2");
     expect((await usar("r1")).pontosReservados).toBe(100);
     expect(extrato().at(-1)?.saldoApos).toBe(0);
+  });
+  test("quem já juntava ganha a primeira com 50; a segunda, só com 100", async () => {
+    await creditar(45, "p1");
+    const config = await aumentar();
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
+    await creditar(5, "p2");
+    expect((await usar("r1")).pontosReservados).toBe(50);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    await creditar(99, "p3");
+    expect(await abertas()).toHaveLength(0);
+    await creditar(1, "p4");
+    expect((await usar("r2")).pontosReservados).toBe(100);
   });
   test("quem já tinha 50 ainda ganha com 50, uma vez; depois passa a valer 100", async () => {
     await creditar(60, "p1");
@@ -358,8 +369,8 @@ describe("aumento da meta de Estrelas (50 para 100)", () => {
     await reverterResgateConfirmado(CLIENTE, reserva.resgateId, "cancelado");
     expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
   });
-  test("pedido antigo cancelado tira a garantia; pedido novo cancelado não", async () => {
-    await creditar(45, "p1"); await creditar(5, "p2");
+  test("só perde a regra antiga se todas as compras antigas forem canceladas", async () => {
+    await creditar(5, "p2");
     const config = await aumentar();
     await creditar(9, "p3");
     const estornar = (pedidoId: string, pontos: number) => registrarMovimentoPontosIdempotente(CLIENTE, { pedidoId, tipo: "estornado", pontos, motivo: "cancelado", ...V1 });

@@ -591,7 +591,7 @@ export default function FidelidadePage() {
                   </div>
                   <p style={{ fontSize: 12, color: 'var(--foreground-muted)', margin: '8px 0 0' }}>
                     {Number(metaInput) >= 50 ? `Com ${metaInput} estrelas, dá uns ${gastoAproximado(Number(metaInput))} em pedidos de R$ 50. ` : ''}
-                    Se aumentar, quem já chegou na meta de hoje ainda ganha a pizza.
+                    Se aumentar, quem já está juntando ganha a primeira pizza pela meta de hoje. Depois vale a nova.
                   </p>
                 </form>
               </div>
