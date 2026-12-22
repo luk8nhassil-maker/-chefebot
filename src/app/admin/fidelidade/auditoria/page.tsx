@@ -10,9 +10,9 @@ const TIPOS: Record<string, string> = {
 const CANAIS: Record<string, string> = { app: 'Site', painel: 'Painel (equipe)', whatsapp: 'WhatsApp', salao: 'Salão', desconhecido: 'Não informado' }
 const ORIGENS: Record<OrigemAuditoria, string> = {
   compra: 'Compra própria', indicacao: 'Indicação (1ª compra)', apoio: 'Indicação (nova compra)', bonus: 'Bônus',
-  presente: 'Presente dos 50 pontos', ajuste: 'Ajuste manual', desconhecida: 'Não identificada',
+  presente: 'Pizza das estrelas', ajuste: 'Ajuste manual', desconhecida: 'Não identificada',
 }
-const VALE = { ambos: 'Ranking e 50 pontos', ranking: 'Só ranking', cinquenta: 'Só 50 pontos' }
+const VALE = { ambos: 'Ranking e pizza', ranking: 'Só ranking', cinquenta: 'Só pizza' }
 const ESTADOS: Record<string, string> = {
   disponivel: 'Ainda não usou', associado: 'Em um pedido', em_preparo: 'Em preparo', saiu_entrega: 'Saiu para entrega', entregue: 'Entregue',
 }
@@ -34,9 +34,9 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
     ['Pontos de compras', String(conta.resumo.pontosDeCompras)],
     ['Pontos de indicação', String(conta.resumo.pontosDeIndicacao)],
     ['Pontos de bônus', String(conta.resumo.pontosDeBonus)],
-    ['Saldo para os 50 pontos', String(conta.resumo.saldoCinquenta)],
+    ['Saldo para a pizza', String(conta.resumo.saldoCinquenta)],
     ['Prêmios do ranking', String(conta.resumo.premios)],
-    ['Presentes dos 50 pontos', String(conta.presentes.filter((p) => !p.devolvido).length)],
+    ['Pizzas das estrelas', String(conta.presentes.filter((p) => !p.devolvido).length)],
   ]
   return (
     <article aria-label={`Conta final ${conta.final}`}>
@@ -73,8 +73,8 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
       </section>
 
       <section style={card}>
-        <h3 style={titulo}>Presentes dos 50 pontos</h3>
-        {conta.presentes.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhum presente usado.</p> : (
+        <h3 style={titulo}>Pizzas das estrelas</h3>
+        {conta.presentes.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhuma pizza usada.</p> : (
           <div className="aud-rolagem"><table><thead><tr>{['Usou em', 'Pontos', 'Situação', 'Pedido'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
             <tbody>{conta.presentes.map((p) => <tr key={p.id}>
               <td style={celula}>{dataHora(p.quando)}</td><td style={celula}>{p.pontos}</td><td style={celula}>{p.devolvido ? 'Cancelado, pontos devolvidos' : 'Usado'}</td><td style={celula}>{p.pedidoId ?? '-'}</td>
