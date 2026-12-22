@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { autenticarRequisicao, exigirRole } from "@/lib/apiAuth";
-import { lerAuditoriaPorTelefone, variantesTelefone } from "@/lib/ranking3/auditoriaCliente.server";
+import { lerAuditoriaPorTelefone } from "@/lib/ranking3/auditoriaCliente.server";
+import { formasDoTelefone } from "@/lib/telefone";
 
 const headers = { "Cache-Control": "private, no-store" };
 
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
   }
   const corpo: unknown = await req.json().catch(() => null);
   const telefone = corpo && typeof corpo === "object" ? (corpo as { telefone?: unknown }).telefone : null;
-  if (typeof telefone !== "string" || telefone.length > 30 || !variantesTelefone(telefone).length) {
+  if (typeof telefone !== "string" || telefone.length > 30 || !formasDoTelefone(telefone).length) {
     return Response.json({ ok: false, error: "Digite o telefone com DDD." }, { status: 400, headers });
   }
   try {

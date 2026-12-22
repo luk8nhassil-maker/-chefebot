@@ -57,6 +57,7 @@ const creditarFidelidadePedidoMock = vi.fn(async (_params: CreditoFidelidadePara
 const creditarPontosPedidoEntregueMock = vi.fn(async (_pedido: CreditoPontosParams) => undefined);
 vi.mock("@/lib/fidelidade", () => ({
   creditarFidelidadePedido: (params: CreditoFidelidadeParams) => creditarFidelidadePedidoMock(params),
+  obterExtratoPontos: async () => [],
   creditarPontosPedidoEntregue: (pedido: CreditoPontosParams) => creditarPontosPedidoEntregueMock(pedido),
 }));
 

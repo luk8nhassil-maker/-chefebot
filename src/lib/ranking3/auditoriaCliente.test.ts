@@ -69,11 +69,19 @@ describe("auditoria de pontos por cliente", () => {
   it("compra dividida, pedido pequeno, lançamento da equipe e bônus são só atenção", () => {
     const f = honesto();
     f.movimentos = ["a", "b", "c"].map((id) => credito(id, 3, 1));
-    f.pedidos = ["a", "b", "c"].map((id) => pedido(id, 900, 1, { canal: "painel" }));
+    f.pedidos = ["a", "b", "c"].map((id) => pedido(id, 900, 1, { canal: "painel", estrelasGeradas: 3 }));
     f.ciclos[0].bonus = [{ movimentoId: "b1", eventoId: "b1", tipo: "ajuste", pontos: 1, motivo: "bônus", createdAt: janela.inicio }];
     const r = montarAuditoriaCliente(f);
     expect(r.alertas.every((a) => a.nivel === "atencao")).toBe(true);
-    expect(r.alertas.map((a) => a.texto).join(" ")).toMatch(/1 pontos vieram de bônus.*3 pedidos no mesmo dia.*3 pedido\(s\) abaixo.*3 pedido\(s\) lançado/);
+    expect(r.alertas.map((a) => a.texto).join(" ")).toMatch(/1 pontos vieram de bônus.*3 pedidos no mesmo dia.*3 compras foram de menos de.*3 pedidos foram lançados/);
+  });
+  it("pedido com pizza grátis: o antigo que pontuou é explicado, o novo sem pontos não gera aviso", () => {
+    const f = honesto();
+    f.premios[0] = { ...f.premios[0], pedidoId: "g" };
+    f.pedidos.push(pedido("g", 500, 40, { estrelasGeradas: 0 }));
+    expect(montarAuditoriaCliente(f).alertas).toEqual([]);
+    f.movimentos.push(credito("g", 3, 40)); f.pedidos[2].estrelasGeradas = 3;
+    expect(montarAuditoriaCliente(f).alertas).toEqual([{ nivel: "atencao", texto: expect.stringContaining("1 pedido com pizza grátis rendeu pontos") }]);
   });
 });
 
@@ -136,7 +144,7 @@ describe("de onde veio cada ponto", () => {
 
 describe("variantes do telefone", () => {
   it("cobre com e sem 55 e nono dígito; recusa número incompleto", async () => {
-    const { variantesTelefone } = await import("./auditoriaCliente.server");
+    const { formasDoTelefone: variantesTelefone } = await import("../telefone");
     expect(variantesTelefone("(99) 97000-0001").sort()).toEqual(["5599970000001", "559970000001", "9970000001", "99970000001"].sort());
     expect(variantesTelefone("+55 99 7000-0001")).toContain("5599970000001");
     expect(variantesTelefone("970000001")).toEqual([]);

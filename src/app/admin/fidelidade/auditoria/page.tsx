@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import PanelShell from '@/components/PanelShell'
+import type { ContaRepetida } from '@/lib/contasRepetidas.server'
 import type { AuditoriaCliente, OrigemAuditoria } from '@/lib/ranking3/auditoriaCliente'
 
 const TIPOS: Record<string, string> = {
@@ -51,12 +52,15 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
       </section>
 
       <section style={card}>
-        <h3 style={titulo}>{conferir ? `${conferir} ${conferir === 1 ? 'divergência' : 'divergências'} para conferir` : 'Nenhuma divergência entre pontos, pedidos e prêmios'}</h3>
+        <h3 style={{ ...titulo, fontSize: 18, marginBottom: 4, color: conferir ? 'var(--danger)' : 'var(--success-text)' }}>{conferir ? 'Precisa conferir' : 'Tudo certo'}</h3>
+        <p style={{ fontSize: 13, margin: '0 0 12px' }}>{conferir
+          ? `${conferir === 1 ? '1 ponto ou prêmio não bate' : `${conferir} pontos ou prêmios não batem`} com os pedidos. Veja abaixo.`
+          : 'Os pontos e os prêmios batem com os pedidos entregues.'}</p>
         {conta.alertas.length === 0
           ? <p style={{ ...fraco, margin: 0 }}>Nada fora do comum nos registros deste cliente.</p>
           : <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{conta.alertas.map((a, i) => (
               <li key={i} style={{ padding: '8px 0', borderTop: i ? '1px solid var(--border)' : 'none', fontSize: 13 }}>
-                <strong style={{ color: a.nivel === 'conferir' ? 'var(--danger)' : 'var(--foreground)' }}>{a.nivel === 'conferir' ? 'Conferir' : 'Atenção'}:</strong> {a.texto}
+                <strong style={{ color: a.nivel === 'conferir' ? 'var(--danger)' : 'var(--foreground)' }}>{a.nivel === 'conferir' ? 'Conferir' : 'Bom saber'}:</strong> {a.texto}
                 {a.pedidoId && <span style={fraco}> Pedido {a.pedidoId}.</span>}
               </li>
             ))}</ul>}
@@ -103,7 +107,7 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
       ))}
 
       <section style={card}>
-        <h3 style={titulo}>Extrato de pontos</h3>
+        <details><summary style={{ ...titulo, margin: 0, cursor: 'pointer' }}>Extrato de pontos, um por um ({conta.movimentos.length})</summary><div style={{ marginTop: 12 }}>
         {conta.movimentos.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhum movimento.</p> : (
           <div className="aud-rolagem"><table><thead><tr>{['Quando', 'Movimento', 'Pontos', 'De onde veio', 'Vale para', 'Valor da compra', 'Pedido feito por', 'Pedido', 'Motivo'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
             <tbody>{conta.movimentos.map((m) => <tr key={m.id}>
@@ -112,8 +116,52 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
               <td style={celula}>{m.valorCents === null ? '-' : reais(m.valorCents)}</td><td style={celula}>{m.canal ? CANAIS[m.canal] ?? m.canal : '-'}</td><td style={celula}>{m.pedidoId ?? '-'}</td><td style={celula}>{m.motivo}</td>
             </tr>)}</tbody></table></div>
         )}
+        </div></details>
       </section>
     </article>
+  )
+}
+
+function ContasRepetidas() {
+  const [carregando, setCarregando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [lista, setLista] = useState<ContaRepetida[] | null>(null)
+
+  async function carregar() {
+    setCarregando(true); setErro(null)
+    try {
+      const resposta = await fetch('/api/admin/fidelidade/auditoria/repetidas', { cache: 'no-store' })
+      const dados = await resposta.json().catch(() => null)
+      if (!resposta.ok || !dados?.ok) throw new Error(dados?.error ?? 'Não consegui ler as contas agora. Tente de novo.')
+      setLista(dados.repetidas)
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Não consegui ler as contas agora. Tente de novo.')
+    } finally {
+      setCarregando(false)
+    }
+  }
+
+  return (
+    <section style={card} aria-label="Clientes com mais de uma conta">
+      <h2 style={titulo}>Clientes com mais de uma conta</h2>
+      <p style={{ ...fraco, margin: '0 0 12px' }}>São clientes com o mesmo telefone salvo de jeitos diferentes. Esta lista só mostra, não junta nada.</p>
+      <button type="button" onClick={carregar} disabled={carregando} style={{ padding: '11px 16px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', fontWeight: 700, fontSize: 14, cursor: carregando ? 'wait' : 'pointer' }}>
+        {carregando ? 'Buscando…' : lista ? 'Atualizar a lista' : 'Ver a lista'}
+      </button>
+      <div aria-live="polite">
+        {erro && <p role="alert" style={{ color: 'var(--danger)', fontSize: 13 }}>{erro}</p>}
+        {lista && <p style={{ fontSize: 13, fontWeight: 700, margin: '14px 0 8px' }}>{lista.length === 0 ? 'Nenhum cliente com conta repetida.' : lista.length === 1 ? '1 cliente' : `${lista.length} clientes`}</p>}
+        {lista && lista.length > 0 && (
+          <div className="aud-rolagem"><table><thead><tr>{['Cliente', 'Conta', 'Pontos', 'Pedidos com pontos', 'Prêmios do ranking', 'Pontos se juntar'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
+            <tbody>{lista.flatMap((r, i) => r.contas.map((c, j) => <tr key={`${i}-${j}`}>
+              <td style={celula}>{j === 0 && <><strong>{r.nome ?? 'Sem nome'}</strong> · ({r.ddd}) final {r.final}</>}</td>
+              <td style={celula}>{c.principal ? 'Principal' : 'Repetida'}{c.cadastradoEm ? '' : ', sem cadastro'}</td>
+              <td style={celula}>{c.pontos}</td><td style={celula}>{c.pedidos}</td><td style={celula}>{c.premios}</td>
+              <td style={{ ...celula, fontWeight: 800 }}>{j === 0 ? r.pontosJuntos : ''}</td>
+            </tr>))}</tbody></table></div>
+        )}
+      </div>
+    </section>
   )
 }
 
@@ -165,9 +213,10 @@ export default function AuditoriaPontosPage() {
         <div aria-live="polite">
           {erro && <p role="alert" style={{ ...card, color: 'var(--danger)', fontSize: 13 }}>{erro}</p>}
           {contas?.length === 0 && <p style={{ ...card, ...fraco }}>Nenhum ponto, pedido ou prêmio encontrado para este telefone.</p>}
-          {contas && contas.length > 1 && <p style={{ ...card, fontSize: 13 }}><strong>Atenção:</strong> este telefone aparece em {contas.length} contas separadas, por ter sido gravado de formas diferentes.</p>}
+          {contas && contas.length > 1 && <p style={{ ...card, fontSize: 13 }}>Este cliente tem {contas.length} contas, porque o telefone foi salvo de jeitos diferentes. Os pontos estão divididos entre elas. Veja cada uma abaixo.</p>}
         </div>
         {contas?.map((conta, i) => <Conta key={i} conta={conta} />)}
+        <ContasRepetidas />
       </div>
     </PanelShell>
   )

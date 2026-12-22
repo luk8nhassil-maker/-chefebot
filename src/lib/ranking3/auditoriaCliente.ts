@@ -36,6 +36,7 @@ export type Alerta = { nivel: "conferir" | "atencao"; texto: string; pedidoId?: 
 const PEDIDOS_NO_DIA_ATENCAO = 3;
 const VALOR_BAIXO_CENTS = 1500;
 
+const contar = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const final4 = (clienteId: string) => clienteId.replace(/\D/g, "").slice(-4);
 const reais = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const dia = (ms: number) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", year: "numeric" }).format(ms);
@@ -187,12 +188,17 @@ export function montarAuditoriaCliente(fontes: FontesAuditoria) {
   const porDia = new Map<string, number>();
   for (const p of validos) porDia.set(dia(p.criadoEmMs), (porDia.get(dia(p.criadoEmMs)) ?? 0) + 1);
   for (const [data, quantidade] of porDia) {
-    if (quantidade >= PEDIDOS_NO_DIA_ATENCAO) alertas.push({ nivel: "atencao", texto: `${quantidade} pedidos no mesmo dia (${data}). Dividir a compra rende mais pontos.` });
+    if (quantidade >= PEDIDOS_NO_DIA_ATENCAO) alertas.push({ nivel: "atencao", texto: `${quantidade} pedidos no mesmo dia (${data}). Vários pedidos pequenos rendem mais pontos que um grande.` });
   }
-  const baixos = validos.filter((p) => p.valorElegivelCents > 0 && p.valorElegivelCents < VALOR_BAIXO_CENTS).length;
-  if (baixos) alertas.push({ nivel: "atencao", texto: `${baixos} pedido(s) abaixo de ${reais(VALOR_BAIXO_CENTS)}. Cada um rende 3 pontos, mesmo sendo pequeno.` });
+  // Pedido com pizza grátis fica barato por causa do prêmio, não por divisão de compra.
+  const comPizzaGratis = new Set([...premios.map((p) => p.pedidoId), ...estrelas.filter((m) => m.tipo === "resgatado").map((m) => m.pedidoId)]);
+  const gratis = validos.filter((p) => comPizzaGratis.has(p.pedidoId));
+  const gratisComPontos = gratis.filter((p) => creditadosPorPedido.has(p.pedidoId)).length;
+  if (gratisComPontos) alertas.push({ nivel: "atencao", texto: `${contar(gratisComPontos, "pedido com pizza grátis rendeu", "pedidos com pizza grátis renderam")} pontos. Era a regra antiga; os novos não rendem mais.` });
+  const baixos = validos.filter((p) => p.estrelasGeradas > 0 && !comPizzaGratis.has(p.pedidoId) && p.valorElegivelCents < VALOR_BAIXO_CENTS).length;
+  if (baixos) alertas.push({ nivel: "atencao", texto: `${contar(baixos, "compra foi", "compras foram")} de menos de ${reais(VALOR_BAIXO_CENTS)}. Compra pequena também rende 3 pontos.` });
   const manuais = validos.filter((p) => p.canal === "painel").length;
-  if (manuais) alertas.push({ nivel: "atencao", texto: `${manuais} pedido(s) lançado(s) pela equipe no painel, não pelo cliente.` });
+  if (manuais) alertas.push({ nivel: "atencao", texto: `${contar(manuais, "pedido foi lançado", "pedidos foram lançados")} pela equipe no painel, não pelo cliente.` });
 
   return {
     final: final4(clienteId), nome: fontes.nome, cadastradoEm: fontes.cadastradoEm,
