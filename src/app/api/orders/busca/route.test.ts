@@ -47,6 +47,35 @@ describe('Busca de pedidos, somente com histórico sintético', () => {
     expect(redis.get).toHaveBeenCalledExactlyOnceWith('pedidos')
   })
 
+  it('abre o bilhete completo de um arquivado, sem dados internos', async () => {
+    vi.mocked(redis.get).mockResolvedValue([
+      { id: 'a1', cliente: 'Ana', endereco: 'Rua A', isArchived: true, status: 'entregue', editSessionId: 'interno', pix: { status: 'pago', qrCodeBase64: 'imagem' } },
+      { id: 'r1', cliente: 'Reservado', status: 'em_preparo', reservaCozinhaEm: '2026-12-21T20:00:00Z' },
+    ])
+    const abrir = (id: unknown, token = true) => POST(new NextRequest('https://painel.test/api/orders/busca', {
+      method: 'POST', headers: { ...(token ? { cookie: 'auth-token=teste' } : {}), 'content-type': 'application/json' }, body: JSON.stringify({ id }),
+    }))
+    const ok = await abrir('a1')
+    expect(ok.status).toBe(200)
+    expect((await ok.json()).pedido).toEqual({ id: 'a1', cliente: 'Ana', endereco: 'Rua A', isArchived: true, status: 'entregue', pix: { status: 'pago' } })
+    expect((await abrir('r1')).status).toBe(404)
+    expect((await abrir('nada')).status).toBe(404)
+    expect((await abrir('../x')).status).toBe(400)
+    expect((await abrir('a1', false)).status).toBe(401)
+  })
+
+  it('marca o pedido de ganhador, mas não o cancelado', async () => {
+    vi.mocked(redis.get).mockResolvedValue([
+      { id: '1', cliente: 'Eduardo', status: 'entregue', premioRankingId: 'p1', data: '06/12/2026' },
+      { id: '2', cliente: 'Eduardo', status: 'cancelado', premioRankingId: 'p2' },
+      { id: '3', cliente: 'Eduardo', status: 'entregue', recompensaJornadaId: 'j1' },
+      { id: '4', cliente: 'Eduardo', status: 'entregue' },
+    ])
+    const { resultados } = await (await POST(req('eduardo'))).json()
+    expect(resultados.map((p: { premio: string | null }) => p.premio)).toEqual([null, 'presente', null, 'ranking'])
+    expect(resultados[3].data).toBe('06/12/2026')
+  })
+
   it('rejeita busca inválida, ausência de sessão e outro papel sem ler o Redis', async () => {
     expect((await POST(req('a'))).status).toBe(400)
     expect((await POST(req('#1', -1))).status).toBe(400)

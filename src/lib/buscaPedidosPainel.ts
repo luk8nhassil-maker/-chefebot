@@ -1,14 +1,16 @@
+import { premioDoPedido, type PedidoComPremio, type PremioDoPedido } from './premioDoPedido'
+
 export const LIMITE_BUSCA_PEDIDOS = 20
 export const MAX_CONSULTA_PEDIDOS = 80
 
-export type PedidoFonteBusca = {
+export type PedidoFonteBusca = PedidoComPremio & {
   id?: string
   numero?: number | string
   cliente?: string
   telefone?: string
   bairro?: string
-  status?: string
   horario?: string
+  data?: string
   isArchived?: boolean
   reservaCozinhaEm?: string
 }
@@ -20,7 +22,9 @@ export type ResultadoBuscaPedido = {
   bairro: string
   status: string
   horario: string
+  data: string
   arquivado: boolean
+  premio: PremioDoPedido | null
 }
 
 function normalizar(valor: string) {
@@ -49,7 +53,8 @@ function resumir(p: PedidoFonteBusca, id: string): ResultadoBuscaPedido {
   return {
     id, numero: p.numero == null ? null : String(p.numero).slice(0, 24),
     cliente: textoSeguro(p.cliente, 100), bairro: textoSeguro(p.bairro, 70), status: textoSeguro(p.status, 24),
-    horario: textoSeguro(p.horario, 35), arquivado: p.isArchived === true,
+    horario: textoSeguro(p.horario, 35), data: textoSeguro(p.data, 10),
+    arquivado: p.isArchived === true, premio: premioDoPedido(p),
   }
 }
 
