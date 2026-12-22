@@ -55,6 +55,8 @@ export type PedidoParaHistorico = {
   origem?: string;
   tipoEntrega?: string;
   snapshotOficial?: PedidoSnapshotOficial;
+  /** Pedido com pizza grátis: conta como venda, mas não gera estrelas. */
+  semEstrelas?: boolean;
 };
 
 export type MetricasAnaliticas = {
@@ -236,7 +238,7 @@ export async function registrarEventoEntregue(
   const valorElegivelCents = calcularValorElegivelCentsParaHistorico(pedido);
   if (valorElegivelCents <= 0) return;
 
-  const estrelasGeradas = calcularEstrelasPorValorElegivel(valorElegivelCents);
+  const estrelasGeradas = pedido.semEstrelas ? 0 : calcularEstrelasPorValorElegivel(valorElegivelCents);
   const expedienteId = chaveExpedienteOperacional(agora);
 
   const evento: EventoAnalitico = {

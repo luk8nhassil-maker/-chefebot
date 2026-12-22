@@ -135,6 +135,7 @@ vi.mock("./expedienteOperacional", () => ({
   chaveExpedienteOperacional: vi.fn(() => "2024-01-01"),
 }));
 
+vi.mock("./ranking3/pedido", () => ({ sincronizarPremioDoPedido: vi.fn(async () => undefined) }));
 vi.mock("./historicoAnalitico", () => ({
   registrarEventoEntregue: vi.fn(async () => undefined),
   estornarEventoAnalitico: vi.fn(async () => undefined),
@@ -154,6 +155,7 @@ vi.mock("./rankingMissaoIndicacaoEstado", () => ({
   reverterMissaoIndicacaoDoPedido: reverterMissaoIndicacaoMock,
 }));
 
+import { registrarEventoEntregue } from "./historicoAnalitico";
 import {
   obterPendenciasEfeitosFidelidade,
   processarEfeitosPedidoCancelado,
@@ -259,6 +261,22 @@ describe("processarEfeitosPedidoEntregue", () => {
     expect(legadoMock).toHaveBeenCalledTimes(1);
     expect(pontosMock).toHaveBeenCalledTimes(1);
     expect(jornadaMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pedido com pizza grátis não rende pontos", () => {
+  test.each([{ premioRankingId: "premio" }, { resgateId: "resgate" }])("%o: nem para o cliente, nem para quem indicou; a venda continua registrada", async (presente) => {
+    obterRelacaoMock.mockResolvedValue({ indicadorId: "cli_indicador", criadoEm: "x" });
+    await processarEfeitosPedidoEntregue({ ...pedidoEntregue, id: `gratis-${Object.keys(presente)[0]}`, ...presente });
+    expect(pontosMock).not.toHaveBeenCalled();
+    expect(creditarIndicacaoMock).not.toHaveBeenCalled();
+    expect(creditarApoioMock).not.toHaveBeenCalled();
+    expect(registrarEventoEntregue).toHaveBeenCalledWith(expect.objectContaining({ semEstrelas: true }));
+    obterRelacaoMock.mockResolvedValue(null);
+  });
+  test("presente da Jornada (não é pizza grátis do ranking nem das estrelas) segue rendendo pontos", async () => {
+    await processarEfeitosPedidoEntregue({ ...pedidoEntregue, id: "jornada", recompensaJornadaId: "r" });
+    expect(pontosMock).toHaveBeenCalledTimes(1);
   });
 });
 

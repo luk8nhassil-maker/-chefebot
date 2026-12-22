@@ -69,3 +69,13 @@
  .po-card__detalhes-texto{display:none}
  .po-card__detalhes-icone{display:block}
 }
+.po-selo-premio,.po-card__selos>.po-selo-premio{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;border-radius:6px;padding:3px 7px;background:var(--primary);color:var(--primary-foreground);font-size:11px;font-weight:850}
+.po-busca__card{display:block;width:100%;text-align:left;font:inherit;color:var(--foreground);background:var(--surface);border:1.5px solid transparent;border-radius:14px;padding:12px 14px;box-shadow:0 5px 16px rgba(var(--overlay-rgb),.08);cursor:pointer}
+.po-busca__card:hover{border-color:var(--border-strong)}
+.po-busca__card:focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.po-busca__card[data-premio]{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 9%,var(--surface))}
+.po-busca__card[aria-pressed="true"]{border-color:var(--foreground)}
+.po-busca__linha{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.po-busca__situacao,.po-busca__abrir{font-size:12px;color:var(--foreground-secondary)}
+.po-busca__local{display:block;margin-top:5px;font-size:12px;color:var(--foreground-muted)}
+.po-busca__abrir{margin-left:auto;font-weight:800}

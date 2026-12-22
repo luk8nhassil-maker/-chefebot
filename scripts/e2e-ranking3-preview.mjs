@@ -43,8 +43,8 @@ try {
   const token = await new SignJWT({ username: 'fixture', name: 'Fixture sintética', role: 'dev' }).setProtectedHeader({ alg: 'HS256' }).setExpirationTime('10m').sign(new TextEncoder().encode('ranking3-isolated-validation-only-secret'));
   await context.addCookies([{ name: 'auth-token', value: token, url: base }]);
   await page.goto(`${base}/dev/ranking3-preview`, { waitUntil: 'networkidle', timeout: 90000 });
-  await page.getByText('⭐ Nível 1 · Ranking Normal').waitFor();
-  const listaLiga = page.getByRole('list', { name: 'Classificação da sua liga' });
+  await page.getByText(/todos começam do zero/).first().waitFor();
+  const listaLiga = page.getByRole('list', { name: 'Classificação do ranking' });
   await listaLiga.waitFor();
   const linhasLiga = listaLiga.getByRole('listitem');
   assert.equal(await linhasLiga.count(), 1);
@@ -54,14 +54,10 @@ try {
   assert.match(await linhasLiga.last().textContent(), /12 estrelas/);
   assert.match(await linhasLiga.last().getAttribute('class'), /cf-ranking-roster-row-self/);
   assert.ok(await listaLiga.evaluate(el => Array.from(el.children).every(row => getComputedStyle(row).display === 'grid' && row.scrollWidth <= row.clientWidth + 1)));
-  await page.screenshot({ path: `${output}/liga1-mobile.png`, fullPage: true });
-  await page.getByRole('combobox').selectOption('2');
-  await page.getByText('Meta para o Nível 3: 20 Estrelas').waitFor();
-  await page.screenshot({ path: `${output}/liga2-mobile.png`, fullPage: true });
-  await page.getByRole('combobox').selectOption('3');
+  await page.screenshot({ path: `${output}/ranking-mobile.png`, fullPage: true });
   await page.getByRole('checkbox').check();
   assert.equal(await page.getByRole('button', { name: 'Prévia — sem pedido real' }).isDisabled(), true);
-  await page.screenshot({ path: `${output}/liga3-premio-mobile.png`, fullPage: true });
+  await page.screenshot({ path: `${output}/ranking-premio-mobile.png`, fullPage: true });
   await page.goto(`${base}/cliente/premios`, { waitUntil: 'networkidle' });
   await page.getByRole('checkbox', { name: 'Presunto' }).check();
   await page.evaluate(() => { localStorage.setItem('cf_nome', 'Cliente Sintético'); localStorage.setItem('cf_tel', '11900000000'); });
@@ -96,5 +92,5 @@ try {
   assert.deepEqual(erros, []);
   assert.deepEqual(externos, []);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  console.log(JSON.stringify({ resultado: 'PASS', ligas: 3, checkoutSimulado: 1, tentativas: 2, recuperacoes: 1, pedidosReais: 0, requisicoesExternas: externos.length, errosJavascript: erros.length, larguraMobile: 390 }));
+  console.log(JSON.stringify({ resultado: 'PASS', checkoutSimulado: 1, tentativas: 2, recuperacoes: 1, pedidosReais: 0, requisicoesExternas: externos.length, errosJavascript: erros.length, larguraMobile: 390 }));
 } finally { await browser.close(); }

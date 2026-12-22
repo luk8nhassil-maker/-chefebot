@@ -7,10 +7,15 @@ import type { ItemApp } from "../pedidoAppItens";
 
 export const FUSO = "America/Sao_Paulo";
 export const QUINZE_DIAS = 15 * 86_400_000;
-export type Liga = 1 | 2 | 3;
 export type Janela = { id: string; indice: number; inicio: string; fim: string };
 export type Classificado = { clienteId: string; score: number; atingidoEm: number | null };
 export type Cohort = { top10: string[]; nivel3: string[]; meta: number | null; pendentes: string[] };
+/**
+ * O ranking é um só (regra do Brito, 21/12/2026): todos disputam juntos,
+ * inclusive quem já ganhou, e `normal` é a lista inteira. Ciclos fechados antes
+ * disso têm uma segunda lista em `top10` (o antigo Nível 2) e seguem legíveis;
+ * nos novos, `top10` e `proximo` ficam vazios.
+ */
 export type Resultado = {
   janela: Janela; normal: Classificado[]; top10: Classificado[];
   campeoes: { liga: 1 | 2; clienteId: string }[];
@@ -96,40 +101,19 @@ export function ordenar(entradas: Classificado[]): Classificado[] {
   return [...entradas].sort((a, b) => b.score - a.score || (a.atingidoEm ?? Infinity) - (b.atingidoEm ?? Infinity) || a.clienteId.localeCompare(b.clienteId));
 }
 
-export function fechar(janela: Janela, entradas: Classificado[], cohort: Cohort): Resultado {
-  const nivel3 = new Set(cohort.nivel3), elite = new Set(cohort.top10);
-  const normal = ordenar(entradas.filter((e) => !nivel3.has(e.clienteId) && !elite.has(e.clienteId)));
-  const top10 = ordenar(entradas.filter((e) => elite.has(e.clienteId)));
-  const proximo: Cohort = { top10: [], nivel3: [...nivel3], pendentes: [...cohort.pendentes], meta: null };
-  let decisaoPendente: Resultado["decisaoPendente"] = null;
-  if (normal.length >= 10) {
-    proximo.top10 = normal.slice(0, 10).map((e) => e.clienteId);
-    proximo.meta = normal[5].score;
-    proximo.pendentes = proximo.pendentes.filter((id) => !proximo.top10.includes(id));
-  } else if (normal.length) {
-    // Sem política aprovada de vagas reduzidas, não fabrica uma Liga Top 10.
-    // Mérito preservado para decisão; fechamento/prêmio e outros ciclos continuam.
-    proximo.pendentes = [...new Set([...proximo.pendentes, ...normal.map((e) => e.clienteId)])];
-    decisaoPendente = "menos_de_dez_promovidos";
-  }
-  for (const id of cohort.top10) {
-    const score = top10.find((e) => e.clienteId === id)?.score ?? 0;
-    if (cohort.meta === null) {
-      proximo.pendentes.push(id);
-      decisaoPendente = "meta_indisponivel";
-    } else if (top10.some((e) => e.clienteId === id) && score >= cohort.meta) proximo.nivel3.push(id);
-    // Abaixo da meta: retorna naturalmente ao Nível 1 no próximo ciclo.
-  }
+export function fechar(janela: Janela, entradas: Classificado[]): Resultado {
+  const normal = ordenar(entradas);
   return {
-    janela, normal, top10, proximo, decisaoPendente,
-    campeoes: [normal[0] ? { liga: 1 as const, clienteId: normal[0].clienteId } : null, top10[0] ? { liga: 2 as const, clienteId: top10[0].clienteId } : null].filter((v) => v !== null),
+    janela, normal, top10: [], decisaoPendente: null,
+    proximo: { top10: [], nivel3: [], pendentes: [], meta: null },
+    campeoes: normal[0] ? [{ liga: 1, clienteId: normal[0].clienteId }] : [],
   };
 }
 
 export function concederPremios(resultado: Resultado): Premio[] {
   return resultado.campeoes.map(({ clienteId, liga }) => ({
     id: `${resultado.janela.id}-liga-${liga}`, temporadaId: resultado.janela.id, clienteId, liga,
-    tetoCents: liga === 1 ? 4700 : 5000, concedidoEm: resultado.janela.fim, estado: "disponivel",
+    tetoCents: 5000, concedidoEm: resultado.janela.fim, estado: "disponivel",
     proximoAvisoEm: Date.parse(resultado.janela.fim), revisao: 0,
   }));
 }

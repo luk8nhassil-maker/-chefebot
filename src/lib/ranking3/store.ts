@@ -1,4 +1,4 @@
-import { concederPremios, fechar, janelaAtual, janelaTemporada, ordenar, scoreCompetitivo, transicionarPremio, type Cohort, type Janela, type Premio, type Resultado } from "./domain";
+import { concederPremios, fechar, janelaAtual, janelaTemporada, ordenar, scoreCompetitivo, transicionarPremio, type Janela, type Premio, type Resultado } from "./domain";
 import type { MovimentoPontos, EstadoPontosCliente } from "../fidelidade";
 import type { MovimentoBonusTemporada } from "../rankingBonusTemporada";
 import { createHash, randomUUID } from "node:crypto";
@@ -10,7 +10,6 @@ export interface BancoRanking3 {
   eval(script: string, keys: string[], args: (string | number)[]): Promise<unknown>;
 }
 export type ConfigRanking3 = { versao: 3; ancora: string; auditoriaHistoricaRef: string };
-const VAZIO: Cohort = { top10: [], nivel3: [], pendentes: [], meta: null };
 export const prefixo = (tenant: string) => `ranking3:${tenant}`;
 export const chaveFonte = (tenant: string) => `${prefixo(tenant)}:fonte`;
 export const chaveClientes = (tenant: string) => `${prefixo(tenant)}:clientes`;
@@ -106,12 +105,6 @@ export class Ranking3Store {
   async resultado(indice: number): Promise<Resultado | null> {
     return this.banco.get<Resultado>(this.chave(`resultado:${indice}`));
   }
-  async cohort(indice: number): Promise<Cohort> {
-    if (indice === 0) return { ...VAZIO, top10: [], nivel3: [], pendentes: [] };
-    const anterior = await this.resultado(indice - 1);
-    if (!anterior) throw new Error("fechamento_anterior_pendente");
-    return anterior.proximo;
-  }
   async classificacao(janela: Janela, elegivel: (id: string, corte: number) => Promise<boolean>) {
     const clientes = await this.banco.smembers<string>(chaveClientes(this.tenant));
     const entradas = [];
@@ -154,7 +147,7 @@ export class Ranking3Store {
       try {
         const fonte = String(await this.banco.get<number>(chaveFonte(this.tenant)) ?? 0);
         const entradas = await this.classificacao(janela, elegivel);
-        const resultado = fechar(janela, entradas, await this.cohort(janela.indice));
+        const resultado = fechar(janela, entradas);
         const snapshot = { ...resultado, auditoria: { versao: 3, fonteVersao: fonte, referencia: config.auditoriaHistoricaRef, sha256: createHash("sha256").update(JSON.stringify(resultado)).digest("hex") } };
         const premios = concederPremios(resultado);
         const keys = [this.chave(`resultado:${janela.indice}`), chaveFonte(this.tenant), this.chave("checkpoint"), this.chave("avisos")];

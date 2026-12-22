@@ -55,7 +55,7 @@ import { aplicarImpulsoPodioSeElegivel } from "@/lib/rankingImpulsoPodioEstado";
 import { sincronizarNivelChefCliente } from "@/lib/rankingNivelChefEstado";
 import { sincronizarMovimentoRecente, type MovimentoRecente } from "@/lib/rankingMovimentoRecenteEstado";
 import { obterReferenciaCoroaDinamica } from "@/lib/rankingCoroaDinamica";
-import { painelRanking3, mesmaLiga } from "@/lib/ranking3/server";
+import { painelRanking3 } from "@/lib/ranking3/server";
 
 const TENANT_PADRAO = "default";
 
@@ -149,19 +149,12 @@ export async function GET(req: NextRequest) {
 
   let projecaoRanking3: EntradaRanking[] = [];
   if (temporada && participaRanking) {
-    let [pos, top, completo] = await Promise.all([
+    const [pos, top, completo] = await Promise.all([
       posicaoClienteRanking(tenantId, temporada.temporadaId, clienteId),
       obterTopRanking(tenantId, temporada.temporadaId, 50),
       obterRankingCompleto(tenantId, temporada.temporadaId),
     ]);
-    if (temporada.temporadaId.startsWith("r3-")) {
-      projecaoRanking3 = completo;
-      try { completo = (await mesmaLiga(completo, temporada.temporadaId, clienteId, tenantId)).map((e, i) => ({ ...e, posicao: i + 1 })); }
-      catch (erro) { if (erro instanceof Error && erro.message === "fechamento_anterior_pendente") completo = []; else throw erro; }
-      top = completo.slice(0, 50);
-      const propria = completo.find((e) => e.clienteId === clienteId);
-      pos = propria ? { posicao: propria.posicao, score: propria.score } : null;
-    }
+    if (temporada.temporadaId.startsWith("r3-")) projecaoRanking3 = completo;
     if (pos) {
       const vizinhos = top.filter(
         (e) => e.posicao >= Math.max(1, pos.posicao - 1) && e.posicao <= pos.posicao + 1,

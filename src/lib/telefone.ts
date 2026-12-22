@@ -51,3 +51,18 @@ export function telefonesCorrespondem(a: string | null | undefined, b: string | 
     && maior.startsWith("9")
     && maior.slice(1) === menor;
 }
+
+/**
+ * Todas as formas em que o MESMO número pode ter sido gravado: com ou sem 55 e,
+ * só para celular (o número antigo começa em 6 a 9), com ou sem o nono dígito.
+ * A primeira é a forma padrão. Telefone inválido devolve lista vazia.
+ */
+export function formasDoTelefone(input: string | null | undefined): string[] {
+  const telefone = normalizarTelefoneBrasil(input);
+  if (!telefone) return [];
+  const { ddd, local } = telefone;
+  const locais = /^9[6-9]\d{7}$/.test(local) ? [local, local.slice(1)]
+    : /^[6-9]\d{7}$/.test(local) ? [`9${local}`, local]
+    : [local];
+  return locais.flatMap((l) => [`55${ddd}${l}`, `${ddd}${l}`]);
+}

@@ -3,6 +3,8 @@ import { verifyToken } from '@/lib/auth'
 import { redis } from '@/lib/redis'
 import { pedidoReservadoPeloEntregador } from '@/lib/pedidosPainelOperacional'
 import { lerComRetry } from '@/lib/datastoreRetry'
+import { sanitizarPedidoPixResposta } from '@/lib/pix'
+import { sanitizarPedidoParaPainel, type PedidoComEdicao } from '@/lib/pedidoEdicao'
 import { buscarPedidosPainel, consultaPedidoValida, MAX_CONSULTA_PEDIDOS, type PedidoFonteBusca } from '@/lib/buscaPedidosPainel'
 
 const headers = { 'Cache-Control': 'private, no-store' }
@@ -33,6 +35,21 @@ export async function POST(req: NextRequest) {
 
   const corpo: unknown = await req.json().catch(() => null)
   if (!corpo || typeof corpo !== 'object') return responder({ erro: 'Busca inválida.' }, 400)
+
+  // Bilhete completo de UM resultado: a busca só devolve resumos, e o pedido
+  // arquivado não está na lista ativa que o painel já tem em memória.
+  if ('id' in corpo) {
+    const { id } = corpo
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,120}$/.test(id)) return responder({ erro: 'Pedido inválido.' }, 400)
+    try {
+      const pedido = (await lerPedidos())?.findLast(p => p?.id === id)
+      if (!pedido || pedidoReservadoPeloEntregador(pedido)) return responder({ erro: 'Pedido não encontrado.' }, 404)
+      return responder({ pedido: sanitizarPedidoParaPainel(sanitizarPedidoPixResposta(pedido as PedidoComEdicao)) })
+    } catch {
+      return responder({ erro: 'Não consegui abrir o pedido. Tente de novo.' }, 503)
+    }
+  }
+
   const { consulta, deslocamento = 0 } = corpo as Record<string, unknown>
   if (typeof consulta !== 'string' || consulta.length > MAX_CONSULTA_PEDIDOS || !consultaPedidoValida(consulta) ||
       typeof deslocamento !== 'number' || !Number.isSafeInteger(deslocamento) || deslocamento < 0) {

@@ -414,6 +414,16 @@ describe("POST /api/pedido-app — autorização do presente pela sessão da Ár
     expect(res.status).toBe(200);
   });
 
+  test("mesmo número com e sem o 55 é a mesma pessoa: o presente vale e o pedido fica na conta dela", async () => {
+    const telefone = "5586977005015";
+    const { recompensaId } = await desbloquearEReservar(telefone, [BEBIDA_GUARANA]);
+    const res = await POST(
+      pedidoRequest({ telefone: "86977005015", clienteToken: tokenDoDono(telefone), recompensaJornada: { recompensaId } })
+    );
+    expect(res.status).toBe(200);
+    expect((redisStore.get("pedidos") as { telefone: string }[]).at(-1)?.telefone).toBe(telefone);
+  });
+
   test("recompensa de outro perfil é rejeitada mesmo com sessão válida do atacante (para si mesmo)", async () => {
     const telefoneDono = "86977005006";
     const telefoneAtacante = "86977005007";

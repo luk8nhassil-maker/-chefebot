@@ -20,6 +20,8 @@ import {
 import LimpezaOperacionalGate, { limpezaOperacionalAtiva } from "@/components/LimpezaOperacionalPainel"
 import NovoPedidoManual from "./NovoPedidoManual"
 import { BuscaHistoricoPedidos, buscaLocalDeSalao } from "./BuscaHistoricoPedidos"
+import { SeloPremio } from "./SeloPremio"
+import { premioDoPedido, type PedidoComPremio } from "@/lib/premioDoPedido"
 import stylesAcessoSalao from "./acesso-salao.module.css"
 import ControleWhatsAppPedidos from "./ControleWhatsAppPedidos"
 import ResumoOperacionalPedido, { MarcasPagamentoPedido, rotuloReservaMotoboy } from "./ResumoOperacionalPedido"
@@ -52,7 +54,7 @@ function whatsappLink(telefoneBruto: string, mensagem?: string): string {
 
 type Status = "novo" | "em_preparo" | "saiu_entrega" | "entregue" | "cancelado"
 type FiltroPedidos = Status | "todos" | "tempo_real" | "arquivados"
-type Pedido = {
+type Pedido = PedidoComPremio & {
   id: string
   numero?: number
   cliente: string
@@ -61,6 +63,7 @@ type Pedido = {
   total: number
   status: Status
   horario: string
+  data?: string
   endereco: string
   escalonado?: boolean
   horarioEscalonado?: number
@@ -556,6 +559,14 @@ export default function PedidosPage() {
   const atualizandoRef = useRef(new Set<string>())
   const [_manuais, setManuais] = useState<Record<string, boolean>>({})
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [busca, setBusca] = useState("")
+  // A busca global acha também o que já saiu da lista ativa. Esse bilhete é
+  // carregado à parte, só para consulta, e vale enquanto a mesma busca estiver
+  // na tela; o detailId continua restrito aos pedidos ativos.
+  const buscaGlobal = filtro !== "tempo_real" && !!busca.trim() && !buscaLocalDeSalao(busca)
+  const [consultaBilhete, setConsultaBilhete] = useState<{ id: string; busca: string; pedido?: Pedido; erro?: string } | null>(null)
+  const bilheteConsultado = buscaGlobal && consultaBilhete?.busca === busca.trim() ? consultaBilhete : null
+  const fecharDetalhe = () => { setConsultaBilhete(null); setDetailId(null) }
   const pedidoVinculadoRef = useRef<string | null>(null)
   const filtroDetalheAutomaticoRef = useRef<FiltroPedidos | null>(null)
   const [avisoPedidoVinculado, setAvisoPedidoVinculado] = useState(false)
@@ -568,7 +579,7 @@ export default function PedidosPage() {
   // do bottom sheet abaixo); nele travar o scroll do body impedia rolar até
   // o fim do bilhete. O bottom sheet do mobile (que é overlay de verdade)
   // trava o scroll por CSS logo abaixo, só em telas < 768px.
-  const detalheRef = useDialogA11y(!!detailId, () => setDetailId(null), { focoNoContainer: true, travarScroll: false })
+  const detalheRef = useDialogA11y(!!detailId || !!bilheteConsultado, fecharDetalhe, { focoNoContainer: true, travarScroll: false })
   const [cardUrgenciaFechado, setCardUrgenciaFechado] = useState(false)
   const [toast, setToast] = useState<{ text: string; expires: number; erro?: boolean } | null>(null)
   const [now, setNow] = useState(0)
@@ -595,7 +606,6 @@ export default function PedidosPage() {
   // comportamento certo — o atendente pode confirmar com Enter direto.
   const modalEntregaRef = useDialogA11y(!!modalEntrega, () => fecharEscolhaEntregador(), { focoNoContainer: true })
   const [muteado, setMuteado] = useState(false)
-  const [busca, setBusca] = useState("")
   // Montagem manual de pedido. O cardápio é buscado sob demanda, só quando
   // o atendente abre o fluxo — o painel não paga polling de cardápio o dia
   // inteiro por causa de uma tela que quase sempre está fechada.
@@ -1534,11 +1544,38 @@ export default function PedidosPage() {
   // Pedido real separado por baixo; este helper só mantém a família junta na
   // lista e faz filtro/busca operarem sobre a comanda inteira. Delivery e
   // retirada continuam individuais.
-  const buscaGlobal = filtro !== "tempo_real" && !!busca.trim() && !buscaLocalDeSalao(busca)
   const pedidosFiltrados = selecionarPedidosPainel(pedidos, filtro, buscaGlobal ? "" : busca)
   const familiasSalaoVisiveis = mapearFamiliasVisiveis(pedidosFiltrados)
 
-  const detalhePedido = pedidos.find(p => p.id === detailId) || null
+  const detalhePedido = bilheteConsultado ? bilheteConsultado.pedido ?? null : pedidos.find(p => p.id === detailId) || null
+
+  const abrirResultadoBusca = async (id: string) => {
+    if (pedidos.some(p => p.id === id)) {
+      setConsultaBilhete(null)
+      setDetailId(id)
+      return
+    }
+    const termo = busca.trim()
+    const concluir = (resultado: { pedido?: Pedido; erro?: string }) =>
+      setConsultaBilhete(atual => atual?.id === id && atual.busca === termo ? { id, busca: termo, ...resultado } : atual)
+    setConsultaBilhete({ id, busca: termo })
+    try {
+      concluir(await leituraComPrazo(async signal => {
+        const resposta = await fetch("/api/orders/busca", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id }), cache: "no-store", signal,
+        })
+        if (resposta.status === 401) return { erro: "Sua sessão expirou. Entre novamente no painel." }
+        if (resposta.status === 404) return { erro: "Este pedido não está mais disponível." }
+        if (!resposta.ok) throw new Error("Bilhete indisponível")
+        const { pedido } = await resposta.json() as { pedido?: Pedido }
+        if (pedido?.id !== id || !Array.isArray(pedido.itens)) throw new Error("Bilhete inválido")
+        return { pedido }
+      }))
+    } catch {
+      concluir({ erro: "Não consegui abrir o pedido. Tente de novo." })
+    }
+  }
 
   useEffect(() => {
     if ("setAppBadge" in navigator) {
@@ -1781,7 +1818,8 @@ export default function PedidosPage() {
     }
   }
 
-  const renderDetalhe = (p: Pedido) => {
+  const renderDetalhe = (p: Pedido, somenteConsulta = false) => {
+    const premio = premioDoPedido(p)
     const mins = p.status === "saiu_entrega"
       ? idadeDaEtapaMinutos(p, now)
       : tempoDesde(p.horario, p.horarioInicio, now)
@@ -1807,10 +1845,11 @@ export default function PedidosPage() {
           <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 7 }}>
             <span style={{ alignSelf: "flex-start", background: sc.accentBg, color: sc.accent, fontSize: 11, fontWeight: 900, letterSpacing: "1.2px", padding: "5px 10px", borderRadius: 8, textTransform: "uppercase", border: `1px solid ${sc.accentBorder}` }}>{getStatusLabel(p)}</span>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 900, letterSpacing: "-0.6px", lineHeight: 1.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.numero != null ? `#${p.numero} · ` : ""}{p.cliente}</h2>
-            <span style={{ fontSize: 12, color: "var(--foreground-secondary)", fontWeight: 600 }}>{p.status === "saiu_entrega" ? `Na rua há ${mins} min` : `Recebido às ${p.horario} · há ${mins} min`}</span>
+            <span style={{ fontSize: 12, color: "var(--foreground-secondary)", fontWeight: 600 }}>{somenteConsulta ? `Recebido em ${[p.data, p.horario].filter(Boolean).join(" às ")}` : p.status === "saiu_entrega" ? `Na rua há ${mins} min` : `Recebido às ${p.horario} · há ${mins} min`}</span>
+            {premio && <SeloPremio premio={premio} />}
             <ReservaMotoboyDetalhe pedido={p} semPino={semPinoNoMapa.includes(p.id)} />
           </div>
-          <div style={{ position: "relative", width: 50, height: 50, flexShrink: 0 }}>
+          {!somenteConsulta && <div style={{ position: "relative", width: 50, height: 50, flexShrink: 0 }}>
             <svg width="50" height="50" viewBox="0 0 50 50" style={{ transform: "rotate(-90deg)", display: "block" }}>
               <circle cx="25" cy="25" r="21" fill="none" stroke="var(--surface-secondary)" strokeWidth="4" />
               <circle cx="25" cy="25" r="21" fill="none" stroke={isDone ? "var(--success)" : ringColor} strokeWidth="4" strokeLinecap="round" strokeDasharray="131.9" strokeDashoffset={isDone ? 0 : dash} style={{ transition: "stroke-dashoffset 1s linear, stroke .4s" }} />
@@ -1819,7 +1858,7 @@ export default function PedidosPage() {
               <span style={{ fontSize: 16, fontWeight: 900, lineHeight: 1, color: isDone ? "var(--success)" : ringColor }}>{mins}</span>
               <span style={{ fontSize: 7.5, fontWeight: 800, color: "var(--foreground-secondary)", letterSpacing: "1px" }}>MIN</span>
             </div>
-          </div>
+          </div>}
         </div>
 
         {emEdicaoDetail && (
@@ -1979,7 +2018,7 @@ export default function PedidosPage() {
                   <span style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-muted)" }}>Comprovante não é confirmação de pagamento.</span>
                 </div>
               )}
-              {!isDone && (
+              {!somenteConsulta && !isDone && (
                 <>
                   <button onClick={() => abrirVerificacaoPix(p.id)} style={{ height: 48, border: "none", borderRadius: 12, background: "var(--attention-text)", color: "var(--background)", fontSize: 14, fontWeight: 900, letterSpacing: ".2px" }}>
                     VERIFICAR PAGAMENTO
@@ -2002,7 +2041,7 @@ export default function PedidosPage() {
         )}
 
         {/* Verificar pagamento — pagamento misto com Pix ainda não confirmado (breakdown acima não é alterado) */}
-        {hibridoParts && isPix && !p.pixConfirmado && !isDone && !isCanceled && (
+        {!somenteConsulta && hibridoParts && isPix && !p.pixConfirmado && !isDone && !isCanceled && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <button onClick={() => abrirVerificacaoPix(p.id)} style={{ height: 46, border: "1px solid var(--attention-border)", borderRadius: 14, background: "var(--attention-surface)", color: "var(--attention-text)", fontSize: 14, fontWeight: 900, flexShrink: 0 }}>
               VERIFICAR PAGAMENTO
@@ -2017,14 +2056,14 @@ export default function PedidosPage() {
         </div>
 
         {/* Editar forma de pagamento — só antes de qualquer confirmação real do dinheiro */}
-        {!isDone && !isCanceled && !emEdicaoDetail && !p.comandaId && pagamento !== PAGAMENTO_SALAO_EM_ABERTO && !pagamentoJaConfirmadoClient(p) && (
+        {!somenteConsulta && !isDone && !isCanceled && !emEdicaoDetail && !p.comandaId && pagamento !== PAGAMENTO_SALAO_EM_ABERTO && !pagamentoJaConfirmadoClient(p) && (
           <button onClick={() => abrirEditarPagamento(p)} style={{ height: 40, border: "1px solid var(--surface-secondary)", borderRadius: 12, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 800 }}>
             Editar forma de pagamento
           </button>
         )}
 
         {/* Alterar status dropdown — indisponível enquanto o cliente edita */}
-        {!isDone && !isCanceled && !emEdicaoDetail && (
+        {!somenteConsulta && !isDone && !isCanceled && !emEdicaoDetail && (
           <div>
             {modalAlterarStatus === p.id ? (
               <div style={{ background: "var(--surface)", border: "1px solid var(--surface-secondary)", borderRadius: 14, overflow: "hidden" }}>
@@ -2043,7 +2082,7 @@ export default function PedidosPage() {
         )}
 
         {/* Ação principal: mesma verificação e despacho que os cartões da fila. */}
-        {!isDone && !isCanceled && nextStatus && !pixPendenteParaAceite(p) && (
+        {!somenteConsulta && !isDone && !isCanceled && nextStatus && !pixPendenteParaAceite(p) && (
           <button
             onClick={() => void acionarEtapaPrincipal(p, true)}
             disabled={atualizando.has(p.id) || emEdicaoDetail}
@@ -2056,7 +2095,7 @@ export default function PedidosPage() {
         {isDone && <div style={{ height: 54, borderRadius: 16, background: "color-mix(in srgb, var(--success) 10%, transparent)", border: "1px solid color-mix(in srgb, var(--success) 30%, transparent)", color: "var(--success)", fontSize: 15, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>Entregue · tudo certo ✓</div>}
 
         {/* Finalizar no detalhe — bloqueado durante edição do cliente */}
-        {!isDone && !isCanceled && !emEdicaoDetail && (
+        {!somenteConsulta && !isDone && !isCanceled && !emEdicaoDetail && (
           <button disabled={atualizando.has(p.id) || pixPendenteParaAceite(p)} onClick={() => { setDetailId(null); setFinalizarModal(p.id) }} style={{ height: 44, border: "1px solid rgba(var(--overlay-rgb), 0.07)", borderRadius: 14, background: "transparent", color: "var(--foreground-muted)", fontSize: 13, fontWeight: 800, flexShrink: 0 }}>
             Finalizar pedido
           </button>
@@ -2071,14 +2110,14 @@ export default function PedidosPage() {
         )}
 
         {/* Cancelar — bloqueado durante edição do cliente (mesma regra do aceite) */}
-        {!isDone && !isCanceled && !emEdicaoDetail && (
+        {!somenteConsulta && !isDone && !isCanceled && !emEdicaoDetail && (
           <button onClick={() => cancelarPedido(p.id)} disabled={cancelandoId === p.id} style={{ height: 46, border: "1px solid color-mix(in srgb, var(--danger) 35%, transparent)", borderRadius: 14, background: "color-mix(in srgb, var(--danger) 6%, transparent)", color: "var(--danger)", fontSize: 14, fontWeight: 800, flexShrink: 0, opacity: cancelandoId === p.id ? 0.6 : 1 }}>
             {cancelandoId === p.id ? "Cancelando..." : "Cancelar pedido"}
           </button>
         )}
 
         {/* Imprimir pedido — bloqueado antes do aceite enquanto o cliente edita, para nunca imprimir uma versão desatualizada */}
-        {!emEdicaoDetail && (
+        {!somenteConsulta && !emEdicaoDetail && (
           <button onClick={() => window.open(`/pedidos/${p.id}/imprimir`, "_blank")} style={{ height: 44, border: "1px solid rgba(var(--overlay-rgb), 0.1)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexShrink: 0 }}>
             🖨️ Imprimir pedido
           </button>
@@ -2088,6 +2127,15 @@ export default function PedidosPage() {
       </>
     )
   }
+
+  const avisoBilheteConsultado = bilheteConsultado && !bilheteConsultado.pedido && (
+    <div className="po-detail__empty">
+      {bilheteConsultado.erro ? <>
+        <strong role="alert">{bilheteConsultado.erro}</strong>
+        <button type="button" className="po-card__detalhes" onClick={() => void abrirResultadoBusca(bilheteConsultado.id)}>Tentar de novo</button>
+      </> : <strong role="status">Abrindo o pedido…</strong>}
+    </div>
+  )
 
   return (
     <>
@@ -2352,7 +2400,7 @@ export default function PedidosPage() {
         <main className={`cb-list-col${filtro === "tempo_real" ? " cb-chat-mode" : ""}`}>
 
         {buscaGlobal ? (
-          <BuscaHistoricoPedidos busca={busca} abrirPedido={setDetailId} pedidosAtivos={new Set(pedidos.map(p => p.id))} />
+          <BuscaHistoricoPedidos busca={busca} abrirPedido={id => void abrirResultadoBusca(id)} abertoId={bilheteConsultado?.id ?? detailId} />
         ) : <>
 
         {/* Install Banner */}
@@ -2866,6 +2914,7 @@ export default function PedidosPage() {
                     reservaMotoboy={pedido.saidaSemPino && pedido.status === "saiu_entrega" ? "Sem mapa" : rotuloReservaMotoboy(pedido)}
                     semPino={(pedido.status === "em_preparo" || pedido.status === "saiu_entrega") && semPinoNoMapa.includes(pedido.id)}
                     origem={pedido.origem === "site" || pedido.origem === "app" ? "Site" : pedido.origem === "painel" ? "Painel" : pedido.origem === "whatsapp" ? "WhatsApp" : undefined}
+                    premio={premioDoPedido(pedido)}
                     editando={emEdicao} alterado={foiEditado} cancelamentoSolicitado={pedido.cancelamentoSolicitado}
                     pagamento={pagamento} total={pedido.total} horario={pedido.horario}
                     troco={!isDone && !isCanceled && pedido.troco ? pedido.troco : undefined}
@@ -2937,7 +2986,7 @@ export default function PedidosPage() {
 
         {filtro !== "tempo_real" && (
           <aside className="cb-detail-col" aria-label="Detalhes do pedido">
-            {detalhePedido ? renderDetalhe(detalhePedido) : (
+            {detalhePedido ? renderDetalhe(detalhePedido, !!bilheteConsultado) : bilheteConsultado ? avisoBilheteConsultado : (
               <div className="po-detail__empty">
                 <span><ReceiptText size={42} strokeWidth={1.65} aria-hidden="true" /></span>
                 <strong>Nenhum pedido selecionado</strong>
@@ -2968,12 +3017,12 @@ export default function PedidosPage() {
 
       {/* Bottom sheet detalhe — mobile only (desktop usa o <aside> inline
           acima, que não é um overlay e por isso não leva role="dialog"). */}
-        {detalhePedido && (
+        {(detalhePedido || bilheteConsultado) && (
           <div className="cb-mob-sheet-wrap">
-            <div onClick={() => setDetailId(null)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 60, animation: "cbFadeIn .2s ease both" }} />
-            <div ref={detalheRef} role="dialog" aria-modal="true" aria-label={`Detalhe do pedido${detalhePedido.numero != null ? ` #${detalhePedido.numero}` : ""}`} tabIndex={-1} style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 375, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "10px 20px 26px", display: "flex", flexDirection: "column", gap: 12, maxHeight: "88vh", overflowY: "auto", outline: "none" }}>
-              <div className="po-detail__close-row"><button type="button" onClick={() => setDetailId(null)} aria-label="Fechar detalhes"><X size={27} aria-hidden="true" /></button></div>
-              {renderDetalhe(detalhePedido)}
+            <div onClick={fecharDetalhe} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.62)", zIndex: 60, animation: "cbFadeIn .2s ease both" }} />
+            <div ref={detalheRef} role="dialog" aria-modal="true" aria-label={`Detalhe do pedido${detalhePedido?.numero != null ? ` #${detalhePedido.numero}` : ""}`} tabIndex={-1} style={{ position: "fixed", bottom: 0, left: 0, right: 0, margin: "0 auto", maxWidth: 375, background: "var(--background)", border: "1px solid var(--surface-secondary)", borderBottom: "none", borderRadius: "26px 26px 0 0", zIndex: 61, animation: "cbSheetUp .32s cubic-bezier(.2,.9,.3,1) both", padding: "10px 20px 26px", display: "flex", flexDirection: "column", gap: 12, maxHeight: "88vh", overflowY: "auto", outline: "none" }}>
+              <div className="po-detail__close-row"><button type="button" onClick={fecharDetalhe} aria-label="Fechar detalhes"><X size={27} aria-hidden="true" /></button></div>
+              {detalhePedido ? renderDetalhe(detalhePedido, !!bilheteConsultado) : avisoBilheteConsultado}
             </div>
           </div>
         )}
