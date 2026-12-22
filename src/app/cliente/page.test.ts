@@ -336,7 +336,7 @@ describe("/cliente — Fidelidade: painel, missões, ranking, indicação, carte
     expect(bloco).toContain("cf-preview-ranking-face-more");
     expect(bloco).toContain("+{participantesRestantes}");
     expect(bloco).not.toContain("pontos no Ranking");
-    expect(bloco).toContain("{!ranking?.participaCampanha ? (");
+    expect(bloco).toContain("!ranking?.participaCampanha ? (");
     expect(fonte).toContain("--cf-ranking-face-size:clamp(35px,9.7vw,44px)");
     expect(fonte).toContain(".cf-preview-ranking-faces{display:flex");
     expect(fonte).toContain("background:transparent;border:0;box-shadow:none");

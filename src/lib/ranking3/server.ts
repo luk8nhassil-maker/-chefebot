@@ -8,12 +8,15 @@ import type { EntradaRanking } from "../rankingClientes";
 export const ranking3Ativo = () => process.env.RANKING3_ENABLED === "true";
 export const ranking3 = (tenant = "default") => new Ranking3Store(redis, tenant);
 
+export const premiosDoCliente = async (clienteId: string) =>
+  ranking3Ativo() ? (await ranking3().carteira(clienteId)).map(premioPublico) : [];
+
 export async function painelRanking3(clienteId: string, agora = Date.now(), projecao: EntradaRanking[] = []) {
   if (!ranking3Ativo()) return null;
   const store = ranking3();
   const janela = await store.atual(agora);
   if (!janela) return null;
-  const premios = (await store.carteira(clienteId)).map(premioPublico);
+  const premios = await premiosDoCliente(clienteId);
   const checkpoint = Number(await redis.get<number>(store.chave("checkpoint")) ?? -1);
   // Leitura jamais fecha nem concede prêmio. Scheduler pode retomar sozinho.
   if (checkpoint < janela.indice - 1) return { janela, atualizando: true as const, premios };

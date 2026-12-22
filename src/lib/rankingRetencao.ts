@@ -236,6 +236,11 @@ export function textoConquistaRanking(conquista: ConquistaRanking, posicao: numb
   }
 }
 
+/** Convite usado quando o ranking está desligado no painel. */
+export function textoConviteAmigo(): string {
+  return "Ei! Lembrei de você porque sei que gosta de pizza 🍕\nEntra pelo meu convite e faz seu pedido no Chefe da Pizza:"
+}
+
 /** Mensagem humana, simples e sem promessa comercial para um conhecido. */
 export function textoConviteAmigoRanking(): string {
   return "Ei! Lembrei de você porque sei que gosta de pizza 🍕\nEu comecei a participar do Ranking do Chefe e queria te convidar para conhecer também.\nEntra pelo meu convite e começa a sua jornada:"

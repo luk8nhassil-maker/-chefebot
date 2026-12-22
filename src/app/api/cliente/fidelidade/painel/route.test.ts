@@ -1,4 +1,4 @@
-import { vi, describe, test, expect, beforeEach } from "vitest";
+import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
 let temporadaAtiva: Record<string, unknown> | null = null;
@@ -40,6 +40,14 @@ vi.mock("@/lib/fidelidade", async () => {
     obterExtratoPontos: vi.fn(async () => [] as unknown[]),
   };
 });
+
+let rankingLigado = true;
+const premiosRanking = vi.hoisted(() => vi.fn(async () => [{ id: "p1", estado: "disponivel" }]));
+vi.mock("@/lib/ranking3/interruptor.server", () => ({ rankingLigado: vi.fn(async () => rankingLigado) }));
+vi.mock("@/lib/ranking3/server", async () => ({
+  ...await vi.importActual<typeof import("@/lib/ranking3/server")>("@/lib/ranking3/server"),
+  premiosDoCliente: premiosRanking,
+}));
 
 vi.mock("@/lib/temporadas", () => ({
   obterTemporadaAtiva: vi.fn(async () => temporadaAtiva),
@@ -940,6 +948,31 @@ describe("GET /api/cliente/fidelidade/painel", () => {
       expect(entradaOutro.statusSocial).toBe("campeao");
       const entradaPropria = body.ranking.participantes.lista.find((e: { posicao: number }) => e.posicao === 2);
       expect(entradaPropria.statusSocial).toBeUndefined();
+    });
+  });
+
+  describe("ranking desligado no painel", () => {
+    beforeEach(() => {
+      temporadaAtiva = { temporadaId: "temp_1", nome: null, fimEm: null, estado: "ativa" };
+      posicaoPorCliente.set("hashed_11900000001", { posicao: 1, score: 100 });
+      topRanking = rankingCompleto = [{ clienteId: "hashed_11900000001", score: 100, posicao: 1 }];
+    });
+    afterEach(() => { rankingLigado = true; });
+
+    test("some o ranking inteiro, mas indicação e pizza já ganha continuam", async () => {
+      rankingLigado = false;
+      const res = await GET(req("token-cli-a"));
+      const body = await res.json();
+      expect(res.status).toBe(200);
+      expect(body).toMatchObject({ rankingDesligado: true, ranking: null, ranking3: null, temporada: null, indicacao: { ativa: true } });
+      expect(body.premiosRanking).toEqual([{ id: "p1", estado: "disponivel" }]);
+      expect(body.gamificacao).toMatchObject({ statusSocial: null, missaoSemanal: null });
+    });
+    test("ligado, a resposta não ganha nenhum campo novo", async () => {
+      const body = await (await GET(req("token-cli-a"))).json();
+      expect(body).not.toHaveProperty("rankingDesligado");
+      expect(body).not.toHaveProperty("premiosRanking");
+      expect(body.ranking).not.toBeNull();
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   registrarConsentimentoRanking,
   revogarTodosConsentimentosRanking,
 } from "@/lib/consentimentoRanking";
+import { rankingLigado } from "@/lib/ranking3/interruptor.server";
 import { dataReferenciaUtc } from "@/lib/rankingHistorico";
 import { registrarFatoRankingGamificacao } from "@/lib/rankingGamificacaoFatos";
 
@@ -34,14 +35,16 @@ function statusErroConsentimento(erro: ErroConsentimentoRanking): number {
 }
 
 async function obterEstadoRankingCliente(clienteId: string) {
-  const [finalidades, participaCampanha, regraJogo] = await Promise.all([
+  const [finalidades, participaCampanha, regraJogo, ligado] = await Promise.all([
     obterPreferenciasConsentimentoRanking(clienteId),
     obterParticipacaoRanking(clienteId),
     obterRegraJogoSecretoRanking(clienteId),
+    rankingLigado(),
   ]);
   return {
     finalidades,
     participaCampanha,
+    ...(ligado ? {} : { rankingDesligado: true }),
     regraJogo: {
       versao: "ranking-jogo-secreto-v1",
       aceitaRevelacao30d: regraJogo.aceitaRevelacao30d,

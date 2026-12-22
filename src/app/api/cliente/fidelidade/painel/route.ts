@@ -55,7 +55,8 @@ import { aplicarImpulsoPodioSeElegivel } from "@/lib/rankingImpulsoPodioEstado";
 import { sincronizarNivelChefCliente } from "@/lib/rankingNivelChefEstado";
 import { sincronizarMovimentoRecente, type MovimentoRecente } from "@/lib/rankingMovimentoRecenteEstado";
 import { obterReferenciaCoroaDinamica } from "@/lib/rankingCoroaDinamica";
-import { painelRanking3 } from "@/lib/ranking3/server";
+import { painelRanking3, premiosDoCliente } from "@/lib/ranking3/server";
+import { rankingLigado } from "@/lib/ranking3/interruptor.server";
 
 const TENANT_PADRAO = "default";
 
@@ -76,8 +77,11 @@ export async function GET(req: NextRequest) {
   const clienteId = derivarClienteIdPorTelefone(cliente.telefone) ?? cliente.clienteId;
   const tenantId = TENANT_PADRAO;
 
+  // Ranking desligado no painel: sem temporada, nada de ranking é calculado nem
+  // enviado. Pontos, indicação e nível seguem o caminho normal abaixo.
+  const ligado = await rankingLigado();
   const [temporada, configGamificacao, participaRanking] = await Promise.all([
-    obterTemporadaAtiva(tenantId),
+    ligado ? obterTemporadaAtiva(tenantId) : null,
     obterConfigGamificacao(),
     obterParticipacaoRanking(clienteId).catch(() => false),
   ]);
@@ -494,7 +498,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const ranking3 = await painelRanking3(clienteId, Date.now(), projecaoRanking3);
+  const ranking3 = ligado ? await painelRanking3(clienteId, Date.now(), projecaoRanking3) : null;
   if (ranking3 && participaRanking) {
     const lista = ranking3.atualizando ? [] : ranking3.lista.map((e) => ({ ...e, participaCampanha: true as const }));
     const posicao = ranking3.atualizando ? null : ranking3.posicao;
@@ -502,6 +506,8 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({
     ranking3,
+    // Pizza já ganha continua valendo com o ranking desligado.
+    ...(ligado ? {} : { rankingDesligado: true, premiosRanking: await premiosDoCliente(clienteId) }),
     temporada: temporada
       ? {
           nome: temporada.nome ?? null,

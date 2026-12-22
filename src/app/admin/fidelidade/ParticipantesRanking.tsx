@@ -46,7 +46,7 @@ export default function ParticipantesRanking() {
             <thead><tr>{['Temporada', 'Participantes', 'Mudança', 'Novos', 'Voltaram', 'Pontos feitos'].map((t) => <th key={t} scope="col" style={celula}>{t}</th>)}</tr></thead>
             <tbody>{temporadas.map((t, i) => (
               <tr key={t.numero}>
-                <td style={celula}>{data(t.inicio)} a {data(t.fim)}</td>
+                <td style={celula}>{data(t.inicio)} a {data(t.fim)}{t.desligado && <small style={{ display: 'block', color: 'var(--foreground-muted)' }}>Ranking desligado, sem ganhador</small>}</td>
                 <td style={celula}>
                   <span style={{ display: 'inline-block', minWidth: 32, fontWeight: 800 }}>{t.participantes ?? '-'}</span>
                   <span aria-hidden="true" style={{ display: 'inline-block', height: 8, borderRadius: 4, background: 'var(--primary)', opacity: t.emAndamento ? 0.45 : 1, width: Math.round(((t.participantes ?? 0) / maior) * 120) }} />
