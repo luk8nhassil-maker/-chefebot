@@ -1,4 +1,5 @@
-﻿import { NextRequest, NextResponse, after } from "next/server";
+﻿import { estaAbertoEm, formatarHora, lerHorario, minutoLocal } from "@/lib/horarioFuncionamento";
+import { NextRequest, NextResponse, after } from "next/server";
 import { processMessage, createInitialSession, createReturningSession, montarSaudacaoRetorno, mensagemSaudacaoPadrao, garantirLinkCardapioEmMensagens, LINK_CARDAPIO_DIGITAL, BotSession, ClienteHistorico, setMenuDinamico, setConfigDinamica, setEsgotados, setHorarioFuncionamento, temPixNoPagamento, valorPixEsperado } from "@/lib/bot";
 import { criarOuReutilizarTokenCardapio, anexarTokenAoLinkCardapio } from "@/lib/cardapioToken";
 import { getMENUDinamico } from "@/lib/menu.server";
@@ -100,7 +101,9 @@ type Pedido = {
 type ConfigPizzaria = {
   nomePizzaria: string;
   horaAbertura: number;
+  minutoAbertura?: number;
   horaFechamento: number;
+  minutoFechamento?: number;
   chavePix: string;
   nomeTitularPix: string;
   limitePico: number;
@@ -143,20 +146,17 @@ async function getConfig(): Promise<ConfigPizzaria> {
 }
 
 function estaAberto(config: ConfigPizzaria): boolean {
-  const agora = new Date();
-  const brasilia = new Date(agora.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
-  const hora = brasilia.getHours();
-  return hora >= config.horaAbertura && hora < config.horaFechamento;
+  const horario = lerHorario(config);
+  return horario !== null && estaAbertoEm(horario, Date.now());
 }
 
 function mensagemFechado(config: ConfigPizzaria): string {
-  const agora = new Date();
-  const brasilia = new Date(agora.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
-  const hora = brasilia.getHours();
-  if (hora >= config.horaFechamento) {
-    return `Ola! Obrigado por entrar em contato com a *${config.nomePizzaria}*!\n\nInfelizmente ja encerramos as operacoes de hoje.\n\nNosso horario de funcionamento e:\n*Todos os dias das ${config.horaAbertura}h as ${config.horaFechamento}h*\n\nAmanha estaremos aqui para te atender!`;
+  const horario = lerHorario(config) ?? lerHorario(CONFIG_PADRAO)!;
+  const faixa = `das ${formatarHora(horario.inicio)} as ${formatarHora(horario.fim)}`;
+  if (minutoLocal(Date.now()) >= horario.fim) {
+    return `Ola! Obrigado por entrar em contato com a *${config.nomePizzaria}*!\n\nInfelizmente ja encerramos as operacoes de hoje.\n\nNosso horario de funcionamento e:\n*Todos os dias ${faixa}*\n\nAmanha estaremos aqui para te atender!`;
   }
-  return `Ola! Obrigado por entrar em contato com a *${config.nomePizzaria}*!\n\nAinda nao abrimos hoje.\n\nNosso horario de funcionamento e:\n*Todos os dias das ${config.horaAbertura}h as ${config.horaFechamento}h*\n\nVolte mais tarde e faremos uma pizza incrivel para voce!`;
+  return `Ola! Obrigado por entrar em contato com a *${config.nomePizzaria}*!\n\nAinda nao abrimos hoje.\n\nNosso horario de funcionamento e:\n*Todos os dias ${faixa}*\n\nVolte mais tarde e faremos uma pizza incrivel para voce!`;
 }
 
 function normalizar(texto: string): string {
@@ -1323,7 +1323,8 @@ export async function POST(req: NextRequest) {
     // Mesma fonte de horário usada por estaAberto/mensagemFechado (config:pizzaria
     // no Redis) — antes o bot tinha um horário próprio hardcoded ("22h") que nunca
     // acompanhava o horaFechamento real configurado pela pizzaria.
-    setHorarioFuncionamento(`${config.horaFechamento}h`);
+    const horarioLoja = lerHorario(config);
+    if (horarioLoja) setHorarioFuncionamento(formatarHora(horarioLoja.fim));
     const esgotadosLista = await obterEsgotadosEfetivos(menuDinamico);
     setEsgotados(esgotadosLista);
     console.log("[ChefeBot] Tamanhos carregados:", JSON.stringify(menuDinamico.sizes));
@@ -1657,6 +1658,13 @@ export async function POST(req: NextRequest) {
     if (!currentSession) {
       if (eDespedida(messageText)) return NextResponse.json({ ok: true });
 
+      // Vale para todos, inclusive quem já comprou antes: fora do horário
+      // nenhuma conversa de pedido começa.
+      if (!estaAberto(config)) {
+        await enviarMensagem(phone, mensagemFechado(config));
+        return NextResponse.json({ ok: true });
+      }
+
       const historico = await redis.get<ClienteHistorico>(`cliente:${phone}`);
       if (historico) {
         const sessaoRetorno = createReturningSession(historico);
@@ -1669,10 +1677,6 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ ok: true });
         }
       } else {
-        if (!estaAberto(config)) {
-          await enviarMensagem(phone, mensagemFechado(config));
-          return NextResponse.json({ ok: true });
-        }
         if (eSaudacao(messageText)) {
           // Sessão já nasce direto no step final "category" — nunca fica
           // persistida como "welcome" enquanto as mensagens de boas-vindas
@@ -1730,6 +1734,10 @@ export async function POST(req: NextRequest) {
     // Sessao concluida — se mandar saudacao, inicia novo pedido como recorrente
     if (currentSession.step === "done" && eSaudacao(messageText)) {
       const historico = await redis.get<ClienteHistorico>(`cliente:${phone}`);
+      if (historico && !estaAberto(config)) {
+        await enviarMensagem(phone, mensagemFechado(config));
+        return NextResponse.json({ ok: true });
+      }
       if (historico) {
         const newSession = createReturningSession(historico);
         await redis.set(sessionKey, newSession, { ex: 1800 });
@@ -1745,7 +1753,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (!estaAberto(config) && currentSession.step === "welcome") {
+    // Fechou com a conversa só no começo (nada na sacola): não segue o pedido.
+    // Quem já tinha itens antes de fechar pode concluir.
+    if (!estaAberto(config) && ["welcome", "returning", "category"].includes(currentSession.step) && !currentSession.cart?.length) {
       await redis.del(sessionKey);
       await enviarMensagem(phone, mensagemFechado(config));
       return NextResponse.json({ ok: true });

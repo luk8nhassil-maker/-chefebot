@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import PanelShell from '@/components/PanelShell'
+import HorarioFuncionamentoForm from '@/components/HorarioFuncionamentoForm'
 import { DIAS_EXPEDIENTE_CLIENTE } from '@/lib/expedienteEconomicoCliente'
 
 // O catálogo comercial 2026 é versionado em código. O editor legado fica
@@ -12,7 +13,9 @@ import ThemeToggle from '@/components/ThemeToggle'
 type Config = {
   nomePizzaria: string
   horaAbertura: number
+  minutoAbertura?: number
   horaFechamento: number
+  minutoFechamento?: number
   modoEconomicoCliente?: boolean
   diasExpedienteCliente?: number[]
   chavePix: string
@@ -236,7 +239,7 @@ export default function ConfiguracoesPage() {
   // o flavorsMode do Calzone). Uma única fonte: o próprio alternarCalzoneModo
   // também atualiza este estado, nunca cria um segundo lugar que guarde modo.
   const [lanches, setLanches] = useState<Array<Record<string, unknown>>>([])
-  const is24h = config.horaAbertura === 0 && config.horaFechamento === 24
+  const [horarioLido, setHorarioLido] = useState(false)
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -256,6 +259,7 @@ export default function ConfiguracoesPage() {
       .then(data => {
         if (data) {
           setConfig({ ...CONFIG_PADRAO, ...data })
+          setHorarioLido(true)
           setLoading(false)
         }
       })
@@ -298,22 +302,12 @@ export default function ConfiguracoesPage() {
     setTimeout(() => setMensagem(''), 3000)
   }
 
-  const toggle24h = async () => {
-    const novaConfig = is24h ? { ...config, horaAbertura: 18, horaFechamento: 23 } : { ...config, horaAbertura: 0, horaFechamento: 24 }
-    setConfig(novaConfig)
-    setSalvando(true)
-    try {
-      const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(novaConfig) })
-      if (res.ok) showMsg(is24h ? '✅ Horário padrão restaurado!' : '✅ Aberto 24h!')
-      else showMsg('❌ Erro ao salvar.')
-    } catch { showMsg('❌ Erro ao salvar.') }
-    setSalvando(false)
-  }
-
   const salvar = async () => {
     setSalvando(true)
     try {
-      const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config) })
+      const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        // O horário tem botão próprio: este salvamento nunca o regrava.
+        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined }) })
       if (res.ok) showMsg('✅ Configurações salvas!')
       else showMsg('❌ Erro ao salvar.')
     } catch { showMsg('❌ Erro ao salvar.') }
@@ -544,24 +538,9 @@ export default function ConfiguracoesPage() {
                     <span style={{ fontSize: 16, flexShrink: 0 }}>⏰</span>
                     <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Horário de Funcionamento</span>
                   </div>
-                  <button
-                    onClick={toggle24h}
-                    disabled={salvando}
-                    style={{ width: '100%', background: is24h ? 'color-mix(in srgb, var(--success) 10%, transparent)' : 'rgba(var(--overlay-rgb), 0.04)', border: `1.5px solid ${is24h ? 'color-mix(in srgb, var(--success) 40%, transparent)' : 'var(--border)'}`, borderRadius: 12, padding: '13px 16px', color: is24h ? 'var(--success)' : TEXT2, fontSize: 13, fontWeight: 800, cursor: salvando ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, fontFamily: FONT, letterSpacing: '-0.1px' }}
-                  >
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {is24h ? '✅ Aberto 24h — toque para voltar ao normal' : '🕐 Ativar funcionamento 24 horas'}
-                    </span>
-                  </button>
-                  <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
-                    <FieldGroup label="Abre às (h)">
-                      <input type="number" min={0} max={23} value={config.horaAbertura} onChange={e => setConfig(prev => ({ ...prev, horaAbertura: Number(e.target.value) }))} style={{ ...inputStyle, width: 90 }} />
-                    </FieldGroup>
-                    <span style={{ color: TEXT2, fontSize: 18, fontWeight: 900, paddingBottom: 13 }}>→</span>
-                    <FieldGroup label="Fecha às (h)">
-                      <input type="number" min={0} max={24} value={config.horaFechamento} onChange={e => setConfig(prev => ({ ...prev, horaFechamento: Number(e.target.value) }))} style={{ ...inputStyle, width: 90 }} />
-                    </FieldGroup>
-                  </div>
+                  {horarioLido
+                    ? <HorarioFuncionamentoForm salvo={config} onSalvo={horario => setConfig(prev => ({ ...prev, ...horario }))} />
+                    : <p role="alert" style={{ margin: 0, color: TEXT2, fontSize: 13 }}>Não consegui ler o horário salvo. Recarregue a página para alterar.</p>}
                   <div style={{ display: 'grid', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: TEXT, fontWeight: 800 }}>
                       <input type="checkbox" checked={config.modoEconomicoCliente === true}

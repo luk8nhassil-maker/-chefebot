@@ -1294,10 +1294,9 @@ describe("POST /api/pedido-app — idempotência (Modo Sobrevivência)", () => {
       // config:pizzaria pode não ser a 1ª chamada; para garantir a falha
       // apenas na config, usamos mockImplementation completo:
       redisMock.get.mockImplementation(async (key: string) => {
-        const deveFalhar = key === "config:pizzaria" && (store.get("__falhou_uma_vez__") ?? false) === false;
-        if (deveFalhar) {
-          store.set("__falhou_uma_vez__", true);
-          throw new Error("Redis indisponível (simulado) — só na 1ª tentativa");
+        // A config é lida mais de uma vez por pedido (horário e Pix).
+        if (key === "config:pizzaria" && !store.get("__config_voltou__")) {
+          throw new Error("Redis indisponível (simulado) — durante toda a 1ª tentativa");
         }
         return defaultGetImpl(key);
       });
@@ -1306,6 +1305,7 @@ describe("POST /api/pedido-app — idempotência (Modo Sobrevivência)", () => {
       const body1 = await r1.json();
       expect(body1.degradado).toBe(true);
 
+      store.set("__config_voltou__", true);
       const r2 = await POST(postReq({ ...basePayload, clientRequestId }));
       const body2 = await r2.json();
       expect(body2.pedidoId).toBe(body1.pedidoId);

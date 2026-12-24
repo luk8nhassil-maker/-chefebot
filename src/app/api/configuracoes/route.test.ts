@@ -170,6 +170,22 @@ describe("PATCH /api/configuracoes — horario instantaneo", () => {
     expect(redis.set).not.toHaveBeenCalled();
   });
 
+  test("grava qualquer minuto, inclusive depois da meia-noite", async () => {
+    const horario = { horaAbertura: 17, minutoAbertura: 31, horaFechamento: 1, minutoFechamento: 5 };
+    const res = await PATCH(requestComBody("PATCH", "token-atendente", horario));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(redis.set).mock.calls.at(-1)?.[1]).toMatchObject(horario);
+  });
+
+  test("salvamento geral sem horário preserva o que já vale; com horário inválido, recusa", async () => {
+    const { horaAbertura, horaFechamento, ...semHorario } = CONFIG_MOCK;
+    expect((await POST(postRequestComCookie("token-admin", semHorario))).status).toBe(200);
+    expect(vi.mocked(redis.set).mock.calls.at(-1)?.[1]).toMatchObject({ horaAbertura, horaFechamento });
+    vi.mocked(redis.set).mockClear();
+    expect((await POST(postRequestComCookie("token-admin", { ...CONFIG_MOCK, horaFechamento: 10 }))).status).toBe(400);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
   test("exige autenticacao", async () => {
     vi.mocked(redis.set).mockClear();
     const res = await PATCH(requestComBody("PATCH", undefined, { horaAbertura: 18, horaFechamento: 23 }));

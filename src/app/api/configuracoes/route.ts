@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 import { verifyToken } from "@/lib/auth";
 import { diasExpedienteValidos } from "@/lib/expedienteEconomicoCliente";
+import { ERRO_HORARIO, horarioParaSalvar, lerHorario } from "@/lib/horarioFuncionamento";
 
 export type ConfigPizzaria = {
   nomePizzaria: string;
   horaAbertura: number;
+  minutoAbertura?: number;
   horaFechamento: number;
+  minutoFechamento?: number;
   modoEconomicoCliente?: boolean;
   diasExpedienteCliente?: number[];
   chavePix: string;
@@ -65,12 +68,19 @@ export async function POST(req: NextRequest) {
       (body.diasExpedienteCliente !== undefined && !diasExpedienteValidos(body.diasExpedienteCliente))) {
     return NextResponse.json({ error: "Selecione pelo menos um dia válido para o modo econômico." }, { status: 400 });
   }
+  // Sem horário no corpo, vale o que já está salvo; com horário, ele é validado.
+  const horarioEnviado = body.horaAbertura !== undefined || body.horaFechamento !== undefined;
+  const novoHorario = horarioEnviado ? lerHorario(body) : null;
+  if (horarioEnviado && !novoHorario) {
+    return NextResponse.json({ error: ERRO_HORARIO }, { status: 400 });
+  }
   const existing = await redis.get<ConfigPizzaria>("config:pizzaria");
   const config: ConfigPizzaria = {
     ...existing,
     nomePizzaria: body.nomePizzaria || CONFIG_PADRAO.nomePizzaria,
-    horaAbertura: Number(body.horaAbertura) ?? CONFIG_PADRAO.horaAbertura,
-    horaFechamento: Number(body.horaFechamento) ?? CONFIG_PADRAO.horaFechamento,
+    horaAbertura: existing?.horaAbertura ?? CONFIG_PADRAO.horaAbertura,
+    horaFechamento: existing?.horaFechamento ?? CONFIG_PADRAO.horaFechamento,
+    ...(novoHorario && horarioParaSalvar(novoHorario)),
     ...(body.modoEconomicoCliente !== undefined && { modoEconomicoCliente: body.modoEconomicoCliente }),
     ...(body.diasExpedienteCliente !== undefined && { diasExpedienteCliente: body.diasExpedienteCliente }),
     // atendente nao pode alterar dados de Pix: preserva o valor ja salvo, ignorando o body
@@ -100,23 +110,13 @@ export async function PATCH(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: "Nao autorizado" }, { status: 401 });
 
   const body = await req.json();
-  const horaAbertura = Number(body.horaAbertura);
-  const horaFechamento = Number(body.horaFechamento);
-  const horarioValido =
-    Number.isInteger(horaAbertura) &&
-    Number.isInteger(horaFechamento) &&
-    horaAbertura >= 0 &&
-    horaAbertura <= 23 &&
-    horaFechamento >= 1 &&
-    horaFechamento <= 24 &&
-    horaAbertura < horaFechamento;
-
-  if (!horarioValido) {
-    return NextResponse.json({ error: "Horario de funcionamento invalido" }, { status: 400 });
+  const horario = lerHorario(body);
+  if (!horario) {
+    return NextResponse.json({ error: ERRO_HORARIO }, { status: 400 });
   }
 
   const existing = await redis.get<ConfigPizzaria>("config:pizzaria") ?? CONFIG_PADRAO;
-  const config: ConfigPizzaria = { ...existing, horaAbertura, horaFechamento };
+  const config: ConfigPizzaria = { ...existing, ...horarioParaSalvar(horario) };
   await redis.set("config:pizzaria", config);
   return NextResponse.json({ ok: true, config });
 }
