@@ -18,7 +18,8 @@ describe("/api/whatsapp — fonte única de horário para o bot", () => {
 
   test("chama setHorarioFuncionamento com o horaFechamento real de config:pizzaria, no mesmo bloco dos outros setters dinâmicos", () => {
     const bloco = fonte.slice(fonte.indexOf("setMenuDinamico(menuDinamico)"), fonte.indexOf("setEsgotados(esgotadosLista)"));
-    expect(bloco).toContain("setHorarioFuncionamento(`${config.horaFechamento}h`)");
+    expect(bloco).toContain("lerHorario(config)");
+    expect(bloco).toContain("setHorarioFuncionamento(formatarHora(horarioLoja.fim))");
   });
 
   test("não introduz uma segunda fonte de horário — continua usando o mesmo objeto `config` de getConfig()/estaAberto/mensagemFechado", () => {

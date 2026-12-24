@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import TourGuiado from '@/components/TourGuiado'
 import PanelShell from '@/components/PanelShell'
+import HorarioFuncionamentoForm from '@/components/HorarioFuncionamentoForm'
 import { interpretarRespostaReset } from '@/lib/whatsappResetResposta'
 import { filtrarPedidosPorPeriodoDashboard } from '@/lib/adminDashboardPedidos'
 import { consultarAdmin, registro, temArrays } from './carregamento'
@@ -18,7 +19,7 @@ type Pedido = {
   entregador?: { id: string; nome: string; telefone: string }
 }
 type Config = {
-  nomePizzaria: string; horaAbertura: number; horaFechamento: number
+  nomePizzaria: string; horaAbertura: number; minutoAbertura?: number; horaFechamento: number; minutoFechamento?: number
   chavePix: string; nomeTitularPix?: string; limitePico?: number
 }
 type Funcionario = { username: string; name: string; password: string; ativo: boolean; role: string }
@@ -203,10 +204,8 @@ export default function AdminPage() {
   const waExpiresAtRef = useRef<number | null>(null)
   const waAutoFetchingRef = useRef(false)
   const waLastAutoFetchAtRef = useRef(0)
-  const horarioSaveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const mesAtual = new Date().toISOString().slice(0, 7)
   const mesLabel = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-  const is24h = config.horaAbertura === 0 && config.horaFechamento === 24
 
   const carregarPedidos = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -613,42 +612,13 @@ export default function AdminPage() {
   const salvarConfig = async () => {
     setSalvando(true)
     try {
-      const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...config, limitePico }) })
+      const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        // O horário tem botão próprio: este salvamento nunca o regrava.
+        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, limitePico }) })
       if (res.ok) msg('Configuracoes salvas!')
       else msg('Erro ao salvar.')
     } catch { msg('Erro ao salvar.') }
     setSalvando(false)
-  }
-
-  const persistirHorario = (novaConfig: Config, mensagemSucesso = 'Horario atualizado!') => {
-    setConfig(novaConfig)
-    setSalvando(true)
-    horarioSaveQueueRef.current = horarioSaveQueueRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        const res = await fetch('/api/configuracoes', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            horaAbertura: novaConfig.horaAbertura,
-            horaFechamento: novaConfig.horaFechamento,
-          }),
-        })
-        if (!res.ok) throw new Error('Falha ao atualizar horario')
-      })
-      .then(() => msg(mensagemSucesso))
-      .catch(() => msg('Erro ao atualizar horario.'))
-      .finally(() => setSalvando(false))
-  }
-
-  const atualizarHorario = (campo: 'horaAbertura' | 'horaFechamento', valor: number) => {
-    const novaConfig = { ...config, [campo]: valor }
-    persistirHorario(novaConfig)
-  }
-
-  const toggle24h = () => {
-    const novaConfig = is24h ? { ...config, horaAbertura: 18, horaFechamento: 23 } : { ...config, horaAbertura: 0, horaFechamento: 24 }
-    persistirHorario(novaConfig, is24h ? 'Horario padrao!' : 'Aberto 24h!')
   }
 
   const salvarFunc = async (username: string) => {
@@ -1269,20 +1239,8 @@ export default function AdminPage() {
             </div>
 
             <div style={card}>
-              <p style={sectionTitle}>Horario</p>
-              <button onClick={toggle24h} style={{ width: '100%', background: is24h ? 'var(--success-soft)' : 'var(--surface-secondary)', border: `1px solid ${is24h ? 'color-mix(in srgb, var(--success) 25%, transparent)' : 'var(--surface-elevated)'}`, borderRadius: 10, padding: '12px', color: is24h ? 'var(--success)' : 'var(--foreground-muted)', fontSize: 14, fontWeight: 700, cursor: 'pointer', marginBottom: 12 }}>
-                {is24h ? 'Aberto 24 horas — clique para desativar' : 'Ativar 24 horas'}
-              </button>
-              <div style={{ display: 'flex', gap: 10 }}>
-                <div style={{ flex: 1 }}>
-                  <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 4 }}>Abre as</label>
-                  <input type="number" min={0} max={23} value={config.horaAbertura} onChange={e => atualizarHorario('horaAbertura', Number(e.target.value))} style={inp} />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 4 }}>Fecha as</label>
-                  <input type="number" min={1} max={24} value={config.horaFechamento} onChange={e => atualizarHorario('horaFechamento', Number(e.target.value))} style={inp} />
-                </div>
-              </div>
+              <p style={sectionTitle}>Horário</p>
+              <HorarioFuncionamentoForm salvo={config} onSalvo={horario => setConfig(p => ({ ...p, ...horario }))} />
             </div>
 
             <div style={card}>

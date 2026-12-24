@@ -1,3 +1,4 @@
+import { estaAbertoEm, lerHorario, type HorarioSalvo } from '@/lib/horarioFuncionamento'
 import { idsBebidasLegadasLiberadas, idsEsgotadosParaCardapio } from '@/lib/estoque'
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
@@ -22,17 +23,14 @@ export const dynamic = 'force-dynamic'
 
 const ROLES_PERMITIDAS = ['admin', 'atendente', 'dev']
 
-type ConfigHorario = { horaAbertura: number; horaFechamento: number; modoEconomicoCliente?: boolean; diasExpedienteCliente?: number[] }
+type ConfigHorario = HorarioSalvo & { modoEconomicoCliente?: boolean; diasExpedienteCliente?: number[] }
 
 const HORARIO_PADRAO: ConfigHorario = { horaAbertura: 18, horaFechamento: 23 }
 
-// Mesma regra usada pelo bot do WhatsApp (estaAberto em src/app/api/whatsapp/route.ts):
-// horário sempre calculado em America/Sao_Paulo, nunca no fuso do servidor/navegador.
+// Mesma regra usada pelo bot do WhatsApp e pela criação de pedido.
 function estaAbertoAgora(config: ConfigHorario): boolean {
-  const agora = new Date()
-  const brasilia = new Date(agora.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }))
-  const hora = brasilia.getHours()
-  return hora >= config.horaAbertura && hora < config.horaFechamento
+  const horario = lerHorario(config)
+  return horario !== null && estaAbertoEm(horario, Date.now())
 }
 
 // ---------------------------------------------------------------------------
@@ -250,6 +248,8 @@ export async function GET(req?: NextRequest) {
     const horario = {
       horaAbertura: config.horaAbertura,
       horaFechamento: config.horaFechamento,
+      minutoAbertura: config.minutoAbertura ?? 0,
+      minutoFechamento: config.minutoFechamento ?? 0,
       aberto: estaAbertoAgora(config),
       ...(economiaCliente && { economiaCliente }),
     }

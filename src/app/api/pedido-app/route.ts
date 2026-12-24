@@ -1,3 +1,4 @@
+import { estaAbertoEm, formatarHora, lerHorario, type HorarioSalvo } from "@/lib/horarioFuncionamento";
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
 import { verificarGpsCheckout } from "@/lib/gpsCheckoutToken.server";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
@@ -1092,6 +1093,23 @@ async function processarPedidoApp(
     // criação genuinamente nova (ou uma recuperação de attempt, que ainda
     // assim precisa de um telefone para persistir o pedido) exige um
     // token/telefone válido agora.
+    // Loja fechada não recebe pedido NOVO pelo link público. Painel, Salão e a
+    // recuperação de uma tentativa iniciada antes de fechar seguem normais.
+    // Sem um horário válido salvo, ou se a leitura falhar, não bloqueia venda
+    // por suposição.
+    if (!attemptRecuperado && !opts.sessaoAdministrativaPermitida && !envioInternoSalao && !pixTestePrivado) {
+      const horario = lerHorario(await redis.get<HorarioSalvo>("config:pizzaria").catch((err) => {
+        logSurvivalErro("idempotencia_pedido", "leitura_horario", "redis_falhou", err);
+        return null;
+      }));
+      if (horario && !estaAbertoEm(horario, Date.now())) {
+        return NextResponse.json({
+          ok: false,
+          code: "loja_fechada",
+          error: `Estamos fechados agora. Atendemos das ${formatarHora(horario.inicio)} às ${formatarHora(horario.fim)}. Nenhuma cobrança foi gerada.`,
+        }, { status: 409 });
+      }
+    }
     // Nunca interromper a recuperação idempotente de um Pix antigo já iniciado.
     // Só as novas tentativas são reavaliadas pelas áreas publicadas do mapa.
     if (!attemptRecuperado && gpsObrigatorioV2 &&

@@ -34,6 +34,15 @@ describe("expediente econômico do cliente", () => {
       emExpediente: true, proximaMudancaEm: t("2026-12-11T03:00:00Z"),
     });
   });
+  it("respeita minutos e o fechamento de madrugada do dia anterior", () => {
+    const cfg = { ...config, minutoAbertura: 31, horaFechamento: 1, minutoFechamento: 5, diasExpedienteCliente: [4] };
+    expect(agendaEconomicaCliente(cfg, t("2026-12-25T04:04:59Z"))).toEqual({
+      emExpediente: true, proximaMudancaEm: t("2026-12-25T04:05:00Z"),
+    });
+    expect(agendaEconomicaCliente(cfg, t("2026-12-25T04:05:00Z"))).toEqual({
+      emExpediente: false, proximaMudancaEm: t("2026-12-31T21:31:00Z"),
+    });
+  });
   it("não hiberna quando não ativado ou se o horário está inválido", () => {
     expect(agendaEconomicaCliente({ ...config, modoEconomicoCliente: false }, 0)).toBeUndefined();
     expect(agendaEconomicaCliente({ ...config, horaFechamento: 12 }, 0)).toBeUndefined();
