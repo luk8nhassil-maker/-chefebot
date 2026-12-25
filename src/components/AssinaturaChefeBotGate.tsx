@@ -7,6 +7,7 @@ import {
   estadoCtaAssinatura,
   planoIndisponivelPorPendencia,
   temSessaoOperacionalAssinatura,
+  tipoPixBloqueioManual,
 } from "@/lib/assinaturaChefeBotUi";
 
 type Plano = {
@@ -28,6 +29,11 @@ type StatusResponse = {
   pendingDowngradePlanId?: Plano["id"] | null;
   paidThroughDate?: string | null;
   plans?: Plano[];
+  bloqueioManual?: {
+    blocked: boolean;
+    valorCentavos: number | null;
+    pixLinkOuCodigo: string | null;
+  };
   canManage?: boolean;
 };
 
@@ -62,6 +68,7 @@ export default function AssinaturaChefeBotGate() {
   const [gestaoAberta, setGestaoAberta] = useState(false);
   const [bannerDispensado, setBannerDispensado] = useState(false);
   const [planosAbertos, setPlanosAbertos] = useState(false);
+  const [pixCopiado, setPixCopiado] = useState(false);
   const modalWarningAutoAberto = useRef(false);
 
   const sessaoOperacional = typeof document !== "undefined" && temSessaoOperacionalAssinatura(document.cookie);
@@ -179,6 +186,72 @@ export default function AssinaturaChefeBotGate() {
   }
 
   if (!ativo || !status?.ok) return null;
+
+  // ── Branch BLOQUEIO MANUAL: chave mestre do Dev, sem InfinitePay ──
+  const bloqueioManual = status.bloqueioManual;
+  if (bloqueioManual?.blocked && bloqueioManual.valorCentavos && bloqueioManual.pixLinkOuCodigo) {
+    const pix = bloqueioManual.pixLinkOuCodigo;
+    const tipoPix = tipoPixBloqueioManual(pix);
+    const copiarPix = async () => {
+      try {
+        await navigator.clipboard.writeText(pix);
+        setPixCopiado(true);
+      } catch {
+        setPixCopiado(false);
+      }
+    };
+    return (
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pague para liberar"
+      >
+        <div className="w-full max-w-md rounded-3xl border border-zinc-200 bg-white p-6 text-center text-zinc-950 shadow-2xl sm:p-8">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-zinc-500">Plano do sistema</p>
+          <h2 className="mt-2 text-3xl font-black">Pague para liberar</h2>
+          <p className="mt-2 text-sm text-zinc-600">
+            O pagamento do plano está pendente. Pague no Pix para voltar a usar o sistema.
+          </p>
+          <p className="mt-5 text-5xl font-black tabular-nums">{moeda(bloqueioManual.valorCentavos)}</p>
+          {tipoPix === "link" ? (
+            <a
+              href={pix}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-6 block w-full rounded-2xl bg-amber-400 px-4 py-4 text-base font-black text-zinc-950"
+            >
+              Pagar agora
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void copiarPix()}
+              className="mt-6 w-full rounded-2xl bg-amber-400 px-4 py-4 text-base font-black text-zinc-950"
+            >
+              {pixCopiado ? "Código copiado!" : "Copiar código Pix"}
+            </button>
+          )}
+          {tipoPix === "link" && (
+            <button
+              type="button"
+              onClick={() => void copiarPix()}
+              className="mt-3 w-full rounded-2xl border border-zinc-300 px-4 py-3 text-sm font-bold text-zinc-700"
+            >
+              {pixCopiado ? "Link copiado!" : "Copiar link de pagamento"}
+            </button>
+          )}
+          <p className="mt-4 text-xs leading-5 text-zinc-500">
+            {tipoPix === "link"
+              ? "Toque em Pagar agora e confirme o Pix no seu banco. O valor já vem certo."
+              : "Copie o código, cole no Pix do seu banco e confirme. O valor já vem certo."}{" "}
+            Depois do pagamento, avise o responsável para liberar o acesso.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // configured só bloqueia branches de pagamento (due/grace/blocked/regular)
   // — o banner warning é informativo e aparece mesmo sem InfinitePay configurado
   if (!status.configured && status.status !== "warning") return null;

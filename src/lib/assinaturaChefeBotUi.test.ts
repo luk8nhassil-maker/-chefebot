@@ -4,6 +4,7 @@ import {
   estadoCtaAssinatura,
   planoIndisponivelPorPendencia,
   temSessaoOperacionalAssinatura,
+  tipoPixBloqueioManual,
 } from "./assinaturaChefeBotUi";
 
 describe("assinatura ChefeBot — UI e permissões", () => {
@@ -45,5 +46,18 @@ describe("assinatura ChefeBot — UI e permissões", () => {
     expect(planoIndisponivelPorPendencia({ blocked: false, daysLate: 1, isCurrent: false })).toBe(true);
     expect(planoIndisponivelPorPendencia({ blocked: true, daysLate: 0, isCurrent: false })).toBe(true);
     expect(planoIndisponivelPorPendencia({ blocked: true, daysLate: 3, isCurrent: true })).toBe(false);
+  });
+
+  it("página da chave mestre nunca é coberta pelo bloqueio", () => {
+    expect(ehRotaOperacionalAssinatura("/dev/assinatura-bloqueio")).toBe(false);
+    expect(ehRotaOperacionalAssinatura("/dev/assinatura-bloqueio/qualquer")).toBe(false);
+    expect(ehRotaOperacionalAssinatura("/pedidos")).toBe(true);
+  });
+
+  it("classifica o Pix do bloqueio manual para a tela", () => {
+    expect(tipoPixBloqueioManual("https://nubank.com.br/cobrar/abc")).toBe("link");
+    expect(tipoPixBloqueioManual("00020126580014br.gov.bcb.pix0136abc")).toBe("codigo");
+    expect(tipoPixBloqueioManual("")).toBeNull();
+    expect(tipoPixBloqueioManual(null)).toBeNull();
   });
 });

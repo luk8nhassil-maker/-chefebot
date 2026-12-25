@@ -23,6 +23,12 @@ export async function GET(req: NextRequest) {
       pendingDowngradePlanId: status.estado.pendingDowngradePlanId ?? null,
       paidThroughDate: status.estado.paidThroughDate ?? null,
       plans: status.plans,
+      // Só o necessário para a tela de pagamento do bloqueio manual.
+      bloqueioManual: {
+        blocked: status.bloqueioManual.blocked,
+        valorCentavos: status.bloqueioManual.blocked ? status.bloqueioManual.valorCentavos : null,
+        pixLinkOuCodigo: status.bloqueioManual.blocked ? status.bloqueioManual.pixLinkOuCodigo : null,
+      },
       canManage: ["admin", "dev", "financeiro"].includes(user.role),
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {

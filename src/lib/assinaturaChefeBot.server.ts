@@ -1,5 +1,6 @@
 import { redis } from "./redis";
 import { assinaturaChefeBotAtiva } from "./assinaturaChefeBotAtivacao";
+import { lerBloqueioManualAssinatura } from "./bloqueioManualAssinatura.server";
 import {
   PLANOS_ASSINATURA_CHEFEBOT,
   avaliarAssinaturaChefeBot,
@@ -66,19 +67,26 @@ export async function statusAssinaturaChefeBot(hoje = formatarDataLocalChefeBot(
   const estado = await lerEstadoAssinaturaChefeBot();
   const avaliacao = avaliarAssinaturaChefeBot(estado, hoje);
   const configured = assinaturaInfinitePayConfigurada();
+  // Bloqueio manual do Dev (chave mestre): independente da InfinitePay.
+  // Leitura fail-open — erro de Redis não trava operação saudável.
+  const bloqueioManual = await lerBloqueioManualAssinatura();
   return {
     estado,
     avaliacao: {
       ...avaliacao,
       // Fail-open operacional: sem ativação explícita/credencial própria do ChefeBot não há lockout.
-      blocked: configured && avaliacao.blocked,
+      // O bloqueio manual, quando ativo, bloqueia mesmo sem InfinitePay.
+      blocked: bloqueioManual.blocked || (configured && avaliacao.blocked),
     },
     configured,
+    bloqueioManual,
     plans: Object.values(PLANOS_ASSINATURA_CHEFEBOT),
   };
 }
 
 export async function assinaturaBloqueiaOperacao(): Promise<boolean> {
+  const bloqueioManual = await lerBloqueioManualAssinatura();
+  if (bloqueioManual.blocked) return true;
   if (!assinaturaInfinitePayConfigurada()) return false;
   const { avaliacao } = await statusAssinaturaChefeBot();
   return avaliacao.blocked;
