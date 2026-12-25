@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { QRCodeSVG } from "qrcode.react";
 import {
   ehRotaOperacionalAssinatura,
   estadoCtaAssinatura,
@@ -214,6 +215,21 @@ export default function AssinaturaChefeBotGate() {
             O pagamento do plano está pendente. Pague no Pix para voltar a usar o sistema.
           </p>
           <p className="mt-5 text-5xl font-black tabular-nums text-white">{moeda(bloqueioManual.valorCentavos)}</p>
+          <div className="mx-auto mt-6 w-fit max-w-full rounded-3xl bg-white p-3 shadow-lg">
+            <QRCodeSVG
+              value={pix}
+              size={256}
+              level="M"
+              marginSize={2}
+              bgColor="#ffffff"
+              fgColor="#000000"
+              className="h-auto w-full max-w-[280px]"
+              aria-label={tipoPix === "link" ? "QR Code do link de pagamento" : "QR Code Pix para escanear e pagar"}
+            />
+          </div>
+          <p className="mt-3 text-sm font-bold text-zinc-200">
+            Escaneie o QR Code com o app do seu banco para pagar.
+          </p>
           {tipoPix === "link" ? (
             <a
               href={pix}
@@ -243,8 +259,8 @@ export default function AssinaturaChefeBotGate() {
           )}
           <p className="mt-4 text-xs font-medium leading-5 text-zinc-400">
             {tipoPix === "link"
-              ? "Toque em Pagar agora e confirme o Pix no seu banco. O valor já vem certo."
-              : "Copie o código, cole no Pix do seu banco e confirme. O valor já vem certo."}{" "}
+              ? "Escaneie o QR Code ou toque em Pagar agora e confirme o Pix no seu banco. O valor já vem certo."
+              : "Escaneie o QR Code ou copie o código, cole no Pix do seu banco e confirme. O valor já vem certo."}{" "}
             Depois do pagamento, avise o responsável para liberar o acesso.
           </p>
         </div>

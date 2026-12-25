@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { extrairValorPixCopiaEColaCentavos } from '@/lib/pixCopiaECola'
 
 type BloqueioManual = {
@@ -211,6 +212,25 @@ export default function AssinaturaBloqueioPage() {
             Atenção: o valor digitado é diferente do valor do código Pix ({moeda(valorCodigoCentavos)}).
             Corrija para o mesmo valor para poder bloquear.
           </p>
+        )}
+        {(valorCodigoCentavos !== null || pix.trim().startsWith('https://')) && (
+          <div className="mt-4 text-center">
+            <div className="mx-auto w-fit max-w-full rounded-3xl bg-white p-3 shadow-lg">
+              <QRCodeSVG
+                value={pix.trim()}
+                size={192}
+                level="M"
+                marginSize={2}
+                bgColor="#ffffff"
+                fgColor="#000000"
+                className="h-auto w-full max-w-[220px]"
+                aria-label="Prévia do QR Code que a tela do atendente vai mostrar"
+              />
+            </div>
+            <p className="mt-2 text-xs font-bold text-zinc-300">
+              Prévia do QR Code: é esse que aparece na tela do atendente para escanear e pagar.
+            </p>
+          </div>
         )}
 
         <button
