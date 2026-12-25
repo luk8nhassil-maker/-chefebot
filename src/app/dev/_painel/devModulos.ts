@@ -9,6 +9,7 @@ export const gruposDev=[
     {nome:'Fila WhatsApp',href:'/dev/whatsapp-inbox',descricao:'Acompanhar mensagens recebidas'},
     {nome:'WhatsApp técnico',href:'/dev/whatsapp',descricao:'Acesso ao diagnóstico e teste controlado'},
     {nome:'Pix',href:'/dev/pix',descricao:'Acompanhar integrações de pagamento'},
+    {nome:'Bloqueio do plano',href:'/dev/assinatura-bloqueio',descricao:'Bloquear e desbloquear com Pix manual'},
     {nome:'Painel administrativo',href:'/admin',descricao:'Voltar ao painel de operação da loja'},
   ]},
   {nome:'Crescimento',itens:[
