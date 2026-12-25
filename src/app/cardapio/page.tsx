@@ -35,6 +35,8 @@ import { tabAtivaCardapio, consumirFlagAbrirSacola } from "@/lib/pedidoAtivoClie
 import { salvarReferenciaPixPendente } from "@/lib/pixPendenteLocal";
 import PixPendenteBar, { usePixPendente, PIX_PENDENTE_BAR_HEIGHT_PX } from "@/components/PixPendenteBar";
 import PixPagamentoCard from "./PixPagamentoCard";
+import IdentificacaoPremio from "@/components/IdentificacaoPremio";
+import { CODIGO_IDENTIFICACAO_NECESSARIA, type MotivoIdentificacao } from "@/lib/identificacaoPremio";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
@@ -1130,6 +1132,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     })();
   }, [menu.pizzaCatalog]);
   const [sending, setSending] = useState(false);
+  const [identificacao, setIdentificacao] = useState<{ motivo: MotivoIdentificacao; telefone?: string; whatsappToken?: string } | null>(null);
   const envioEmCurso = useRef(false);
   const tentativaCheckout = useRef<Tentativa | null>(null);
   const [envioCheckoutIncerto, setEnvioCheckoutIncerto] = useState(false);
@@ -2477,7 +2480,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   // é quem de fato calcula e cobra o valor final.
   const descontoResgate = resgatePontos && !cart.some((item) => item.premioRanking) ? Math.max(0, Math.min(resgatePontos.valorDescontoMaximo, cartTotal)) : 0;
   const finalTotal = Math.max(0, cartTotal - descontoResgate) + fee;
-  const premioSemCobranca = cart.some((item) => item.premioRanking) && finalTotal === 0;
+  const premioSemCobranca = finalTotal === 0 && (cart.some((item) => item.premioRanking) || descontoResgate > 0);
   // Pagamento misto confirmado: re-parseado do próprio `payment` (fonte única
   // de verdade), então some sozinho se o cliente trocar para outro método.
   const hibridoAtual = extrairPagamentoComposto(payment);
@@ -3291,7 +3294,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         ? { ...payload, pagamento: premioSemCobranca ? "Prêmio (sem cobrança)" : payload.pagamento,
             premioRanking: { id: itemPremioRanking.premioRanking.id, selecao: itemPremioRanking.premioRanking.selecao },
             whatsappToken: undefined, resgateId: undefined }
-        : payload;
+        : premioSemCobranca ? { ...payload, pagamento: "Prêmio (sem cobrança)" } : payload;
       const tentativa = await identificarTentativa(
         { ...payloadSemId, behaviorSessionId: undefined, premioRequestId: itemPremioRanking?.premioRanking?.clientRequestId },
         tentativaCheckout.current, storage,
@@ -3304,6 +3307,12 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         tentativaCheckout.current=guardarEstadoTentativa(tentativa,false,storage);
         setEnvioCheckoutIncerto(false);
         pedirGpsNovamente();
+        return;
+      }
+      if (!data.ok && data.code === CODIGO_IDENTIFICACAO_NECESSARIA) {
+        tentativaCheckout.current = guardarEstadoTentativa(tentativa, false, storage);
+        setEnvioCheckoutIncerto(false);
+        setIdentificacao({ motivo: data.motivo ?? "usar_premio", ...(payloadSemId.whatsappToken && !payloadSemId.usarOutroWhatsapp ? { whatsappToken: payloadSemId.whatsappToken } : { telefone: payloadSemId.telefone }) });
         return;
       }
       if (!data.ok && (data.code === "taxa_entrega_mudou" || data.code === "mapa_entrega_indisponivel")) {
@@ -4295,6 +4304,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                 </button>
               </div>
             </section>
+          )}
+          {identificacao && (
+            <IdentificacaoPremio
+              {...identificacao}
+              onFechar={() => setIdentificacao(null)}
+              onLiberado={() => { setIdentificacao(null); void finish(); }}
+            />
           )}
           {screen === "sc-done" && conviteRankingPedido && (
             <RankingInviteModal

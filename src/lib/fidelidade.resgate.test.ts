@@ -51,7 +51,13 @@ import {
   reservarResgatePontos,
   confirmarResgatePontos,
   cancelarReservaResgatePontos,
+  comNovaMetaEstrelas,
+  metaEstrelasDoCliente,
+  type ConfigFidelidadePontos,
+  type MovimentoPontos,
   reverterResgateConfirmado,
+  garantirPresenteEstrelas,
+  registrarMovimentoPontosIdempotente,
 } from "./fidelidade";
 
 beforeEach(async () => {
@@ -306,5 +312,156 @@ describe("reverterResgateConfirmado — restauração idempotente no cancelament
     const progressoAntigo = await obterProgressoFidelidade("cli_legado_x");
     expect(progressoAntigo.progresso).toBe(5); // intacto, nao afetado pelo resgate do modelo novo
     expect(contarPizzas([{ kind: "pizza", qty: 1 }])).toBe(1);
+  });
+});
+
+describe("aumento da meta de Estrelas (50 para 100)", () => {
+  const CLIENTE = "cli_86999992009", V1 = { regraVersao: "estrelas-faixas-v1" as const, unidade: "estrelas" as const };
+  const ANTES = { ativo: true, metaPontos: 720, descricaoRecompensa: "1 Pizza Família", regraVersao: V1.regraVersao, metaEstrelas: 50, coberturaEconomicaAprovada: true };
+  const creditar = (pontos: number, pedidoId: string) => registrarMovimentoPontosIdempotente(CLIENTE, { pedidoId, tipo: "confirmado", pontos, motivo: "teste", ...V1 });
+  const abertas = async () => (await obterRecompensasPontos(CLIENTE)).filter((r) => r.status === "disponivel");
+  const extrato = () => (store.get(`fidelidade:pontos:estado:${CLIENTE}`) as { extrato: MovimentoPontos[] }).extrato;
+  const aumentar = async () => {
+    await new Promise((r) => setTimeout(r, 5));
+    const nova = comNovaMetaEstrelas(ANTES, 100);
+    await salvarConfigFidelidadePontos(nova);
+    await new Promise((r) => setTimeout(r, 5));
+    return nova;
+  };
+  const usar = async (pedidoId: string) => {
+    const reserva = await reservarResgatePontos(CLIENTE, (await abertas())[0].recompensaId);
+    await confirmarResgatePontos(CLIENTE, reserva.resgateId, pedidoId);
+    return reserva;
+  };
+  beforeEach(() => salvarConfigFidelidadePontos(ANTES));
+
+  test("cliente novo só ganha com 100", async () => {
+    const config = await aumentar();
+    await creditar(99, "p1");
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    expect(await abertas()).toHaveLength(0);
+    await creditar(1, "p2");
+    expect((await usar("r1")).pontosReservados).toBe(100);
+    expect(extrato().at(-1)?.saldoApos).toBe(0);
+  });
+  test("quem já juntava ganha a primeira com 50; a segunda, só com 100", async () => {
+    await creditar(45, "p1");
+    const config = await aumentar();
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
+    await creditar(5, "p2");
+    expect((await usar("r1")).pontosReservados).toBe(50);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    await creditar(99, "p3");
+    expect(await abertas()).toHaveLength(0);
+    await creditar(1, "p4");
+    expect((await usar("r2")).pontosReservados).toBe(100);
+  });
+  test("quem já tinha 50 ainda ganha com 50, uma vez; depois passa a valer 100", async () => {
+    await creditar(60, "p1");
+    const config = await aumentar();
+    await creditar(5, "p2");
+    expect(await abertas()).toHaveLength(1);
+    const reserva = await usar("r1");
+    expect(reserva.pontosReservados).toBe(50);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    await creditar(50, "p3");
+    expect(await abertas()).toHaveLength(0);
+    await reverterResgateConfirmado(CLIENTE, reserva.resgateId, "cancelado");
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
+  });
+  test("só perde a regra antiga se todas as compras antigas forem canceladas", async () => {
+    await creditar(5, "p2");
+    const config = await aumentar();
+    await creditar(9, "p3");
+    const estornar = (pedidoId: string, pontos: number) => registrarMovimentoPontosIdempotente(CLIENTE, { pedidoId, tipo: "estornado", pontos, motivo: "cancelado", ...V1 });
+    await estornar("p3", 9);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(50);
+    await estornar("p2", 5);
+    expect(metaEstrelasDoCliente(config, extrato())).toBe(100);
+    expect(await abertas()).toHaveLength(0);
+  });
+  test("diminuir a meta não guarda nada, e salvar a mesma meta não muda nada", () => {
+    expect(comNovaMetaEstrelas<Pick<ConfigFidelidadePontos, "metaEstrelas" | "metasEstrelasAnteriores">>({ metaEstrelas: 100 }, 60).metasEstrelasAnteriores).toEqual([]);
+    expect(comNovaMetaEstrelas({}, 50)).toEqual({ metaEstrelas: 50 });
+  });
+});
+
+describe("resgate com Estrelas (50 estrelas)", () => {
+  const CONFIG = {
+    ativo: true, metaPontos: 720, valorPizzaFamiliaReferencia: 60, descricaoRecompensa: "1 Pizza Família",
+    regraVersao: "estrelas-faixas-v1" as const, metaEstrelas: 50, coberturaEconomicaAprovada: true,
+  };
+  const CLIENTE = "cli_86999992001";
+  const creditar = (pontos: number, pedidoId: string) => registrarMovimentoPontosIdempotente(CLIENTE, {
+    pedidoId, tipo: "confirmado", pontos, motivo: "teste", regraVersao: "estrelas-faixas-v1", unidade: "estrelas",
+  });
+  const abertas = async () => (await obterRecompensasPontos(CLIENTE)).filter((r) => r.status === "disponivel");
+  const saldo = async () => (await obterEstrelas()).at(-1)?.saldoApos;
+  const obterEstrelas = async () => (store.get(`fidelidade:pontos:estado:${CLIENTE}`) as { extrato: Array<{ saldoApos?: number; regraVersao?: string }> }).extrato;
+
+  beforeEach(() => salvarConfigFidelidadePontos(CONFIG));
+
+  test("reserva 50 estrelas cobrindo R$ 50, sem usar a meta nem o valor do modelo legado", async () => {
+    await creditar(60, "p1");
+    const reserva = await reservarResgatePontos(CLIENTE, (await abertas())[0].recompensaId);
+    expect(reserva).toMatchObject({ pontosReservados: 50, valorDescontoMaximo: 50, regraVersao: "estrelas-faixas-v1" });
+  });
+
+  test("o valor coberto acompanha a configuração", async () => {
+    await salvarConfigFidelidadePontos({ ...CONFIG, tetoPizzaEstrelas: 55 });
+    await creditar(50, "p1");
+    expect((await reservarResgatePontos(CLIENTE, (await abertas())[0].recompensaId)).valorDescontoMaximo).toBe(55);
+  });
+
+  test("confirmar desconta 50 uma única vez e cancelar devolve o mesmo presente", async () => {
+    await creditar(60, "p1");
+    const reserva = await reservarResgatePontos(CLIENTE, (await abertas())[0].recompensaId);
+    await confirmarResgatePontos(CLIENTE, reserva.resgateId, "p2");
+    await confirmarResgatePontos(CLIENTE, reserva.resgateId, "p2").catch(() => null);
+    expect(await saldo()).toBe(10);
+    expect(await abertas()).toHaveLength(0);
+
+    await reverterResgateConfirmado(CLIENTE, reserva.resgateId, "cancelado");
+    expect(await reverterResgateConfirmado(CLIENTE, reserva.resgateId, "cancelado")).toBeNull();
+    expect(await saldo()).toBe(60);
+    expect((await abertas()).map((r) => r.recompensaId)).toEqual([reserva.recompensaId]);
+  });
+
+  test("com 100 ou mais, o próximo presente abre após o resgate, e nunca há dois abertos", async () => {
+    await creditar(110, "p1");
+    const reserva = await reservarResgatePontos(CLIENTE, (await abertas())[0].recompensaId);
+    await confirmarResgatePontos(CLIENTE, reserva.resgateId, "p2");
+    expect(await saldo()).toBe(60);
+    expect(await abertas()).toHaveLength(1);
+    await reverterResgateConfirmado(CLIENTE, reserva.resgateId, "cancelado");
+    expect(await saldo()).toBe(110);
+    expect(await abertas()).toHaveLength(1);
+  });
+
+  test("quem passou de 50 antes da liberação recebe um presente, uma vez só", async () => {
+    await salvarConfigFidelidadePontos({ ...CONFIG, coberturaEconomicaAprovada: false });
+    await creditar(72, "p1");
+    expect(await garantirPresenteEstrelas(CLIENTE)).toHaveLength(0);
+    await salvarConfigFidelidadePontos(CONFIG);
+    await Promise.all([garantirPresenteEstrelas(CLIENTE), garantirPresenteEstrelas(CLIENTE)]);
+    expect(await abertas()).toHaveLength(1);
+  });
+
+  test("sem cobertura aprovada, nem reserva nem confirmação passam", async () => {
+    await creditar(60, "p1");
+    const { recompensaId } = (await abertas())[0];
+    const reserva = await reservarResgatePontos(CLIENTE, recompensaId);
+    await salvarConfigFidelidadePontos({ ...CONFIG, coberturaEconomicaAprovada: false });
+    await expect(confirmarResgatePontos(CLIENTE, reserva.resgateId, "p2")).rejects.toThrow(/bloqueado/i);
+    await expect(reservarResgatePontos(CLIENTE, recompensaId)).rejects.toThrow(/bloqueado/i);
+    expect(await saldo()).toBe(60);
+  });
+
+  test("reserva em pontos legados não é confirmada depois da troca para Estrelas", async () => {
+    await salvarConfigFidelidadePontos({ ativo: true, metaPontos: 100, valorPizzaFamiliaReferencia: 60, descricaoRecompensa: "1 Pizza Família" });
+    const { clienteId, recompensaId } = await clienteComRecompensaDisponivel("86999992002");
+    const reserva = await reservarResgatePontos(clienteId, recompensaId);
+    await salvarConfigFidelidadePontos(CONFIG);
+    await expect(confirmarResgatePontos(clienteId, reserva.resgateId, "p2")).rejects.toThrow(/outra regra/i);
   });
 });

@@ -163,10 +163,24 @@ describe("POST /api/admin/fidelidade/pontos-config", () => {
     expect((await res.json()).ok).toBe(true);
   });
 
+  test("aumentar a meta guarda a anterior com a data; reenviar a mesma não duplica", async () => {
+    store.set("config:fidelidade:pontos", { ativo: true, regraVersao: "estrelas-faixas-v1", descricaoRecompensa: "Pizza" });
+    const enviar = async (metaEstrelas: number) => (await (await POST(req(adminToken, { metaEstrelas }))).json()).config;
+    expect(await enviar(100)).toMatchObject({ ativo: true, metaEstrelas: 100, metasEstrelasAnteriores: [{ meta: 50, ate: expect.any(String) }] });
+    expect((await enviar(100)).metasEstrelasAnteriores).toHaveLength(1);
+  });
+
   test("metaEstrelas inválido é ignorado (preserva existente)", async () => {
     store.set("config:fidelidade:pontos", { ativo: true, regraVersao: "estrelas-faixas-v1", metaEstrelas: 50, descricaoRecompensa: "Pizza" });
     const res = await POST(req(adminToken, { metaEstrelas: -5 }));
     const data = await res.json();
     expect(data.config.metaEstrelas).toBe(50);
+  });
+
+  test("tetoPizzaEstrelas pode ser alterado; valor inválido preserva o atual; sair das Estrelas limpa", async () => {
+    store.set("config:fidelidade:pontos", { ativo: true, regraVersao: "estrelas-faixas-v1", descricaoRecompensa: "Pizza" });
+    expect((await (await POST(req(adminToken, { tetoPizzaEstrelas: 55 }))).json()).config.tetoPizzaEstrelas).toBe(55);
+    expect((await (await POST(req(adminToken, { tetoPizzaEstrelas: 0 }))).json()).config.tetoPizzaEstrelas).toBe(55);
+    expect((await (await POST(req(adminToken, { regraVersao: null }))).json()).config.tetoPizzaEstrelas).toBeUndefined();
   });
 });

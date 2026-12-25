@@ -29,7 +29,7 @@ import { contaDoTelefone } from "@/lib/contaCliente";
 import { usaPizzaGratis } from "@/lib/premioDoPedido";
 import { telefonesCorrespondem } from "@/lib/telefone";
 import { calcularPontosElegiveisPedido, registrarMovimentoPontosIdempotente, construirEventoIdPontos, derivarClienteIdPorTelefone, obterReservasResgatePontos, confirmarResgatePontos } from "@/lib/fidelidade";
-import { type ItemApp, type MenuPedidoApp, formatItem, officialUnitPrice, makePromoUnitPrice, contarPizzasPagasParaFidelidade } from "@/lib/pedidoAppItens";
+import { type ItemApp, type MenuPedidoApp, formatItem, officialUnitPrice, makePromoUnitPrice, contarPizzasPagasParaFidelidade, ehPizzaFamilia } from "@/lib/pedidoAppItens";
 import {
   temSelecaoEstruturada,
   resolverItemComSelecaoEstruturada,
@@ -75,6 +75,8 @@ import {
   type SnapshotFinanceiroAttempt,
 } from "@/survival/pedidoIdempotencia";
 
+import { CODIGO_IDENTIFICACAO_NECESSARIA, type MotivoIdentificacao } from "@/lib/identificacaoPremio";
+import { clienteDoTelefone, estadoLiberacao, identificacaoPendente, vincularPedido } from "@/lib/identificacaoPremio.server";
 import { autorizarPixTeste, NOME_PIX_TESTE, NOTA_PIX_TESTE, VALOR_PIX_TESTE } from "@/lib/pixTestePrivado";
 import { cabecalhoPushInterno } from "@/lib/pushInterno";
 
@@ -1465,6 +1467,11 @@ async function processarPedidoApp(
         if (new Date(reserva.expiraEm).getTime() < Date.now()) {
           return NextResponse.json({ ok: false, error: "Resgate expirado — gere um novo resgate no app" }, { status: 400 });
         }
+        // O presente de Estrelas é uma Pizza Família: o valor coberto não vira
+        // crédito para outros produtos.
+        if (reserva.regraVersao && !itensResolvidos.some((item) => ehPizzaFamilia(item.itemCanonico))) {
+          return NextResponse.json({ ok: false, error: "Coloque uma Pizza Família na sacola para usar seu presente" }, { status: 400 });
+        }
         // Desconto nunca ultrapassa o valor-base configurado nem o próprio
         // subtotal (nunca deixa o pedido negativo); adicionais/borda/entrega já
         // ficam de fora por construção (o desconto incide só sobre o subtotal
@@ -1494,7 +1501,27 @@ async function processarPedidoApp(
         return NextResponse.json({ ok: false, error: "A taxa de entrega mudou. Confira o endereço e o novo valor antes de confirmar.", code: "taxa_entrega_mudou" }, { status: 409 });
       }
       total = subtotal - descontoFidelidade + taxa;
-      if (premioRankingId && total > 0 && /pr[eê]mio|cortesia|sem\s*cobran[cç]a/i.test(body.pagamento)) return NextResponse.json({ ok: false, error: "Selecione uma forma normal de pagamento para a taxa ou os extras" }, { status: 400 });
+      if ((premioRankingId || resgateAplicado) && total > 0 && /pr[eê]mio|cortesia|sem\s*cobran[cç]a/i.test(body.pagamento)) return NextResponse.json({ ok: false, error: "Selecione uma forma normal de pagamento para a taxa ou os extras" }, { status: 400 });
+
+      // Quem ganha prêmio se identifica uma vez, com código no WhatsApp: no
+      // primeiro uso, ou em qualquer pedido do site se já recebeu um prêmio antes.
+      // Fica aqui, depois da recuperação de idempotência: um retry de pedido já
+      // criado nunca volta a pedir dados.
+      const usaPremio = Boolean(premioRankingId || resgateAplicado);
+      const clienteIdentificavel = clienteDoTelefone(telefonePedido);
+      const pedirDados = (motivo: MotivoIdentificacao) => NextResponse.json({ ok: false, code: CODIGO_IDENTIFICACAO_NECESSARIA, motivo, error: "Confirme seus dados para continuar." }, { status: 409 });
+      if (usaPremio) {
+        const estado = clienteIdentificavel ? await estadoLiberacao(clienteIdentificavel) : "falta_identificar";
+        if (estado === "bloqueado") return NextResponse.json({ ok: false, error: "Seus prêmios estão bloqueados. Fale com a pizzaria." }, { status: 403 });
+        if (estado === "falta_identificar") return pedirDados("usar_premio");
+      } else if (clienteIdentificavel && !sessaoAdmin && !sessaoSalao && !pixTestePrivado) {
+        // Compra paga: se esta consulta falhar, a venda segue.
+        const pendente = await identificacaoPendente(clienteIdentificavel).catch((err) => {
+          console.error("[ChefeBot] Identificação não consultada (pedido segue):", err instanceof Error ? err.name : "erro");
+          return false;
+        });
+        if (pendente) return pedirDados("ja_recebeu");
+      }
 
       // Fase 3 — snapshot oficial estruturado (aditivo): construído aqui
       // porque só aqui temos, item a item, o preço unitário oficial
@@ -1528,7 +1555,7 @@ async function processarPedidoApp(
         taxaReais: taxa,
         tipoEntrega: body.tipoEntrega,
         bairro: body.bairro,
-        pagamento: premioRankingId && total === 0 ? "Prêmio (sem cobrança)" : body.pagamento,
+        pagamento: (premioRankingId || resgateAplicado) && total === 0 ? "Prêmio (sem cobrança)" : body.pagamento,
         criadoEm: new Date().toISOString(),
       });
 
@@ -1778,7 +1805,12 @@ async function processarPedidoApp(
           return NextResponse.json({ ok: false, error: "Prêmio já associado ou confirmação pendente. Consulte seus prêmios antes de tentar novamente." }, { status: 409 });
         }
       }
-      const pixBase = premioRankingId && total === 0 ? undefined : criarPixMetadata(pedidoId, body.pagamento, total);
+      // Presente que cobre o pedido inteiro nunca gera um Pix de R$ 0 pendente.
+      const semCobranca = Boolean(premioRankingId || resgateAplicado) && total === 0;
+      const resgateEstrelas = resgateAplicado
+        ? (await obterReservasResgatePontos(resgateAplicado.clienteId)).some((r) => r.resgateId === resgateAplicado!.resgateId && r.regraVersao)
+        : false;
+      const pixBase = semCobranca ? undefined : criarPixMetadata(pedidoId, body.pagamento, total);
       pix = await prepararPixProviderMercadoPago({
         pedidoId,
         pix: pixBase,
@@ -1801,6 +1833,7 @@ async function processarPedidoApp(
         ...(clienteId ? { clienteId } : {}),
         ...(pizzasCount > 0 ? { pizzasCount } : {}),
         ...(resgateAplicado ? { resgateId: resgateAplicado.resgateId, descontoFidelidade } : {}),
+        ...(resgateEstrelas ? { resgateEstrelas: true } : {}),
         ...(recompensaJornadaId ? { recompensaJornadaId } : {}),
         ...(premioRankingId ? { premioRankingId } : {}),
         // Modo Sobrevivência: hash (nunca o valor bruto) do clientRequestId +
@@ -1831,7 +1864,7 @@ async function processarPedidoApp(
         statusToken,
         ...(body.observacao ? { observacao: body.observacao } : {}),
         ...(pixTestePrivado ? { testeOperacional: "pix_privado" } : {}),
-        pagamento: premioRankingId && total === 0 ? "Prêmio (sem cobrança)" : body.pagamento,
+        pagamento: semCobranca ? "Prêmio (sem cobrança)" : body.pagamento,
         ...(pix ? { pix } : {}),
         ...(body.troco ? { troco: body.troco } : {}),
         ...(taxa ? { taxaEntrega: taxa } : {}),
@@ -2057,6 +2090,12 @@ async function processarPedidoApp(
         // deste campo mudar.
         await marcarAttemptComoCompleted(clientRequestId, requestFingerprint);
       }
+    }
+
+    const clientePremiado = premioRankingId || resgateAplicado ? clienteDoTelefone(telefonePedido) : null;
+    if (clientePremiado) {
+      await vincularPedido(clientePremiado, { id: pedidoId, numero: numeroPedido })
+        .catch((err) => console.error("[ChefeBot] Prêmio identificado sem vínculo com o pedido (ignorado):", err instanceof Error ? err.name : "erro"));
     }
 
     // Pontos previstos (modelo novo): a identidade canonica e o telefone do

@@ -131,7 +131,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       });
     }
 
-    if (pedido.premioRankingId || body.itens?.some((item) => item.premioRankingId)) {
+    if (pedido.premioRankingId || pedido.resgateEstrelas || body.itens?.some((item) => item.premioRankingId)) {
       return NextResponse.json({ ok: false, error: "Pedido com prêmio não pode ser editado. Cancele antes da entrega para restaurar o mesmo direito." }, { status: 409 });
     }
     if (!pedidoAguardandoAceite(pedido)) {

@@ -39,7 +39,11 @@ export type PedidoRedis = PedidoComEdicao & {
   itensJornada?: ItemElegibilidadeJornada[];
   recompensaJornadaId?: string;
   premioRankingId?: string;
+  /** Pedido que usou o presente de Estrelas (Pizza Família). */
+  resgateEstrelas?: boolean;
   premioRankingEntregueEm?: string;
+  /** Observação interna: a loja conferiu os dados de quem usou o prêmio e não bateram. */
+  alertaPremio?: string;
   whatsappVinculado?: boolean;
   pix?: PixMetadata;
   pixConfirmado?: boolean;

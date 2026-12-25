@@ -34,6 +34,10 @@ describe("Ranking 3 — calendário civil e mérito", () => {
     const movimento = (tipo: MovimentoPontos["tipo"], pontos: number, createdAt = janela.inicio) => ({ tipo, pontos, createdAt, regraVersao: REGRA_ESTRELAS_V1 }) as MovimentoPontos;
     expect(scoreCompetitivo([movimento("confirmado", 12), movimento("resgatado", 10), movimento("previsto", 80), movimento("estornado", 2), movimento("confirmado", 100, janela.fim)], [], janela).score).toBe(10);
   });
+  it("cancelar um pedido com presente devolve estrelas à carteira, mas não ao ranking", () => {
+    const mov = (tipo: MovimentoPontos["tipo"], pontos: number, eventoId: string) => ({ tipo, pontos, eventoId, createdAt: janela.inicio, regraVersao: REGRA_ESTRELAS_V1 }) as MovimentoPontos;
+    expect(scoreCompetitivo([mov("confirmado", 60, "confirmado:p1"), mov("resgatado", 50, "resgatado:p2"), mov("ajuste", 50, "reversao-resgate:r1")], [], janela).score).toBe(60);
+  });
   it.each([0, 1, 9, 10, 25])("fecha %i participantes com no máximo um campeão", (n) => {
     const resultado = fechar(janela, participantes(n));
     expect(resultado.normal).toHaveLength(n);
