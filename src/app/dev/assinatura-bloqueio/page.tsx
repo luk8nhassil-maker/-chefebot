@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { extrairValorPixCopiaEColaCentavos } from '@/lib/pixCopiaECola'
 
 type BloqueioManual = {
   blocked: boolean
@@ -49,6 +50,10 @@ export default function AssinaturaBloqueioPage() {
         setPreview(Boolean(data.preview))
         setValor((atual) => atual || formatarInputReais(data.bloqueioManual.valorCentavos))
         setPix((atual) => atual || data.bloqueioManual.pixLinkOuCodigo || '')
+        const doCodigoSalvo = data.bloqueioManual.pixLinkOuCodigo
+          ? extrairValorPixCopiaEColaCentavos(data.bloqueioManual.pixLinkOuCodigo)
+          : null
+        if (doCodigoSalvo !== null) setValor(formatarInputReais(doCodigoSalvo))
       })
       .catch(() => setMensagem('Não consegui carregar. Você está logado como Dev?'))
       .finally(() => setCarregando(false))
@@ -71,7 +76,11 @@ export default function AssinaturaBloqueioPage() {
             ? 'Valor inválido. Digite o valor em reais, por exemplo 249,99.'
             : data?.error === 'pix_invalido'
               ? 'Link ou código Pix inválido. Cole o link https ou o código copia-e-cola do Nubank.'
-              : 'Não consegui salvar agora. Tente de novo.',
+              : data?.error === 'pix_crc_invalido'
+                ? 'Esse código Pix está incompleto ou foi alterado. Copie o código de novo no Nubank e cole aqui.'
+                : data?.error === 'valor_divergente_codigo_pix'
+                  ? `O valor digitado é diferente do valor do código Pix${data?.valorCodigoCentavos ? ` (${moeda(data.valorCodigoCentavos)})` : ''}. Corrija para o mesmo valor.`
+                  : 'Não consegui salvar agora. Tente de novo.',
         )
         return false
       }
@@ -86,6 +95,24 @@ export default function AssinaturaBloqueioPage() {
     }
   }
 
+  // O código Pix copia-e-cola já traz o valor dentro dele (tag EMV 54).
+  // Ao colar, o campo valor é preenchido sozinho com esse valor.
+  const valorCodigoCentavos = useMemo(
+    () => (pix.trim() ? extrairValorPixCopiaEColaCentavos(pix.trim()) : null),
+    [pix],
+  )
+  const valorDigitadoCentavos = parseValorReais(valor)
+  const valorDivergente =
+    valorCodigoCentavos !== null &&
+    valorDigitadoCentavos !== null &&
+    valorDigitadoCentavos !== valorCodigoCentavos
+
+  function aoMudarPix(texto: string) {
+    setPix(texto)
+    const doCodigo = extrairValorPixCopiaEColaCentavos(texto.trim())
+    if (doCodigo !== null) setValor(formatarInputReais(doCodigo))
+  }
+
   async function bloquear() {
     const valorCentavos = parseValorReais(valor)
     if (!valorCentavos) {
@@ -94,6 +121,12 @@ export default function AssinaturaBloqueioPage() {
     }
     if (!pix.trim()) {
       setMensagem('Cole o link ou o código Pix da cobrança do Nubank.')
+      return
+    }
+    if (valorDivergente && valorCodigoCentavos !== null) {
+      setMensagem(
+        `O valor digitado é diferente do valor do código Pix (${moeda(valorCodigoCentavos)}). Corrija para o mesmo valor antes de bloquear.`,
+      )
       return
     }
     const ok = window.confirm(
@@ -114,19 +147,19 @@ export default function AssinaturaBloqueioPage() {
   const bloqueado = estado?.blocked === true
 
   return (
-    <main className="mx-auto w-full max-w-xl p-4 sm:p-6">
+    <main className="mx-auto w-full max-w-xl p-4 text-zinc-50 sm:p-6">
       <h1 className="text-2xl font-black">Bloqueio do plano</h1>
-      <p className="mt-1 text-sm text-zinc-500">
+      <p className="mt-1 text-sm font-medium text-zinc-300">
         Sua chave mestre. Você bloqueia, a tela do atendente mostra o Pix. Pagou, você desbloqueia.
       </p>
       {preview && (
-        <p className="mt-3 rounded-xl bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900">
+        <p className="mt-3 rounded-xl border border-amber-500/50 bg-amber-950 px-3 py-2 text-sm font-bold text-amber-200">
           Ambiente de teste (preview): nada aqui mexe no sistema real.
         </p>
       )}
 
-      <section className="mt-5 rounded-2xl border border-zinc-200 bg-white p-4">
-        <p className="text-sm font-bold">
+      <section className="mt-5 rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-lg">
+        <p className={`text-base font-black ${bloqueado ? 'text-red-400' : 'text-emerald-400'}`}>
           {carregando
             ? 'Carregando...'
             : bloqueado
@@ -134,15 +167,15 @@ export default function AssinaturaBloqueioPage() {
               : '🔓 Liberado'}
         </p>
         {estado?.updatedAt && (
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs font-medium text-zinc-400">
             Última mudança: {new Date(estado.updatedAt).toLocaleString('pt-BR')}
             {estado.updatedBy ? ` por ${estado.updatedBy}` : ''}
           </p>
         )}
       </section>
 
-      <section className="mt-4 rounded-2xl border border-zinc-200 bg-white p-4">
-        <label className="block text-sm font-bold" htmlFor="valor-bloqueio">
+      <section className="mt-4 rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-lg">
+        <label className="block text-sm font-black text-zinc-50" htmlFor="valor-bloqueio">
           Valor que eles devem (em reais)
         </label>
         <input
@@ -151,29 +184,40 @@ export default function AssinaturaBloqueioPage() {
           onChange={(e) => setValor(e.target.value)}
           inputMode="decimal"
           placeholder="249,99"
-          className="mt-2 w-full rounded-xl border border-zinc-300 px-4 py-3 text-lg font-bold"
+          className="mt-2 w-full rounded-xl border border-zinc-600 bg-zinc-950 px-4 py-3 text-lg font-black text-white placeholder:font-semibold placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
         />
 
-        <label className="mt-4 block text-sm font-bold" htmlFor="pix-bloqueio">
+        <label className="mt-4 block text-sm font-black text-zinc-50" htmlFor="pix-bloqueio">
           Link ou código Pix do Nubank
         </label>
         <textarea
           id="pix-bloqueio"
           value={pix}
-          onChange={(e) => setPix(e.target.value)}
+          onChange={(e) => aoMudarPix(e.target.value)}
           rows={3}
           placeholder="Cole aqui o link ou o código Pix da cobrança"
-          className="mt-2 w-full rounded-xl border border-zinc-300 px-4 py-3 text-sm"
+          className="mt-2 w-full rounded-xl border border-zinc-600 bg-zinc-950 px-4 py-3 text-sm font-semibold text-white placeholder:font-semibold placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
         />
-        <p className="mt-1 text-xs text-zinc-500">
-          Gere a cobrança Pix no app Nubank com o mesmo valor e cole aqui. Pix não tem taxa.
+        <p className="mt-1 text-xs font-medium text-zinc-400">
+          Gere a cobrança Pix no app Nubank e cole aqui. O valor do código é reconhecido sozinho. Pix não tem taxa.
         </p>
+        {valorCodigoCentavos !== null && !valorDivergente && (
+          <p className="mt-3 rounded-xl border border-emerald-500/50 bg-emerald-950 px-3 py-2 text-sm font-black text-emerald-200">
+            Valor no código: {moeda(valorCodigoCentavos)} — já preenchido acima.
+          </p>
+        )}
+        {valorDivergente && valorCodigoCentavos !== null && (
+          <p className="mt-3 rounded-xl border border-red-500/60 bg-red-950 px-3 py-2 text-sm font-black text-red-200">
+            Atenção: o valor digitado é diferente do valor do código Pix ({moeda(valorCodigoCentavos)}).
+            Corrija para o mesmo valor para poder bloquear.
+          </p>
+        )}
 
         <button
           type="button"
-          disabled={salvando || carregando}
+          disabled={salvando || carregando || valorDivergente}
           onClick={() => void bloquear()}
-          className="mt-5 w-full rounded-2xl bg-red-600 px-4 py-4 text-base font-black text-white disabled:opacity-50"
+          className="mt-5 w-full rounded-2xl bg-red-600 px-4 py-4 text-base font-black text-white shadow-lg shadow-red-950/50 hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {salvando ? 'Salvando...' : bloqueado ? 'Bloquear de novo com estes dados' : 'Bloquear agora'}
         </button>
@@ -181,13 +225,13 @@ export default function AssinaturaBloqueioPage() {
           type="button"
           disabled={salvando || carregando || !bloqueado}
           onClick={() => void desbloquear()}
-          className="mt-3 w-full rounded-2xl bg-emerald-600 px-4 py-4 text-base font-black text-white disabled:opacity-40"
+          className="mt-3 w-full rounded-2xl bg-emerald-600 px-4 py-4 text-base font-black text-white shadow-lg shadow-emerald-950/50 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Desbloquear
         </button>
 
         {mensagem && (
-          <p className="mt-4 rounded-xl bg-zinc-100 px-3 py-2 text-sm font-semibold">{mensagem}</p>
+          <p className="mt-4 rounded-xl border border-zinc-600 bg-zinc-950 px-3 py-2 text-sm font-bold text-zinc-50">{mensagem}</p>
         )}
       </section>
     </main>

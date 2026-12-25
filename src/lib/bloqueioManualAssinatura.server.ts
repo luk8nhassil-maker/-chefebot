@@ -1,5 +1,6 @@
 import { redis } from "./redis";
 import { emPreviewVercel } from "./previewSafety";
+import { extrairValorPixCopiaEColaCentavos, validarCrcPixPayload } from "./pixCopiaECola";
 
 // Bloqueio manual do plano (chave mestre do Dev).
 //
@@ -104,24 +105,44 @@ export function ehCodigoPixCopiaECola(valor: string): boolean {
 
 export type ValidacaoBloqueioManual =
   | { ok: true; valorCentavos: number; pixLinkOuCodigo: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; valorCodigoCentavos?: number };
 
 export function validarBloqueioManual(input: {
   valorCentavos?: unknown;
   pixLinkOuCodigo?: unknown;
 }): ValidacaoBloqueioManual {
-  const valor = input.valorCentavos;
-  if (
-    typeof valor !== "number" ||
-    !Number.isInteger(valor) ||
-    valor <= 0 ||
-    valor > VALOR_MAXIMO_CENTAVOS
-  ) {
-    return { ok: false, error: "valor_invalido" };
-  }
   const pix = typeof input.pixLinkOuCodigo === "string" ? input.pixLinkOuCodigo.trim() : "";
   if (!pix || (!ehLinkHttps(pix) && !ehCodigoPixCopiaECola(pix))) {
     return { ok: false, error: "pix_invalido" };
+  }
+
+  // Código copia-e-cola: o valor já vem dentro do código (tag EMV 54).
+  // CRC inválido = código incompleto/adulterado, não aceita. Se o código
+  // tiver valor, ele manda: divergência com o valor enviado é rejeitada,
+  // e valor não enviado é preenchido pelo do código. Link https não tem
+  // como ler valor, então o valor digitado continua obrigatório.
+  let valorCodigo: number | null = null;
+  if (ehCodigoPixCopiaECola(pix)) {
+    if (!validarCrcPixPayload(pix)) {
+      return { ok: false, error: "pix_crc_invalido" };
+    }
+    valorCodigo = extrairValorPixCopiaEColaCentavos(pix);
+  }
+
+  const valor = input.valorCentavos;
+  const valorValido =
+    typeof valor === "number" &&
+    Number.isInteger(valor) &&
+    valor > 0 &&
+    valor <= VALOR_MAXIMO_CENTAVOS;
+  if (!valorValido) {
+    if (valorCodigo !== null && valorCodigo <= VALOR_MAXIMO_CENTAVOS) {
+      return { ok: true, valorCentavos: valorCodigo, pixLinkOuCodigo: pix };
+    }
+    return { ok: false, error: "valor_invalido" };
+  }
+  if (valorCodigo !== null && valorCodigo !== valor) {
+    return { ok: false, error: "valor_divergente_codigo_pix", valorCodigoCentavos: valorCodigo };
   }
   return { ok: true, valorCentavos: valor, pixLinkOuCodigo: pix };
 }

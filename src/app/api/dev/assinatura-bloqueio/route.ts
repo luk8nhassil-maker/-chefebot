@@ -54,7 +54,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         pixLinkOuCodigo: body?.pixLinkOuCodigo,
       });
       if (!validacao.ok) {
-        return NextResponse.json({ ok: false, error: validacao.error }, { status: 400, headers: HEADERS });
+        return NextResponse.json(
+          { ok: false, error: validacao.error, valorCodigoCentavos: validacao.valorCodigoCentavos ?? null },
+          { status: 400, headers: HEADERS },
+        );
       }
       return respostaEstado(
         await bloquearManualmenteAssinatura({

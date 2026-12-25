@@ -18,8 +18,15 @@ import {
   validarBloqueioManual,
 } from "./bloqueioManualAssinatura.server";
 
-const CODIGO_PIX =
-  "00020126580014br.gov.bcb.pix0136a1b2c3d4-e5f6-4789-a012-3456789abcde5204000053039865406249.995802BR5913LUCAS DE BRITO6009SAO PAULO62070503***6304ABCD";
+import { gerarPixCopiaEColaEstatico } from "./pixCopiaECola";
+
+// Código de teste com CRC válido e valor embutido de R$ 249,99.
+const CODIGO_PIX = gerarPixCopiaEColaEstatico({
+  chavePix: "a1b2c3d4-e5f6-4789-a012-3456789abcde",
+  valor: 249.99,
+  nomeRecebedor: "Recebedor Teste",
+  cidade: "SAO PAULO",
+})!;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,6 +57,37 @@ describe("validarBloqueioManual", () => {
         error: "valor_invalido",
       });
     }
+  });
+
+  it("rejeita valor diferente do valor embutido no código Pix", () => {
+    expect(validarBloqueioManual({ valorCentavos: 10000, pixLinkOuCodigo: CODIGO_PIX })).toEqual({
+      ok: false,
+      error: "valor_divergente_codigo_pix",
+      valorCodigoCentavos: 24999,
+    });
+  });
+
+  it("sem valor enviado, usa o valor embutido no código Pix", () => {
+    expect(validarBloqueioManual({ pixLinkOuCodigo: CODIGO_PIX })).toEqual({
+      ok: true,
+      valorCentavos: 24999,
+      pixLinkOuCodigo: CODIGO_PIX,
+    });
+  });
+
+  it("rejeita código Pix com CRC inválido", () => {
+    const adulterado = CODIGO_PIX.replace("5406249.99", "5406999.99");
+    expect(validarBloqueioManual({ valorCentavos: 99999, pixLinkOuCodigo: adulterado })).toEqual({
+      ok: false,
+      error: "pix_crc_invalido",
+    });
+  });
+
+  it("link https continua exigindo valor digitado", () => {
+    expect(validarBloqueioManual({ pixLinkOuCodigo: "https://nubank.com.br/cobrar/abc" })).toEqual({
+      ok: false,
+      error: "valor_invalido",
+    });
   });
 
   it("rejeita http, texto solto e código Pix incompleto", () => {
