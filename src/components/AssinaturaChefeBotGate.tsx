@@ -207,13 +207,13 @@ export default function AssinaturaChefeBotGate() {
         aria-modal="true"
         aria-label="Pague para liberar"
       >
-        <div className="w-full max-w-md rounded-3xl border border-zinc-200 bg-white p-6 text-center text-zinc-950 shadow-2xl sm:p-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-zinc-500">Plano do sistema</p>
-          <h2 className="mt-2 text-3xl font-black">Pague para liberar</h2>
-          <p className="mt-2 text-sm text-zinc-600">
+        <div className="w-full max-w-md rounded-3xl border border-zinc-700 bg-zinc-950 p-6 text-center text-zinc-50 shadow-2xl sm:p-8">
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-400">Plano do sistema</p>
+          <h2 className="mt-2 text-3xl font-black text-white">Pague para liberar</h2>
+          <p className="mt-2 text-sm font-medium text-zinc-300">
             O pagamento do plano está pendente. Pague no Pix para voltar a usar o sistema.
           </p>
-          <p className="mt-5 text-5xl font-black tabular-nums">{moeda(bloqueioManual.valorCentavos)}</p>
+          <p className="mt-5 text-5xl font-black tabular-nums text-white">{moeda(bloqueioManual.valorCentavos)}</p>
           {tipoPix === "link" ? (
             <a
               href={pix}
@@ -236,12 +236,12 @@ export default function AssinaturaChefeBotGate() {
             <button
               type="button"
               onClick={() => void copiarPix()}
-              className="mt-3 w-full rounded-2xl border border-zinc-300 px-4 py-3 text-sm font-bold text-zinc-700"
+              className="mt-3 w-full rounded-2xl border border-zinc-600 bg-zinc-900 px-4 py-3 text-sm font-black text-zinc-50"
             >
               {pixCopiado ? "Link copiado!" : "Copiar link de pagamento"}
             </button>
           )}
-          <p className="mt-4 text-xs leading-5 text-zinc-500">
+          <p className="mt-4 text-xs font-medium leading-5 text-zinc-400">
             {tipoPix === "link"
               ? "Toque em Pagar agora e confirme o Pix no seu banco. O valor já vem certo."
               : "Copie o código, cole no Pix do seu banco e confirme. O valor já vem certo."}{" "}

@@ -50,6 +50,36 @@ export function validarCrcPixPayload(payload: string): boolean {
   return calcularCrc16Pix(semCrc) === match[1];
 }
 
+/**
+ * Lê o valor embutido (tag EMV 54) de um Pix copia-e-cola.
+ * Retorna centavos, ou null se o código não tiver valor, estiver
+ * malformado ou o CRC16 não conferir (código adulterado/incompleto).
+ */
+export function extrairValorPixCopiaEColaCentavos(payload: string): number | null {
+  const codigo = String(payload || "").trim();
+  if (!codigo || !validarCrcPixPayload(codigo)) return null;
+
+  let pos = 0;
+  while (pos + 4 <= codigo.length) {
+    const id = codigo.slice(pos, pos + 2);
+    const tamanho = Number(codigo.slice(pos + 2, pos + 4));
+    if (!/^\d{2}$/.test(id) || !Number.isInteger(tamanho) || tamanho < 0) return null;
+    const inicioValor = pos + 4;
+    const fimValor = inicioValor + tamanho;
+    if (fimValor > codigo.length) return null;
+    if (id === "54") {
+      const bruto = codigo.slice(inicioValor, fimValor);
+      const match = bruto.match(/^(\d+)(?:\.(\d{1,2}))?$/);
+      if (!match) return null;
+      const centavos = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0") || "0");
+      return centavos > 0 ? centavos : null;
+    }
+    if (id === "63") break; // CRC é o último campo
+    pos = fimValor;
+  }
+  return null;
+}
+
 export function gerarPixCopiaEColaEstatico(input: PixCopiaEColaInput): string | undefined {
   const chavePix = String(input.chavePix || "").trim();
   const nomeRecebedor = normalizarCampoEmv(input.nomeRecebedor || "", 25);
