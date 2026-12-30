@@ -33,3 +33,14 @@ export function removerLinkCardapio(message: string, link: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+// Status real do pedido -> resposta ao cliente (regra Lucas 2026-12-30):
+// em_preparo (foi pra cozinha, não entregue): só aviso de preparo, sem link.
+// saiu_entrega (não entregue): só aviso a caminho, sem link.
+// entregue/cancelado/novo/sem pedido: modo automático (link), respeitada a
+// pausa do atendente até a entrega retomar.
+export function mensagemPorStatusPedido(status?: string): string | null {
+  if (status === "em_preparo") return "Seu pedido está na cozinha sendo preparado. 🍕";
+  if (status === "saiu_entrega") return "Seu pedido saiu para entrega. 🛵";
+  return null;
+}

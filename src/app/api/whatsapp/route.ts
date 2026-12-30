@@ -36,7 +36,7 @@ import { limparQrAtual, persistirQrAtual } from "@/lib/whatsappQrCache";
 import { enviarImagemWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
 import { confirmarHistoricoMensagemHumana, reivindicarHistoricoMensagemHumana } from "@/lib/whatsappOutbox";
 import { ehEcoPainel, marcarEcoPainel, validarMessageId } from "@/lib/conversaEcoPainel";
-import { pausarLinkAutomatico, linkAutomaticoPausado, removerLinkCardapio } from "@/lib/linkAutomatico";
+import { pausarLinkAutomatico, retomarLinkAutomatico, linkAutomaticoPausado, removerLinkCardapio, mensagemPorStatusPedido, normalizarTelefoneLink } from "@/lib/linkAutomatico";
 import {
   CanaryInboundRetryableError,
   ehEcoOutboundCanario,
@@ -1475,6 +1475,21 @@ export async function POST(req: NextRequest) {
     // Salva a mensagem do cliente antes de qualquer early-return de modo pausado/manual.
     // Garante que o painel Tempo Real veja a mensagem independentemente do estado do bot.
     await registrarMensagem(phone, "cliente", messageText);
+
+    // Pedido desse número na cozinha/a caminho (status real no sistema):
+    // responde só o aviso de preparo/entrega, sem link. Entregue retoma o
+    // automático (link na próxima resposta).
+    try {
+      const pedidosAtuais = await redis.get<Pedido[]>("pedidos") || [];
+      const meu = normalizarTelefoneLink(phone);
+      const ultimo = [...pedidosAtuais].reverse().find(p => normalizarTelefoneLink(p.telefone) === meu);
+      const avisoStatus = mensagemPorStatusPedido(ultimo?.status);
+      if (avisoStatus) {
+        await enviarMensagem(phone, avisoStatus);
+        return NextResponse.json({ ok: true });
+      }
+      if (ultimo?.status === "entregue") await retomarLinkAutomatico(phone);
+    } catch {}
 
     const botAtivo = await redis.get<boolean>("bot_ativo");
     if (botAtivo === false) {
