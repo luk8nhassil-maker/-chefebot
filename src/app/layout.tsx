@@ -6,30 +6,30 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://chefedapizza.com.br"),
-  title: "ChefeBot — Chefe da Pizza",
-  description: "Sistema de atendimento via WhatsApp para a Chefe da Pizza",
+  title: "Chefe da Pizza — Cardápio",
+  description: "Peça pelo cardápio digital.",
   openGraph: {
     type: "website",
     locale: "pt_BR",
     siteName: "Chefe da Pizza",
-    title: "ChefeBot — Chefe da Pizza",
-    description: "Sistema de atendimento via WhatsApp para a Chefe da Pizza",
+    title: "Chefe da Pizza — Cardápio",
+    description: "Peça pelo cardápio digital.",
     url: "https://chefedapizza.com.br/cardapio",
     images: [
       {
-        url: "https://chefedapizza.com.br/logo-chefe-da-pizza.jpg",
-        width: 1080,
-        height: 1080,
-        type: "image/jpeg",
+        url: "https://chefedapizza.com.br/og-chefe-da-pizza-v2.png",
+        width: 1200,
+        height: 630,
+        type: "image/png",
         alt: "Logo da Chefe da Pizza",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "ChefeBot — Chefe da Pizza",
-    description: "Sistema de atendimento via WhatsApp para a Chefe da Pizza",
-    images: ["https://chefedapizza.com.br/logo-chefe-da-pizza.jpg"],
+    title: "Chefe da Pizza — Cardápio",
+    description: "Peça pelo cardápio digital.",
+    images: ["https://chefedapizza.com.br/og-chefe-da-pizza-v2.png"],
   },
 };
 
