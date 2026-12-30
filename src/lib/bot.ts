@@ -1209,16 +1209,14 @@ export function garantirLinkCardapioEmMensagemDePedido(mensagem: string, step?: 
 // Versão para a resposta completa (várias bolhas): anexa o link no MÁXIMO uma
 // vez por resposta, na última mensagem que caracteriza convite de pedido.
 export function garantirLinkCardapioEmMensagens(messages: string[], step?: BotStep | string): string[] {
-  if (messages.some(m => m.includes(LINK_CARDAPIO_DIGITAL))) return messages;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const comLink = garantirLinkCardapioEmMensagemDePedido(messages[i], step);
-    if (comLink !== messages[i]) {
-      const copia = [...messages];
-      copia[i] = comLink;
-      return copia;
-    }
-  }
-  return messages;
+  void step;
+  // Regra do Lucas (2026-12-30): qualquer mensagem do cliente recebe resposta
+  // com o link oficial do cardápio, sem cooldown. Se nenhuma bolha já tem o
+  // link, anexa na última — uma vez só por resposta.
+  if (!messages.length || messages.some(m => m.includes(LINK_CARDAPIO_DIGITAL))) return messages;
+  const copia = [...messages];
+  copia[copia.length - 1] = comLinkCardapio(copia[copia.length - 1]);
+  return copia;
 }
 function listaBordas(size: string): string {
   return MENU.borders.map((b, i) => `  ${i + 1}. *${b.label}* · *${formatCurrency(getBorderPriceFor(size, b.label))}*`).join("\n") +

@@ -17,6 +17,7 @@ import {
   type RegistroLimpeza,
 } from '@/lib/limpezaOperacionalPedidos'
 import { enviarTextoWhatsApp } from '@/lib/whatsappMensagem'
+import { retomarLinkAutomatico } from '@/lib/linkAutomatico'
 import {
   criarTicketAcessoEntregador,
   invalidarTicketAcesso,
@@ -277,6 +278,9 @@ async function notificarCliente(telefone: string, status: Status, nomeCliente: s
       console.error('[ChefeBot] Notificação de status não enviada.', { status, motivo: resultado.motivo })
       return { ok: false, motivo: resultado.motivo }
     }
+    // Pedido concluído (entregue) e aviso do sistema enviado no WhatsApp:
+    // esse número volta ao modo automático (link nas próximas mensagens).
+    if (status === 'entregue') await retomarLinkAutomatico(phone)
     return { ok: true }
   } catch (err) {
     console.error('[ChefeBot] Erro ao notificar cliente:', err)
