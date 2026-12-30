@@ -5,8 +5,32 @@ import "./fontes-locais.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://chefedapizza.com.br"),
   title: "ChefeBot — Chefe da Pizza",
   description: "Sistema de atendimento via WhatsApp para a Chefe da Pizza",
+  openGraph: {
+    type: "website",
+    locale: "pt_BR",
+    siteName: "Chefe da Pizza",
+    title: "ChefeBot — Chefe da Pizza",
+    description: "Sistema de atendimento via WhatsApp para a Chefe da Pizza",
+    url: "https://chefedapizza.com.br/cardapio",
+    images: [
+      {
+        url: "https://chefedapizza.com.br/logo-chefe-da-pizza.jpg",
+        width: 1080,
+        height: 1080,
+        type: "image/jpeg",
+        alt: "Logo da Chefe da Pizza",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "ChefeBot — Chefe da Pizza",
+    description: "Sistema de atendimento via WhatsApp para a Chefe da Pizza",
+    images: ["https://chefedapizza.com.br/logo-chefe-da-pizza.jpg"],
+  },
 };
 
 export default function RootLayout({
