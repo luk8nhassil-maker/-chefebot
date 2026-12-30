@@ -49,7 +49,13 @@ type OpcoesEnvio = {
   history?: import("./whatsappOutbox").JobOutboxWhatsapp["history"];
 };
 const LINK_CARDAPIO_OFICIAL = "https://chefedapizza.com.br/cardapio";
-const LINK_CARDAPIO_LEGADO = /https?:\/\/chefebot-pjif\.vercel\.app\/cardapio(?=$|[\s/?#])/gi;
+// Qualquer endereço antigo da Vercel ou encurtador apontando para o cardápio
+// vira o domínio oficial. Mensagem de boas-vindas/pedido sai só com
+// chefedapizza.com.br, um link só (duplicado é removido abaixo).
+const LINK_CARDAPIO_LEGADO =
+  /https?:\/\/(?:[a-z0-9-]+\.)*vercel\.app\/cardapio(?=$|[\s/?#])/gi;
+const LINK_ENCURTADO_CARDAPIO =
+  /https?:\/\/(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|rb\.gy|encurtador\.dev|abre\.ai)\/[^\s]+/gi;
 
 function bloqueadoEmPreview(): boolean {
   return process.env.VERCEL_ENV === "preview";
@@ -79,7 +85,20 @@ function resultadoPreviewBloqueado(): ResultadoEnvioWhatsApp {
 }
 
 export function normalizarLinksPublicosWhatsApp(text: string) {
-  return text.replace(LINK_CARDAPIO_LEGADO, LINK_CARDAPIO_OFICIAL);
+  const oficial = text
+    .replace(LINK_CARDAPIO_LEGADO, LINK_CARDAPIO_OFICIAL)
+    .replace(LINK_ENCURTADO_CARDAPIO, LINK_CARDAPIO_OFICIAL);
+  // Um link só: mantém a primeira ocorrência do cardápio oficial e remove
+  // repetições (era isso que fazia o WhatsApp montar duas prévias).
+  let jaTem = false;
+  return oficial.replace(
+    /https:\/\/chefedapizza\.com\.br\/cardapio(?:\?[^\s]*)?/gi,
+    (link) => {
+      if (jaTem) return "";
+      jaTem = true;
+      return link;
+    },
+  ).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /**
