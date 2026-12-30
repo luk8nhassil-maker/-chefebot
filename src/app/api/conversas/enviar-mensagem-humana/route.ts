@@ -4,6 +4,7 @@ import { verifyToken } from "@/lib/auth";
 import { registrarMensagem, registrarMensagemOutbox } from "@/lib/conversa";
 import { validarEnvioMensagemHumana } from "@/lib/validarEnvioMensagemHumana";
 import { marcarEcoPainel } from "@/lib/conversaEcoPainel";
+import { pausarLinkAutomatico } from "@/lib/linkAutomatico";
 import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
 import { obterConfigEvolution } from "@/lib/evolutionApi";
 import { confirmarHistoricoMensagemHumana, reivindicarHistoricoMensagemHumana } from "@/lib/whatsappOutbox";
@@ -116,6 +117,8 @@ export async function POST(req: NextRequest) {
       await confirmarHistoricoMensagemHumana(resultado.jobId);
     }
   }
+  // Atendente respondeu pelo painel: pausa o link automático p/ esse número.
+  await pausarLinkAutomatico(phone);
   await redis.del(`nova_msg_manual:${phone}`);
 
   return NextResponse.json({ ok: true, status: "delivered", jobId: resultado.jobId, senderName, phone });

@@ -172,7 +172,7 @@ describe("gate central: exceções (pós-pedido/pagamento/humano) nunca recebem 
     }
   });
 
-  it("confirmação de pedido (fecha em done) NÃO recebe link no fluxo real", () => {
+  it("confirmação de pedido (fecha em done) recebe link (regra Lucas 2026-12-30)", () => {
     const sess: BotSession = {
       ...createInitialSession(), step: "confirm", customerName: "Ana",
       cart: [{ category: "pizza", name: "Pizza", size: "G", flavor: "Calabresa", border: "Sem borda", price: 50 }],
@@ -180,7 +180,7 @@ describe("gate central: exceções (pós-pedido/pagamento/humano) nunca recebem 
     };
     const res = processMessage("1", sess);
     expect(res.session.step).toBe("done");
-    expect(res.messages.join("\n")).not.toContain(LINK_CARDAPIO_DIGITAL);
+    expect(res.messages.join("\n")).toContain(LINK_CARDAPIO_DIGITAL);
   });
 });
 
@@ -234,5 +234,17 @@ describe("gate central: consistência simulador x WhatsApp real", () => {
     // gate central embutido; este teste trava a garantia no nível compartilhado.
     const res = processMessage("oi", createInitialSession());
     expect(res.messages.join("\n")).toContain(LINK_CARDAPIO_DIGITAL);
+  });
+});
+
+describe("regra Lucas 2026-12-30: toda resposta leva o link, sem cooldown", () => {
+  it("qualquer bolha sem link recebe o link oficial uma vez", () => {
+    const out = garantirLinkCardapioEmMensagens(["Oi!"], "escalado");
+    expect(out.join("\n")).toContain(LINK_CARDAPIO_DIGITAL);
+    expect(out.join("\n").split(LINK_CARDAPIO_DIGITAL).length - 1).toBe(1);
+  });
+  it("repetir a chamada continua com um link só", () => {
+    const out = garantirLinkCardapioEmMensagens(garantirLinkCardapioEmMensagens(["Oi de novo!"]));
+    expect(out.join("\n").split(LINK_CARDAPIO_DIGITAL).length - 1).toBe(1);
   });
 });

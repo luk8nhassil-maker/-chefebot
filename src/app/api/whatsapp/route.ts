@@ -36,6 +36,7 @@ import { limparQrAtual, persistirQrAtual } from "@/lib/whatsappQrCache";
 import { enviarImagemWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
 import { confirmarHistoricoMensagemHumana, reivindicarHistoricoMensagemHumana } from "@/lib/whatsappOutbox";
 import { ehEcoPainel, marcarEcoPainel, validarMessageId } from "@/lib/conversaEcoPainel";
+import { pausarLinkAutomatico, linkAutomaticoPausado, removerLinkCardapio } from "@/lib/linkAutomatico";
 import {
   CanaryInboundRetryableError,
   ehEcoOutboundCanario,
@@ -422,6 +423,12 @@ async function atualizarPedidoPorId(
 }
 
 export async function enviarMensagem(phone: string, message: string, ritmoRapido = false) {
+  // Atendente humano assumiu esse número: bot não manda o link até o pedido
+  // ser concluído (entregue) com aviso do sistema. Ver linkAutomatico.ts.
+  if (message.includes(LINK_CARDAPIO_DIGITAL) && await linkAutomaticoPausado(phone)) {
+    message = removerLinkCardapio(message, LINK_CARDAPIO_DIGITAL);
+    if (!message) return true;
+  }
   // Link do cardápio personalizado: injeta token opaco (?t=) que o site
   // resolve de volta para este phone. Best-effort — falha no Redis nunca
   // impede o envio (o link segue funcionando sem vínculo).
@@ -1005,6 +1012,8 @@ async function processarComprovante(phone: string, data: unknown, config: Config
 }
 
 export async function enviarRespostas(phone: string, messages: string[], config: ConfigPizzaria, ritmoRapido = false) {
+  // Regra do Lucas: toda resposta ao cliente leva o link oficial, uma vez.
+  messages = garantirLinkCardapioEmMensagens(messages);
   for (const msg of messages) {
     const msgFinal = config.chavePix ? msg.replace("(configurada pelo admin)", config.chavePix) : msg;
     // enviarMensagem() já registra a mensagem como "bot" após confirmação de
@@ -1106,9 +1115,19 @@ export async function POST(req: NextRequest) {
             // persistido e a recuperação periódica pode encontrá-lo.
             if (resultado.status === "queued") {
               const wake = await agendarInboxWhatsapp();
-              if (!wake) console.error("[whatsapp-inbox] aviso_falha_ao_despertar_worker");
+              if (!wake) {
+                // QStash sem acordar (ex.: limite diário estourado em
+                // 2026-12-30): NÃO deixar o cliente sem resposta esperando a
+                // recuperação. Processa agora pelo caminho legado; o job
+                // continua na fila e o claim msg_processed impede resposta
+                // duplicada quando o worker reprocessar.
+                console.error("[whatsapp-inbox] aviso_falha_ao_despertar_worker_fallback_inline");
+              } else {
+                return NextResponse.json({ ok: true, inbox: resultado.status });
+              }
+            } else {
+              return NextResponse.json({ ok: true, inbox: resultado.status });
             }
-            return NextResponse.json({ ok: true, inbox: resultado.status });
           } catch {
             console.error("[whatsapp-inbox] erro_ao_salvar_mensagem");
             return NextResponse.json({ ok: false, retry: true }, { status: 503 });
@@ -1225,7 +1244,11 @@ export async function POST(req: NextRequest) {
             data?.message?.extendedTextMessage?.text ||
             "";
           const ecoDoCanario = txtFrom ? ehEcoOutboundCanario(fromPhone, txtFrom) : false;
-          if (!ecoDoPainel && !ecoDoCanario && txtFrom) await registrarMensagem(fromPhone, "atendente", txtFrom);
+          if (!ecoDoPainel && !ecoDoCanario && txtFrom) {
+            await registrarMensagem(fromPhone, "atendente", txtFrom);
+            // Resposta humana pelo celular: pausa o link automático p/ esse número.
+            await pausarLinkAutomatico(fromPhone);
+          }
         }
       } catch {}
       return NextResponse.json({ ok: true });
