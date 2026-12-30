@@ -15,11 +15,11 @@ function chave(phone: string): string {
 }
 export async function pausarLinkAutomatico(phone: string): Promise<void> {
   if (!normalizarTelefoneLink(phone)) return;
-  try { await redis.set(chave(phone), true); } catch {}
+  try { await redis.set(chave(phone), true); await redis.del(`link_auto_contador:${normalizarTelefoneLink(phone)}`); } catch {}
 }
 export async function retomarLinkAutomatico(phone: string): Promise<void> {
   if (!normalizarTelefoneLink(phone)) return;
-  try { await redis.del(chave(phone)); } catch {}
+  try { await redis.del(chave(phone)); await redis.del(`link_auto_contador:${normalizarTelefoneLink(phone)}`); } catch {}
 }
 export async function linkAutomaticoPausado(phone: string): Promise<boolean> {
   if (!normalizarTelefoneLink(phone)) return false;
@@ -43,4 +43,30 @@ export function mensagemPorStatusPedido(status?: string): string | null {
   if (status === "em_preparo") return "Seu pedido está na cozinha sendo preparado. 🍕";
   if (status === "saiu_entrega") return "Seu pedido saiu para entrega. 🛵";
   return null;
+}
+
+// Sequência enquanto a atendente não responde (Lucas 2026-12-30):
+// 1ª: saudação + link rápido, sem falar de demanda.
+// 2ª: alta demanda, atendente pode demorar, link mais rápido.
+// 3ª+: atendente ocupada, link vai direto pra cozinha.
+// Contador por número; reseta quando atendente responde ou pedido muda.
+export function textoLinkPorEtapa(etapa: number, link: string): string {
+  if (etapa <= 1) return `Olá! 😊 Pra fazer seu pedido bem mais rápido, toque no link do cardápio:\n${link}`;
+  if (etapa === 2) return `Estamos com muitos pedidos agora e a atendente pode demorar pra responder. Pelo link seu pedido sai mais rápido:\n${link}`;
+  return `A atendente ainda está ocupada com os pedidos. Pra não esperar, peça pelo link:\n${link}\nEle vai direto pra cozinha.`;
+}
+function chaveContador(phone: string): string {
+  return `link_auto_contador:${normalizarTelefoneLink(phone)}`;
+}
+export async function proximaEtapaLink(phone: string): Promise<number> {
+  try {
+    const r = redis as unknown as { incr?: (k: string) => Promise<number> };
+    if (r.incr) return Number(await r.incr(chaveContador(phone))) || 1;
+    const atual = Number(await redis.get(chaveContador(phone))) || 0;
+    await redis.set(chaveContador(phone), atual + 1);
+    return atual + 1;
+  } catch { return 1; }
+}
+export async function resetarEtapaLink(phone: string): Promise<void> {
+  try { await redis.del(chaveContador(phone)); } catch {}
 }

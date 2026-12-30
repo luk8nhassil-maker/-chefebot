@@ -40,3 +40,20 @@ describe("status do pedido", () => {
     expect(mensagemPorStatusPedido("novo")).toBeNull();
   });
 });
+import { textoLinkPorEtapa, proximaEtapaLink, resetarEtapaLink } from "./linkAutomatico";
+describe("sequência 1-2-3", () => {
+  it("textos por etapa, um link só", () => {
+    expect(textoLinkPorEtapa(1, LINK)).toContain("bem mais rápido");
+    expect(textoLinkPorEtapa(1, LINK)).not.toContain("muitos pedidos");
+    expect(textoLinkPorEtapa(2, LINK)).toContain("muitos pedidos");
+    expect(textoLinkPorEtapa(3, LINK)).toContain("direto pra cozinha");
+    expect(textoLinkPorEtapa(5, LINK)).toContain("ainda está ocupada");
+  });
+  it("contador sobe e reseta", async () => {
+    store.clear();
+    expect(await proximaEtapaLink("5599999999999")).toBe(1);
+    expect(await proximaEtapaLink("5599999999999")).toBe(2);
+    await resetarEtapaLink("5599999999999");
+    expect(await proximaEtapaLink("5599999999999")).toBe(1);
+  });
+});

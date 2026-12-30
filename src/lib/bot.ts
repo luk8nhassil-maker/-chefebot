@@ -1132,7 +1132,7 @@ function mensagemCategorias(): string {
 // pós-pedido: done, aguardando_pix, escalado, status/rastreamento).
 export const LINK_CARDAPIO_DIGITAL = "https://chefedapizza.com.br/cardapio";
 export function textoLinkCardapioDigital(): string {
-  return `Se preferir ver o cardápio digital, é só acessar:\n${LINK_CARDAPIO_DIGITAL}`;
+  return `Olá! 😊 Pra fazer seu pedido bem mais rápido, toque no link do cardápio:\n${LINK_CARDAPIO_DIGITAL}`;
 }
 // Saudação padrão do primeiro contato — mesma copy tanto com o bot ligado
 // (cliente cumprimenta e ainda não tem sessão) quanto com o bot pausado
@@ -1140,7 +1140,7 @@ export function textoLinkCardapioDigital(): string {
 // cliente nunca fique sem nenhuma resposta na primeira mensagem, mesmo que
 // ninguém tenha assumido a conversa ainda. Ver POST /api/whatsapp.
 export function mensagemSaudacaoPadrao(nomePizzaria = "Chefe da Pizza"): string {
-  return `Oi! 👋 Bem-vindo à *${nomePizzaria}*! 🍕\n\nSe demorar aqui, peça pelo cardápio digital — é mais rápido:\n${LINK_CARDAPIO_DIGITAL}`;
+  return `Olá! 😊 Bem-vindo à *${nomePizzaria}*! 🍕\n\nPra fazer seu pedido bem mais rápido, toque no link do cardápio:\n${LINK_CARDAPIO_DIGITAL}`;
 }
 // Lembrete de inatividade — ver src/lib/inatividadeConversa.ts:
 // disparado depois de uma pausa longa do cliente. Não cancela pedido, não apaga

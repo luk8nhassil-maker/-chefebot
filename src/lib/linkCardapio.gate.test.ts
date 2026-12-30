@@ -16,7 +16,7 @@ import {
 import { resolverFallbackInteligente } from "./fallbackInteligente";
 
 const TEXTO_LINK =
-  "Se preferir ver o cardápio digital, é só acessar:\nhttps://chefedapizza.com.br/cardapio";
+  "Olá! 😊 Pra fazer seu pedido bem mais rápido, toque no link do cardápio:\nhttps://chefedapizza.com.br/cardapio";
 
 function historicoFake(over: Partial<ClienteHistorico> = {}): ClienteHistorico {
   return {
