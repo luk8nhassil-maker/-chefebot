@@ -36,7 +36,7 @@ import { limparQrAtual, persistirQrAtual } from "@/lib/whatsappQrCache";
 import { enviarImagemWhatsApp, enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
 import { confirmarHistoricoMensagemHumana, reivindicarHistoricoMensagemHumana } from "@/lib/whatsappOutbox";
 import { ehEcoPainel, marcarEcoPainel, validarMessageId } from "@/lib/conversaEcoPainel";
-import { pausarLinkAutomatico, retomarLinkAutomatico, linkAutomaticoPausado, removerLinkCardapio, mensagemPorStatusPedido, normalizarTelefoneLink } from "@/lib/linkAutomatico";
+import { pausarLinkAutomatico, retomarLinkAutomatico, linkAutomaticoPausado, removerLinkCardapio, mensagemPorStatusPedido, normalizarTelefoneLink, proximaEtapaLink, textoLinkPorEtapa, resetarEtapaLink } from "@/lib/linkAutomatico";
 import {
   CanaryInboundRetryableError,
   ehEcoOutboundCanario,
@@ -425,9 +425,16 @@ async function atualizarPedidoPorId(
 export async function enviarMensagem(phone: string, message: string, ritmoRapido = false) {
   // Atendente humano assumiu esse número: bot não manda o link até o pedido
   // ser concluído (entregue) com aviso do sistema. Ver linkAutomatico.ts.
-  if (message.includes(LINK_CARDAPIO_DIGITAL) && await linkAutomaticoPausado(phone)) {
-    message = removerLinkCardapio(message, LINK_CARDAPIO_DIGITAL);
-    if (!message) return true;
+  if (message.includes(LINK_CARDAPIO_DIGITAL)) {
+    if (await linkAutomaticoPausado(phone)) {
+      message = removerLinkCardapio(message, LINK_CARDAPIO_DIGITAL);
+      if (!message) return true;
+    } else {
+      // Sequência por número: 1ª saudação+link, 2ª alta demanda, 3ª+ ocupada.
+      const etapa = await proximaEtapaLink(phone);
+      const base = removerLinkCardapio(message, LINK_CARDAPIO_DIGITAL);
+      message = (base ? base + "\n\n" : "") + textoLinkPorEtapa(etapa, LINK_CARDAPIO_DIGITAL);
+    }
   }
   // Link do cardápio personalizado: injeta token opaco (?t=) que o site
   // resolve de volta para este phone. Best-effort — falha no Redis nunca
@@ -1485,6 +1492,7 @@ export async function POST(req: NextRequest) {
       const ultimo = [...pedidosAtuais].reverse().find(p => normalizarTelefoneLink(p.telefone) === meu);
       const avisoStatus = mensagemPorStatusPedido(ultimo?.status);
       if (avisoStatus) {
+        await resetarEtapaLink(phone);
         await enviarMensagem(phone, avisoStatus);
         return NextResponse.json({ ok: true });
       }
