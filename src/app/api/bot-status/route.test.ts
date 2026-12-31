@@ -72,7 +72,20 @@ describe("/api/bot-status", () => {
       ativo: false, anteriorObservado: true, role: "atendente", source: "painel_toggle",
     });
     expect(h.redis.multi).toHaveBeenCalledOnce();
-    expect(await (await GET(req("GET", "equipe"))).json()).toEqual({ ativo: false });
+    expect(await (await GET(req("GET", "equipe"))).json()).toEqual({ ativo: false, roboNovo: false });
+  });
+
+  test("toggle do robô novo religa o atendimento global nos dois sentidos", async () => {
+    h.store.set("bot_ativo", false);
+    const ativar = await POST(req("POST", "equipe", { roboNovo: true, source: "painel_toggle" }));
+    expect(ativar.status).toBe(200);
+    expect(h.store.get("robo_novo_ativo")).toBe(true);
+    expect(h.store.get("bot_ativo")).toBe(true);
+    h.store.set("bot_ativo", false);
+    const antigo = await POST(req("POST", "equipe", { roboNovo: false, source: "painel_toggle" }));
+    expect(antigo.status).toBe(200);
+    expect(h.store.get("robo_novo_ativo")).toBe(false);
+    expect(h.store.get("bot_ativo")).toBe(true);
   });
 
   test("GET continua protegido; somente painel autorizado pode ler estado", async () => {

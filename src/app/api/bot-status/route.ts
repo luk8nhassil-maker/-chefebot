@@ -32,12 +32,15 @@ export async function POST(req: NextRequest) {
   }
   const { ativo, phone, source, roboNovo } = body as { ativo?: unknown; phone?: unknown; source?: unknown; roboNovo?: unknown };
 
-  // Toggle do robô novo (botão Ativar/Pausar do card WhatsApp): liga/desliga
-  // SÓ o pacote novo. Não mexe em bot_ativo — desativado, o robô antigo
-  // volta exatamente como era antes.
+  // Toggle do robô novo (botão Ativar/Usar robô antigo do card WhatsApp):
+  // escolhe QUAL robô atende. Nos dois casos o atendimento global
+  // (bot_ativo) fica ligado — o botão antigo que pausava o global foi
+  // substituído por este, e sem religar bot_ativo nenhum dos dois
+  // robôs respondia (bug 2026-12-31: bot_ativo=false órfão).
   if (typeof roboNovo === "boolean") {
     const transacao = redis.multi();
     transacao.set(CHAVE_ROBO_NOVO, roboNovo);
+    transacao.set("bot_ativo", true);
     transacao.set("robo_novo:last_change", {
       roboNovo,
       at: new Date().toISOString(),

@@ -13,6 +13,11 @@ async function lerAutomacao(signal?: AbortSignal): Promise<boolean> {
   const dados: unknown = await resposta.json();
   const ativo = dados && typeof dados === "object" && "roboNovo" in dados ? dados.roboNovo : null;
   if (typeof ativo !== "boolean") throw new Error("Estado não confirmado");
+  // Autocorreção: o botão antigo pausava o atendimento global
+  // (bot_ativo) e foi substituído por este. Se o global ficou desligado,
+  // nenhum robô responde — religa mantendo a escolha atual (novo/antigo).
+  const globalAtivo = dados && typeof dados === "object" && "ativo" in dados ? dados.ativo : null;
+  if (globalAtivo === false) await salvarAutomacao(ativo, signal ?? new AbortController().signal);
   return ativo;
 }
 
