@@ -478,6 +478,7 @@ export async function enviarMensagem(phone: string, message: string, ritmoRapido
     history: { autor: "bot", texto: message, markOutbound: true },
   });
   if (!resultado.ok) {
+    console.error("[ChefeBot] Envio WhatsApp não confirmado:", resultado.motivo ?? "sem_motivo", "status:", resultado.statusHttp ?? "-");
     if (resultado.motivo === "provider_not_configured") {
       console.error("[ChefeBot] Provider de WhatsApp não configurado — mensagem não enviada.");
     }
@@ -1499,6 +1500,7 @@ export async function POST(req: NextRequest) {
         msgId ?? `sem-id-${Date.now()}`,
         data,
       );
+      console.log("[pacote-chefbot] tratado:", pacote.tratado, "motivo:", pacote.motivo);
       if (pacote.tratado) return NextResponse.json({ ok: true });
     } catch (err) {
       console.error("[pacote-chefbot] erro:", err instanceof Error ? err.name : "erro_desconhecido");

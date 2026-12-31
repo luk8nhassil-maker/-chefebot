@@ -75,12 +75,22 @@ describe("Oi com card falso/manual preso (robô novo)", () => {
     expect(m.enviadas.join(" ")).toContain("chefedapizza.com.br/cardapio");
   });
 
-  it("atendente real assumiu: robô continua quieto", async () => {
+  it("clicou Assumir no card falso: saudação destrava e manda link", async () => {
     const m = montar();
     m.store.set("pedidos", [FAKE]);
     m.store.set(`manual:${PHONE}`, true);
     m.store.set(`manual_origem:${PHONE}`, "atendente");
     const r = await processarEntradaPacote(m.deps, PHONE, "m3", oi("m3"));
+    expect(r.tratado).toBe(true);
+    expect(m.enviadas.join(" ")).toContain("chefedapizza.com.br/cardapio");
+  });
+
+  it("atendente real assumiu sem card falso: robô continua quieto", async () => {
+    const m = montar();
+    m.store.set("pedidos", []);
+    m.store.set(`manual:${PHONE}`, true);
+    m.store.set(`manual_origem:${PHONE}`, "atendente");
+    const r = await processarEntradaPacote(m.deps, PHONE, "m3b", oi("m3b"));
     expect(r.motivo).toBe("atendente-assumiu");
     expect(m.enviadas).toEqual([]);
   });
