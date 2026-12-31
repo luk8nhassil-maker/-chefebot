@@ -68,6 +68,7 @@ export default function PanelShell({
   const onRadarVendas = pathname.startsWith("/admin/radar-vendas")
   const onCustosProdutos = pathname.startsWith("/admin/custos-produtos")
   const onSalaoAcesso = pathname.startsWith("/admin/salao")
+  const onLojaEVagas = pathname.startsWith("/loja-e-vagas")
 
   const abaOperacao = pathname === "/pedidos" ? "pedidos" : onConversas ? "conversas" : onCardapio ? "cardapio" : null
   const convBadgeColor = conversasUrgent ? "var(--danger)" : "var(--primary)"
@@ -172,6 +173,11 @@ export default function PanelShell({
             Salão
           </a>
         )}
+
+        <button className={`ps-sidebar-btn${onLojaEVagas ? " ps-active" : ""}`} onClick={() => router.push("/loja-e-vagas")}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 10v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/><path d="M3 6l1.5-3h15L21 6a3.5 3.5 0 0 1-7 0 3.5 3.5 0 0 1-7 0 3.5 3.5 0 0 1-4 0z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          Loja e vagas
+        </button>
 
         {showGestaoNav && (
           <>
