@@ -33,7 +33,7 @@ function montar() {
       nomeTitularPix: "Chefe da Pizza",
       tempoEntregaDelivery: "40-60 minutos", tempoEntregaRetirada: "20-30 minutos",
     },
-    enviar: async (_p, t) => { enviadas.push(t); return true; },
+    enviar: async (_p: string, t: string) => { enviadas.push(t); return true; },
     registrarCliente: async () => {},
     baixarMidia: async () => null,
     transcrever: async () => null,
@@ -43,8 +43,8 @@ function montar() {
       lerCatalogoVigente: async () => [],
     },
     agora: () => relogio,
-    dormir: async (ms) => { relogio += ms; },
-  } as DependenciasPacote;
+    dormir: async (ms: number) => { relogio += ms; },
+  } as unknown as DependenciasPacote;
   return { deps, store, enviadas };
 }
 
