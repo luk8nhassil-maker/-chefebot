@@ -169,6 +169,8 @@ export interface ResultadoPacote {
   audioUltimoStatusEmMs: number | null;
   audioUltimoAvisoPainelEmMs: number | null;
   contouInsistencia: boolean;
+  /** Por que a sequência do link ficou quieta (só para log, sem dado do cliente). */
+  motivoSilencio?: string;
 }
 
 function base(ctx: ContextoPacote): ResultadoPacote {
@@ -248,7 +250,8 @@ function aplicarAcoesLink(
         aviso(ctx, acao.urgente ? "pedir-atendente" : "foto", `Sequência do link: ${acao.motivo}`),
       );
     }
-    // "digitando"/"silencio": sem mensagem (presença é da rota/Evolution).
+    else if (acao.tipo === "silencio") r.motivoSilencio = acao.motivo;
+    // "digitando": sem mensagem (presença é da rota/Evolution).
   }
   return r;
 }
