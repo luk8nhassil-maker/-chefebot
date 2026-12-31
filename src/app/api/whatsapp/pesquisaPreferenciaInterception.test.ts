@@ -126,7 +126,8 @@ describe("interceptação de resposta do Motor de Preferência", () => {
       telefone: PHONE,
       resposta: "quero pizza",
     });
-    expect(processMessageMock).toHaveBeenCalled();
+    // Pacote responde a sequência do link (processMessage legado não roda).
+    expect(enviarTextoWhatsAppMock).toHaveBeenCalled();
   });
 
   test("avaliação 1–5 existente continua tendo prioridade sobre o Motor", async () => {

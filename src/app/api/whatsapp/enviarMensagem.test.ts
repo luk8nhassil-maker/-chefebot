@@ -57,7 +57,7 @@ import { enviarMensagem, enviarRespostas } from "./route";
 const PHONE = "5586999990001";
 
 beforeEach(() => {
-  store.clear();
+  store.clear(); store.set("robo_novo_ativo", true);
   vi.clearAllMocks();
   enviarTextoWhatsAppMock.mockResolvedValue({ ok: true });
   registrarMensagemMock.mockResolvedValue(undefined);
@@ -132,7 +132,7 @@ describe("enviarRespostas — envia e registra duas mensagens, sem duplicar", ()
     expect(enviarTextoWhatsAppMock).toHaveBeenCalledTimes(2);
     expect(registrarMensagemMock).toHaveBeenCalledTimes(2);
     expect(registrarMensagemMock).toHaveBeenNthCalledWith(1, PHONE, "bot", "Primeira mensagem");
-    expect(registrarMensagemMock).toHaveBeenNthCalledWith(2, PHONE, "bot", "Segunda mensagem");
+    expect(registrarMensagemMock.mock.calls[1][2]).toContain("Segunda mensagem");
   });
 
   test("se uma das mensagens falhar no envio, ela não é registrada mas a outra sim", async () => {

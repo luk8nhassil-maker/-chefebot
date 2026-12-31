@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { pedidoNasceuPacote, statusPedidoPacote } from '@/lib/chefbot-pacote/integracao/hooks'
 import { verifyToken } from '@/lib/auth'
 import { redis } from '@/lib/redis'
 import { lerDestinoConfirmado } from '@/lib/destinoEntrega.server'
@@ -18,6 +19,7 @@ import {
 } from '@/lib/limpezaOperacionalPedidos'
 import { enviarTextoWhatsApp } from '@/lib/whatsappMensagem'
 import { retomarLinkAutomatico } from '@/lib/linkAutomatico'
+import { lerRoboNovoAtivo } from '@/lib/roboNovo'
 import {
   criarTicketAcessoEntregador,
   invalidarTicketAcesso,
@@ -278,8 +280,6 @@ async function notificarCliente(telefone: string, status: Status, nomeCliente: s
       console.error('[ChefeBot] Notificação de status não enviada.', { status, motivo: resultado.motivo })
       return { ok: false, motivo: resultado.motivo }
     }
-    // Pedido concluído (entregue) e aviso do sistema enviado no WhatsApp:
-    // esse número volta ao modo automático (link nas próximas mensagens).
     if (status === 'entregue') await retomarLinkAutomatico(phone)
     return { ok: true }
   } catch (err) {
@@ -833,6 +833,8 @@ export async function PATCH(req: NextRequest) {
     if (resultado.tipo === 'inalterado') return NextResponse.json(sanitizarPedidoPixResposta(resultado.pedido))
 
     const { pedidos, index, statusAnterior, entregadorCanonico, podeImprimirAutomaticamente } = resultado
+    // Pacote ChefBot: sessão do link/silêncio acompanham o status real.
+    if (await lerRoboNovoAtivo(redis as never)) await statusPedidoPacote(redis as never, pedidos[index].telefone, status).catch(() => {})
 
   // Com entregador atribuído, o cliente só é avisado quando a rota dele começar.
   const pedidoAtual = pedidos[index]
@@ -1031,6 +1033,7 @@ export async function POST(req: NextRequest) {
     console.error('[ChefeBot] Não foi possível persistir o novo pedido:', err)
     return NextResponse.json({ error: 'Não foi possível criar o pedido agora. Tente novamente.' }, { status: 503 })
   }
+  if (await lerRoboNovoAtivo(redis as never)) await pedidoNasceuPacote(redis as never, novoPedido.telefone, novoPedido.id).catch(() => {})
   return NextResponse.json(novoPedido, { status: 201 })
 }
 

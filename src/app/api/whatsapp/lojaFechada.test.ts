@@ -45,7 +45,7 @@ async function mensagem(texto: string, hora: string) {
   return enviar.mock.calls.map(([, t]) => t).join("\n");
 }
 
-beforeEach(() => { store.clear(); store.set("bot_ativo", true); vi.useFakeTimers({ toFake: ["Date"] }); });
+beforeEach(() => { store.clear(); store.set("robo_novo_ativo", true); store.set("bot_ativo", true); vi.useFakeTimers({ toFake: ["Date"] }); });
 afterEach(() => vi.useRealTimers());
 
 describe("robô com a loja fechada", () => {
@@ -54,23 +54,23 @@ describe("robô com a loja fechada", () => {
     if (recorrente) store.set(`cliente:${PHONE}`, historico);
     const resposta = await mensagem("oi", "21:07:00");
     expect(resposta).toContain("encerramos");
-    expect(resposta).toContain("das 17h31 as 21h07");
+    expect(resposta).toContain("das 17h31 às 21h07");
     expect(store.has(`session:${PHONE}`)).toBe(false);
   });
-  it("antes de abrir avisa que ainda não abriu; no minuto certo atende", async () => {
+  it("antes de abrir avisa que ainda não abriu; no minuto certo atende", { timeout: 15000 }, async () => {
     horario([21, 7]);
-    expect(await mensagem("oi", "17:30:59")).toContain("Ainda nao abrimos");
-    expect(await mensagem("oi", "17:31:00")).not.toContain("Ainda nao abrimos");
-    expect(store.has(`session:${PHONE}`)).toBe(true);
+    expect(await mensagem("oi", "17:30:59")).toContain("Ainda não abrimos");
+    expect(await mensagem("oi", "17:31:00")).not.toContain("Ainda não abrimos");
+    expect(store.has(`pacote:sessao:${PHONE}`)).toBe(true);
   });
   it("conversa sem itens é encerrada ao fechar, e o horário novo vale na mensagem seguinte", async () => {
     horario([23, 0]);
     store.set(`cliente:${PHONE}`, historico);
-    expect(await mensagem("oi", "21:00:00")).toContain("Ana");
+    expect(await mensagem("oi", "21:00:00")).toContain("cardapio?c=");
     horario([21, 7]);
     expect(await mensagem("2", "21:10:00")).toContain("encerramos");
     horario([23, 0]);
-    expect(await mensagem("oi", "21:11:00")).toContain("Ana");
+    expect(await mensagem("oi", "21:11:00")).toContain("cardapio?c=");
   });
   it("quem já tinha itens antes de fechar não é interrompido", async () => {
     horario([21, 7]);

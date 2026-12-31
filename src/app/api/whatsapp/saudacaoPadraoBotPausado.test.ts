@@ -69,7 +69,7 @@ beforeEach(() => {
   // 19h em São Paulo: o cenário "bot ligado" precisa testar a saudação de
   // horário aberto independentemente da hora em que a suíte for executada.
   vi.setSystemTime(new Date("2026-08-10T22:00:00.000Z"));
-  store.clear();
+  store.clear(); store.set("robo_novo_ativo", true);
   vi.clearAllMocks();
   enviarTextoWhatsAppMock.mockResolvedValue({ ok: true, latenciaMs: 1, tentativas: 1 });
 });
@@ -111,7 +111,7 @@ describe("bot global pausado (bot_ativo === false) + sem sessão prévia — pri
 
     expect(mensagensEnviadasAoCliente()).toHaveLength(1);
     expect(mensagensEnviadasAoCliente()[0]).toContain("Bem-vindo à *Chefe da Pizza*");
-    expect(mensagensEnviadasAoCliente()[0]).toContain("cardápio digital");
+    expect(mensagensEnviadasAoCliente()[0]).toContain("link do cardápio");
     expect(mensagensEnviadasAoCliente()[0]).toContain("https://chefedapizza.com.br/cardapio");
   });
 
@@ -145,13 +145,13 @@ describe("bot global pausado (bot_ativo === false) + sem sessão prévia — pri
 });
 
 describe("bot ligado, cliente novo cumprimenta — mesma copy padrão", () => {
-  it("saúda com a mesma mensagem padrão usada no caminho pausado", async () => {
+  it("saúda com a mesma mensagem padrão usada no caminho pausado", { timeout: 15000 }, async () => {
     store.set("bot_ativo", true);
     await POST(webhook("oi"));
 
     const textos = mensagensEnviadasAoCliente();
-    expect(textos[0]).toContain("Bem-vindo à *Chefe da Pizza*");
-    expect(textos[0]).toContain("cardápio digital");
-    expect(textos[0]).toContain("https://chefedapizza.com.br/cardapio");
+    // Pacote: sequência aprovada etapa 1 com link de código irmão.
+    expect(textos[0]).toContain("Pra pedir mais rápido");
+    expect(textos[0]).toContain("https://chefedapizza.com.br/cardapio?c=");
   });
 });

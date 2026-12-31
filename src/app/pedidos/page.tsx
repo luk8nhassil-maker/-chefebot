@@ -24,6 +24,8 @@ import { SeloPremio } from "./SeloPremio"
 import { premioDoPedido, type PedidoComPremio } from "@/lib/premioDoPedido"
 import stylesAcessoSalao from "./acesso-salao.module.css"
 import ControleWhatsAppPedidos from "./ControleWhatsAppPedidos"
+import RoboNovoModal from "@/components/RoboNovoModal"
+import { PainelPacote } from "@/lib/chefbot-pacote/integracao/ui/PainelPacote"
 import ResumoOperacionalPedido, { MarcasPagamentoPedido, rotuloReservaMotoboy } from "./ResumoOperacionalPedido"
 import { adaptarCardapioParaMontagem, type MenuManual } from "@/lib/montagemManual"
 import {
@@ -2301,6 +2303,7 @@ export default function PedidosPage() {
         conversasCount={escalonados.length}
         conversasUrgent={escalonados.some(p => Math.floor((now - (p.horarioEscalonado || parseInt(p.id))) / 60000) >= 8)}
       >
+        <PainelPacote />
 
         {/* ── HEADER ── */}
         <header className="cb-header">
@@ -2337,6 +2340,7 @@ export default function PedidosPage() {
             <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
           </Link>
           <ControleWhatsAppPedidos />
+          <RoboNovoModal />
 
           <details className="po-historico">
             <summary>Histórico e números</summary>
