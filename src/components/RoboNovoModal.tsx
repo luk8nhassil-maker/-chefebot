@@ -125,7 +125,7 @@ export default function RoboNovoModal({ segundos = ROBO_NOVO_SEGUNDOS }: { segun
       <style>{`
         @keyframes roboFundo{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
         @keyframes roboFlutua{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
-        @keyframes roboBrilho{0%,100%{box-shadow:inset 0 0 0 3px rgba(245,158,11,.20),inset 0 0 70px rgba(245,158,11,.25)}50%{box-shadow:inset 0 0 0 3px rgba(245,158,11,.10),inset 0 0 46px rgba(245,158,11,.14)}}
+        @keyframes roboBrilho{0%,100%{box-shadow:inset 0 0 0 2px rgba(245,158,11,.38),inset 0 0 34px rgba(245,158,11,.42),inset 0 0 110px rgba(245,158,11,.30)}50%{box-shadow:inset 0 0 0 2px rgba(245,158,11,.20),inset 0 0 22px rgba(245,158,11,.26),inset 0 0 76px rgba(245,158,11,.18)}}
         @keyframes roboCheck{from{opacity:0;transform:translate(-50%,-50%) scale(.6)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
         .robo-icone{animation:roboFlutua 3s ease-in-out infinite}
       `}</style>

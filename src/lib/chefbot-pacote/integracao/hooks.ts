@@ -78,6 +78,7 @@ export async function aplicarAtendenteRespondeuPacote(
   const sessao = await lerSessao(redis, phone);
   await gravarSessao(redis, sessaoAtendenteRespondeu(sessao));
   await redis.set(`manual:${phone}`, true, { ex: 7200 });
+  await redis.set(`manual_origem:${phone}`, "atendente", { ex: 7200 }).catch(() => null);
   await mutarAvisos(redis, (estado) =>
     aplicarAtendenteRespondeu(estado, {
       tipo: "atendente-respondeu",

@@ -306,7 +306,7 @@ describe("/pedidos — controle do WhatsApp exige interação explícita", () =>
   });
 
   test("toggle envia a origem identificada sem perder o botão operacional", () => {
-    expect(fonte).toContain("<ControleWhatsAppPedidos />");
+    expect(fonte).toContain("<ControleWhatsAppPedidos onRoboNovo={aoSaberRoboNovo} />");
     expect(fonte).not.toContain('fetch("/api/bot-status"');
   });
 });

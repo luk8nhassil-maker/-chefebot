@@ -37,7 +37,7 @@ export function PainelPacote() {
 
   useEffect(() => {
     void carregar();
-    const timer = setInterval(() => void carregar(), 30_000);
+    const timer = setInterval(() => void carregar(), 5_000);
     return () => clearInterval(timer);
   }, [carregar]);
 

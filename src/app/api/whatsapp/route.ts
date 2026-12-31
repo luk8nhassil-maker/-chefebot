@@ -58,7 +58,8 @@ import { EVOLUTION_WEBHOOK_AUTH_HEADER, verificarWebhookEvolution } from "@/lib/
 import { adquirirMutexConversaWhatsapp, liberarMutexConversaWhatsapp, type MutexConversaWhatsapp } from "@/lib/whatsappInboundMutex";
 import { cabecalhoPushInterno } from "@/lib/pushInterno";
 import { processarEntradaPacote } from "@/lib/chefbot-pacote/integracao/servidor";
-import { lerControlesLoja } from "@/lib/chefbot-pacote/integracao/persistencia";
+import { lerControlesLoja, mutarAvisos } from "@/lib/chefbot-pacote/integracao/persistencia";
+import { adicionarAvisos } from "@/lib/chefbot-pacote/avisos-atendente";
 import { estaBloqueado } from "@/lib/chefbot-pacote/loja-fechada";
 import { ehComprovantePixTexto, ehPedidoChavePixTexto } from "@/lib/chefbot-pacote/integracao/pixTexto";
 import { aplicarAtendenteRespondeuPacote } from "@/lib/chefbot-pacote/integracao/hooks";
@@ -352,6 +353,19 @@ async function salvarPedido(session: BotSession, phone: string, _config: ConfigP
 }
 
 async function salvarEscalonamento(phone: string, session: BotSession) {
+  // Robô novo ligado: NUNCA cria pedido falso R$0 nem faixa urgente legada.
+  // Vira aviso agrupado discreto da atendente. Robô antigo: tudo como antes.
+  if (await lerRoboNovoAtivo(redis as never).catch(() => false)) {
+    await redis.set(`manual_origem:${phone}`, "escalonamento", { ex: 7200 }).catch(() => null);
+    await mutarAvisos(redis as never, (estado) => adicionarAvisos(estado, [{
+      id: `esc:${phone}:${Date.now()}`,
+      telefone: phone,
+      tipo: "pedir-atendente",
+      criadoEm: Date.now(),
+      motivo: "Cliente precisa de atendimento humano",
+    }])).catch(() => {});
+    return;
+  }
   await mutarPedidos<Pedido, void>(async (pedidosFrescos) => {
     const jaExisteAberto = pedidosFrescos.some((p) => p.telefone === phone && p.escalonado === true && p.status === "novo");
     if (jaExisteAberto) return { persistir: false, resultado: undefined };
@@ -2105,6 +2119,7 @@ export async function POST(req: NextRequest) {
       await salvarEscalonamento(phone, currentSession!);
       // TTL de 7200s (2h) alinhado com a janela de abandono de atendimento humano.
       await redis.set(`manual:${phone}`, true, { ex: 7200 });
+      await redis.set(`manual_origem:${phone}`, "escalonamento", { ex: 7200 }).catch(() => null);
       result.session = { ...result.session, atendimentoHumanoAssumido: undefined, clientePerdidoCount: 0 };
     } else {
       // Handoff automático por confusão consecutiva — 3 níveis:

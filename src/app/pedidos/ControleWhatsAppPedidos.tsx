@@ -37,7 +37,7 @@ async function salvarAutomacao(destino: boolean, signal: AbortSignal): Promise<b
   return destino;
 }
 
-export default function ControleWhatsAppPedidos() {
+export default function ControleWhatsAppPedidos({ onRoboNovo }: { onRoboNovo?: (ativo: boolean) => void } = {}) {
   const titulo = useId();
   const [estado, setEstado] = useState<Estado>({ tipo: "carregando" });
   const [confirmar, setConfirmar] = useState<boolean | null>(null);
@@ -104,6 +104,11 @@ export default function ControleWhatsAppPedidos() {
       setConfirmar(null);
     }
   }
+
+  useEffect(() => {
+    if (estado.tipo === "confirmado") onRoboNovo?.(estado.ativo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estado]);
 
   const estadoTexto = estado.tipo === "carregando"
     ? "Consultando robô novo…"
