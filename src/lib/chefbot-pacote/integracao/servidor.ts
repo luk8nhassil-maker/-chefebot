@@ -396,6 +396,15 @@ async function juntarPicadas(
 
   let itens = await lerItens();
   if (!itens.length) return { processar: true, textoJunto: texto };
+  // Item velho não reivindicado (>8s) é resíduo: reconstruir com ele
+  // prendia a rajada no claim antigo e calava as mensagens novas.
+  const frescos = itens.filter((i) => i.id === mensagemId || agora() - i.emMs <= 8000);
+  if (frescos.length && frescos.length < itens.length) {
+    itens = frescos;
+    await redis.del(chave).catch(() => null);
+    for (const i of itens) await redis.rpush(chave, JSON.stringify(i)).catch(() => null);
+    await redis.expire?.(chave, 120).catch(() => null);
+  }
   let estado = reconstruir(itens);
   if (estado.encerrada && estado.motivoFim === "desistencia") {
     // Desistência no meio da rajada: processa já (orquestrador despede).
@@ -455,11 +464,16 @@ export async function processarEntradaPacote(
     // Manual preso criado pelo escalonamento legado (card falso R$0) NÃO é
     // atendente assumindo: saudação simples volta ao robô novo (link).
     // Atendente real grava origem "atendente" e continua silenciando.
-    if (manual && ehSaudacaoSimples(entrada)) {
+    if (ehSaudacaoSimples(entrada)) {
       const lista = pedidosGate ?? [];
       const temFake = lista.some((p) => ehApenasPedidoDeAtendimento(p) && p.status === "novo" && !p.isArchived && telefonesCorrespondem(p.telefone, phone));
       const temReal = lista.some((p) => ["novo","em_preparo","saiu_entrega"].includes(p.status) && !p.isArchived && !ehApenasPedidoDeAtendimento(p) && telefonesCorrespondem(p.telefone, phone));
-      if (!temReal && (origemManual === "escalonamento" || (origemManual == null && temFake))) {
+      // Card falso presente: mesmo se alguém clicou "Assumir" nele
+      // (origem vira "atendente"), não é atendimento real — saudação
+      // destrava. Atendente real SEM card falso continua silenciando.
+      // Sessão do pacote com atendenteAssumiu preso e manual já solto
+      // também é resíduo do card falso: limpa p/ não calar p/ sempre.
+      if (!temReal && (temFake || origemManual === "escalonamento" || origemManual === "urgente" || !manual)) {
         await redis.del(`manual:${phone}`).catch(() => null);
         await redis.del(`manual_origem:${phone}`).catch(() => null);
         await redis.del(`nova_msg_manual:${phone}`).catch(() => null);
@@ -788,6 +802,7 @@ export async function processarEntradaPacote(
   if (resultado.reagirEmoji && deps.reagir) {
     await deps.reagir(phone, resultado.reagirEmoji, mensagemId).catch(() => {});
   }
+  let enviados = 0;
   for (const mensagem of mensagens) {
     // Link sempre oficial com ?c= (nunca encurtado): o envio legado
     // anexa ?t= de vínculo quando vê o domínio oficial — mantém os dois.
@@ -795,7 +810,14 @@ export async function processarEntradaPacote(
       /(?<!https:\/\/)chefedapizza\.com\.br\/cardapio/g,
       "https://chefedapizza.com.br/cardapio",
     );
-    await deps.enviar(phone, comHttps).catch(() => false);
+    if (await deps.enviar(phone, comHttps).catch(() => false)) enviados++;
+  }
+  // Diagnóstico sem número/texto: motivo da decisão e quantas saíram.
+  console.log("[pacote-chefbot] motivo:", resultado.motivo, "mensagens:", mensagens.length, "enviados:", enviados);
+  // Aviso de fechado que não saiu não pode ficar marcado como avisado,
+  // senão o cliente fica quieto p/ sempre neste fechamento.
+  if (resultado.chaveFechadoParaGuardar && mensagens.length && enviados === 0) {
+    await redis.del(CHAVES.fechadoAvisado(phone)).catch(() => null);
   }
   return { tratado: true, motivo: resultado.motivo };
 }
