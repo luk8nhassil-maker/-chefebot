@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
   // Aceite durável já representa atividade humana, mesmo se a confirmação da
   // Evolution vier depois. Assim o bot não reassume durante a espera.
   if (resultado.jobId) {
-    await redis.set(`manual:${phone}`, true, { ex: 7200 });
+    await redis.set(`manual:${phone}`, true, { ex: 7200 }); await redis.set(`manual_origem:${phone}`, "atendente", { ex: 7200 }).catch(() => null);
     const sessaoEnvio = await redis.get(`session:${phone}`);
     if (sessaoEnvio) await redis.set(`session:${phone}`, sessaoEnvio, { ex: 7200 });
   }

@@ -70,6 +70,7 @@ import type {
 } from "../mapa-entrega";
 import type { EntradaMidia, ResultadoFluxo } from "../comprovante";
 import { telefonesCorrespondem } from "../../telefone";
+import { ehApenasPedidoDeAtendimento } from "../../escalonamento";
 import {
   decidirTranscricao,
   interpretarResultado,
@@ -215,6 +216,7 @@ function pedidoEmAndamento(ctx: ContextoPacote): PedidoDemoraFonte | null {
     (p) =>
       ["novo", "em_preparo", "saiu_entrega"].includes(p.status) &&
       !p.isArchived &&
+      !ehApenasPedidoDeAtendimento(p) &&
       ((p.telefone && telefonesCorrespondem(p.telefone, ctx.telefone)) ||
         (p.telefoneContato && telefonesCorrespondem(p.telefoneContato, ctx.telefone)) ||
         (p.telefoneManual && telefonesCorrespondem(p.telefoneManual, ctx.telefone))),
@@ -477,7 +479,7 @@ export async function decidirPacote(
         telefoneCliente: ctx.telefone,
         // Checkout grava status "novo" + agendadoPara; a área 11 lê
         // status "agendado" — traduz aqui, sem mexer no pedido real.
-        pedidos: ctx.pedidos.map((p) =>
+        pedidos: ctx.pedidos.filter((p) => !ehApenasPedidoDeAtendimento(p)).map((p) =>
           p.status === "novo" && p.agendadoPara && Date.parse(p.agendadoPara) > ctx.agoraMs
             ? { ...p, status: "agendado" }
             : p,

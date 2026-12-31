@@ -74,6 +74,7 @@ import {
 } from "../audio";
 import { responderMapaEntrega, type FonteMapaEntrega } from "../mapa-entrega";
 import { telefonesCorrespondem } from "../../telefone";
+import { ehApenasPedidoDeAtendimento } from "../../escalonamento";
 
 export interface ConfigPacoteServidor {
   nomePizzaria: string;
@@ -97,6 +98,9 @@ export interface PedidoServidor {
   tipoEntrega?: string;
   endereco?: string;
   total?: number;
+  itens?: string[];
+  escalonado?: boolean;
+  isArchived?: boolean;
   pagamento?: string;
   pixConfirmado?: boolean;
   pix?: unknown;
@@ -104,7 +108,6 @@ export interface PedidoServidor {
   horarioInicio?: string;
   criadoEm?: string;
   agendadoPara?: string;
-  isArchived?: boolean;
   [chave: string]: unknown;
 }
 
@@ -437,14 +440,38 @@ export async function processarEntradaPacote(
   // pass-through caía no legado que aprovava Pix sozinho e enviava
   // confirmação p/ bloqueado/atendente/bot pausado (auditoria final).
   interface Gates { manual: boolean; botPausado: boolean; bloqueado: boolean }
+  const ehSaudacaoSimples = (atual: EntradaPacote) =>
+    atual.tipo === "texto" &&
+    /^(oi+|ol[aá]|opa|eai|e a[ií]|bom dia|boa tarde|boa noite)[!. ]*$/i.test(atual.texto.trim());
   const carregarGates = async (): Promise<Gates> => {
-    const [manual, botAtivo, controlesGate] = await Promise.all([
+    const [manualBruto, botAtivo, controlesGate, origemManual, pedidosGate] = await Promise.all([
       redis.get<boolean>(`manual:${phone}`).catch(() => null),
       redis.get<boolean>("bot_ativo").catch(() => null),
       lerControlesLoja(redis).catch(() => null),
+      redis.get<string>(`manual_origem:${phone}`).catch(() => null),
+      redis.get<PedidoServidor[]>("pedidos").catch(() => null),
     ]);
+    let manual = manualBruto === true;
+    // Manual preso criado pelo escalonamento legado (card falso R$0) NÃO é
+    // atendente assumindo: saudação simples volta ao robô novo (link).
+    // Atendente real grava origem "atendente" e continua silenciando.
+    if (manual && ehSaudacaoSimples(entrada)) {
+      const lista = pedidosGate ?? [];
+      const temFake = lista.some((p) => ehApenasPedidoDeAtendimento(p) && p.status === "novo" && !p.isArchived && telefonesCorrespondem(p.telefone, phone));
+      const temReal = lista.some((p) => ["novo","em_preparo","saiu_entrega"].includes(p.status) && !p.isArchived && !ehApenasPedidoDeAtendimento(p) && telefonesCorrespondem(p.telefone, phone));
+      if (!temReal && (origemManual === "escalonamento" || (origemManual == null && temFake))) {
+        await redis.del(`manual:${phone}`).catch(() => null);
+        await redis.del(`manual_origem:${phone}`).catch(() => null);
+        await redis.del(`nova_msg_manual:${phone}`).catch(() => null);
+        const sessaoPacote = await lerSessao(redis, phone).catch(() => null);
+        if (sessaoPacote?.atendenteAssumiu) {
+          await gravarSessao(redis, { ...sessaoPacote, atendenteAssumiu: false }).catch(() => {});
+        }
+        manual = false;
+      }
+    }
     return {
-      manual: manual === true,
+      manual,
       botPausado: botAtivo === false,
       bloqueado: controlesGate ? estaBloqueado(phone, controlesGate.bloqueados) : false,
     };
@@ -628,7 +655,7 @@ export async function processarEntradaPacote(
   // confere (pronto_para_atendente) — nunca mais o legado aprovando.
   if (entrada.tipo === "midia") await garantirPedidoAguardandoPix();
   const pedidoAtivo = pedidos
-    .filter((p) => ["novo", "em_preparo", "saiu_entrega"].includes(p.status) && telefonesCorrespondem(p.telefone, phone))
+    .filter((p) => ["novo", "em_preparo", "saiu_entrega"].includes(p.status) && !p.isArchived && !ehApenasPedidoDeAtendimento(p) && telefonesCorrespondem(p.telefone, phone))
     .at(-1);
   const sessao = {
     ...sessaoSalva,
@@ -643,7 +670,7 @@ export async function processarEntradaPacote(
   };
   const stepBot = sessaoBot?.step ?? "";
   const sessaoBotNoMeioDoPedido = Boolean(
-    sessaoBot && !["", "done", "escalado", "category"].includes(stepBot),
+    sessaoBot && !["", "done", "escalado", "category", "welcome", "returning"].includes(stepBot),
   ) || Boolean(sessaoBot?.cart?.length && stepBot !== "done");
 
   const ctx: ContextoPacote = {
@@ -735,6 +762,7 @@ export async function processarEntradaPacote(
   }
   if (resultado.assumirManual) {
     await redis.set(`manual:${phone}`, true, { ex: 7200 }).catch(() => {});
+    await redis.set(`manual_origem:${phone}`, "urgente", { ex: 7200 }).catch(() => {});
     await redis.set(`nova_msg_manual:${phone}`, true, { ex: 3600 }).catch(() => {});
   }
   if (resultado.contouPerguntaDemora) await contarPerguntaDemora(redis, phone).catch(() => {});

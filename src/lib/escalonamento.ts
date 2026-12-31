@@ -14,7 +14,7 @@ export const ESCALONAMENTO_TTL_MS = 10 * 60 * 1000;
 // jeito de fazer o alerta aparecer para o atendente. Combinado com total
 // zero, identifica esse caso sem precisar de um campo novo espalhado por
 // todas as rotas que leem "pedidos".
-const MARCADOR_ATENDIMENTO_HUMANO = "Cliente precisa de atendimento humano";
+export const MARCADOR_ATENDIMENTO_HUMANO = "Cliente precisa de atendimento humano";
 
 type PedidoComEscalonamento = {
   escalonado?: boolean;
@@ -27,7 +27,7 @@ type PedidoComEscalonamento = {
   archivedReason?: string;
 };
 
-function ehApenasPedidoDeAtendimento(pedido: PedidoComEscalonamento): boolean {
+export function ehApenasPedidoDeAtendimento(pedido: PedidoComEscalonamento): boolean {
   return (
     pedido.total === 0 &&
     Array.isArray(pedido.itens) &&

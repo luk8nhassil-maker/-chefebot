@@ -39,7 +39,7 @@ import {
 import { estadoVistoDoPedido, pixPendenteParaAceite, PROXIMA_ETAPA_ATENDIMENTO, type PedidoEstadoVisto } from "@/lib/pedidoAcaoAtendente"
 import { mapearFamiliasVisiveis, selecionarPedidosPainel, selecionarProximaAcaoFamilia } from "@/lib/pedidoComandaPainel"
 import { iniciarPollingVisivel } from "@/lib/pollingVisivel"
-import { ESCALONAMENTO_TTL_MS } from "@/lib/escalonamento"
+import { ESCALONAMENTO_TTL_MS, ehApenasPedidoDeAtendimento } from "@/lib/escalonamento"
 import { chaveExpedienteOperacional } from "@/lib/expedienteOperacional"
 import { calcularMediaPreparoMinutos, contarPedidosOperacionais, contarPizzasVendidas } from "@/lib/pedidosMetricas"
 import {
@@ -509,6 +509,9 @@ export default function PedidosPage() {
   const [semPinoNoMapa,setSemPinoNoMapa] = useState<readonly string[]>([])
   const router = useRouter()
   const [pedidos, setPedidos] = useState<Pedido[]>([])
+  const [roboNovo, setRoboNovo] = useState<boolean | null>(null)
+  const roboNovoRef = useRef<boolean | null>(null)
+  const aoSaberRoboNovo = (ativo: boolean) => { setRoboNovo(ativo); roboNovoRef.current = ativo }
   const [filtro, setFiltro] = useState<Status | "todos" | "tempo_real" | "arquivados">("novo")
   const [sessoes, setSessoes] = useState<SessaoAtiva[]>([])
   // Visto-até por telefone: guarda o timestamp da última mensagem que a Kellyne
@@ -829,7 +832,7 @@ export default function PedidosPage() {
     const anteriores = prevIdsRef.current
     if (anteriores.length > 0) {
       const chegaram = data.filter((p: Pedido) => !anteriores.includes(p.id))
-      if (chegaram.length > 0) { const temEsc = chegaram.some((p: Pedido) => p.escalonado); if (temEsc) { tocarSomUrgente(); iniciarPiscar(); iniciarSomRepetido() } else { tocarSomNormal() } }
+      if (chegaram.length > 0) { const temEsc = roboNovoRef.current === false && chegaram.some((p: Pedido) => p.escalonado); if (temEsc) { tocarSomUrgente(); iniciarPiscar(); iniciarSomRepetido() } else { tocarSomNormal() } }
       data.forEach((p: Pedido) => { if (p.pixConfirmado && prevPixRef.current[p.id] === false) tocarSomPix(); prevPixRef.current[p.id] = !!p.pixConfirmado })
     } else {
       data.forEach((p: Pedido) => { prevPixRef.current[p.id] = !!p.pixConfirmado })
@@ -844,7 +847,7 @@ export default function PedidosPage() {
     setDetailId(aberto => aberto && !novosIds.includes(aberto) ? null : aberto)
     setModalEntrega(aberto => aberto && !novosIds.includes(aberto.pedidoId) ? null : aberto)
     setModalAlterarStatus(aberto => aberto && !novosIds.includes(aberto) ? null : aberto)
-    if (!data.some((p: Pedido) => p.escalonado && p.status === "novo")) { pararPiscar(); pararSomRepetido() }
+    if (roboNovoRef.current !== false || !data.some((p: Pedido) => p.escalonado && p.status === "novo")) { pararPiscar(); pararSomRepetido() }
   }
 
   const carregarPedidos = async () => {
@@ -1537,17 +1540,18 @@ export default function PedidosPage() {
     void carregarPedidosCompleto(null)
   }
 
-  const escalonados = pedidos.filter(p => p.escalonado && p.status === "novo")
-  const emAberto = pedidos.filter(p => !["entregue", "cancelado"].includes(p.status)).length
-  const totalPedidos = contarPedidosOperacionais(pedidos)
-  const pizzasVendidas = contarPizzasVendidas(pedidos)
-  const contagemPorStatus = (s: Status) => pedidos.filter(p => p.status === s).length
+  const pedidosVisiveis = roboNovo === false ? pedidos : pedidos.filter(p => !ehApenasPedidoDeAtendimento(p))
+  const escalonados = roboNovo === false ? pedidos.filter(p => p.escalonado && p.status === "novo") : []
+  const emAberto = pedidosVisiveis.filter(p => !["entregue", "cancelado"].includes(p.status)).length
+  const totalPedidos = contarPedidosOperacionais(pedidosVisiveis)
+  const pizzasVendidas = contarPizzasVendidas(pedidosVisiveis)
+  const contagemPorStatus = (s: Status) => pedidosVisiveis.filter(p => p.status === s).length
 
   // A unidade visual do Salão é a COMANDA. Cada rodada continua sendo um
   // Pedido real separado por baixo; este helper só mantém a família junta na
   // lista e faz filtro/busca operarem sobre a comanda inteira. Delivery e
   // retirada continuam individuais.
-  const pedidosFiltrados = selecionarPedidosPainel(pedidos, filtro, buscaGlobal ? "" : busca)
+  const pedidosFiltrados = selecionarPedidosPainel(pedidosVisiveis, filtro, buscaGlobal ? "" : busca)
   const familiasSalaoVisiveis = mapearFamiliasVisiveis(pedidosFiltrados)
 
   const detalhePedido = bilheteConsultado ? bilheteConsultado.pedido ?? null : pedidos.find(p => p.id === detailId) || null
@@ -2289,7 +2293,7 @@ export default function PedidosPage() {
           operadora está fazendo outra coisa. Ativo por padrão; false explícito é rollback. */}
       {limpezaOperacionalAtiva() && (
         <LimpezaOperacionalGate
-          pedidos={pedidos}
+          pedidos={pedidosVisiveis}
           onResolver={resolverPendenciaOperacional}
           ativo={filtro !== "arquivados" && filtro !== "tempo_real" && !modalEntrega}
         />
@@ -2304,7 +2308,7 @@ export default function PedidosPage() {
         conversasCount={escalonados.length}
         conversasUrgent={escalonados.some(p => Math.floor((now - (p.horarioEscalonado || parseInt(p.id))) / 60000) >= 8)}
       >
-        <PainelPacote />
+        {roboNovo === true && <PainelPacote />}
 
         {/* ── HEADER ── */}
         <header className="cb-header">
@@ -2340,7 +2344,7 @@ export default function PedidosPage() {
           <Link href="/pedidos/mapa" prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
             <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
           </Link>
-          <ControleWhatsAppPedidos />
+          <ControleWhatsAppPedidos onRoboNovo={aoSaberRoboNovo} />
           <RoboNovoModal />
           <AtualizacaoAutomatica />
 

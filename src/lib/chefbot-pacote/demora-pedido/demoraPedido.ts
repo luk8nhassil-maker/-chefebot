@@ -72,6 +72,9 @@ export type PedidoDemoraFonte = {
   /** "Retirada na loja" / "Consumo no local" também definem retirada na base. */
   endereco?: string | null;
   isArchived?: boolean;
+  escalonado?: boolean;
+  total?: number;
+  itens?: string[];
   criadoEm?: string | null;
   horario?: string | null;
   horarioInicio?: string | null;
