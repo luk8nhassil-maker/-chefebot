@@ -68,11 +68,11 @@ function mensagensEnviadasAoCliente(): string[] {
 }
 
 function boasVindasCompletas(): string[] {
-  return mensagensEnviadasAoCliente().filter((t) => t.includes("Bem-vindo à *Chefe da Pizza*"));
+  return mensagensEnviadasAoCliente().filter((t) => t.includes("Pra pedir mais rápido"));
 }
 
 beforeEach(() => {
-  store.clear();
+  store.clear(); store.set("robo_novo_ativo", true);
   vi.clearAllMocks();
   enviarTextoWhatsAppMock.mockClear();
   store.set("bot_ativo", true);

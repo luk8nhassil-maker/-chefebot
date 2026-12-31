@@ -3,6 +3,8 @@ import { validarTokenCardapio, mascararPhone, mascararTelefoneExibicao } from "@
 import { sincronizarCronometroInatividade } from "@/lib/inatividadeConversa";
 import { derivarClienteIdPorTelefone } from "@/lib/fidelidade";
 import { criarVinculoCookieComportamento, behaviorAnalyticsEnabled } from "@/lib/behaviorAnalytics";
+import { aberturaLinkPacote } from "@/lib/chefbot-pacote/integracao/hooks";
+import { redis } from "@/lib/redis";
 
 // Resolve o token `?t=` do link do cardápio enviado pelo WhatsApp.
 // NUNCA devolve o phone completo ao navegador — apenas os 4 últimos dígitos
@@ -11,6 +13,16 @@ import { criarVinculoCookieComportamento, behaviorAnalyticsEnabled } from "@/lib
 export async function GET(req: NextRequest) {
   try {
     const token = req.nextUrl.searchParams.get("t");
+    // Pacote ChefBot: ?c=codigo irmão — abrir NÃO prova clique do dono
+    // e NÃO zera relógio de silêncio; código morto = cardápio normal.
+    const codigo = req.nextUrl.searchParams.get("c");
+    if (codigo && !token) {
+      const abertura = await aberturaLinkPacote(redis as never, codigo).catch(() => null);
+      return NextResponse.json(
+        { ok: Boolean(abertura?.valido), origem: "whatsapp", codigoValido: Boolean(abertura?.valido) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const resolvido = await validarTokenCardapio(token);
     if (!resolvido) {
       return NextResponse.json({ ok: false });

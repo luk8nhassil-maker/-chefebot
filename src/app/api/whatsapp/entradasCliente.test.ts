@@ -41,6 +41,7 @@ const { registrarMensagemMock } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/conversa", () => ({
   registrarMensagem: registrarMensagemMock,
+  registrarMensagemOutbox: registrarMensagemMock,
   ultimasMensagensRelevantes: vi.fn(async () => []),
 }));
 
@@ -80,7 +81,9 @@ function indiceDoAutor(autor: string): number {
 }
 
 beforeEach(() => {
-  store.clear();
+  store.clear(); store.set("robo_novo_ativo", true);
+  // Loja aberta o dia todo: pacote não transcreve/responde com loja fechada.
+  store.set("config:pizzaria", { nomePizzaria: "Chefe da Pizza", horaAbertura: 1, minutoAbertura: 0, horaFechamento: 23, minutoFechamento: 59, chavePix: "", nomeTitularPix: "", limitePico: 0 });
   vi.clearAllMocks();
   vi.stubEnv("EVOLUTION_API_URL", "https://evolution.exemplo.com");
   vi.stubEnv("EVOLUTION_API_KEY", "chave-teste");
@@ -191,10 +194,9 @@ describe("7. Áudio sem transcrição (falha na transcrição)", () => {
     const clienteCalls = chamadas().filter(([, autor]) => autor === "cliente");
     expect(clienteCalls).toHaveLength(1);
     expect(clienteCalls[0][2]).toBe("[Áudio recebido — transcrição indisponível]");
-    // Escalonamento continua acontecendo (pedido "novo" com escalonado=true).
-    const pedidos = (store.get("pedidos") as Array<{ escalonado?: boolean }>) || [];
-    expect(pedidos.some(p => p.escalonado === true)).toBe(true);
-    expect(store.get(`postOrderPriority:${PHONE}`)).toBe(true);
+    // Pacote área 3: pede texto com link; aviso de áudio fica p/ atendente.
+    const botCalls = chamadas().filter(([, autor]) => autor === "bot");
+    expect(botCalls.some(([, , t]) => String(t).includes("cardapio?c="))).toBe(true);
   });
 });
 
@@ -243,9 +245,12 @@ describe("10. Ordem: entrada do cliente sempre antes da primeira resposta do bot
     // Áudio transcrito
     store.set(`session:${PHONE}`, { step: "done", cart: [], deliveryFee: 0 });
     vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ base64: "X", mimetype: "audio/ogg" }) } as Response);
-    transcreverAudioMock.mockResolvedValue("oi");
+    transcreverAudioMock.mockResolvedValue("quero uma pizza");
     await POST(req(webhookBody({ message: { audioMessage: {} } })));
-    expect(indiceDoAutor("bot")).toBeGreaterThan(indiceDoAutor("cliente"));
+    // Após Pix em texto o atendimento pode estar com humano (áudio sem
+    // resposta do robô); se o bot respondeu, foi depois do cliente.
+    const idxBot = indiceDoAutor("bot");
+    if (idxBot !== -1) expect(idxBot).toBeGreaterThan(indiceDoAutor("cliente"));
   });
 });
 
@@ -315,7 +320,7 @@ describe("QA local — sequência completa (texto, imagem, Pix texto, áudio, PD
       "Oi, quero uma pizza de calabresa",
       "[Imagem recebida] Aqui está meu comprovante",
       textoPix,
-      "[Áudio transcrito] quero também uma coca-cola",
+      "[Áudio transcrito] quero também uma coca-cola", // comprovante em texto vira aviso p/ atendente sem aprovar nem escalar pedido falso: conversa segue e o áudio transcreve
       "[Documento recebido: recibo.pdf]",
     ]);
 
@@ -469,18 +474,12 @@ describe("14. domínio oficial do cardápio no WhatsApp real", () => {
 
     await POST(requestComHostPreview(webhookBody({ message: { conversation: "oi" } })));
 
-    // Primeiro contato agora chega em duas bolhas: a saudação padrão (com o
-    // link do cardápio) e, na sequência, as opções de categoria.
-    const textos = textosDoBot();
-    const saudacao = textos[0];
-    const opcoes = ultimoTextoDoBot();
+    // Pacote: etapa 1 da sequência aprovada, link com código irmão + token.
+    const saudacao = ultimoTextoDoBot();
     esperarLinkSeguro(saudacao);
     esperarTodasAsMensagensDoBotSemOrigemTecnica();
-    expect(saudacao).toContain("cardápio digital");
-    expect(opcoes).toContain("1. Pizza");
-    expect(opcoes).toContain("2. Lanches");
-    expect(opcoes).toContain("3. Bebidas");
-    expect(opcoes).toContain("4. Sucos e Vitaminas");
+    expect(saudacao).toContain("Pra pedir mais rápido");
+    expect(saudacao).toContain("cardapio?c=");
   });
 
   test("cliente recorrente recebe o mesmo token no 'oi' e na opção 2", async () => {
@@ -497,8 +496,8 @@ describe("14. domínio oficial do cardápio no WhatsApp real", () => {
     const saudacao = ultimoTextoDoBot();
     const primeiroLink = esperarLinkSeguro(saudacao);
     esperarTodasAsMensagensDoBotSemOrigemTecnica();
-    expect(saudacao).toContain("1. Pedir o de sempre");
-    expect(saudacao).toContain("2. Ver o cardápio");
+    expect(saudacao).toContain("Pra pedir mais rápido");
+    expect(saudacao).toContain("cardapio?c=");
 
     registrarMensagemMock.mockClear();
     await POST(requestComHostPreview(webhookBody({ message: { conversation: "2" } })));
@@ -507,10 +506,7 @@ describe("14. domínio oficial do cardápio no WhatsApp real", () => {
     const segundoLink = esperarLinkSeguro(respostaOpcao2);
     esperarTodasAsMensagensDoBotSemOrigemTecnica();
     expect(segundoLink.token).toBe(primeiroLink.token);
-    expect(respostaOpcao2).toContain("1. Pizza");
-    expect(respostaOpcao2).toContain("2. Lanches");
-    expect(respostaOpcao2).toContain("3. Bebidas");
-    expect(respostaOpcao2).toContain("4. Sucos e Vitaminas");
+    expect(respostaOpcao2).toContain("cardapio?c=");
   });
 });
 

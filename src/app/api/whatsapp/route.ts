@@ -57,6 +57,13 @@ import { registrarTrafegoWhatsapp } from "@/lib/whatsappTrafficPeak";
 import { EVOLUTION_WEBHOOK_AUTH_HEADER, verificarWebhookEvolution } from "@/lib/evolutionWebhookAuth";
 import { adquirirMutexConversaWhatsapp, liberarMutexConversaWhatsapp, type MutexConversaWhatsapp } from "@/lib/whatsappInboundMutex";
 import { cabecalhoPushInterno } from "@/lib/pushInterno";
+import { processarEntradaPacote } from "@/lib/chefbot-pacote/integracao/servidor";
+import { lerControlesLoja } from "@/lib/chefbot-pacote/integracao/persistencia";
+import { estaBloqueado } from "@/lib/chefbot-pacote/loja-fechada";
+import { ehComprovantePixTexto, ehPedidoChavePixTexto } from "@/lib/chefbot-pacote/integracao/pixTexto";
+import { aplicarAtendenteRespondeuPacote } from "@/lib/chefbot-pacote/integracao/hooks";
+import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
+import { lerRoboNovoAtivo } from "@/lib/roboNovo";
 
 export const maxDuration = 30;
 
@@ -425,7 +432,7 @@ async function atualizarPedidoPorId(
 export async function enviarMensagem(phone: string, message: string, ritmoRapido = false) {
   // Atendente humano assumiu esse número: bot não manda o link até o pedido
   // ser concluído (entregue) com aviso do sistema. Ver linkAutomatico.ts.
-  if (message.includes(LINK_CARDAPIO_DIGITAL)) {
+  if (message.includes(LINK_CARDAPIO_DIGITAL) && !(await lerRoboNovoAtivo(redis as never))) {
     if (await linkAutomaticoPausado(phone)) {
       message = removerLinkCardapio(message, LINK_CARDAPIO_DIGITAL);
       if (!message) return true;
@@ -1255,6 +1262,9 @@ export async function POST(req: NextRequest) {
             await registrarMensagem(fromPhone, "atendente", txtFrom);
             // Resposta humana pelo celular: pausa o link automático p/ esse número.
             await pausarLinkAutomatico(fromPhone);
+            if (await lerRoboNovoAtivo(redis as never)) {
+              await aplicarAtendenteRespondeuPacote(redis as never, fromPhone, data?.message, data?.key?.remoteJid).catch(() => {});
+            }
           }
         }
       } catch {}
@@ -1358,6 +1368,177 @@ export async function POST(req: NextRequest) {
     const esgotadosLista = await obterEsgotadosEfetivos(menuDinamico);
     setEsgotados(esgotadosLista);
     console.log("[ChefeBot] Tamanhos carregados:", JSON.stringify(menuDinamico.sizes));
+
+    // Robô novo (pacote): só roda com o toggle ligado no card WhatsApp.
+    // Desligado, nada abaixo executa e o robô antigo segue exatamente igual.
+    if (await lerRoboNovoAtivo(redis as never)) {
+    // ===== Pacote ChefBot (área 12) =====
+    // Prioridade: bloqueado/atendente/urgente/reclamação/fechado/
+    // desistência/demora/emprego/mapa/preços-desligados/mídia/áudio/
+    // entradas especiais/sequência do link. Se o pacote tratar, o
+    // legado abaixo NÃO roda (sem envio duplicado). Se não tratar
+    // (sessão no meio do pedido, avaliação sem gate, texto comum com
+    // bot pausado), o fluxo atual segue. Bloqueado/atendente silenciam
+    // antes de qualquer pass-through; foto/PDF e comprovante em texto
+    // nunca caem no legado que aprovava Pix sozinho (removido).
+    // Ranking/pesquisa consomem a resposta antes do pacote (fluxos
+    // legados vivos), mas nunca p/ bloqueado/manual/bot pausado.
+    const textoPrePacote = data?.message?.conversation || data?.message?.extendedTextMessage?.text || "";
+    if (textoPrePacote) {
+      const [manualPre, botAtivoPre, avaliacaoPre, resolvendoPre, controlesPre] = await Promise.all([
+        redis.get<boolean>(`manual:${phone}`).catch(() => null),
+        redis.get<boolean>("bot_ativo").catch(() => null),
+        redis.get<boolean>(`avaliacao:${phone}`).catch(() => null),
+        redis.get<boolean>(`resolvendo:${phone}`).catch(() => null),
+        lerControlesLoja(redis as never).catch(() => null),
+      ]);
+      const bloqueadoPre = controlesPre ? estaBloqueado(phone, controlesPre.bloqueados) : false;
+      // Comprovante/chave Pix nunca são resposta de ranking/pesquisa:
+      // vão direto pro pacote (gates + pronto_para_atendente).
+      const sensivelPixPre = ehComprovantePixTexto(textoPrePacote) || ehPedidoChavePixTexto(textoPrePacote);
+      if (!sensivelPixPre && !bloqueadoPre && manualPre !== true && botAtivoPre !== false && avaliacaoPre !== true && resolvendoPre !== true) {
+        const optOutPre = await consumirOptOutConviteRankingWhatsapp({ telefone: phone, resposta: textoPrePacote });
+        if (optOutPre) {
+          await registrarMensagem(phone, "cliente", textoPrePacote);
+          await enviarMensagem(phone, "Pronto. Você não receberá mais mensagens do Ranking pelo WhatsApp. Isso não altera sua participação no app.");
+          return NextResponse.json({ ok: true });
+        }
+        const pesquisaPre = await consumirRespostaPesquisaPendente({ telefone: phone, resposta: textoPrePacote });
+        if (pesquisaPre.consumida) {
+          await registrarMensagem(phone, "cliente", textoPrePacote);
+          return NextResponse.json({ ok: true });
+        }
+      }
+    }
+    try {
+      const pacote = await processarEntradaPacote(
+        {
+          redis: redis as never,
+          config: {
+            ...config,
+            endereco: (config as { endereco?: string }).endereco,
+          },
+          enviar: (phoneDestino, texto) => enviarMensagem(phoneDestino, texto),
+          registrarCliente: (phoneDestino, marcador) => registrarMensagem(phoneDestino, "cliente", marcador),
+          baixarMidia: async (dataMidia) => {
+            const configMidia = obterConfigEvolution();
+            if (!configMidia) return null;
+            const downloadRes = await fetch(
+              `${configMidia.baseUrl}/chat/getBase64FromMediaMessage/${configMidia.instanceName}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json", apikey: configMidia.apiKey },
+                body: JSON.stringify({ message: obterCampo(dataMidia, "data") || obterCampo(dataMidia, "message") || dataMidia }),
+              },
+            );
+            if (!downloadRes.ok) return null;
+            const downloadData: unknown = await downloadRes.json();
+            const base64 = extrairTextoSeguro(obterCampo(downloadData, "base64"));
+            if (!base64) return null;
+            return { base64, mimetype: extrairTextoSeguro(obterCampo(downloadData, "mimetype")) || "application/octet-stream" };
+          },
+          transcrever: (base64, mimetype) => transcreverAudio(base64, mimetype),
+          iaPagaComprovante: async (bytes, mimetype, pedidoEsperado) => {
+            const mediaType = (["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(mimetype)
+              ? mimetype
+              : "image/jpeg") as "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+            const analise = await analisarComprovantePix(
+              Buffer.from(bytes).toString("base64"),
+              mediaType,
+              pedidoEsperado.valorEsperado,
+              config.chavePix,
+              config.nomeTitularPix || config.nomePizzaria,
+            );
+            const dataBr = analise.dataPagamento?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+            return {
+              campos: {
+                valor: analise.valorEncontrado,
+                chavePix: analise.chavePix,
+                recebedor: analise.beneficiario,
+                dataPagamento: dataBr ? `${dataBr[3]}-${dataBr[2]}-${dataBr[1]}` : null,
+                horaPagamento: analise.horaPagamento,
+                e2eId: analise.e2eId,
+                codigoAutenticacao: analise.codigoAutenticacao,
+                status: analise.valido ? "concluido" : "desconhecido",
+              },
+              // O adaptador atual não expõe usage de tokens; custo fica
+              // subestimado até a tabela real entrar (pendência área 12).
+              tokensEntrada: 0,
+              tokensSaida: 0,
+            };
+          },
+          // Pedido em aguardando_pix nasce Pix pendente (nunca confirma):
+          // o pacote confere o comprovante e deixa pronto_para_atendente.
+          salvarPedidoAguardandoPix: async (phoneDestino) => {
+            const sessaoPix = await redis.get<BotSession>(`session:${phoneDestino}`);
+            if (sessaoPix?.step === "aguardando_pix") {
+              await salvarPedido(sessaoPix, phoneDestino, config);
+            }
+          },
+          fonteMapa: {
+            lerMapaPublicado: () => lerMapaEntregaPublicado(),
+            lerCatalogoVigente: async () =>
+              (await getMENUDinamico({ semMapaEntrega: true })).neighborhoods,
+          },
+        },
+        phone,
+        msgId ?? `sem-id-${Date.now()}`,
+        data,
+      );
+      if (pacote.tratado) return NextResponse.json({ ok: true });
+    } catch (err) {
+      console.error("[pacote-chefbot] erro:", err instanceof Error ? err.name : "erro_desconhecido");
+      // Falha do pacote NÃO reativa aprovação automática de Pix nem
+      // fura gate: mídia/comprovante/chave e bloqueado/atendente (e
+      // sensível Pix com bot pausado) silenciam aqui; o resto segue o
+      // legado p/ não derrubar o atendimento.
+      const textoErro = data?.message?.conversation || data?.message?.extendedTextMessage?.text || "";
+      const sensivelPixErro =
+        Boolean(data?.message?.imageMessage || data?.message?.documentMessage) ||
+        ehComprovantePixTexto(textoErro) ||
+        ehPedidoChavePixTexto(textoErro);
+      const [manualErro, controlesErro] = await Promise.all([
+        redis.get<boolean>(`manual:${phone}`).catch(() => null),
+        lerControlesLoja(redis as never).catch(() => null),
+      ]);
+      const bloqueadoErro = controlesErro ? estaBloqueado(phone, controlesErro.bloqueados) : false;
+      if (sensivelPixErro || bloqueadoErro || manualErro === true) {
+        if (!bloqueadoErro) {
+          const marcadorErro = data?.message?.imageMessage
+            ? montarMarcadorImagem(data)
+            : data?.message?.documentMessage
+              ? montarMarcadorDocumento(data)
+              : textoErro;
+          if (marcadorErro) await registrarMensagem(phone, "cliente", marcadorErro).catch(() => {});
+          if (manualErro === true) await redis.set(`nova_msg_manual:${phone}`, true, { ex: 7200 }).catch(() => null);
+        }
+        return NextResponse.json({ ok: true });
+      }
+    }
+
+
+
+    // Imagem/PDF e comprovante em texto são tratados pelo pacote acima
+    // (pronto_para_atendente; Mercado Pago/atendente decidem). Se algo
+    // chegar aqui (ex.: tipo que o pacote não reconheceu), só registra
+    // o marcador seguro e encerra — NUNCA aprova Pix sozinho, nunca
+    // envia confirmação. O legado que gravava pixConfirmado foi removido.
+    const messageType = data?.data?.messageType || data?.messageType || "";
+    const isImagem = !!(data?.message?.imageMessage || messageType === "imageMessage" || messageType === "image");
+    const isPDF = !!(
+      (data?.message?.documentMessage && (
+        data?.message?.documentMessage?.mimetype === "application/pdf" ||
+        data?.message?.documentMessage?.fileName?.endsWith(".pdf")
+      )) ||
+      messageType === "documentMessage" ||
+      messageType === "document"
+    );
+    if (isImagem || isPDF) {
+      const marcadorMidia = isImagem ? montarMarcadorImagem(data) : montarMarcadorDocumento(data);
+      await registrarMensagem(phone, "cliente", marcadorMidia);
+      return NextResponse.json({ ok: true });
+    }
+    }
 
     
 

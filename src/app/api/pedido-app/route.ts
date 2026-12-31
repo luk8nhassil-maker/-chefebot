@@ -2,6 +2,10 @@ import { estaAbertoEm, formatarHora, lerHorario, type HorarioSalvo } from "@/lib
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
 import { verificarGpsCheckout } from "@/lib/gpsCheckoutToken.server";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
+import { validarAgendamento, criarAgendamento } from "@/lib/chefbot-pacote/agendamento";
+import { configAgendamentoLoja } from "@/lib/chefbot-pacote/integracao/agendamentoServidor";
+import { repositorioAgendadosRedis } from "@/lib/chefbot-pacote/integracao/persistencia";
+import { pedidoNasceuPacote } from "@/lib/chefbot-pacote/integracao/hooks";
 import { after, NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { ranking3, ranking3Ativo } from "@/lib/ranking3/server";
@@ -118,6 +122,9 @@ type PedidoApp = {
    * efeito quando SURVIVAL_MODE_ENABLED=true; ausente/ignorado do
    * contrário. Nunca contém PII (ver src/survival/clientRequestId.ts). */
   clientRequestId?: string;
+  /** Pacote ChefBot: código irmão do link (?c=) e agendamento opcional. */
+  codigoCardapio?: string;
+  agendadoParaISO?: string;
 };
 
 function paymentFamilyBehaviorServer(pagamento: string): NonNullable<BehaviorContext["paymentFamily"]> {
@@ -1097,7 +1104,24 @@ async function processarPedidoApp(
     // recuperação de uma tentativa iniciada antes de fechar seguem normais.
     // Sem um horário válido salvo, ou se a leitura falhar, não bloqueia venda
     // por suposição.
-    if (!attemptRecuperado && !opts.sessaoAdministrativaPermitida && !envioInternoSalao && !pixTestePrivado) {
+    // Pacote ChefBot (agendamento): pedido agendado pra um horário válido
+    // pode nascer com a loja fechada agora — valida antes do gate.
+    let agendadoParaISO: string | null = null;
+    if (body.agendadoParaISO) {
+      const validacao = validarAgendamento(
+        body.agendadoParaISO,
+        new Date().toISOString(),
+        await configAgendamentoLoja(redis as never),
+      );
+      if (!validacao.ok) {
+        return NextResponse.json(
+          { ok: false, code: "agendamento_invalido", error: validacao.mensagem },
+          { status: 400 },
+        );
+      }
+      agendadoParaISO = validacao.agendadoParaISO;
+    }
+    if (!agendadoParaISO && !attemptRecuperado && !opts.sessaoAdministrativaPermitida && !envioInternoSalao && !pixTestePrivado) {
       const horario = lerHorario(await redis.get<HorarioSalvo>("config:pizzaria").catch((err) => {
         logSurvivalErro("idempotencia_pedido", "leitura_horario", "redis_falhou", err);
         return null;
@@ -1838,6 +1862,7 @@ async function processarPedidoApp(
         ...(body.bairro ? { bairro: body.bairro } : {}),
         ...(body.referencia ? { referencia: body.referencia } : {}),
         ...(body.tipoEntrega ? { tipoEntrega: body.tipoEntrega } : {}),
+        ...(agendadoParaISO ? { agendadoPara: agendadoParaISO } : {}),
         ...(body.tipoEntrega === "delivery" && body.rua ? { rua: body.rua } : {}),
         ...(body.tipoEntrega === "delivery" && body.numero ? { enderecoNumero: body.numero } : {}),
         // Snapshot estruturado dos itens (Etapa edição de pedido): permite
@@ -1860,6 +1885,21 @@ async function processarPedidoApp(
         resultado: undefined,
       }));
       pedidoIdCriado = pedidoId;
+      // Pacote ChefBot: avisos migram pro card, código irmão morre com o
+      // pedido do dono e o agendamento entra na fila de disparo.
+      // Best-effort: nunca derruba um pedido já persistido.
+      try {
+        await pedidoNasceuPacote(redis as never, telefonePedido, pedidoId, body.codigoCardapio ?? null);
+        if (agendadoParaISO) {
+          await criarAgendamento(repositorioAgendadosRedis(redis as never), {
+            id: pedidoId,
+            agendadoParaISO,
+            tipoEntrega: body.tipoEntrega,
+            payload: { pedidoId },
+            criadoEmISO: new Date().toISOString(),
+          });
+        }
+      } catch {}
     } catch (err) {
       // Revisão de segurança, 5ª rodada, ponto 3: uma exceção de
       // redis.set("pedidos", ...) NÃO comprova que o pedido não foi

@@ -38,6 +38,7 @@ import PixPagamentoCard from "./PixPagamentoCard";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
+import { AgendamentoCheckout, TrabalheConoscoCardapio } from "@/lib/chefbot-pacote/integracao/ui/CardapioPacote";
 import { chromeNoIOS, lerRetomadaGps, type RetomadaGps } from "./gpsChromeIos";
 import { GpsConfirmacao, type EstadoGps } from "./GpsConfirmacao";
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
@@ -1458,6 +1459,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [pastelMode, setPastelMode] = useState(false);
   const [pastelPendente, setPastelPendente] = useState<{ name: string; price: number; flavors: string[] } | null>(null);
   const [paymentModal, setPaymentModal] = useState<string | null>(null);
+  const [codigoCardapio, setCodigoCardapio] = useState<string | null>(null);
+  const [agendadoParaISO, setAgendadoParaISO] = useState<string | null>(null);
   const [editandoIdentidade, setEditandoIdentidade] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const { pendente: pixPendente } = usePixPendente();
@@ -1493,6 +1496,17 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     }
     try {
       const params = new URLSearchParams(window.location.search);
+      const codigoIrmao = params.get("c");
+      if (codigoIrmao) {
+        setCodigoCardapio(codigoIrmao);
+        try { sessionStorage.setItem("cf_codigo_cardapio", codigoIrmao); } catch {}
+        fetch(`/api/cardapio-whatsapp-session?c=${encodeURIComponent(codigoIrmao)}`, { cache: "no-store" }).catch(() => {});
+        params.delete("c");
+        const qsCodigo = params.toString();
+        window.history.replaceState({}, "", window.location.pathname + (qsCodigo ? `?${qsCodigo}` : ""));
+      } else {
+        try { setCodigoCardapio(sessionStorage.getItem("cf_codigo_cardapio")); } catch {}
+      }
       const t = params.get("t");
       if (t) {
         // Remove o token da URL (evita vazar em prints/compartilhamentos).
@@ -3283,7 +3297,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     const payload = { ...(pinoParaEnvio ? { pinoCheckout: {
       lat: pinoParaEnvio.lat, lng: pinoParaEnvio.lng, confirmado: true as const,
       ...(pinoParaEnvio.origem === "mapa" ? { origem: "mapa" as const } : { precisao: pinoParaEnvio.precisao }),
-    } } : {}), cliente: nome.trim(), telefone: telefone.trim() || undefined, whatsappToken: waToken || undefined, usarOutroWhatsapp: usarOutroWhatsapp || undefined, behaviorSessionId: getBehaviorSessionId() || undefined, itens: itensSemRecompensa.map((c) => ({ kind: c.kind, name: c.name, detail: c.detail, price: c.price, qty: c.qty, ...(c.promoId ? { promoId: c.promoId } : {}), ...(c.pizzaSelection ? { pizzaSelection: c.pizzaSelection } : {}), ...(c.simpleSelection ? { simpleSelection: c.simpleSelection } : {}) })), ...(itemRecompensaJornada ? { recompensaJornada: { recompensaId: itemRecompensaJornada.recompensaJornadaId, ...(itemRecompensaJornada.recompensaEscolha ? { escolha: itemRecompensaJornada.recompensaEscolha } : {}) } } : {}), tipoEntrega: delType, bairro: delType === "delivery" ? menu.neighborhoods[+bairroIdx].name : undefined, rua: delType === "delivery" ? rua : undefined, numero: delType === "delivery" && numero.trim() ? numero.trim() : undefined, referencia: delType === "delivery" && referencia.trim() ? referencia.trim() : undefined, observacao: observacao.trim() || undefined, taxaEntrega: fee, pagamento: payment, troco: (payment === "Dinheiro" || isHibrido) ? (trocoOpcao === "nao" ? "Sem troco" : troco.trim()) : undefined, resgateId: resgatePontos && new Date(resgatePontos.expiraEm).getTime() > agoraEmMs() ? resgatePontos.resgateId : undefined };
+    } } : {}), cliente: nome.trim(), telefone: telefone.trim() || undefined, whatsappToken: waToken || undefined, codigoCardapio: codigoCardapio || undefined, agendadoParaISO: agendadoParaISO || undefined, usarOutroWhatsapp: usarOutroWhatsapp || undefined, behaviorSessionId: getBehaviorSessionId() || undefined, itens: itensSemRecompensa.map((c) => ({ kind: c.kind, name: c.name, detail: c.detail, price: c.price, qty: c.qty, ...(c.promoId ? { promoId: c.promoId } : {}), ...(c.pizzaSelection ? { pizzaSelection: c.pizzaSelection } : {}), ...(c.simpleSelection ? { simpleSelection: c.simpleSelection } : {}) })), ...(itemRecompensaJornada ? { recompensaJornada: { recompensaId: itemRecompensaJornada.recompensaJornadaId, ...(itemRecompensaJornada.recompensaEscolha ? { escolha: itemRecompensaJornada.recompensaEscolha } : {}) } } : {}), tipoEntrega: delType, bairro: delType === "delivery" ? menu.neighborhoods[+bairroIdx].name : undefined, rua: delType === "delivery" ? rua : undefined, numero: delType === "delivery" && numero.trim() ? numero.trim() : undefined, referencia: delType === "delivery" && referencia.trim() ? referencia.trim() : undefined, observacao: observacao.trim() || undefined, taxaEntrega: fee, pagamento: payment, troco: (payment === "Dinheiro" || isHibrido) ? (trocoOpcao === "nao" ? "Sem troco" : troco.trim()) : undefined, resgateId: resgatePontos && new Date(resgatePontos.expiraEm).getTime() > agoraEmMs() ? resgatePontos.resgateId : undefined };
     let iniciouEnvio = false;
     try {
       const storage = (() => { try { return sessionStorage; } catch { return null; } })();
@@ -4054,6 +4068,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               <div className="screen-head pay-head"><h2>{premioSemCobranca ? "Confirme seu prêmio" : "Como você quer pagar?"}</h2></div>
 
 
+              <AgendamentoCheckout onEscolher={setAgendadoParaISO} />
               <div ref={pagamentoRef} className="pay-section-card payment-choice">
                 <div className="pay-section-title">{premioSemCobranca ? "Seu prêmio cobre esta pizza — sem cobrança" : "Escolha o pagamento"}</div>
                 {!premioSemCobranca && <div className="payment-grid">
@@ -4302,6 +4317,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               onDepois={adiarConviteRankingNestaSessao}
             />
           )}
+          <TrabalheConoscoCardapio />
         </main>
         {!enderecoIsolado && <div style={{ padding: "4px 0 12px", textAlign: "center", fontSize: 11, color: "var(--text-secondary)" }}>
           <a href="/privacidade" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>Privacidade</a>

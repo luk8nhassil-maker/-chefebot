@@ -36,6 +36,19 @@ const { store, redisMock } = vi.hoisted(() => {
     }),
     del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
     keys: vi.fn(async () => []),
+    rpush: vi.fn(async (key: string, value: string) => {
+      const lista = (store.get(key) as string[]) ?? [];
+      lista.push(value);
+      store.set(key, lista);
+      return lista.length;
+    }),
+    lrange: vi.fn(async (key: string) => (store.get(key) as string[]) ?? []),
+    expire: vi.fn(async () => 1),
+    incr: vi.fn(async (key: string) => {
+      const v = Number(store.get(key) ?? 0) + 1;
+      store.set(key, v);
+      return v;
+    }),
   };
   return { store, redisMock };
 });
@@ -106,11 +119,11 @@ function mensagensEnviadasAoCliente(): string[] {
 }
 
 function boasVindasCompletas(): string[] {
-  return mensagensEnviadasAoCliente().filter((t) => t.includes("Bem-vindo à *Chefe da Pizza*"));
+  return mensagensEnviadasAoCliente().filter((t) => t.includes("Pra pedir mais rápido"));
 }
 
 beforeEach(() => {
-  store.clear();
+  store.clear(); store.set("robo_novo_ativo", true);
   vi.clearAllMocks();
   enviarTextoWhatsAppMock.mockClear();
   sendGate.barreira = null;
@@ -151,7 +164,7 @@ describe("CASO 1 — duas mensagens reais e distintas chegando quase juntas (sem
     await p1;
 
     expect(boasVindasCompletas()).toHaveLength(1);
-  });
+  }, 15000); // picadas do pacote esperam 2/4s antes de responder uma vez
 });
 
 describe("CASO 2 — mesmo messageId entregue duas vezes (retry do provedor)", () => {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
 import { verifyToken } from "@/lib/auth";
+import { CHAVE_ROBO_NOVO, lerRoboNovoAtivo } from "@/lib/roboNovo";
 
 const BOT_STATUS_AUDIT_TTL_SECONDS = 30 * 24 * 60 * 60;
 
@@ -16,7 +17,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
   const ativo = await redis.get<boolean>("bot_ativo");
-  return NextResponse.json({ ativo: ativo !== false });
+  const roboNovo = await lerRoboNovoAtivo(redis as never);
+  return NextResponse.json({ ativo: ativo !== false, roboNovo });
 }
 
 export async function POST(req: NextRequest) {
@@ -28,7 +30,24 @@ export async function POST(req: NextRequest) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ ok: false }, { status: 400 });
   }
-  const { ativo, phone, source } = body as { ativo?: unknown; phone?: unknown; source?: unknown };
+  const { ativo, phone, source, roboNovo } = body as { ativo?: unknown; phone?: unknown; source?: unknown; roboNovo?: unknown };
+
+  // Toggle do robô novo (botão Ativar/Pausar do card WhatsApp): liga/desliga
+  // SÓ o pacote novo. Não mexe em bot_ativo — desativado, o robô antigo
+  // volta exatamente como era antes.
+  if (typeof roboNovo === "boolean") {
+    const transacao = redis.multi();
+    transacao.set(CHAVE_ROBO_NOVO, roboNovo);
+    transacao.set("robo_novo:last_change", {
+      roboNovo,
+      at: new Date().toISOString(),
+      username: usuario.username,
+      role: usuario.role,
+      source: source === "painel_toggle" || source === "modal_robo_novo" ? source : "api",
+    }, { ex: BOT_STATUS_AUDIT_TTL_SECONDS });
+    await transacao.exec();
+    return NextResponse.json({ ok: true, roboNovo });
+  }
 
   // Uma URL compartilhada não pode pausar o bot. Só a equipe autenticada
   // envia o POST explícito; mudança global e última auditoria são atômicas.
