@@ -3421,6 +3421,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           <header className="header-min">
             <div className="head-row">
               <div className="logo"><div className="logo-mark">🍕</div><div><h1>CHEFE DA PIZZA</h1><p>Alto Alegre do Maranhão</p></div></div>
+              <TrabalheConoscoCardapio />
               <button className="theme-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Trocar tema">{theme === "dark" ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}</button>
             </div>
           </header>
@@ -4317,7 +4318,6 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               onDepois={adiarConviteRankingNestaSessao}
             />
           )}
-          <TrabalheConoscoCardapio />
         </main>
         {!enderecoIsolado && <div style={{ padding: "4px 0 12px", textAlign: "center", fontSize: 11, color: "var(--text-secondary)" }}>
           <a href="/privacidade" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>Privacidade</a>
@@ -4572,8 +4572,10 @@ body{font-family:var(--font-ui);background:var(--bg);color:var(--text);line-heig
 .wrap-start{padding-top:0;background:var(--bg)}
 .wrap h1,.wrap h2,.wrap h3,.wrap button,.wrap input,.wrap select,.wrap textarea{font-family:var(--font-ui)}
 header{width:100%;background:var(--surface);padding:18px 20px;border-bottom:1px solid var(--line);transition:background .35s}
-.head-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.logo{display:flex;align-items:center;gap:12px}
+.head-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.logo{display:flex;align-items:center;gap:10px;min-width:0;flex-shrink:1}
+.logo h1,.logo p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.theme-btn{flex-shrink:0}
 .logo-mark{width:42px;height:42px;border-radius:13px;background:var(--brand);display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 2px 10px var(--brand-soft)}
 .logo h1{font-family:var(--font-ui);font-weight:600;font-size:19px;letter-spacing:0;line-height:1.1}
 .logo p{font-size:12.5px;color:var(--text-sub);margin-top:3px;font-weight:400}
