@@ -1,4 +1,4 @@
-const CACHE_VERSION = "chefebot-pwa-v5";
+const CACHE_VERSION = "chefebot-pwa-v6";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const OFFLINE_URL = "/offline";
 const ENTREGADOR_OFFLINE_URL = "/entregador-offline.html";
@@ -11,6 +11,8 @@ const PRECACHE_URLS = [
 ];
 
 self.addEventListener("install", event => {
+  // Versão nova assume na hora, sem esperar fechar a tela.
+  self.skipWaiting();
   event.waitUntil(
     caches.open(STATIC_CACHE).then(cache => cache.addAll(PRECACHE_URLS))
   );

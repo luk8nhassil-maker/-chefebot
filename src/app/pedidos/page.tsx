@@ -25,6 +25,7 @@ import { premioDoPedido, type PedidoComPremio } from "@/lib/premioDoPedido"
 import stylesAcessoSalao from "./acesso-salao.module.css"
 import ControleWhatsAppPedidos from "./ControleWhatsAppPedidos"
 import RoboNovoModal from "@/components/RoboNovoModal"
+import AtualizacaoAutomatica from "@/components/AtualizacaoAutomatica"
 import { PainelPacote } from "@/lib/chefbot-pacote/integracao/ui/PainelPacote"
 import ResumoOperacionalPedido, { MarcasPagamentoPedido, rotuloReservaMotoboy } from "./ResumoOperacionalPedido"
 import { adaptarCardapioParaMontagem, type MenuManual } from "@/lib/montagemManual"
@@ -2341,6 +2342,7 @@ export default function PedidosPage() {
           </Link>
           <ControleWhatsAppPedidos />
           <RoboNovoModal />
+          <AtualizacaoAutomatica />
 
           <details className="po-historico">
             <summary>Histórico e números</summary>
