@@ -75,6 +75,7 @@ import {
 import { responderMapaEntrega, type FonteMapaEntrega } from "../mapa-entrega";
 import { telefonesCorrespondem } from "../../telefone";
 import { ehApenasPedidoDeAtendimento } from "../../escalonamento";
+import { ehSaudacaoAutomaticaLoja } from "../../mensagemAutomaticaLoja";
 
 export interface ConfigPacoteServidor {
   nomePizzaria: string;
@@ -451,7 +452,30 @@ export async function processarEntradaPacote(
   interface Gates { manual: boolean; botPausado: boolean; bloqueado: boolean }
   const ehSaudacaoSimples = (atual: EntradaPacote) =>
     atual.tipo === "texto" &&
-    /^(oi+|ol[aá]|opa|eai|e a[ií]|bom dia|boa tarde|boa noite)[!. ]*$/i.test(atual.texto.trim());
+    /^(?:(?:oi+e?|ol[aá]|opa|eai|e a[ií]|bom dia|boa tarde|boa noite|tudo (?:bem|bom))[!?.,\s]*)+$/i.test(atual.texto.trim());
+  // Mensagens fromMe da janela (2h = duração do manual): teve gente de verdade ou só a
+  // saudação automática do WhatsApp Business?
+  const quemRespondeuPelaLoja = async (janelaMs = 7_200_000): Promise<{ humano: boolean; automatica: boolean }> => {
+    const historico = await redis
+      .get<{ autor?: string; texto?: string; ts?: number }[]>(`conversa_full:${phone}`)
+      .catch(() => null);
+    const daLoja = (Array.isArray(historico) ? historico : []).filter(
+      (m) => m.autor === "atendente" && agoraMs - (m.ts ?? 0) < janelaMs,
+    );
+    return {
+      humano: daLoja.some((m) => !ehSaudacaoAutomaticaLoja(m.texto)),
+      automatica: daLoja.some((m) => ehSaudacaoAutomaticaLoja(m.texto)),
+    };
+  };
+  const soltarConversa = async () => {
+    await redis.del(`manual:${phone}`).catch(() => null);
+    await redis.del(`manual_origem:${phone}`).catch(() => null);
+    await redis.del(`nova_msg_manual:${phone}`).catch(() => null);
+    const sessaoPacote = await lerSessao(redis, phone).catch(() => null);
+    if (sessaoPacote?.atendenteAssumiu) {
+      await gravarSessao(redis, { ...sessaoPacote, atendenteAssumiu: false }).catch(() => {});
+    }
+  };
   const carregarGates = async (): Promise<Gates> => {
     const [manualBruto, botAtivo, controlesGate, origemManual, pedidosGate] = await Promise.all([
       redis.get<boolean>(`manual:${phone}`).catch(() => null),
@@ -468,20 +492,26 @@ export async function processarEntradaPacote(
       const lista = pedidosGate ?? [];
       const temFake = lista.some((p) => ehApenasPedidoDeAtendimento(p) && p.status === "novo" && !p.isArchived && telefonesCorrespondem(p.telefone, phone));
       const temReal = lista.some((p) => ["novo","em_preparo","saiu_entrega"].includes(p.status) && !p.isArchived && !ehApenasPedidoDeAtendimento(p) && telefonesCorrespondem(p.telefone, phone));
-      // Card falso presente: mesmo se alguém clicou "Assumir" nele
-      // (origem vira "atendente"), não é atendimento real — saudação
-      // destrava. Atendente real SEM card falso continua silenciando.
-      // Sessão do pacote com atendenteAssumiu preso e manual já solto
-      // também é resíduo do card falso: limpa p/ não calar p/ sempre.
-      if (!temReal && (temFake || origemManual === "escalonamento" || origemManual === "urgente" || !manual)) {
-        await redis.del(`manual:${phone}`).catch(() => null);
-        await redis.del(`manual_origem:${phone}`).catch(() => null);
-        await redis.del(`nova_msg_manual:${phone}`).catch(() => null);
-        const sessaoPacote = await lerSessao(redis, phone).catch(() => null);
-        if (sessaoPacote?.atendenteAssumiu) {
-          await gravarSessao(redis, { ...sessaoPacote, atendenteAssumiu: false }).catch(() => {});
-        }
+      // Card falso presente: mesmo se alguém clicou "Assumir" nele, não é
+      // atendimento real — saudação destrava, a menos que uma pessoa já
+      // tenha escrito ao cliente. Sessão do pacote presa com manual já
+      // solto também é resíduo: limpa p/ não calar p/ sempre.
+      const cardFalsoSemHumano = temFake && !(manual && (await quemRespondeuPelaLoja()).humano);
+      if (!temReal && (cardFalsoSemHumano || origemManual === "escalonamento" || origemManual === "urgente" || !manual)) {
+        await soltarConversa();
         manual = false;
+      }
+    }
+    // Conversas que a saudação automática já tinha prendido como "atendente"
+    // antes da correção: sem nenhuma pessoa na conversa, soltam sozinhas.
+    // "Assumir" no painel grava origem "assumiu" e nunca cai aqui.
+    if (manual && origemManual === "atendente" && entrada.tipo === "texto") {
+      const loja = await quemRespondeuPelaLoja();
+      if (loja.automatica && !loja.humano) {
+        await soltarConversa();
+        await redis.del(`link_auto_pausado:${phone}`).catch(() => null);
+        manual = false;
+        console.log("[pacote-chefbot] destravou: saudacao-automatica-nao-e-atendente");
       }
     }
     return {
@@ -671,9 +701,16 @@ export async function processarEntradaPacote(
   const pedidoAtivo = pedidos
     .filter((p) => ["novo", "em_preparo", "saiu_entrega"].includes(p.status) && !p.isArchived && !ehApenasPedidoDeAtendimento(p) && telefonesCorrespondem(p.telefone, phone))
     .at(-1);
+  // A sessão do pacote dura 7 dias: se quem a marcou como "atendente" foi só
+  // a saudação automática, a marca não vale mais.
+  let sessaoComAtendente = sessaoSalva.atendenteAssumiu;
+  if (sessaoComAtendente && !manual) {
+    const loja = await quemRespondeuPelaLoja(7 * 86_400_000);
+    if (loja.automatica && !loja.humano) sessaoComAtendente = false;
+  }
   const sessao = {
     ...sessaoSalva,
-    atendenteAssumiu: manual || sessaoSalva.atendenteAssumiu,
+    atendenteAssumiu: manual || sessaoComAtendente,
     statusPedido: pedidoAtivo
       ? pedidoAtivo.status === "saiu_entrega"
         ? ("saiu" as const)
@@ -813,7 +850,7 @@ export async function processarEntradaPacote(
     if (await deps.enviar(phone, comHttps).catch(() => false)) enviados++;
   }
   // Diagnóstico sem número/texto: motivo da decisão e quantas saíram.
-  console.log("[pacote-chefbot] motivo:", resultado.motivo, "mensagens:", mensagens.length, "enviados:", enviados);
+  console.log("[pacote-chefbot] motivo:", resultado.motivo, "mensagens:", mensagens.length, "enviados:", enviados, "silencio:", resultado.motivoSilencio ?? "-");
   // Aviso de fechado que não saiu não pode ficar marcado como avisado,
   // senão o cliente fica quieto p/ sempre neste fechamento.
   if (resultado.chaveFechadoParaGuardar && mensagens.length && enviados === 0) {

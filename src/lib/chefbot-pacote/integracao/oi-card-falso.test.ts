@@ -103,4 +103,51 @@ describe("Oi com card falso/manual preso (robô novo)", () => {
     expect(r.tratado).toBe(true);
     expect(m.enviadas.join(" ")).toContain("chefedapizza.com.br/cardapio");
   });
+
+  const SAUDACAO_CELULAR =
+    "Oi! 👋 Bem-vindo à *Chefe da Pizza*! 🍕\n\nSe demorar aqui, peça pelo cardápio digital — é mais rápido:\nhttps://chefedapizza.com.br/cardapio";
+  const prender = (m: ReturnType<typeof montar>, extra: object[] = [], origem = "atendente") => {
+    m.store.set(`manual:${PHONE}`, true);
+    m.store.set(`manual_origem:${PHONE}`, origem);
+    m.store.set(`conversa_full:${PHONE}`, [
+      { autor: "atendente", texto: SAUDACAO_CELULAR, ts: AGORA - 60_000 }, ...extra,
+    ]);
+  };
+
+  it("presa só pela saudação automática do celular: Oi e texto comum recebem o link", async () => {
+    for (const texto of ["Oi", "Boa noite, quero uma pizza"]) {
+      const m = montar();
+      prender(m);
+      const r = await processarEntradaPacote(m.deps, PHONE, "m5", { ...oi("m5"), message: { conversation: texto } });
+      expect(r.motivo).toBe("sequencia-link");
+      expect(m.enviadas.join(" ")).toContain("chefedapizza.com.br/cardapio");
+      expect(m.store.has(`manual:${PHONE}`)).toBe(false);
+    }
+  });
+
+  it("marca antiga na sessão deixada pela saudação automática não cala depois das 2h", async () => {
+    const m = montar();
+    m.store.set(`pacote:sessao:${PHONE}`, { numero: PHONE, atendenteAssumiu: true });
+    m.store.set(`conversa_full:${PHONE}`, [{ autor: "atendente", texto: SAUDACAO_CELULAR, ts: AGORA - 86_400_000 }]);
+    await processarEntradaPacote(m.deps, PHONE, "m6", { ...oi("m6"), message: { conversation: "quero uma pizza" } });
+    expect(m.enviadas.join(" ")).toContain("chefedapizza.com.br/cardapio");
+  });
+
+  it("pessoa escreveu depois da saudação: robô continua quieto, mesmo com card falso", async () => {
+    for (const pedidos of [[], [FAKE]]) {
+      const m = montar();
+      m.store.set("pedidos", pedidos);
+      prender(m, [{ autor: "atendente", texto: "Já vou te atender", ts: AGORA - 30_000 }]);
+      const r = await processarEntradaPacote(m.deps, PHONE, "m7", oi("m7"));
+      expect(r.motivo).toBe("atendente-assumiu");
+      expect(m.enviadas).toEqual([]);
+    }
+  });
+
+  it("clicou Assumir em conversa de verdade: saudação automática no histórico não solta", async () => {
+    const m = montar();
+    prender(m, [], "assumiu");
+    const r = await processarEntradaPacote(m.deps, PHONE, "m8", oi("m8"));
+    expect(r.motivo).toBe("atendente-assumiu");
+  });
 });

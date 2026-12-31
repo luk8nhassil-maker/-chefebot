@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   const phone = telefone.replace(/\D/g, '')
   const phoneFormatado = phone.startsWith('55') ? phone : '55' + phone
 
-  await redis.set(`manual:${phoneFormatado}`, true, { ex: 7200 }); await redis.set(`manual_origem:${phoneFormatado}`, "atendente", { ex: 7200 }).catch(() => null)
+  await redis.set(`manual:${phoneFormatado}`, true, { ex: 7200 }); await redis.set(`manual_origem:${phoneFormatado}`, "assumiu", { ex: 7200 }).catch(() => null)
   await redis.del(`postOrderPriority:${phoneFormatado}`)
 
   // Renova o TTL da sessão para 7200s (igual ao flag manual — 2h).

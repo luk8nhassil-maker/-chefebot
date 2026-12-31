@@ -65,6 +65,7 @@ import { ehComprovantePixTexto, ehPedidoChavePixTexto } from "@/lib/chefbot-paco
 import { aplicarAtendenteRespondeuPacote } from "@/lib/chefbot-pacote/integracao/hooks";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
 import { lerRoboNovoAtivo } from "@/lib/roboNovo";
+import { classificarFromMe, marcarMensagemDoCliente } from "@/lib/mensagemAutomaticaLoja";
 
 export const maxDuration = 30;
 
@@ -1274,11 +1275,18 @@ export async function POST(req: NextRequest) {
             "";
           const ecoDoCanario = txtFrom ? ehEcoOutboundCanario(fromPhone, txtFrom) : false;
           if (!ecoDoPainel && !ecoDoCanario && txtFrom) {
-            await registrarMensagem(fromPhone, "atendente", txtFrom);
-            // Resposta humana pelo celular: pausa o link automático p/ esse número.
-            await pausarLinkAutomatico(fromPhone);
-            if (await lerRoboNovoAtivo(redis as never)) {
-              await aplicarAtendenteRespondeuPacote(redis as never, fromPhone, data?.message, data?.key?.remoteJid).catch(() => {});
+            // A saudação automática do WhatsApp Business também chega como
+            // fromMe: não é atendente e nunca pode calar o robô.
+            const origem = await classificarFromMe(fromPhone, txtFrom, data?.messageTimestamp);
+            const aparelho = ["ios", "android", "web", "desktop"].includes(data?.source) ? data.source : "outro";
+            console.log("[whatsapp] fromMe origem:", origem, "aparelho:", aparelho);
+            await registrarMensagem(fromPhone, origem === "humana" ? "atendente" : "bot", txtFrom);
+            if (origem === "humana") {
+              // Resposta humana pelo celular: pausa o link automático p/ esse número.
+              await pausarLinkAutomatico(fromPhone);
+              if (await lerRoboNovoAtivo(redis as never)) {
+                await aplicarAtendenteRespondeuPacote(redis as never, fromPhone, data?.message, data?.key?.remoteJid).catch(() => {});
+              }
             }
           }
         }
@@ -1303,6 +1311,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    await marcarMensagemDoCliente(phone, data?.messageTimestamp);
     msgId = data?.key?.id as string | undefined;
     // Observa todas as mensagens reais (inclusive atendimento legado).
     // O mesmo evento enfileirado também pode ser visto pelo worker; a chave
