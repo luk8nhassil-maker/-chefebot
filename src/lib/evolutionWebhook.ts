@@ -6,10 +6,11 @@ import type { EvolutionConfig } from "./evolutionApi";
 // uma instância cujo webhook ficou divergente (URL antiga, eventos
 // faltando) se autocorrija sem precisar de reset manual.
 // Só os eventos que o sistema realmente usa: mensagem recebida (boas-vindas
-// e atendimento), mudança de conexão e QR Code. MESSAGES_UPDATE,
-// SEND_MESSAGE e CALL chegavam e eram ignorados — fora da lista para
-// economizar processamento e tráfego na Evolution (Railway).
-const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
+// e atendimento), aviso de entrega (MESSAGES_UPDATE, usado pelo monitor de
+// entrega em entregaWhatsapp.ts), mudança de conexão e QR Code. SEND_MESSAGE
+// e CALL chegavam e eram ignorados — fora da lista para economizar
+// processamento e tráfego na Evolution (Railway).
+const EVENTOS_WEBHOOK = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "QRCODE_UPDATED"];
 
 export type ResultadoGarantirWebhook = { ok: boolean; status?: number };
 
