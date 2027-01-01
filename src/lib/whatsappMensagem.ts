@@ -272,7 +272,16 @@ export async function executarEnvioTexto(
   }
 
   const url = `${config.baseUrl}/message/sendText/${config.instanceName}`;
-  const body: Record<string, unknown> = { number: phone, text: normalizarLinksPublicosWhatsApp(text) };
+  // linkPreview: false é obrigatório. Na Evolution v2.4.0 a prévia do link (foto
+  // do site) sai malformada: o servidor do WhatsApp aceita (um tique), mas o
+  // celular Android descarta e o cliente nunca recebe. Medido em 30/12/2026 na
+  // loja: Android com link 0 de 39 entregues, sem link 18 de 18; iPhone com link
+  // 23 de 23. O link continua clicável no texto. Ver evolution-api issue #2762.
+  const body: Record<string, unknown> = {
+    number: phone,
+    text: normalizarLinksPublicosWhatsApp(text),
+    linkPreview: false,
+  };
   if (opts?.delay !== undefined) {
     body.delay = opts.delay;
     body.options = { delay: opts.delay, presence: opts.presence ?? "composing" };
