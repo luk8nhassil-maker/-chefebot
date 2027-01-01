@@ -96,7 +96,8 @@ export async function registrarAtualizacaoDeEntrega(data: unknown): Promise<void
   try {
     for (const item of Array.isArray(data) ? data : [data]) {
       const d = (item ?? {}) as { keyId?: unknown; fromMe?: unknown; status?: unknown };
-      // 3EB0 = enviada pelo robô/API. Mensagem digitada no celular não entra.
+      // 3EB0 = API ou WhatsApp Web; digitada no celular não entra. Só conta a que
+      // também foi registrada como envio do robô.
       if (d.fromMe !== true || typeof d.keyId !== "string" || !d.keyId.startsWith("3EB0")) continue;
       if (typeof d.status !== "string" || !STATUS_ENTREGUE.has(d.status)) continue;
       const nova = await redis.set(chaveEntregue(d.keyId), 1, { nx: true, ex: TTL_MENSAGEM });

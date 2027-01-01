@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import PanelShell from "@/components/PanelShell";
 import type { Aparelho, LinhaEntrega, ResumoEntrega } from "@/lib/entregaWhatsapp";
 
 const card = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 16, padding: 18 };
@@ -23,13 +22,13 @@ function porcentagem(l: LinhaEntrega) {
   return base > 0 ? `${Math.round((l.entregues / base) * 100)}%` : "—";
 }
 
-export default function EntregaWhatsappPage() {
+export default function EntregaWhatsappClient() {
   const [dias, setDias] = useState<ResumoEntrega[] | null>(null);
   const [erro, setErro] = useState("");
 
   const carregar = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/entrega-whatsapp", { cache: "no-store" });
+      const res = await fetch("/api/dev/entrega-whatsapp", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Monitor indisponível");
       setDias(json.dias);
@@ -51,10 +50,10 @@ export default function EntregaWhatsappPage() {
   const situacao = hoje ? SITUACAO[hoje.situacao] : null;
 
   return (
-    <PanelShell pedidosCount={0} conversasCount={0} conversasUrgent={false} showGestaoNav>
-      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 18px 64px", color: "var(--foreground)" }}>
-        <a href="/admin" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--foreground-secondary)", textDecoration: "none", fontSize: 13 }}>
-          <ArrowLeft size={15} /> Voltar ao painel
+    <div style={{ minHeight: "100vh", background: "var(--background)", color: "var(--foreground)", fontFamily: "'Archivo', sans-serif" }}>
+      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 18px 64px" }}>
+        <a href="/dev" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--foreground-secondary)", textDecoration: "none", fontSize: 13 }}>
+          <ArrowLeft size={15} /> Área Dev
         </a>
         <h1 style={{ fontSize: 20, fontWeight: 700, margin: "18px 0 4px" }}>Entrega do WhatsApp</h1>
         <p style={{ color: "var(--foreground-secondary)", fontSize: 13, margin: "0 0 18px", lineHeight: 1.5 }}>
@@ -106,6 +105,6 @@ export default function EntregaWhatsappPage() {
           </>
         )}
       </main>
-    </PanelShell>
+    </div>
   );
 }

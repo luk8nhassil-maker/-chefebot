@@ -6,15 +6,17 @@ vi.mock("@/lib/apiAuth", async (original) => ({ ...(await original<object>()), a
 vi.mock("@/lib/entregaWhatsapp", () => ({ lerResumoEntrega: ler }));
 import { GET } from "./route";
 
-const req = () => new NextRequest("https://chefedapizza.com.br/api/admin/entrega-whatsapp");
+const req = () => new NextRequest("https://chefedapizza.com.br/api/dev/entrega-whatsapp");
 beforeEach(() => { ler.mockReset().mockResolvedValue([]); });
 
-test("só dono (admin) e dev leem os totais", async () => {
+test("só dev lê os totais", async () => {
   autenticar.mockResolvedValue(null);
   expect((await GET(req())).status).toBe(401);
-  autenticar.mockResolvedValue({ role: "atendente" });
-  expect((await GET(req())).status).toBe(403);
+  for (const role of ["atendente", "admin"]) {
+    autenticar.mockResolvedValue({ role });
+    expect((await GET(req())).status).toBe(403);
+  }
   expect(ler).not.toHaveBeenCalled();
-  autenticar.mockResolvedValue({ role: "admin" });
+  autenticar.mockResolvedValue({ role: "dev" });
   expect((await GET(req())).status).toBe(200);
 });

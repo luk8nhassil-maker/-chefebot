@@ -6,6 +6,7 @@ export const gruposDev=[
   ]},
   {nome:'Operação',itens:[
     {nome:'Central WhatsApp',href:'/dev/whatsapp/monitoramento',descricao:'Saúde, fila, recuperação e custos'},
+    {nome:'Entrega WhatsApp',href:'/dev/entrega-whatsapp',descricao:'Mensagens do robô que chegaram, por Android e iPhone'},
     {nome:'Fila WhatsApp',href:'/dev/whatsapp-inbox',descricao:'Acompanhar mensagens recebidas'},
     {nome:'WhatsApp técnico',href:'/dev/whatsapp',descricao:'Acesso ao diagnóstico e teste controlado'},
     {nome:'Pix',href:'/dev/pix',descricao:'Acompanhar integrações de pagamento'},

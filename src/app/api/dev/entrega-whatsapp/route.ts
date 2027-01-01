@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 // Somente leitura e somente totais: sem telefone, nome ou texto.
 export async function GET(req: NextRequest) {
-  const negado = exigirRole(await autenticarRequisicao(req), ["admin", "dev"]);
+  const negado = exigirRole(await autenticarRequisicao(req), ["dev"]);
   if (negado) return negado;
   try {
     return NextResponse.json(
