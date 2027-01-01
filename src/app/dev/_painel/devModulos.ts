@@ -5,7 +5,7 @@ export const gruposDev=[
     {nome:'Jornada dos usuários',href:'/dev/monitoramento-usuarios',descricao:'Diagnóstico da jornada no checkout'},
   ]},
   {nome:'Operação',itens:[
-    {nome:'Central WhatsApp',href:'/dev/whatsapp/monitoramento',descricao:'Saúde, fila, recuperação e custos'},
+    {nome:'Central WhatsApp',href:'/dev/whatsapp/monitoramento',descricao:'Está tudo bem? Fila, falhas e conexão'},
     {nome:'Entrega WhatsApp',href:'/dev/entrega-whatsapp',descricao:'Mensagens do robô que chegaram, por Android e iPhone'},
     {nome:'Fila WhatsApp',href:'/dev/whatsapp-inbox',descricao:'Acompanhar mensagens recebidas'},
     {nome:'WhatsApp técnico',href:'/dev/whatsapp',descricao:'Acesso ao diagnóstico e teste controlado'},

@@ -11,6 +11,9 @@
 - Link somente na home `/dev`, não no painel administrativo.
 - Diagnóstico e canário existentes permanecem separados em `/dev/whatsapp`. O Centro **não** tem POST, não envia testes, não faz retry.
 
+## Leitura simples no topo
+`src/lib/resumoCentralWhatsapp.ts` traduz o snapshot e o sinal geral (`/api/whatsapp/sinal`) em uma frase e quatro linhas: conexão, fila, falhas e conferência automática. O que não deu para conferir nunca fica verde. O restante fica em "Detalhes técnicos". A prova da agenda é o último callback assinado (até 15 minutos).
+
 ## Fonte real dos números e limites
 - Backlog: ZSETs atuais `whatsapp:outbox:due:critica`, `normal`, `promocional`, `leases`, `reconciliation` e `unresolved`.
 - Contadores acumulados a partir da instrumentação: hash `whatsapp:outbox:monitor:metrics`, atualizado em melhor esforço por `redis.pcall` **dentro dos scripts Lua já existentes**, sem chamada REST adicional por mensagem. Chave não armazena telefone ou texto. Falha de métrica não falha a operação.
