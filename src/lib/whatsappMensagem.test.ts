@@ -206,7 +206,7 @@ describe("enviarTextoWhatsApp", () => {
     expect(url).toBe("https://evolution.exemplo.com/message/sendText/chefebot");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ "Content-Type": "application/json", apikey: "chave-teste" });
-    expect(JSON.parse(init.body)).toEqual({ number: "5511999998888", text: "oi" });
+    expect(JSON.parse(init.body)).toEqual({ number: "5511999998888", text: "oi", linkPreview: false });
   });
 
   test("nunca envia o link legado do cardápio para a Evolution", async () => {
@@ -224,16 +224,29 @@ describe("enviarTextoWhatsApp", () => {
     expect(body.text).not.toContain("chefebot-pjif.vercel.app");
   });
 
+  test("mensagem com link sai sem prévia (Android descarta a prévia da Evolution 2.4.0)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respostaOk());
+    vi.stubGlobal("fetch", fetchMock);
+
+    await enviarTextoWhatsApp("5511999998888", "Peça aqui: https://chefedapizza.com.br/cardapio");
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.linkPreview).toBe(false);
+    expect(body.text).toContain("https://chefedapizza.com.br/cardapio");
+  });
+
   test("inclui delay/options quando opts.delay é passado", async () => {
     const fetchMock = vi.fn().mockResolvedValue(respostaOk());
     vi.stubGlobal("fetch", fetchMock);
 
     await enviarTextoWhatsApp("5511999998888", "oi", { delay: 900 });
 
-    const [, init] = fetchMock.mock.calls[0];
+    // Com delay, o gate de assinatura pode consultar o Redis antes do envio.
+    const [, init] = fetchMock.mock.calls.find(([url]) => String(url).includes("/message/sendText/"))!;
     expect(JSON.parse(init.body)).toEqual({
       number: "5511999998888",
       text: "oi",
+      linkPreview: false,
       delay: 900,
       options: { delay: 900, presence: "composing" },
     });
