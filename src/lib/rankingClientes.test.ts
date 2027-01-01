@@ -176,4 +176,14 @@ describe("calcularScoreDaTemporada", () => {
     const resultado = calcularScoreDaTemporada(movimentos, Date.parse("2026-09-01T00:00:00.000Z"), Date.parse("2026-09-30T00:00:00.000Z"));
     expect(resultado).toEqual({ score: 9, primeiroAtingidoEm: Date.parse("2026-09-02T00:00:00.000Z") });
   });
+
+  test("usar o presente, ou cancelar esse pedido, não muda a pontuação do ranking", () => {
+    const base = { clienteId: "cli", motivo: "teste", createdAt: "2026-09-02T00:00:00.000Z", regraVersao: "estrelas-faixas-v1" };
+    const ganho: MovimentoPontos = { ...base, movimentoId: "1", tipo: "confirmado", pontos: 60, eventoId: "confirmado:p1" };
+    const resgate: MovimentoPontos = { ...base, movimentoId: "2", tipo: "resgatado", pontos: 50, eventoId: "resgatado:p2" };
+    const devolucao: MovimentoPontos = { ...base, movimentoId: "3", tipo: "ajuste", pontos: 50, eventoId: "reversao-resgate:rsg_1" };
+    const score = (m: MovimentoPontos[]) => calcularScoreDaTemporada(m, Date.parse("2026-09-01T00:00:00.000Z"), Date.parse("2026-09-30T00:00:00.000Z")).score;
+    expect(score([ganho, resgate])).toBe(60);
+    expect(score([ganho, resgate, devolucao])).toBe(60);
+  });
 });

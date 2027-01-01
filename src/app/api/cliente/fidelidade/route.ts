@@ -6,6 +6,7 @@ import {
   obterConfigFidelidadePontos,
   obterSaldoAntigoPizzas,
   obterRecompensasPontos,
+  garantirPresenteEstrelas,
   calcularSaldoDoExtrato,
   calcularPontosPrevistos,
   calcularMetaPontos,
@@ -14,7 +15,7 @@ import {
   derivarClienteIdPorTelefone,
   calcularSaldoEstrelas,
   estrelasV1Ativa,
-  metaEstrelasDaConfig,
+  metaEstrelasDoCliente,
   classificarOrigemMovimentoPontos,
 } from "@/lib/fidelidade";
 
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
   const limite = resolverLimite(searchParams);
   const clienteIdPontos = derivarClienteIdPorTelefone(cliente.telefone) ?? cliente.clienteId;
 
-  const [extratoCompleto, config, pizzasAcumuladas, recompensasCompletas] = await Promise.all([
+  const [extratoCompleto, config, pizzasAcumuladas, recompensasSalvas] = await Promise.all([
     obterExtratoPontos(clienteIdPontos),
     obterConfigFidelidadePontos(),
     obterSaldoAntigoPizzas(cliente.clienteId).catch(() => 0),
@@ -60,8 +61,20 @@ export async function GET(req: NextRequest) {
   const pontosPrevistos = calcularPontosPrevistos(estrelasAtivas
     ? extratoCompleto.filter((movimento) => movimento.regraVersao === config.regraVersao)
     : extratoCompleto);
-  const metaPontos = estrelasAtivas ? metaEstrelasDaConfig(config) : calcularMetaPontos(config);
+  const metaPontos = estrelasAtivas ? metaEstrelasDoCliente(config, extratoCompleto) : calcularMetaPontos(config);
   const { pontosFaltantes, progressoPercentual, metaAtingida } = calcularProgressoPontos(saldoPontos, metaPontos);
+
+  // Quem já tinha Estrelas suficientes antes da liberação do prêmio não cruza
+  // mais a meta: o presente que falta é aberto aqui, uma única vez.
+  let recompensasCompletas = recompensasSalvas;
+  if (estrelasAtivas && metaAtingida && config.coberturaEconomicaAprovada === true
+      && !recompensasSalvas.some((r) => r.status === "disponivel" || r.status === "notificada")) {
+    try {
+      recompensasCompletas = await garantirPresenteEstrelas(clienteIdPontos);
+    } catch (err) {
+      console.error("[ChefeBot] Presente de Estrelas pendente (nova tentativa na próxima leitura):", err instanceof Error ? err.name : "erro");
+    }
+  }
 
   const extratoVisivel = estrelasAtivas
     ? extratoCompleto.filter((movimento) => movimento.regraVersao === config.regraVersao)

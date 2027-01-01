@@ -97,6 +97,15 @@ vi.mock("@/lib/clienteAuth", () => ({
   verificarTokenCliente: vi.fn(async () => null),
 }));
 
+// A identificação de quem usa o prêmio tem testes próprios (route.test.ts e
+// identificacaoPremio.server.test.ts); aqui o cliente já está identificado.
+vi.mock("@/lib/identificacaoPremio.server", () => ({
+  clienteDoTelefone: (t: string) => t.replace(/\D/g, ""),
+  estadoLiberacao: vi.fn(async () => "liberado"),
+  identificacaoPendente: vi.fn(async () => false),
+  vincularPedido: vi.fn(async () => {}),
+}));
+
 vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
 
 import { POST } from "./route";
@@ -726,5 +735,52 @@ describe("POST /api/pedido-app — resgate de pontos no checkout (Etapa 5)", () 
     const pedidosSalvos = redisStore.get("pedidos") as Array<Record<string, unknown>>;
     expect(pedidosSalvos[0].resgateId).toBeUndefined();
     expect(pedidosSalvos[0].descontoFidelidade).toBeUndefined();
+  });
+});
+
+describe("POST /api/pedido-app — presente de 50 Estrelas", () => {
+  async function prepararEstrelas() {
+    const clienteId = derivarClienteIdPorTelefone(TELEFONE)!;
+    const agora = new Date().toISOString();
+    redisStore.set(CONFIG_KEY, {
+      ativo: true, metaPontos: 720, valorPizzaFamiliaReferencia: 60, descricaoRecompensa: "1 Pizza Família",
+      regraVersao: "estrelas-faixas-v1", metaEstrelas: 50, coberturaEconomicaAprovada: true,
+    });
+    redisStore.set(estadoKey(clienteId), {
+      extrato: [{ movimentoId: "e1", clienteId, pedidoId: "p", tipo: "confirmado", pontos: 60, saldoApos: 60, motivo: "seed", createdAt: agora, regraVersao: "estrelas-faixas-v1", unidade: "estrelas" }],
+      recompensas: [{ recompensaId: "rcp_e", clienteId, pontosNaDesbloqueio: 60, metaNaDesbloqueio: 50, status: "disponivel", notificacaoStatus: "pendente", createdAt: agora }],
+      reservas: [],
+    });
+    return { clienteId, reserva: await reservarResgatePontos(clienteId, "rcp_e") };
+  }
+  const familia = (flavorId: string) => ({ kind: "pizza" as const, name: "Pizza", price: 1, qty: 1, pizzaSelection: { sizeId: "size-f", flavorIds: [flavorId] } });
+  const salvo = () => (redisStore.get("pedidos") as Array<Record<string, unknown>>)[0];
+
+  test("Pizza Família até R$ 50 sai de graça, sem cobrança pendente, e desconta 50 estrelas", async () => {
+    const { clienteId, reserva } = await prepararEstrelas();
+    const res = await POST(pedidoRequest({ resgateId: reserva.resgateId, itens: [familia("flavor-calabresa")] }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).total).toBe(0);
+    expect(salvo()).toMatchObject({ resgateEstrelas: true, pagamento: "Prêmio (sem cobrança)", total: 0 });
+    expect(salvo().pix).toBeUndefined();
+    expect((await obterExtratoPontos(clienteId)).at(-1)).toMatchObject({ tipo: "resgatado", pontos: 50, saldoApos: 10, regraVersao: "estrelas-faixas-v1" });
+  });
+
+  test("Pizza Família mais cara: o cliente paga só a diferença", async () => {
+    const { reserva } = await prepararEstrelas();
+    const res = await POST(pedidoRequest({ resgateId: reserva.resgateId, itens: [familia("flavor-portuguesa")] }));
+    expect(res.status).toBe(200);
+    expect(salvo().descontoFidelidade).toBe(50);
+    expect(salvo().total).toBeGreaterThan(0);
+    expect(salvo().pagamento).toBe("Dinheiro");
+  });
+
+  test("sem Pizza Família na sacola, o presente não vira desconto", async () => {
+    const { clienteId, reserva } = await prepararEstrelas();
+    const res = await POST(pedidoRequest({ resgateId: reserva.resgateId }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/Pizza Família/);
+    expect(redisStore.get("pedidos")).toBeUndefined();
+    expect((await obterExtratoPontos(clienteId))).toHaveLength(1);
   });
 });

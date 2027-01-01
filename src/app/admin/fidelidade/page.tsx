@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import PanelShell from '@/components/PanelShell'
 import FidelidadeAnalyticsDashboard from '@/components/FidelidadeAnalyticsDashboard'
 import GamificacaoConfigPanel from './GamificacaoConfigPanel'
+import LinkIdentificacoes from './LinkIdentificacoes'
 import InterruptorRanking from './InterruptorRanking'
 import ParticipantesRanking from './ParticipantesRanking'
 
@@ -171,6 +172,9 @@ function labelAnonimo(posicao: number): string {
   return `Cliente #${posicao}`
 }
 
+/** Um pedido de R$ 50 dá 5 estrelas (faixa de R$ 40 a R$ 69,99 em src/lib/estrelas.ts). */
+const gastoAproximado = (meta: number) => (Math.ceil(meta / 5) * 50).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+
 export default function FidelidadePage() {
   const [status, setStatus] = useState<StatusData | null>(null)
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
@@ -184,6 +188,7 @@ export default function FidelidadePage() {
   const [erroAutopilot, setErroAutopilot] = useState<string | null>(null)
   const [acaoEmCurso, setAcaoEmCurso] = useState(false)
   const [mensagemAcao, setMensagemAcao] = useState<string | null>(null)
+  const [metaInput, setMetaInput] = useState('')
   // Prêmio da temporada é opcional e nunca tem valor padrão — em branco, a
   // temporada é criada sem prêmio (fail-closed) e o encerramento arquiva só
   // o ranking, sem declarar vencedor.
@@ -354,6 +359,29 @@ export default function FidelidadePage() {
     }
   }
 
+  async function salvarMetaEstrelas() {
+    const meta = Number(metaInput)
+    if (acaoEmCurso || !Number.isInteger(meta) || meta < 50 || meta > 1000) return
+    setAcaoEmCurso(true)
+    setMensagemAcao(null)
+    try {
+      const r = await fetch('/api/admin/fidelidade/pontos-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ metaEstrelas: meta }),
+      })
+      const data = await r.json()
+      if (!r.ok || !data.ok) throw new Error(data.error ?? 'Erro ao salvar')
+      setMensagemAcao(`Pronto. Agora a pizza sai com ${meta} estrelas.`)
+      setMetaInput('')
+      await carregarStatus()
+    } catch (e: unknown) {
+      setMensagemAcao(`Falha: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setAcaoEmCurso(false)
+    }
+  }
+
   async function verResultadoTemporada(temporadaId: string) {
     setCarregandoResultado(true)
     setErroResultado(null)
@@ -460,6 +488,7 @@ export default function FidelidadePage() {
 
         {/* Cabeçalho */}
         <div style={{ marginBottom: 24 }}>
+          <LinkIdentificacoes />
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Fidelidade</h1>
           <p style={{ fontSize: 13, color: 'var(--foreground-muted)', margin: '4px 0 0' }}>
             Temporada, estrelas, indicações, ranking, missões e analytics.
@@ -560,7 +589,20 @@ export default function FidelidadePage() {
                 <div style={{ fontSize: 13, color: 'var(--foreground-secondary)', lineHeight: 1.6 }}>
                   <div>Regra: <strong>{status.estrelas.regraVersao ?? '—'}</strong></div>
                   <div>Meta: <strong>{status.estrelas.metaEstrelas} estrelas</strong></div>
+                  <div>Dá uns <strong>{gastoAproximado(status.estrelas.metaEstrelas)}</strong> em pedidos de R$ 50</div>
                 </div>
+                <form onSubmit={(e) => { e.preventDefault(); void salvarMetaEstrelas() }} style={{ marginTop: 14 }}>
+                  <label htmlFor="meta-estrelas" style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Mudar quantas estrelas valem a pizza</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input id="meta-estrelas" type="number" inputMode="numeric" min={50} max={1000} step={1} required value={metaInput} onChange={(e) => setMetaInput(e.target.value)} placeholder={String(status.estrelas.metaEstrelas)}
+                      style={{ flex: 1, minWidth: 0, padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)', fontSize: 16 }} />
+                    <button type="submit" disabled={acaoEmCurso} style={{ padding: '9px 16px', borderRadius: 8, border: 'none', background: 'var(--primary)', color: 'var(--primary-foreground)', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>Salvar</button>
+                  </div>
+                  <p style={{ fontSize: 12, color: 'var(--foreground-muted)', margin: '8px 0 0' }}>
+                    {Number(metaInput) >= 50 ? `Com ${metaInput} estrelas, dá uns ${gastoAproximado(Number(metaInput))} em pedidos de R$ 50. ` : ''}
+                    Se aumentar, quem já está juntando ganha a primeira pizza pela meta de hoje. Depois vale a nova.
+                  </p>
+                </form>
               </div>
 
               {/* Módulo Temporada */}

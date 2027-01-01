@@ -3,7 +3,7 @@
 // Desempate: quem atingiu o score atual primeiro; depois, ID estável.
 
 import { redis } from "./redis";
-import { REGRA_ESTRELAS_V1 } from "./estrelas";
+import { PREFIXO_REVERSAO_RESGATE, REGRA_ESTRELAS_V1 } from "./estrelas";
 import type { MovimentoPontos } from "./fidelidade";
 import { scoreCompetitivo } from "./ranking3/domain";
 
@@ -171,7 +171,8 @@ export function calcularScoreDaTemporada(
     return { score: resultado.score, primeiroAtingidoEm: resultado.atingidoEm };
   }
   const elegiveis = movimentos
-    .filter((m) => m.regraVersao === REGRA_ESTRELAS_V1)
+    // Usar o presente (ou devolvê-lo num cancelamento) não muda a posição no ranking.
+    .filter((m) => m.regraVersao === REGRA_ESTRELAS_V1 && m.tipo !== "resgatado" && !m.eventoId?.startsWith(PREFIXO_REVERSAO_RESGATE))
     .map((m) => ({ movimento: m, ms: new Date(m.createdAt).getTime() }))
     .filter(({ ms }) => Number.isFinite(ms) && ms >= inicioMs && ms <= fimMs)
     .sort((a, b) => a.ms - b.ms);
@@ -179,7 +180,7 @@ export function calcularScoreDaTemporada(
   let primeiroAtingidoEm: number | null = null;
   for (const { movimento, ms } of elegiveis) {
     if (movimento.tipo === "confirmado" || movimento.tipo === "ajuste") score += movimento.pontos;
-    if (movimento.tipo === "resgatado" || movimento.tipo === "estornado") score -= movimento.pontos;
+    if (movimento.tipo === "estornado") score -= movimento.pontos;
     score = Math.max(0, Math.round(score));
     if (score > 0 && primeiroAtingidoEm === null) primeiroAtingidoEm = ms;
   }

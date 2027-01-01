@@ -1,7 +1,7 @@
 // Regras puras do Ranking 3. Não lê nem altera temporadas/resultados legados.
 import type { MovimentoPontos } from "../fidelidade";
 import type { MovimentoBonusTemporada } from "../rankingBonusTemporada";
-import { REGRA_ESTRELAS_V1 } from "../estrelas";
+import { PREFIXO_REVERSAO_RESGATE, REGRA_ESTRELAS_V1 } from "../estrelas";
 import type { PizzaCatalog } from "../catalog/pizzas";
 import type { ItemApp } from "../pedidoAppItens";
 
@@ -25,7 +25,7 @@ export type Resultado = {
 };
 export type Premio = {
   id: string; temporadaId: string; clienteId: string; liga: 1 | 2;
-  tetoCents: 4700 | 5000; concedidoEm: string;
+  tetoCents: number; concedidoEm: string;
   estado: "disponivel" | "associado" | "em_preparo" | "saiu_entrega" | "entregue";
   pedidoId?: string; tentativaId?: string; ultimoCancelamentoPedidoId?: string;
   proximoAvisoEm: number; revisao: number;
@@ -78,12 +78,12 @@ export function janelaAtual(ancora: string, agora: number): Janela | null {
   return janela;
 }
 
-// Carteira gasta NÃO reduz mérito. Estorno real de crédito reduz; previsto não conta.
+// Carteira gasta NÃO reduz mérito, e devolver um resgate cancelado não o aumenta. Estorno real de crédito reduz; previsto não conta.
 // Intervalo semiaberto: um evento exatamente às 03h pertence só ao novo ciclo.
 export function scoreCompetitivo(movimentos: MovimentoPontos[], bonus: MovimentoBonusTemporada[], janela: Janela): Omit<Classificado, "clienteId"> {
   const inicio = Date.parse(janela.inicio), fim = Date.parse(janela.fim);
   const eventos = [
-    ...movimentos.filter((m) => m.regraVersao === REGRA_ESTRELAS_V1 && ["confirmado", "ajuste", "estornado"].includes(m.tipo))
+    ...movimentos.filter((m) => m.regraVersao === REGRA_ESTRELAS_V1 && ["confirmado", "ajuste", "estornado"].includes(m.tipo) && !m.eventoId?.startsWith(PREFIXO_REVERSAO_RESGATE))
       .map((m) => ({ ms: Date.parse(m.createdAt), pontos: m.tipo === "estornado" ? -m.pontos : m.pontos })),
     ...bonus.map((m) => ({ ms: Date.parse(m.createdAt), pontos: m.pontos })),
   ].filter((e) => e.ms >= inicio && e.ms < fim && Number.isFinite(e.pontos)).sort((a, b) => a.ms - b.ms);

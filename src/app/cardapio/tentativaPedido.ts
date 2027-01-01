@@ -1,3 +1,5 @@
+import type { MotivoIdentificacao } from "@/lib/identificacaoPremio";
+
 // Keep the same opaque ID until the checkout succeeds or the payload changes.
 // Only the request digest (not the address or contact) stays in session storage.
 export const CHAVE_TENTATIVA = "cf_checkout_tentativa";
@@ -20,7 +22,7 @@ export function lerTentativaCheckout(storage: StorageTentativa): Tentativa | nul
 }
 
 type RespostaCheckout<Pix> = { ok: true; pedidoId: string; numero: number; total: number; pix?: Pix; statusToken?: string; memoriaEndereco?: { tipo: "conta"|"dispositivo"; ordem:number } }
-  | { ok: false; error?: unknown; unresolved?: unknown; code?: unknown };
+  | { ok: false; error?: unknown; unresolved?: unknown; code?: unknown; motivo?: MotivoIdentificacao };
 
 export async function enviarCheckout<Pix = unknown>(
   enviar: (url: string, init: RequestInit) => Promise<Response>,

@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Pencil, Clock3, Gift, Info, List, Phone, MessageCircle, Receipt, ShieldCheck, Sparkles, Pizza, Trophy, Users, Star } from 'lucide-react'
 import { calcularMissaoAtual } from '@/lib/missoes'
 import ClientBottomNav from '@/components/ClientBottomNav'
+import ExigirIdentificacao from '@/components/ExigirIdentificacao'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
 import { destinoNextPermitido } from '@/lib/clientePedidos'
@@ -520,7 +521,6 @@ type FidelidadeMobileScreenProps = {
   nome: string
   saldo: number
   meta: number
-  faltam: number
   progresso: number
   diasRestantes: number | null
   premiosRankingDisponiveis: number
@@ -548,7 +548,7 @@ type FidelidadeMobileScreenProps = {
  * O componente só recebe dados já calculados pelo servidor; não cria regra,
  * pontuação, recompensa ou posição localmente. */
 function FidelidadeMobileScreen({
-  nome, saldo, meta, faltam, progresso, diasRestantes, premiosRankingDisponiveis, convitePizza, ranking, statusSocial, aviso,
+  nome, saldo, meta, progresso, diasRestantes, premiosRankingDisponiveis, convitePizza, ranking, statusSocial, aviso,
   onSair, onPresentes, onExtrato, onRanking, onIndicacao, onCompartilharStatus, compartilhandoStatus, indicando, compartilhamentoLiberado, fotoPerfilUrl = null, onEditarFoto, rankingDesligado = false, mostrarRanking = !rankingDesligado,
 }: FidelidadeMobileScreenProps) {
   const primeiroNome = nome.split(' ')[0] || 'Cliente'
@@ -580,11 +580,11 @@ function FidelidadeMobileScreen({
 
       <section className="cf-preview-stars" aria-label="Resumo das Estrelas">
         <div className="pilot-stars-balance">
-          <p className="cf-preview-kicker">Suas estrelas</p>
-          <strong className="cf-preview-balance">{saldo}</strong>
+          <p className="cf-preview-kicker">Caminho até o presente</p>
+          <strong className="cf-preview-balance">{progressoSeguro}%</strong>
         </div>
         <div className="pilot-stars-goal">
-          <div className="pilot-stars-label"><strong>Próximo presente</strong><span>Meta: {meta} estrelas</span></div>
+          <div className="pilot-stars-label"><strong>Próximo presente</strong><span>Você tem {saldo} {saldo === 1 ? 'estrela' : 'estrelas'}</span></div>
           <div
             className={`cf-preview-progress pilot-stars-progress${metaAlcancada ? ' pilot-stars-complete' : ''}`}
             role="progressbar"
@@ -592,12 +592,12 @@ function FidelidadeMobileScreen({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progressoSeguro}
-            aria-valuetext={`${saldo} de ${meta} estrelas`}
+            aria-valuetext={`${progressoSeguro}% do próximo presente`}
           >
             <span style={{ width: `calc((100% - 34px) * ${progressoSeguro / 100})` }}><i /></span>
             <b aria-hidden="true">{metaAlcancada ? '★' : '🔥'}</b>
           </div>
-          <p className="pilot-stars-caption">{metaAlcancada ? 'Meta alcançada' : faltam === 1 ? 'Falta 1 estrela' : `Faltam ${faltam} estrelas`}</p>
+          <p className="pilot-stars-caption">{metaAlcancada ? 'Você chegou a 100%' : `${100 - progressoSeguro === 1 ? 'Falta' : 'Faltam'} ${100 - progressoSeguro}% para ganhar`}</p>
         </div>
         {diasValidos && <div className="cf-preview-season"><Clock3 size={14} aria-hidden="true" /> Temporada · {diasRestantes === 1 ? '1 dia restante' : `${diasRestantes} dias restantes`}</div>}
         {premiosRankingDisponiveis > 0 && <button type="button" className="cf-ranking-prize-summary" onClick={onPresentes} aria-haspopup="dialog">
@@ -1771,6 +1771,7 @@ export default function ClientePage() {
 
   return (
     <div className={!modoPreview ? "wrap-cliente-visual" : undefined} style={{ background: step === 'perfil' ? 'linear-gradient(180deg, #f8f9fb 0%, #f0f2f5 100%)' : cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
+      {!modoPreview && step === 'perfil' && <ExigirIdentificacao sessaoRef={sessaoMemRef} />}
       {!modoPreview && step === 'perfil' && mobilePanel !== 'ranking' && (
         <header className="pilot-profile-header">
           <Link href="/pedido" aria-label="Voltar ao cardápio"><ChevronLeft size={24} aria-hidden="true" /></Link>
@@ -1995,7 +1996,6 @@ export default function ClientePage() {
                   nome={perfil?.cliente.nome ?? 'Cliente'}
                   saldo={fidelidade.saldoPontos}
                   meta={fidelidade.metaPontos}
-                  faltam={fidelidade.pontosFaltantes}
                   progresso={fidelidade.progressoPercentual}
                   diasRestantes={painel?.temporada?.estado === 'ativa' ? painel.temporada.diasRestantes : null}
                   premiosRankingDisponiveis={premiosRankingDisponiveis}
@@ -2156,7 +2156,7 @@ export default function ClientePage() {
                   ) : (
                     <div className="cf-glass" style={{ borderRadius: 16, padding: 22 }}>
                       <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>
-                        {fidelidade.saldoPontos} de {fidelidade.metaPontos} {fidelidade.unidade === 'estrelas' ? 'Estrelas' : 'pontos'}
+                        {fidelidade.unidade === 'estrelas' ? `${fidelidade.progressoPercentual}% do caminho` : `${fidelidade.saldoPontos} de ${fidelidade.metaPontos} pontos`}
                       </div>
                       <div style={{ background: cores.moldura, borderRadius: 999, height: 12, overflow: 'hidden' }}>
                         <div style={{
@@ -2167,7 +2167,7 @@ export default function ClientePage() {
                         }} />
                       </div>
                       <p style={{ fontSize: 13, color: cores.textoSecundario, margin: '10px 0 0' }}>
-                        Faltam {fidelidade.pontosFaltantes} {fidelidade.unidade === 'estrelas' ? 'Estrelas' : 'pontos'} para seu próximo presente
+                        Faltam {fidelidade.unidade === 'estrelas' ? `${100 - fidelidade.progressoPercentual}%` : `${fidelidade.pontosFaltantes} pontos`} para seu próximo presente
                       </p>
                     </div>
                   )}
