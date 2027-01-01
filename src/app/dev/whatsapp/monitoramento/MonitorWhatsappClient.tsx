@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock } from 'lucide-react'
-import { resumirCentral, type SinalGeral, type SnapshotMonitor } from '@/lib/resumoCentralWhatsapp'
+import { detalharCentral, resumirCentral, type SinalGeral, type SnapshotMonitor } from '@/lib/resumoCentralWhatsapp'
 import type { Nivel } from '@/lib/sinalWhatsapp'
 
 const COR: Record<Nivel, string> = { ok: 'success', atencao: 'attention', problema: 'danger' }
@@ -13,32 +13,11 @@ const muted = 'var(--foreground-secondary)'
 const border = '1px solid var(--border)'
 const panel: React.CSSProperties = { border, background: 'var(--surface)', borderRadius: 16, padding: 18 }
 const bloco: React.CSSProperties = { borderTop: border, padding: '14px 0' }
-const titulo: React.CSSProperties = { fontSize: 14, fontWeight: 700, margin: '0 0 6px', color: 'var(--foreground)' }
-const dt = (v: number | null | undefined) => v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza' }) : 'Sem evidência'
+const lista: React.CSSProperties = { listStyle: 'none', margin: 0, padding: 0 }
+const texto: React.CSSProperties = { margin: 0, color: muted, fontSize: 14, lineHeight: 1.5 }
+const titulo: React.CSSProperties = { fontSize: 15, fontWeight: 700, margin: '0 0 6px', color: 'var(--foreground)' }
+const dt = (v: number) => `${new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit' })} às ${hora(v)}`
 const hora = (v: number) => new Date(v).toLocaleTimeString('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' }).replace(':', 'h')
-const count = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR')
-const duration = (ms: number | null | undefined) => ms == null ? 'Sem medida' : ms < 60000 ? Math.ceil(ms / 1000) + ' s' : Math.ceil(ms / 60000) + ' min'
-const evidenceLabels: Record<string, string> = {
-  not_recorded: 'Contador ainda não registrado; não comprova ausência de envios.',
-  read_failed: 'Leitura indisponível; não é confirmação de falha de envio.',
-  not_linked: 'Canário sem vínculo com job da outbox; HTTP isolado não comprova passagem pela fila.',
-  job_missing: 'Job vinculado não encontrado; confirmação da outbox não disponível.',
-  invalid_state: 'Estado do job inconsistente; exige investigação, sem reenvio.',
-  pending: 'Job aguardando processamento.',
-  leased: 'Job reservado para processamento.',
-  delivered: 'Job aceito pela Evolution; não equivale a entrega no aparelho.',
-  failed: 'Job com falha definitiva.',
-  ambiguous: 'Resultado incerto em quarentena; não reenviar automaticamente.',
-  suppressed: 'Job suprimido pela política de envio.',
-  expired: 'Job expirado sem envio.',
-}
-
-function Dado({ nome, valor }: { nome: string; valor: string }) {
-  return <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0' }}>
-    <span>{nome}</span><strong style={{ textAlign: 'right' }}>{valor}</strong>
-  </div>
-}
-
 async function lerSinal(signal?: AbortSignal): Promise<SinalGeral | null> {
   try {
     const res = await fetch('/api/whatsapp/sinal', { cache: 'no-store', signal })
@@ -89,7 +68,7 @@ export default function MonitorWhatsappClient() {
     : resumo
   const cor = faixa ? COR[faixa.nivel] : ''
   const Icone = faixa ? ICONE[faixa.nivel] : Clock
-  const m = snapshot?.metrics
+  const detalhes = snapshot ? detalharCentral(snapshot) : null
 
   return <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--foreground)', fontFamily: "'Archivo', sans-serif" }}>
     <main style={{ maxWidth: 760, margin: '0 auto', padding: '28px 18px 64px' }}>
@@ -133,69 +112,50 @@ export default function MonitorWhatsappClient() {
         </button>
       </div>
 
-      {snapshot && <>
-        {snapshot.mode === 'canary' && <p style={{ color: muted, fontSize: 13, lineHeight: 1.6, margin: '0 0 18px' }}>
-          Pela fila passam só os avisos de saída para entrega, os de prêmio do ranking e os do número de teste. O resto sai direto, na hora: veja em <a href="/dev/entrega-whatsapp" style={{ color: 'var(--foreground)', fontWeight: 700 }}>Entrega do WhatsApp</a>.
-        </p>}
+      {detalhes && <details style={{ ...panel, padding: '4px 18px' }}>
+        <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '12px 0' }}>Ver mais detalhes</summary>
 
-        <details style={{ ...panel, padding: '4px 18px' }}>
-          <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '12px 0' }}>Detalhes técnicos</summary>
-          <div style={{ fontSize: 13, lineHeight: 1.6, color: muted }}>
-            <section aria-label="Números da fila" style={bloco}>
-              <h2 style={titulo}>Números da fila</h2>
-              <p style={{ margin: '0 0 6px' }}>{snapshot.since ? `Contadores desde ${dt(snapshot.since)}.` : 'Contadores sem data de início.'} Aceita pela Evolution não quer dizer que chegou no aparelho.</p>
-              <Dado nome="Pendentes" valor={count(m?.pending)} />
-              <Dado nome="Em processamento" valor={count(m?.inFlight)} />
-              <Dado nome="Resultado incerto (quarentena)" valor={count(m?.ambiguous)} />
-              <Dado nome="Inconsistências" valor={count(m?.unresolved)} />
-              <Dado nome="Maior espera observada" valor={duration(m?.oldestWaitingMs)} />
-              <Dado nome="Enfileiradas" valor={count(m?.queued)} />
-              <Dado nome="Aceitas pela Evolution" valor={count(m?.accepted)} />
-              <Dado nome="Falhas definitivas" valor={count(m?.failed)} />
-              <Dado nome="Leases recuperados (sem reenvio)" valor={count(m?.recovered)} />
-              <Dado nome="Testes antigos encerrados" valor={count(m?.closedCanaryNoRetry)} />
-              {snapshot.diagnostics.acceptedCounter !== 'available' && <p style={{ margin: '6px 0 0' }}>{evidenceLabels[snapshot.diagnostics.acceptedCounter]}</p>}
-            </section>
+        <section aria-label="O que faz tudo funcionar" style={bloco}>
+          <h2 style={titulo}>O que faz tudo funcionar</h2>
+          <ul style={lista}>
+            {detalhes.servicos.map(i => {
+              const IconeItem = ICONE[i.nivel]
+              return <li key={i.tecnico} style={{ display: 'flex', gap: 10, padding: '8px 0', fontSize: 14, lineHeight: 1.45 }}>
+                <IconeItem size={19} role="img" aria-label={NOME[i.nivel]} style={{ flexShrink: 0, marginTop: 1, color: `var(--${COR[i.nivel]}-text)` }} />
+                <span style={{ minWidth: 0 }}>
+                  <strong>{i.nome}</strong> <span style={{ color: muted, fontSize: 12 }}>({i.tecnico})</span>
+                  <strong style={{ display: 'block', color: `var(--${COR[i.nivel]}-text)` }}>{i.estado}</strong>
+                  <span style={{ color: muted }}>{i.texto}</span>
+                </span>
+              </li>
+            })}
+          </ul>
+        </section>
 
-            <section aria-label="Serviços" style={bloco}>
-              <h2 style={titulo}>Serviços</h2>
-              <Dado nome="Evolution" valor={snapshot.health.evolution === 'connected' ? 'Conectada' : snapshot.health.evolution === 'unverified' ? 'Não verificada' : 'Desconectada'} />
-              <Dado nome="Redis" valor={snapshot.health.redis === 'ok' ? 'Disponível' : 'Indisponível'} />
-              <Dado nome="QStash" valor={snapshot.health.qstash === 'configured_not_verified' ? 'Configurado' : 'Configuração incompleta'} />
-              <Dado nome="Último callback assinado" valor={dt(snapshot.health.lastSignedWorkerSuccessAt)} />
-              {snapshot.health.qstashMissing.length > 0 && <p style={{ margin: '6px 0 0' }}>Falta: {snapshot.health.qstashMissing.join(', ')}.</p>}
-              <p style={{ margin: '6px 0 0' }}>A agenda não é lida no QStash. A prova usada é o último callback assinado.</p>
-            </section>
+        <section aria-label="Mensagens que passaram pela fila" style={bloco}>
+          <h2 style={titulo}>Mensagens que passaram pela fila{detalhes.desde ? ` desde ${detalhes.desde}` : ''}</h2>
+          {detalhes.contagem.length ? <ul style={lista}>
+            {detalhes.contagem.map(c => <li key={c.nome} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 0', fontSize: 14, lineHeight: 1.45 }}>
+              <strong style={{ fontSize: 24, fontWeight: 800, minWidth: 44, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{c.valor.toLocaleString('pt-BR')}</strong>
+              <span style={{ minWidth: 0 }}><strong style={{ display: 'block' }}>{c.nome}</strong><span style={{ color: muted }}>{c.texto}</span></span>
+            </li>)}
+          </ul> : <p style={texto}>Não deu para ler os números agora.</p>}
+        </section>
 
-            <section aria-label="Etapas de liberação" style={bloco}>
-              <h2 style={titulo}>Etapas de liberação da fila</h2>
-              <p style={{ margin: '0 0 8px' }}>Etapa {snapshot.stage} de 4, modo {snapshot.mode}. {snapshot.recommendation} Esta tela não altera a liberação.</p>
-              <p style={{ margin: '0 0 8px' }}>Canário na fila: {evidenceLabels[snapshot.diagnostics.canaryOutbox] ?? 'Estado não verificado.'}</p>
-              {snapshot.stages.map(stage => <div key={stage.step} style={{ marginTop: 10 }}>
-                <strong style={{ color: 'var(--foreground)' }}>{stage.step}. {stage.title}{stage.step === snapshot.stage ? ' (atual)' : ''}</strong>
-                <ul style={{ listStyle: 'none', margin: '4px 0 0', padding: 0 }}>
-                  {stage.checks.map(c => <li key={c.text}>{c.ok === true ? '✓' : c.ok === false ? '×' : '•'} {c.text}{c.ok === null ? ' (sem prova)' : ''}</li>)}
-                </ul>
-              </div>)}
-            </section>
+        <section aria-label="O que passa pela fila" style={bloco}>
+          <h2 style={titulo}>O que passa pela fila?</h2>
+          <p style={texto}>{detalhes.uso} Para saber se chegaram no cliente, veja <a href="/dev/entrega-whatsapp" style={{ color: 'var(--foreground)', fontWeight: 700 }}>Entrega do WhatsApp</a>.</p>
+        </section>
 
-            <section aria-label="Histórico de falhas" style={bloco}>
-              <h2 style={titulo}>Falhas dos últimos 7 dias</h2>
-              {!snapshot.diagnostics.historyRead ? <p style={{ margin: 0 }}>Não deu para ler o histórico.</p>
-                : !snapshot.incidents.length ? <p style={{ margin: 0 }}>Nenhum registro.</p>
-                : <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{snapshot.incidents.map((inc, i) => <li key={i}>
-                  {dt(inc.at)}: {inc.state === 'ambiguous' ? 'resultado incerto' : 'falha definitiva'}, {inc.reason.replaceAll('_', ' ')}{inc.statusHttp ? ` (HTTP ${inc.statusHttp})` : ''}
-                </li>)}</ul>}
-            </section>
-
-            <section aria-label="Consumo e custos" style={bloco}>
-              <h2 style={titulo}>Consumo e custos</h2>
-              <p style={{ margin: 0 }}>Não disponível nesta leitura. {snapshot.limits.note}</p>
-            </section>
-            <p style={{ ...bloco, margin: 0 }}>O teste controlado fica no <a href="/dev/whatsapp" style={{ color: 'var(--foreground)', fontWeight: 700 }}>WhatsApp técnico</a>.</p>
-          </div>
-        </details>
-      </>}
+        {detalhes.falhas.length > 0 && <section aria-label="Últimas falhas" style={bloco}>
+          <h2 style={titulo}>Últimas falhas</h2>
+          <ul style={lista}>
+            {detalhes.falhas.map((f, n) => <li key={n} style={{ padding: '6px 0', fontSize: 14, lineHeight: 1.45 }}>
+              <strong>{dt(f.quando)}</strong>: {f.texto}. <span style={{ color: muted, fontSize: 12 }}>Código para o suporte: {f.codigo}</span>
+            </li>)}
+          </ul>
+        </section>}
+      </details>}
     </main>
   </div>
 }

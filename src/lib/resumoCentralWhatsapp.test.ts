@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { resumirCentral, type SinalGeral, type SnapshotMonitor } from "./resumoCentralWhatsapp";
+import { detalharCentral, resumirCentral, type SinalGeral, type SnapshotMonitor } from "./resumoCentralWhatsapp";
 
 const AGORA = Date.parse("2027-01-01T23:26:00Z");
 const MIN = 60_000;
@@ -79,5 +79,22 @@ describe("resumo da Central WhatsApp", () => {
 
   test("leitura velha não continua verde", () => {
     expect(resumirCentral(foto(), SINAL_OK, AGORA + 10 * MIN)).toMatchObject({ nivel: "atencao", titulo: "Estes dados estão velhos" });
+  });
+});
+
+describe("detalhes da Central WhatsApp", () => {
+  test("a soma fecha com o total que entrou na fila", () => {
+    const d = detalharCentral(foto());
+    expect(d.contagem.map((c) => [c.nome, c.valor])).toEqual([["Enviadas", 43], ["Não saíram", 1], ["Canceladas", 1]]);
+    expect(d.desde).toBe("17/10");
+  });
+  test("serviços seguem o estado real", () => {
+    expect(detalharCentral(foto()).servicos.every((s) => s.nivel === "ok" && s.estado === "Funcionando")).toBe(true);
+    const ruim = detalharCentral(foto({ health: { evolution: "disconnected", redis: "down", lastSignedWorkerSuccessAt: null } }));
+    expect(ruim.servicos.map((s) => s.nivel)).toEqual(["problema", "problema", "atencao"]);
+  });
+  test("sem leitura não inventa números; falha leva o código do suporte", () => {
+    expect(detalharCentral(foto({ metrics: null })).contagem).toEqual([]);
+    expect(detalharCentral(foto({ incidents: [falha(AGORA)] })).falhas[0]).toMatchObject({ texto: "A mensagem não saiu", codigo: "http_error 400" });
   });
 });
