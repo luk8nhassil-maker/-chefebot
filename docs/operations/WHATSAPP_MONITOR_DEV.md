@@ -12,7 +12,7 @@
 - Diagnóstico e canário existentes permanecem separados em `/dev/whatsapp`. O Centro **não** tem POST, não envia testes, não faz retry.
 
 ## Leitura simples no topo
-`src/lib/resumoCentralWhatsapp.ts` traduz o snapshot e o sinal geral (`/api/whatsapp/sinal`) em uma frase e quatro linhas: conexão, fila, falhas e conferência automática. O que não deu para conferir nunca fica verde. O restante fica em "Detalhes técnicos". A prova da agenda é o último callback assinado (até 15 minutos).
+`src/lib/resumoCentralWhatsapp.ts` traduz o snapshot e o sinal geral (`/api/whatsapp/sinal`) em uma frase e quatro linhas: conexão, fila, falhas e conferência automática. O que não deu para conferir nunca fica verde. "Ver mais detalhes" mostra serviços, contagem e falhas em palavras comuns. Etapas de liberação, critérios e custos saíram da tela e continuam na API. A prova da agenda é o último callback assinado (até 15 minutos).
 
 ## Fonte real dos números e limites
 - Backlog: ZSETs atuais `whatsapp:outbox:due:critica`, `normal`, `promocional`, `leases`, `reconciliation` e `unresolved`.

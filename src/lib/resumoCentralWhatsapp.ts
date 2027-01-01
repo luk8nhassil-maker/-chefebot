@@ -119,3 +119,60 @@ export function resumirCentral(s: SnapshotMonitor, sinal: SinalGeral | null, ago
   }
   return { nivel: "ok", titulo: "Está tudo bem com o WhatsApp", acao: null, itens };
 }
+
+export type DetalhesCentral = {
+  desde: string | null;
+  contagem: Array<{ nome: string; valor: number; texto: string }>;
+  servicos: Array<ItemSinal & { tecnico: string; estado: string }>;
+  uso: string;
+  falhas: Array<{ quando: number; texto: string; codigo: string }>;
+};
+
+/** O "ver mais" da tela, também em palavras comuns. Nome técnico só ao lado, para o suporte. */
+export function detalharCentral(s: SnapshotMonitor): DetalhesCentral {
+  const m = s.metrics;
+  const contagem: DetalhesCentral["contagem"] = [];
+  if (m && m.queued !== null && m.accepted !== null) {
+    const falhas = m.failed ?? 0;
+    const incertas = m.ambiguous + m.unresolved;
+    const esperando = m.pending + m.inFlight;
+    const canceladas = m.queued - m.accepted - falhas - incertas - esperando;
+    contagem.push({ nome: "Enviadas", valor: m.accepted, texto: "Saíram da loja para o WhatsApp." });
+    contagem.push({ nome: "Não saíram", valor: falhas, texto: "Deram erro. O cliente não recebeu." });
+    if (canceladas > 0) contagem.push({ nome: "Canceladas", valor: canceladas, texto: "Testes ou avisos que o sistema desistiu de mandar." });
+    if (incertas > 0) contagem.push({ nome: "Sem confirmação", valor: incertas, texto: "Não dá para saber se saíram." });
+    if (esperando > 0) contagem.push({ nome: "Esperando", valor: esperando, texto: "Ainda não saíram." });
+  }
+
+  const conferencia = linhaConferencia(s, s.checkedAt);
+  const evolution = s.health.evolution;
+  const servicos: DetalhesCentral["servicos"] = [
+    {
+      nome: "Conexão com o WhatsApp", tecnico: "Evolution", texto: "Envia e recebe as mensagens.",
+      nivel: evolution === "connected" ? "ok" : evolution === "disconnected" ? "problema" : "atencao",
+      estado: evolution === "connected" ? "Funcionando" : evolution === "disconnected" ? "Desconectada" : "Não deu para conferir",
+    },
+    {
+      nome: "Memória do sistema", tecnico: "Redis", texto: "Guarda a fila e as conversas.",
+      nivel: s.health.redis === "ok" ? "ok" : "problema", estado: s.health.redis === "ok" ? "Funcionando" : "Fora do ar",
+    },
+    {
+      nome: "Despertador da fila", tecnico: "QStash", texto: "Acorda a fila para ver se ficou mensagem para trás.",
+      nivel: conferencia.nivel, estado: conferencia.nivel === "ok" ? "Funcionando" : conferencia.texto,
+    },
+  ];
+
+  return {
+    desde: s.since ? data(s.since) : null,
+    contagem,
+    servicos,
+    uso: s.mode === "all"
+      ? "Todas as mensagens do robô passam pela fila."
+      : "Só os avisos de saída para entrega, os de prêmio do ranking e os do número de teste. As outras mensagens saem direto, na hora.",
+    falhas: s.incidents.map((i) => ({
+      quando: i.at,
+      texto: i.state === "ambiguous" ? "Não deu para saber se a mensagem saiu" : "A mensagem não saiu",
+      codigo: i.reason + (i.statusHttp ? ` ${i.statusHttp}` : ""),
+    })),
+  };
+}
