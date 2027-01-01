@@ -4,6 +4,7 @@ const { kv, hashes, zset, redisMock } = vi.hoisted(() => {
   const kv = new Map<string, unknown>();
   const hashes = new Map<string, Record<string, number>>();
   const zset = new Map<string, number>();
+  const zs = (k: string) => `${k}|`;
   const redisMock = {
     get: vi.fn(async (k: string) => kv.get(k) ?? null),
     set: vi.fn(async (k: string, v: unknown, o?: { nx?: boolean }) => {
@@ -19,16 +20,17 @@ const { kv, hashes, zset, redisMock } = vi.hoisted(() => {
     }),
     hgetall: vi.fn(async (k: string) => hashes.get(k) ?? null),
     expire: vi.fn(async () => 1),
-    zadd: vi.fn(async (_k: string, v: { score: number; member: string }) => { zset.set(v.member, v.score); return 1; }),
-    zrem: vi.fn(async (_k: string, m: string) => (zset.delete(m) ? 1 : 0)),
+    zadd: vi.fn(async (k: string, v: { score: number; member: string }) => { zset.set(zs(k) + v.member, v.score); return 1; }),
+    zrem: vi.fn(async (k: string, m: string) => (zset.delete(zs(k) + m) ? 1 : 0)),
     zremrangebyscore: vi.fn(async () => 0),
-    zrange: vi.fn(async (_k: string, min: number) => [...zset].filter(([, s]) => s >= min).map(([m]) => m)),
+    zrange: vi.fn(async (k: string, min: number) => [...zset].filter(([m, s]) => m.startsWith(zs(k)) && s >= min).map(([m]) => m.slice(zs(k).length))),
   };
   return { kv, hashes, zset, redisMock };
 });
 vi.mock("./redis", () => ({ redis: redisMock }));
 
 import {
+  lerEntregaDesde,
   lerResumoEntrega,
   registrarAparelhoDoCliente,
   registrarAtualizacaoDeEntrega,
@@ -98,5 +100,14 @@ describe("monitor de entrega do WhatsApp", () => {
     redisMock.set.mockRejectedValueOnce(new Error("x"));
     await expect(registrarEnvioParaEntrega("5585999990001", "3EB0A")).resolves.toBeUndefined();
     await expect(registrarAtualizacaoDeEntrega(entregue("3EB0A"))).resolves.toBeUndefined();
+  });
+
+  test("entrega recente: só conta desde o horário pedido e ignora quem ainda está a caminho", async () => {
+    await registrarAparelhoDoCliente("5599911112222", "android");
+    for (const [id, min] of [["3EB0A", 90], ["3EB0B", 40], ["3EB0C", 30], ["3EB0D", 2], ["3EB0E", 1]] as const) {
+      await registrarEnvioParaEntrega("5599911112222", id, AGORA - min * MIN);
+    }
+    await registrarAtualizacaoDeEntrega([entregue("3EB0B"), entregue("3EB0E")]);
+    expect((await lerEntregaDesde(AGORA - 60 * MIN, AGORA)).android).toEqual({ chegaram: 2, total: 3 });
   });
 });

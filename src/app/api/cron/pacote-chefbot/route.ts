@@ -1,6 +1,7 @@
 // Cron do pacote ChefBot (área 12), a cada 5 min:
 // - varredura de silêncio (resgate 10 só com texto aprovado — hoje não
 //   aprovado, não envia; desistência 30 zera em silêncio);
+// - conferência do WhatsApp (só lê a Evolution; alimenta o sinal do painel);
 // - disparo de pedidos agendados vencidos (idempotente, um por vez).
 // O pedido agendado já nasce no checkout com `agendadoPara`; o disparo
 // confirma que ele existe e marca a entrada na cozinha — nunca cria
@@ -14,6 +15,7 @@ import { varreduraSilencioPacote } from "@/lib/chefbot-pacote/integracao/hooks";
 import { repositorioAgendadosRedis } from "@/lib/chefbot-pacote/integracao/persistencia";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { lerRoboNovoAtivo } from "@/lib/roboNovo";
+import { conferirWhatsapp } from "@/lib/sinalWhatsapp";
 
 type PedidoCron = { id: string; agendadoPara?: string; agendadoDisparadoEm?: string };
 
@@ -51,6 +53,10 @@ export async function GET(req: Request) {
       },
     },
   }).catch(() => []);
+
+  await conferirWhatsapp().catch(() => {
+    console.error("[sinal-whatsapp] falha ao conferir");
+  });
 
   return NextResponse.json({ ok: true, silencio, disparos });
 }
