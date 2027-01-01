@@ -2,24 +2,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
+import SinalWhatsapp from "@/components/SinalWhatsapp";
 import type { Aparelho, LinhaEntrega, ResumoEntrega } from "@/lib/entregaWhatsapp";
 
 const card = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 16, padding: 18 };
-const NOMES: [Aparelho, string][] = [
-  ["android", "Android"],
-  ["iphone", "iPhone"],
-  ["outro", "Computador"],
-  ["desconhecido", "Não identificado"],
-];
-const SITUACAO = {
-  ok: { texto: "As mensagens estão chegando", cor: "var(--success)" },
-  atencao: { texto: "Atenção: muitas mensagens não chegaram", cor: "var(--danger)" },
-  sem_dados: { texto: "Ainda não há mensagens suficientes hoje", cor: "var(--foreground-muted)" },
+const NOMES: Record<Aparelho, string> = {
+  android: "Android",
+  iphone: "iPhone",
+  outro: "computador",
+  desconhecido: "aparelho não identificado",
 };
+const APARELHOS = Object.keys(NOMES) as Aparelho[];
 
-function porcentagem(l: LinhaEntrega) {
-  const base = l.enviadas - l.aguardando;
-  return base > 0 ? `${Math.round((l.entregues / base) * 100)}%` : "—";
+function somar(dia: ResumoEntrega): LinhaEntrega {
+  const soma = (campo: keyof LinhaEntrega) => APARELHOS.reduce((s, a) => s + dia.porAparelho[a][campo], 0);
+  return { enviadas: soma("enviadas"), entregues: soma("entregues"), aguardando: soma("aguardando"), naoChegaram: soma("naoChegaram") };
 }
 
 export default function EntregaWhatsappClient() {
@@ -47,61 +44,71 @@ export default function EntregaWhatsappClient() {
   }, [carregar]);
 
   const hoje = dias?.[0];
-  const situacao = hoje ? SITUACAO[hoje.situacao] : null;
+  const total = hoje ? somar(hoje) : null;
+  const outros = hoje ? (["outro", "desconhecido"] as const).filter((a) => hoje.porAparelho[a].enviadas > 0) : [];
+  const anteriores = (dias ?? []).slice(1).filter((d) => somar(d).enviadas > 0);
 
   return (
     <div style={{ minHeight: "100vh", background: "var(--background)", color: "var(--foreground)", fontFamily: "'Archivo', sans-serif" }}>
-      <main style={{ maxWidth: 1180, margin: "0 auto", padding: "28px 18px 64px" }}>
+      <main style={{ maxWidth: 760, margin: "0 auto", padding: "28px 18px 64px" }}>
         <a href="/dev" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--foreground-secondary)", textDecoration: "none", fontSize: 13 }}>
           <ArrowLeft size={15} /> Área Dev
         </a>
         <h1 style={{ fontSize: 20, fontWeight: 700, margin: "18px 0 4px" }}>Entrega do WhatsApp</h1>
         <p style={{ color: "var(--foreground-secondary)", fontSize: 13, margin: "0 0 18px", lineHeight: 1.5 }}>
-          Mensagens do robô que chegaram no celular do cliente, por tipo de aparelho. Só totais, sem número de cliente.
+          As mensagens do robô estão chegando no celular do cliente?
         </p>
 
+        <div style={{ margin: "0 -12px" }}><SinalWhatsapp sempreAberto /></div>
         {erro && <p role="alert" style={{ ...card, color: "var(--danger)", marginBottom: 14 }}>{erro}</p>}
         {!dias && !erro && <p style={card}>Carregando…</p>}
 
-        {hoje && situacao && (
+        {hoje && total && (
           <>
-            <section style={{ ...card, marginBottom: 14, borderLeft: `4px solid ${situacao.cor}` }}>
-              <strong style={{ color: situacao.cor }}>{situacao.texto}</strong>
-            </section>
-            <section aria-label="Hoje por aparelho" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12, marginBottom: 20 }}>
-              {NOMES.filter(([a]) => a === "android" || a === "iphone" || hoje.porAparelho[a].enviadas > 0).map(([a, nome]) => {
+            <h2 style={{ fontSize: 16, margin: "18px 0 10px" }}>
+              {total.enviadas
+                ? `Hoje: ${total.entregues} de ${total.enviadas} chegaram${total.aguardando ? `, ${total.aguardando} a caminho` : ""}`
+                : "Hoje: nenhuma mensagem enviada ainda"}
+            </h2>
+            <section aria-label="Hoje por celular" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12, marginBottom: 14 }}>
+              {(["android", "iphone"] as const).map((a) => {
                 const l = hoje.porAparelho[a];
                 return (
                   <div key={a} style={card}>
-                    <div style={{ fontSize: 13, color: "var(--foreground-secondary)", fontWeight: 700 }}>{nome} · hoje</div>
-                    <div style={{ fontSize: 30, fontWeight: 800, margin: "6px 0" }}>{porcentagem(l)}</div>
-                    <div style={{ fontSize: 13, color: "var(--foreground-secondary)", lineHeight: 1.7 }}>
-                      {l.enviadas} enviadas<br />{l.entregues} chegaram<br />{l.aguardando} aguardando (menos de 10 min)<br />
-                      <span style={{ color: l.naoChegaram ? "var(--danger)" : undefined }}>{l.naoChegaram} não chegaram ainda</span>
-                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 700 }}>{NOMES[a]}</div>
+                    <div style={{ fontSize: 26, fontWeight: 800, margin: "6px 0 2px" }}>{l.enviadas ? `${l.entregues} de ${l.enviadas}` : "Nenhuma"}</div>
+                    <div style={{ fontSize: 13, color: "var(--foreground-secondary)" }}>{l.enviadas ? "chegaram" : "mensagem hoje"}</div>
                   </div>
                 );
               })}
             </section>
-            <section style={{ ...card, overflowX: "auto" }}>
-              <h2 style={{ fontSize: 15, margin: "0 0 10px" }}>Últimos 7 dias</h2>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr style={{ textAlign: "left", color: "var(--foreground-muted)" }}><th>Dia</th><th>Android</th><th>iPhone</th></tr></thead>
-                <tbody>
-                  {dias.map((d) => (
-                    <tr key={d.dia} style={{ borderTop: "1px solid var(--border)" }}>
-                      <td style={{ padding: "8px 0" }}>{d.dia.slice(8)}/{d.dia.slice(5, 7)}</td>
-                      {(["android", "iphone"] as const).map((a) => (
-                        <td key={a}>{d.porAparelho[a].entregues} de {d.porAparelho[a].enviadas} ({porcentagem(d.porAparelho[a])})</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <section style={{ ...card, marginBottom: 14, fontSize: 15, lineHeight: 1.5 }}>
+              <strong>Falhas hoje: {total.naoChegaram || "nenhuma"}</strong>
+              {total.naoChegaram > 0 && (
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--foreground-secondary)" }}>
+                  Pode ser cliente com o celular desligado ou sem internet. Se a mensagem chegar depois, ela sai desta conta.
+                </p>
+              )}
             </section>
-            <p style={{ color: "var(--foreground-muted)", fontSize: 12, lineHeight: 1.6 }}>
-              Cliente com o celular desligado ou sem internet também aparece como &quot;não chegou ainda&quot; e sai da conta quando a mensagem chegar.
-            </p>
+            {anteriores.length > 0 && (
+              <section style={{ ...card, marginBottom: 14 }}>
+                <h2 style={{ fontSize: 15, margin: "0 0 6px" }}>Dias anteriores</h2>
+                {anteriores.map((d) => {
+                  const t = somar(d);
+                  return (
+                    <div key={d.dia} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "10px 0", borderTop: "1px solid var(--border)", fontSize: 14 }}>
+                      <span>{d.dia.slice(8)}/{d.dia.slice(5, 7)}</span>
+                      <span>{t.entregues} de {t.enviadas} chegaram</span>
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+            {outros.length > 0 && (
+              <p style={{ color: "var(--foreground-secondary)", fontSize: 13, lineHeight: 1.6, margin: 0 }}>
+                Na conta de hoje também entram: {outros.map((a) => `${hoje.porAparelho[a].entregues} de ${hoje.porAparelho[a].enviadas} em ${NOMES[a]}`).join("; ")}.
+              </p>
+            )}
           </>
         )}
       </main>

@@ -582,7 +582,7 @@ export default function ConversasPage() {
           background: var(--background);
           border-radius: 0;
           overflow: hidden;
-          height: calc(100svh - 72px - env(safe-area-inset-bottom));
+          height: calc(100svh - 72px - env(safe-area-inset-bottom) - var(--sinal-altura, 0px));
         }
         @media (min-width: 768px) {
           .cv-root {
@@ -592,11 +592,11 @@ export default function ConversasPage() {
               0 24px 80px rgba(0,0,0,.72),
               0 4px 24px rgba(0,0,0,.42),
               0 0 0 1px rgba(var(--overlay-rgb), 0.05);
-            height: calc(100vh - 32px);
+            height: calc(100vh - 32px - var(--sinal-altura, 0px));
           }
         }
         @media (min-width: 1024px) {
-          .cv-root { margin: 12px 16px 12px 8px; height: calc(100dvh - 24px); }
+          .cv-root { margin: 12px 16px 12px 8px; height: calc(100dvh - 24px - var(--sinal-altura, 0px)); }
         }
 
         /* ── Left column ── */

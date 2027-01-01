@@ -1,6 +1,7 @@
 "use client"
 import { useEffect, useState } from "react"
 import Image from "next/image"
+import SinalWhatsapp from "./SinalWhatsapp"
 import OperacaoMobileNav from "./OperacaoMobileNav"
 import { Pizza, Utensils } from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
@@ -309,6 +310,7 @@ export default function PanelShell({
 
       {/* Page content */}
       <div className="ps-content">
+        <SinalWhatsapp />
         {children}
       </div>
     </>

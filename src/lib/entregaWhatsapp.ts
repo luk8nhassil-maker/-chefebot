@@ -22,6 +22,8 @@ const TTL_DIA = 30 * 24 * 60 * 60;
 export const ESPERA_ENTREGA_MS = 10 * 60 * 1000;
 const STATUS_ENTREGUE = new Set(["DELIVERY_ACK", "READ", "PLAYED"]);
 const CHAVE_ABERTAS = "wa:entrega:abertas";
+const CHAVE_RECENTES = "wa:entrega:recentes";
+const JANELA_RECENTES_MS = 24 * 60 * 60 * 1000;
 
 const chaveEnvio = (id: string) => `wa:entrega:envio:${id}`;
 const chaveEntregue = (id: string) => `wa:entrega:chegou:${id}`;
@@ -81,6 +83,8 @@ export async function registrarEnvioParaEntrega(phone: string, messageId: string
     await Promise.all([
       redis.set(chaveEnvio(messageId), envio, { ex: TTL_MENSAGEM }),
       redis.zadd(CHAVE_ABERTAS, { score: agora, member: `${aparelho}:${messageId}` }),
+      redis.zadd(CHAVE_RECENTES, { score: agora, member: `${aparelho}:${messageId}` }),
+      redis.zremrangebyscore(CHAVE_RECENTES, 0, agora - JANELA_RECENTES_MS),
       redis.hincrby(chaveDia(envio.dia), `${aparelho}:enviadas`, 1),
       redis.expire(chaveDia(envio.dia), TTL_DIA),
       redis.zremrangebyscore(CHAVE_ABERTAS, 0, agora - TTL_MENSAGEM * 1000),
@@ -148,4 +152,30 @@ export async function lerResumoEntrega(dias = 7, agora = Date.now()): Promise<Re
       situacao: vencidas === 0 ? "sem_dados" : ruim(naoChegaram, vencidas) || ruim(android.naoChegaram, baseAndroid) ? "atencao" : "ok",
     };
   });
+}
+
+export type EntregaRecente = { chegaram: number; total: number };
+
+/**
+ * Entrega do que foi enviado de `desde` para cá (até 24 h). Responde "está
+ * chegando AGORA?", sem carregar o dia inteiro. Quem saiu há menos de 10 min e
+ * ainda não chegou fica fora da conta: nem sucesso, nem falha.
+ */
+export async function lerEntregaDesde(desde: number, agora = Date.now()): Promise<Record<Aparelho, EntregaRecente>> {
+  const faixa = (chave: string) => redis.zrange<string[]>(chave, desde, "+inf", { byScore: true });
+  const [enviadas, abertas, aguardando] = await Promise.all([
+    faixa(CHAVE_RECENTES),
+    faixa(CHAVE_ABERTAS),
+    redis.zrange<string[]>(CHAVE_ABERTAS, agora - ESPERA_ENTREGA_MS, "+inf", { byScore: true }),
+  ]);
+  const semEntrega = new Set(abertas);
+  const cedo = new Set(aguardando);
+  const r = Object.fromEntries(APARELHOS.map((a) => [a, { chegaram: 0, total: 0 }])) as Record<Aparelho, EntregaRecente>;
+  for (const m of enviadas) {
+    const linha = r[m.slice(0, m.indexOf(":")) as Aparelho];
+    if (!linha || cedo.has(m)) continue;
+    linha.total += 1;
+    if (!semEntrega.has(m)) linha.chegaram += 1;
+  }
+  return r;
 }
