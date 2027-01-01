@@ -42,6 +42,7 @@ import {
   ehEcoOutboundCanario,
   processarPossivelInboundCanario,
 } from "@/lib/whatsappCanary";
+import { registrarAparelhoDoCliente, registrarAtualizacaoDeEntrega } from "@/lib/entregaWhatsapp";
 import { marcarInboundRecebido, marcarOutboundConfirmado, marcarUpsertDescartado, marcarWebhookRecebido } from "@/lib/whatsappDiag";
 import { sanitizeErrorMessage } from "@/lib/sanitizeLog";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
@@ -1222,6 +1223,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    // Aviso de entrega/leitura: alimenta só o monitor de entrega (totais por
+    // Android/iPhone). Nunca responde, abre sessão ou altera conversa.
+    if (body.event === "messages.update") {
+      await registrarAtualizacaoDeEntrega(body.data);
+      return NextResponse.json({ ok: true });
+    }
+
     if (body.event !== "messages.upsert") return NextResponse.json({ ok: true });
 
     // Evita que o histórico reenviado pela Evolution ao sincronizar/reconectar
@@ -1311,7 +1319,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    await marcarMensagemDoCliente(phone, data?.messageTimestamp);
+    await Promise.all([
+      marcarMensagemDoCliente(phone, data?.messageTimestamp),
+      registrarAparelhoDoCliente(phone, data?.source),
+    ]);
     msgId = data?.key?.id as string | undefined;
     // Observa todas as mensagens reais (inclusive atendimento legado).
     // O mesmo evento enfileirado também pode ser visto pelo worker; a chave

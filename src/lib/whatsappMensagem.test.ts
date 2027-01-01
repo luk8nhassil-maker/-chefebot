@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 const { jobs } = vi.hoisted(() => ({ jobs: new Map<string, Record<string, unknown>>() }));
 vi.mock("./whatsappDiag", () => ({ marcarTentativaEnvio: vi.fn(async () => {}) }));
+vi.mock("./entregaWhatsapp", () => ({ registrarEnvioParaEntrega: vi.fn(async () => {}) }));
 vi.mock("./whatsappOutbox", () => ({
   enfileirarMensagemWhatsapp: vi.fn(async (input: Record<string, unknown>) => {
     const id = `job-${jobs.size + 1}`;

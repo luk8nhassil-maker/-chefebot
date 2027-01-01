@@ -950,6 +950,21 @@ export default function AdminPage() {
 
             </>}
 
+            {/* Monitor de entrega do WhatsApp */}
+            <button
+              type="button"
+              onClick={() => router.push('/admin/entrega-whatsapp')}
+              style={{ ...card, marginBottom: 16, width: '100%', textAlign: 'left', cursor: 'pointer' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ flex: 1 }}>
+                  <p style={{ color: 'var(--foreground)', fontSize: 14, fontWeight: 800, margin: 0 }}>Entrega do WhatsApp</p>
+                  <p style={{ color: 'var(--foreground-secondary)', fontSize: 11.5, margin: '3px 0 0', lineHeight: 1.45 }}>Veja se as mensagens do robô estão chegando em Android e iPhone.</p>
+                </div>
+                <span style={{ color: 'var(--brand-text)', fontSize: 12, fontWeight: 800 }}>Abrir →</span>
+              </div>
+            </button>
+
             {/* Radar de Vendas 2.0 */}
             <button
               type="button"

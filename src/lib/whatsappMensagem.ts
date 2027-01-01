@@ -2,6 +2,7 @@ import { deveSilenciarNovoAtendimentoWhatsapp } from "./assinaturaWhatsappGuard"
 import { obterConfigEvolution } from "./evolutionApi";
 import { normalizarTelefoneCanarioWhatsapp } from "./whatsappCanaryPhone";
 import { maskMessageId } from "./sanitizeLog";
+import { registrarEnvioParaEntrega } from "./entregaWhatsapp";
 import { marcarTentativaEnvio } from "./whatsappDiag";
 import {
   agendarDrenoWhatsapp,
@@ -303,6 +304,7 @@ export async function executarEnvioTexto(
       const { ok, status, data } = ultimoResultado;
       if (ok) {
         const messageId = extrairMessageId(data);
+        await registrarEnvioParaEntrega(phone, messageId);
         return {
           ok: true,
           statusHttp: status,
@@ -350,6 +352,7 @@ async function executarEnvioImagem(phone: string, mediaUrl: string, caption: str
   }
   if (!resposta.ok) return { ok: false, motivo: `http_${resposta.status}`, statusHttp: resposta.status, latenciaMs: Date.now() - inicio, tentativas: 1 };
   const messageId = extrairMessageId(resposta.data);
+  await registrarEnvioParaEntrega(phone, messageId);
   return { ok: true, statusHttp: resposta.status, messageIdMascarado: maskMessageId(messageId), messageIdInterno: messageId, latenciaMs: Date.now() - inicio, tentativas: 1 };
 }
 
