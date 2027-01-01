@@ -55,6 +55,7 @@ export async function lerMonitorWhatsapp() {
   let acceptedCounter = redisOk ? "not_recorded" : "read_failed";
   let canaryOutbox: string = redisOk && !canaryRead.failed ? "not_linked" : "read_failed";
   let oldestWaitingMs: number | null = null;
+  let historyRead = false;
   let incidents: Array<{ state: string; at: number; reason: string; statusHttp: number | null }> = [];
   if (redisOk && canary?.outboundOutboxJobId) {
     try {
@@ -97,6 +98,7 @@ export async function lerMonitorWhatsapp() {
           const status = nonNegative(result?.statusHttp);
           return { state: j.state, at: j.updatedAt, reason, statusHttp: status !== null && status >= 400 && status <= 599 ? status : null };
         }).reverse();
+      historyRead = true;
     } catch {
       oldestWaitingMs = null;
       incidents = [];
@@ -130,7 +132,8 @@ export async function lerMonitorWhatsapp() {
     metrics: queue ? metrics : null,
     since: nonNegative(counters?.since),
     incidents,
-    diagnostics: { acceptedCounter, canaryOutbox },
+    // `historyRead`: lista vazia por erro de leitura não é "nenhuma falha".
+    diagnostics: { acceptedCounter, canaryOutbox, historyRead },
     canary: { state: canary?.state ?? null, testedAt: canary?.createdAt ?? null },
     health: {
       redis: queue !== null && redisOk ? "ok" : "down",

@@ -42,6 +42,9 @@ describe("Centro DEV: leitura segura", () => {
     const s = await lerMonitorWhatsapp();
     expect(s.health.redis).toBe("ok");
     expect(s.metrics).toMatchObject({ pending: 2, accepted: 5 });
+    expect(s.diagnostics.historyRead).toBe(false);
+    fake.redis.zrange.mockResolvedValue([]);
+    expect((await lerMonitorWhatsapp()).diagnostics.historyRead).toBe(true);
   });
 
   test("erro lendo fila permanece bloqueante mesmo com contador válido", async () => {
