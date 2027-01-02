@@ -81,36 +81,21 @@ describe("POST /api/pedido-app/[id]/editar/descartar — [caso 6] mantém o paga
   });
 });
 
-describe("/pedido/editar/[id] — REGRESSÃO (auditoria independente, ciclo de autoauditoria pós-9ª rodada): aba Calzone do modal 'Adicionar item' usa a lista EFETIVA de sabores do catálogo oficial, nunca a lista cheia da pizza incondicionalmente", () => {
-  // Mesma classe de bug já corrigida no Cardápio Público e no Pedido
-  // Manual/Salão: esta tela (admin, edição de um pedido já feito) monta o
-  // item do Calzone 100% pelo caminho legado (name/detail, sem
-  // simpleSelection) — o servidor (officialUnitPrice, em
-  // .../editar/salvar) já recusa um sabor fora da lista efetiva mesmo sem
-  // esta correção, mas o modal mostrava TODOS os sabores da pizza
-  // incondicionalmente, deixando o admin escolher uma opção que o servidor
-  // sempre rejeitaria ao salvar.
-  test("calzoneFlavorNames vem de menu.catalog (produto.flavors), só cai para a lista cheia da pizza quando o catálogo está genuinamente ausente", () => {
-    expect(fonte).toContain(
-      "const calzoneFlavorNames = menu.catalog\n" +
-      "    ? menu.catalog.lanches.find((l) => l.name === calzoneItem?.name)?.flavors?.map((f) => f.name) ?? []\n" +
-      "    : flavors;"
-    );
+describe("/pedido/editar/[id] — 'Adicionar item' usa só o cardápio oficial, com IDs", () => {
+  const modal = fonte.slice(fonte.indexOf("type AbaAdicionar"));
+  test("nunca oferece as listas antigas do cardápio (nomes e preços que a loja não usa mais)", () => {
+    for (const antiga of ["menu.saltyFlavors", "menu.sweetFlavors", "menu.lanches", "menu.bebidas", "menu.sucos", "menu.borders", "menu.sizes"]) {
+      expect(modal.replace(/\/\/.*$/gm, "")).not.toContain(antiga);
+    }
   });
-
-  test("a aba calzone do modal renderiza a partir de calzoneFlavorNames, não da lista cheia `flavors` (que continua servindo só a aba pizza)", () => {
-    const abaCalzone = fonte.slice(fonte.indexOf('{aba === "calzone"'), fonte.indexOf('{aba === "calzone"') + 600);
-    expect(abaCalzone).toContain("calzoneFlavorNames.map((f) =>");
-    expect(abaCalzone).not.toContain("flavors.map((f) =>");
+  test("calzone vem da própria categoria do catálogo, que é onde o produto existe", () => {
+    expect(modal).toContain('aba === "calzone" ? catalog.calzone');
   });
-
-  test("REGRESSÃO (auditoria independente, 2º ciclo de autoauditoria) — a decisão é pela presença GENUÍNA de `menu.catalog`, nunca pelo resultado do `.find` (catálogo presente + Calzone ausente nunca cai para a lista legada)", () => {
-    // Antes desta correção, a condição era `calzoneCatalogProduto ? ... :
-    // flavors` — o RESULTADO do `.find`, que também dá undefined quando o
-    // catálogo está presente mas não contém o Calzone (catálogo
-    // dessincronizado/malformado). Agora a condição é `menu.catalog ? ... :
-    // flavors` — só a ausência genuína do campo autoriza a lista legada.
-    expect(fonte).not.toContain("calzoneCatalogProduto");
+  test("preço e IDs saem do mesmo resolvedor do servidor", () => {
+    expect(modal).toContain("resolverItemComSelecaoEstruturada(");
+    expect(modal).toContain("resolverItemComSelecaoSimplesEstruturada(");
+    expect(modal).toContain("{ ...resolvido.item, pizzaSelection }");
+    expect(modal).toContain("{ ...resolvido.item, simpleSelection }");
   });
 });
 
@@ -121,14 +106,14 @@ describe("/pedido/editar/[id] — REGRESSÃO (missão 2 sabores): a aba pizza us
   });
 
   test("a cópia divergente antiga sumiu — no 3º toque ela apagava OS DOIS sabores e ficava só com o novo", () => {
-    const bloco = fonte.slice(fonte.indexOf("function pickFlavor"), fonte.indexOf("function confirmarPizza"));
+    const bloco = fonte.slice(fonte.indexOf("function pickFlavor"), fonte.indexOf("function escolherTamanho"));
     expect(bloco).not.toContain("if (!f2) { setF2(f); return; }");
     expect(bloco).not.toContain("setF1(f);\n    setF2(null);");
   });
 
-  test("a tela continua montando meio a meio a partir de f1/f2 (nome e detalhe com os dois sabores)", () => {
-    expect(fonte).toContain("const mam = !!f2;");
-    expect(fonte).toContain("const flavorText = mam ? `${f1} / ${f2}` : f1;");
+  test("a tela monta meio a meio com os dois sabores escolhidos", () => {
+    expect(fonte).toContain("[f1, f2].flatMap(");
+    expect(fonte).toContain("flavorIds.length !== (f2 ? 2 : 1)");
   });
 });
 
