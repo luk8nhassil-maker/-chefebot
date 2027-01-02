@@ -880,3 +880,112 @@ describe("POST salvar — snapshotOficial (Fase 3)", () => {
     expect(pedidos[0].snapshotOficial!.descontoFidelidadeCents).toBe(0);
   });
 });
+
+describe("Editar só pagamento no Preparando (Lucas, 2027-01-01)", () => {
+  async function iniciarPagamento(overrides: Record<string, unknown> = {}) {
+    seedPedido({ status: "em_preparo", total: 15, pagamento: "Dinheiro", troco: "Sem troco", ...overrides });
+    const res = await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID));
+    const data = await json(res);
+    return { res, data, editSessionId: data.editSessionId as string };
+  }
+
+  it("inicia em em_preparo com modo pagamento gravado no servidor", async () => {
+    const { res, data } = await iniciarPagamento();
+    expect(res.status).toBe(200);
+    expect(data.editMode).toBe("pagamento");
+    const pedidos = store.get("pedidos") as Array<Record<string, unknown>>;
+    expect(pedidos[0].editMode).toBe("pagamento");
+    expect(pedidos[0].status).toBe("em_preparo");
+  });
+
+  it("recusa somentePagamento fora do Preparando e edição completa no Preparando", async () => {
+    seedPedido({ status: "novo" });
+    expect((await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID))).status).toBe(409);
+    seedPedido({ status: "saiu_entrega" });
+    expect((await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID))).status).toBe(409);
+    seedPedido({ status: "em_preparo" });
+    expect((await iniciar(req({ statusToken: TOKEN }), paramsFor(PEDIDO_ID))).status).toBe(409);
+  });
+
+  it("recusa token de outro dono e Pix já confirmado", async () => {
+    seedPedido({ status: "em_preparo" });
+    expect((await iniciar(req({ statusToken: "errado", somentePagamento: true }), paramsFor(PEDIDO_ID))).status).toBe(404);
+    seedPedido({ status: "em_preparo", pagamento: "Pix", pixConfirmado: true });
+    expect((await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID))).status).toBe(409);
+  });
+
+  it("Dinheiro -> Pix: Pix nasce pendente, sem confirmar, itens/total/status intactos", async () => {
+    const { editSessionId } = await iniciarPagamento();
+    const res = await salvar(req({
+      statusToken: TOKEN, editSessionId, revision: 1, somentePagamento: true,
+      pagamento: "Pix",
+      // adulteração ignorada: só pagamento muda
+      itens: [{ kind: "simple", name: "Refrigerante 2L", detail: "", price: 1, qty: 99 }],
+      tipoEntrega: "delivery", bairro: "X", rua: "Y", numero: "1", observacao: "mudou",
+    }), paramsFor(PEDIDO_ID));
+    expect(res.status).toBe(200);
+    const data = await json(res);
+    expect(data.pixPendente).toBe(true);
+    expect(data.total).toBe(15);
+    const pedidos = store.get("pedidos") as Array<Record<string, any>>;
+    expect(pedidos[0].status).toBe("em_preparo");
+    expect(pedidos[0].total).toBe(15);
+    expect(pedidos[0].itens).toEqual(["1x Refrigerante 2L"]);
+    expect(pedidos[0].pagamento).toBe("Pix");
+    expect(pedidos[0].pix).toBeTruthy();
+    expect(pedidos[0].pixConfirmado).toBe(false);
+    expect(pedidos[0].editMode).toBeUndefined();
+  });
+
+  it("Pix pendente -> Dinheiro remove a cobrança e registra a substituição", async () => {
+    const { editSessionId } = await iniciarPagamento({
+      pagamento: "Pix",
+      pix: { providerPaymentId: "mp_1", txid: "tx1", valorEsperado: 15, status: "pendente" },
+    });
+    const res = await salvar(req({
+      statusToken: TOKEN, editSessionId, revision: 1, somentePagamento: true,
+      pagamento: "Dinheiro", troco: "Sem troco",
+    }), paramsFor(PEDIDO_ID));
+    expect(res.status).toBe(200);
+    const pedidos = store.get("pedidos") as Array<Record<string, any>>;
+    expect(pedidos[0].pagamento).toBe("Dinheiro");
+    expect(pedidos[0].pix).toBeUndefined();
+    expect(pedidos[0].pixSubstituido?.length).toBe(1);
+  });
+
+  it("Misto só salva se fechar com o total do servidor; troco insuficiente recusa", async () => {
+    const { editSessionId } = await iniciarPagamento();
+    const naoFecha = await salvar(req({
+      statusToken: TOKEN, editSessionId, revision: 1, somentePagamento: true,
+      pagamento: "Pix (R$ 5,00) + Dinheiro (R$ 5,00)", troco: "Sem troco",
+    }), paramsFor(PEDIDO_ID));
+    expect(naoFecha.status).toBe(400);
+    const trocoRuim = await salvar(req({
+      statusToken: TOKEN, editSessionId, revision: 1, somentePagamento: true,
+      pagamento: "Dinheiro", troco: "10,00",
+    }), paramsFor(PEDIDO_ID));
+    expect(trocoRuim.status).toBe(400);
+    const fecha = await salvar(req({
+      statusToken: TOKEN, editSessionId, revision: 1, somentePagamento: true,
+      pagamento: "Pix (R$ 10,00) + Dinheiro (R$ 5,00)", troco: "Sem troco",
+    }), paramsFor(PEDIDO_ID));
+    expect(fecha.status).toBe(200);
+    expect((await json(fecha)).pixPendente).toBe(true);
+  });
+
+  it("salvar recusa se o pedido saiu do Preparando durante a edição", async () => {
+    const { editSessionId } = await iniciarPagamento();
+    const pedidos = store.get("pedidos") as Array<Record<string, unknown>>;
+    store.set("pedidos", [{ ...pedidos[0], status: "saiu_entrega" }]);
+    const res = await salvar(req({
+      statusToken: TOKEN, editSessionId, revision: 1, somentePagamento: true, pagamento: "Cartao",
+    }), paramsFor(PEDIDO_ID));
+    expect(res.status).toBe(409);
+  });
+
+  it("trava: segunda edição simultânea é recusada enquanto a primeira está ativa", async () => {
+    await iniciarPagamento();
+    const res2 = await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID));
+    expect(res2.status).toBe(409);
+  });
+});

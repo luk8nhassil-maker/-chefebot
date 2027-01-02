@@ -271,7 +271,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
     <MapPin className="checkout-pino-tela__pin" aria-hidden="true" size={38} />
     <header className="checkout-pino-tela__topo">
       <a href="#endereco-entrega" aria-label="Voltar ao endereço" aria-disabled={ocupado}
-        onClick={e => { e.preventDefault(); if (!ocupado) onVoltar(); }}><ChevronLeft size={24} aria-hidden="true" /></a>
+        onClick={e => { e.preventDefault(); if (!ocupado) onVoltar(); }}><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></a>
       <div className="checkout-pino-tela__titulo">
         <h2 id="pino-titulo">Ajuste o ponto de entrega</h2>
         {endereco && <p>{endereco}</p>}

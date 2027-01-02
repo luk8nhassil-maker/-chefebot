@@ -13,6 +13,10 @@ export function pedidoComRotaAoVivo(p: PedidoClienteResumo) {
 
 export function statusAcompanhamentoBilhete(p: PedidoClienteResumo) {
   if (pedidoComRotaAoVivo(p)) return 'Saiu para entrega'
+  // Saiu sem motoboy acionado/sem pino (Lucas, 2027-01-01): a caminho
+  // e o mapa abre com a rota até a casa — nunca "Aguardando
+  // entregador" para sempre.
+  if (p.mapaAguardandoLocalizacao) return 'A caminho'
   if (!p.isArchived && p.tipoEntrega === 'delivery' && p.status === 'saiu_entrega') {
     return p.rotaIniciada ? 'Aguardando localização da entrega' : 'Aguardando entregador'
   }
@@ -37,7 +41,8 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
     }
   }, [])
   const aoVivo = pedidoComRotaAoVivo(pedido)
-  const aguardandoRota = !pedido.isArchived && pedido.status === 'saiu_entrega' && pedido.tipoEntrega === 'delivery' && !aoVivo
+  const mapaAguardando = !pedido.isArchived && pedido.status === 'saiu_entrega' && pedido.tipoEntrega === 'delivery' && !aoVivo && pedido.mapaAguardandoLocalizacao === true
+  const aguardandoRota = !pedido.isArchived && pedido.status === 'saiu_entrega' && pedido.tipoEntrega === 'delivery' && !aoVivo && !mapaAguardando
   const status = statusAcompanhamentoBilhete(pedido)
   const faixa = !pedido.isArchived && (pedido.status === 'novo' || pedido.status === 'em_preparo' || aguardandoRota)
   const numero = pedido.numero ?? pedido.id
@@ -70,6 +75,7 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
         <div className="bilhete-aberto-total"><span>Total</span><span className="bilhete-aberto-valor"><strong>{moedaBilhete.format(pedido.total)}</strong><PagamentoBilhete texto={pedido.pagamento} /></span></div>
         {faixa && <span className="bilhete-aberto-etapa" role="status" data-estado={pedido.status}>{status}</span>}
         {aoVivo && <Link className="bilhete-aberto-acompanhar" prefetch={false} href={`/rastrear/${encodeURIComponent(pedido.id)}?mapa=1&origem=bilhetes`}><PontoAoVivoBilhete />Acompanhar em tempo real</Link>}
+        {mapaAguardando && <Link className="bilhete-aberto-acompanhar" prefetch={false} href={`/rastrear/${encodeURIComponent(pedido.id)}`}>Acompanhar no mapa</Link>}
       </footer>
     </article>
   </dialog>

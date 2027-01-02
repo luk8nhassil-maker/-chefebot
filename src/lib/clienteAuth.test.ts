@@ -27,7 +27,7 @@ vi.mock("@/lib/redis", () => ({
 }));
 
 import { redis } from "@/lib/redis";
-import { gerarOtp, verificarOtp, podeReenviarOtp, criarTokenCliente, verificarTokenCliente, criarTicketSessao, consumirTicketSessao, criarSessaoOpaca, resolverSessaoOpaca, revogarSessaoOpaca, extrairBearer, lerSessaoCliente, criarSessaoPortatil, resolverSessaoPortatil, lerSessaoClienteDiagnosticada, criarTicketAtivacaoPerfil, consumirTicketAtivacaoPerfil, CLIENTE_COOKIE } from "./clienteAuth";
+import { gerarOtp, verificarOtp, cancelarOtp, podeReenviarOtp, CLIENTE_SESSAO_DURACAO_SEGUNDOS, criarTokenCliente, verificarTokenCliente, criarTicketSessao, consumirTicketSessao, criarSessaoOpaca, resolverSessaoOpaca, revogarSessaoOpaca, extrairBearer, lerSessaoCliente, criarSessaoPortatil, resolverSessaoPortatil, lerSessaoClienteDiagnosticada, criarTicketAtivacaoPerfil, consumirTicketAtivacaoPerfil, CLIENTE_COOKIE } from "./clienteAuth";
 
 beforeEach(() => {
   store.clear();
@@ -53,6 +53,17 @@ describe("OTP do cliente", () => {
   test("cooldown bloqueia pedido imediato de novo codigo", async () => {
     await gerarOtp("11999998888");
     expect(await podeReenviarOtp("11999998888")).toBe(false);
+  });
+
+  test("cancelarOtp invalida o codigo e libera nova tentativa (envio que nao saiu)", async () => {
+    const codigo = await gerarOtp("11999998888");
+    await cancelarOtp("11999998888");
+    expect(await verificarOtp("11999998888", codigo)).toBe(false);
+    expect(await podeReenviarOtp("11999998888")).toBe(true);
+  });
+
+  test("sessao do celular dura meses (180 dias), nao 30", () => {
+    expect(CLIENTE_SESSAO_DURACAO_SEGUNDOS).toBe(60 * 60 * 24 * 180);
   });
 });
 

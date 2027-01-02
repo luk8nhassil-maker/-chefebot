@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { linhaAceitaContador, mesmaLinhaContavel, produtoAceitaContador } from "./contadorSacola";
 import { COR_CANCELADO } from "@/lib/corCancelado";
-import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin, House, Check } from "lucide-react";
+import { Pizza, CupSoda, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, CalendarClock, ChevronRight, ChevronLeft, Sparkles, Search, PartyPopper, MapPin, House, Check } from "lucide-react";
 import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
 import { medirConfirmacaoEndereco } from "./medicaoConfirmacaoEndereco";
@@ -27,6 +27,8 @@ import "./montagemAprovada.css";
 import "./pagamentoAprovado.css";
 import "./navegacaoAprovada.css";
 import PanelShell from "@/components/PanelShell";
+import CardapioAtendentePrevia from "./CardapioAtendentePrevia";
+import { previaFicticiaLocalNaUrlAtual } from "@/lib/previaFicticiaLocal";
 import { useLiveMenu, cartItemEsgotadoAtual, itemEsgotadoAtual } from "./liveMenu";
 import { listarEstoqueDoCardapio, normalizarBuscaEstoque, type Produto } from "./estoqueDoCardapio";
 import { CARDAPIO_ILLUSTRATIONS, CardapioIllustration } from "@/lib/cardapioVisuals";
@@ -36,10 +38,12 @@ import { tabAtivaCardapio, consumirFlagAbrirSacola } from "@/lib/pedidoAtivoClie
 import { salvarReferenciaPixPendente } from "@/lib/pixPendenteLocal";
 import PixPendenteBar, { usePixPendente, PIX_PENDENTE_BAR_HEIGHT_PX } from "@/components/PixPendenteBar";
 import PixPagamentoCard from "./PixPagamentoCard";
+import { IconeCartao, IconeDinheiro, IconePix } from "./PagamentoIcones";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
 import { AgendamentoCheckout, TrabalheConoscoCardapio } from "@/lib/chefbot-pacote/integracao/ui/CardapioPacote";
+import { rotuloDataHora } from "@/lib/chefbot-pacote/agendamento/fuso";
 import { chromeNoIOS, lerRetomadaGps, type RetomadaGps } from "./gpsChromeIos";
 import { GpsConfirmacao, type EstadoGps } from "./GpsConfirmacao";
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
@@ -47,6 +51,7 @@ import { lerLocalizacao, pontoDoDispositivo } from "./localizacaoDispositivo";
 import { pontoNaJanelaEndereco } from "@/lib/bairroPinoDeclarado";
 import { ultimoEnderecoDispositivo, guardarUltimoEnderecoDispositivo, esquecerUltimoEnderecoDispositivo, validarUltimoEndereco, type TipoMemoriaEndereco } from "@/lib/ultimoEnderecoEntrega";
 import { CasaEntregaConvite, ResumoEnderecoEntrega } from "./CasaEntregaConvite";
+import { CATEGORIA_ICON, agoraEmMs, pedidoTemConversaPendente, papelDeEquipeNoNavegador, usuarioTemPapelDeEquipe, normStr } from "./cardapioUtilidades";
 import { mesmaCasa, numeroCasaPadrao, lerCasaEntrega, removerCasaEntrega, salvarCasaEntrega, validarCasaEntrega, type CasaEntrega } from "./casaEntrega";
 import { criarConfirmacaoPinoCheckout, recuperarPinoConfirmadoCheckout, salvarPinoDoCheckout, type PinoCheckout, type PinoConfirmadoCheckout } from "./pinoCheckout";
 import { PREMIO_CARRINHO, validarReferenciaPremio, type ReferenciaPremio } from "@/lib/ranking3/cart";
@@ -67,22 +72,6 @@ import {
 } from "@/lib/rankingProspeccao";
 import { getBehaviorSessionId, installBehaviorPageExitTracking, trackBehavior } from "@/lib/behaviorClient";
 
-// Ícones de categoria da home (menu/navegação) — lucide-react, sem emoji.
-// Mantidos separados de ICONS (que continua usando emoji para os itens
-// individuais do cardápio/carrinho, conteúdo decorativo por produto, não
-// tocado aqui).
-const CATEGORIA_ICON = {
-  pizza: Pizza,
-  lanche: Sandwich,
-  macarronada: Soup,
-  bebidas: CupSoda,
-  sucos: GlassWater,
-  hamburguer: Beef,
-  pastelForno: Croissant,
-  vitamina: Milk,
-} as const;
-
-type EsgMetadata = Record<string, { desde: string; ultimaRevisao?: string }>
 
 export type MenuType = {
   sizes: { code: string; label: string; price: number }[];
@@ -127,41 +116,6 @@ export type MenuType = {
 
 // ==================== ADMIN CARDÁPIO ====================
 
-
-function agoraEmMs() {
-  return Date.now()
-}
-
-function pedidoTemConversaPendente(pedido: unknown) {
-  if (!pedido || typeof pedido !== "object") return false
-  const registro = pedido as Record<string, unknown>
-  return registro.escalonado === true && registro.status === "novo"
-}
-
-function papelDeEquipeNoNavegador() {
-  try {
-    for (const cookie of document.cookie.split(";")) {
-      const trecho = cookie.trim()
-      if (!trecho.startsWith("auth-user=")) continue
-      const bruto = trecho.substring("auth-user=".length)
-      let decodificado = bruto
-      try { decodificado = decodeURIComponent(bruto) } catch {}
-      const usuario: unknown = JSON.parse(decodificado)
-      if (!usuario || typeof usuario !== "object") return null
-      const papel = (usuario as Record<string, unknown>).role
-      return papel === "admin" || papel === "atendente" || papel === "dev" ? papel : null
-    }
-  } catch {}
-  return null
-}
-
-function usuarioTemPapelDeEquipe() {
-  return papelDeEquipeNoNavegador() !== null
-}
-
-function normStr(s: string) {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-}
 
 function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void }) {
   const [podeEditarBebidas, setPodeEditarBebidas] = useState(false)
@@ -556,7 +510,7 @@ function AdminCardapio({ menu, onSair }: { menu: MenuType; onSair: () => void })
           display: "flex", alignItems: "center", gap: 10,
           animation: "cbToastIn .22s ease both",
           zIndex: 80,
-          boxShadow: "0 8px 30px rgba(0,0,0,.7)",
+          boxShadow: "0 8px 30px rgba(51,46,41,.7)",
           fontFamily: "'Archivo', sans-serif",
         }}>
           <p style={{ flex: 1, fontSize: 13, fontWeight: 700, color: "var(--foreground-secondary)", margin: 0, lineHeight: 1.4 }}>{toast.msg}</p>
@@ -665,7 +619,7 @@ type PixClientePedido = {
   valorEsperado?: number;
 };
 
-type PagamentoPixClienteStatus = "aguardando_pix" | "pago" | "em_revisao" | "conferencia_manual" | "nao_pix";
+type PagamentoPixClienteStatus = "aguardando_pix" | "pago" | "pago_total" | "em_revisao" | "conferencia_manual" | "nao_pix";
 
 type PedidoStatusCliente = {
   status?: PedidoConfirmadoStatus;
@@ -691,6 +645,7 @@ type PedidoConfirmadoCliente = {
 const PIX_STATUS_LABEL: Record<PagamentoPixClienteStatus, string> = {
   aguardando_pix: "Aguardando Pix",
   pago: "Pagamento confirmado",
+  pago_total: "Pagamento confirmado",
   em_revisao: "Comprovante em análise",
   conferencia_manual: "Conferência manual necessária",
   nao_pix: "Pedido recebido",
@@ -1074,7 +1029,7 @@ function MenuIllustration({ id, extra, fallback }: { id?: string; extra?: boolea
 function TopBack({ onClick, title }: { onClick: () => void; title?: string }) {
   return (
     <div className="top-back">
-      <button type="button" onClick={onClick} aria-label="Voltar"><ChevronLeft size={27} strokeWidth={2.4} aria-hidden="true" /></button>
+      <button type="button" onClick={onClick} aria-label="Voltar"><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></button>
       {title && <span className="top-back-title">{title}</span>}
     </div>
   );
@@ -1085,6 +1040,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   // Light por padrão, Dark só por escolha explícita — nunca hardcoded aqui.
   const { theme, setTheme } = useTheme();
   const [screen, setScreen] = useState("sc-start");
+  // Cara de app: só o meio rola; guarda onde parou em cada tela.
+  const conteudoRef = useRef<HTMLElement | null>(null);
+  const rolagemPorTela = useRef<Record<string, number>>({});
+  const telaAtualRef = useRef(screen);
+  telaAtualRef.current = screen;
   const [previousStepBeforeCart, setPreviousStepBeforeCart] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const produtosContador = useMemo(() => {
@@ -1414,6 +1374,40 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const conviteRankingPagamentoAvaliadoRef = useRef<string | null>(null);
   const [statusPedidoConfirmado, setStatusPedidoConfirmado] = useState<PedidoConfirmadoStatus>("novo");
   const [statusPixCliente, setStatusPixCliente] = useState<PagamentoPixClienteStatus>("aguardando_pix");
+  // Prévias fictícias da tela final (?pixExemplo=1|pixpago|dinheiro|cartao|cartaopago|misto|mistopago|mistototal), mistototal = misto total pago (Pix + dinheiro), cartaopago = cartão confirmado/pago,
+  // SÓ em desenvolvimento local: monta o bilhete com dados de exemplo, sem
+  // enviar pedido, sem gravar nada e sem gerar cobrança. Em produção não existe.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "development") return;
+    let exemplo = "";
+    try {
+      exemplo = new URLSearchParams(window.location.search).get("pixExemplo") || "";
+    } catch { return; }
+    if (!["1", "pixpago", "dinheiro", "cartao", "cartaopago", "misto", "mistopago", "mistototal"].includes(exemplo)) return;
+    setNome("Cliente Exemplo");
+    setPayment(exemplo === "dinheiro" ? "Dinheiro" : exemplo === "cartao" || exemplo === "cartaopago" ? "Cartao" : exemplo === "misto" || exemplo === "mistopago" || exemplo === "mistototal" ? "Pix (R$ 55,00) + Dinheiro (R$ 50,00)" : "Pix");
+    // Prévia de pagamento todo confirmado já nasce com o painel
+    // tendo confirmado (em_preparo): libera Acompanhar/Ver pedido
+    // (Lucas). As demais seguem "novo", sem botão.
+    setStatusPedidoConfirmado(exemplo === "pixpago" || exemplo === "cartaopago" || exemplo === "mistototal" ? "em_preparo" : "novo");
+    setStatusPixCliente(exemplo === "mistototal" ? "pago_total" : exemplo === "pixpago" || exemplo === "mistopago" || exemplo === "cartaopago" ? "pago" : exemplo === "dinheiro" || exemplo === "cartao" ? "nao_pix" : "aguardando_pix");
+    setPedidoConfirmado({
+      id: "exemplo-ficticio",
+      numero: 9999,
+      total: 105,
+      // Todas as prévias mostram o voltar (decisão do Lucas).
+      statusToken: "exemplo-ficticio",
+      ...(exemplo === "dinheiro" || exemplo === "cartao" || exemplo === "cartaopago" ? {} : {
+        pix: {
+          provider: "manual",
+          copiaECola: "00020101021226880014br.gov.bcb.pix2566pix-exemplo-ficticio-nao-pagar5204000053039865406105.005802BR5913CHEFE DA PIZZA6009SAO PAULO62070503***6304EXEMPLO",
+          beneficiario: "Chefe da Pizza (exemplo fictício)",
+          chavePix: "exemplo@ficticio.local",
+        },
+      }),
+    });
+    setScreen("sc-done");
+  }, []);
   const [erroNome, setErroNome] = useState("");
   const [erroTelefone, setErroTelefone] = useState("");
   const [erroPagamento, setErroPagamento] = useState("");
@@ -1462,6 +1456,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [paymentModal, setPaymentModal] = useState<string | null>(null);
   const [codigoCardapio, setCodigoCardapio] = useState<string | null>(null);
   const [agendadoParaISO, setAgendadoParaISO] = useState<string | null>(null);
+  const [agendamentoAberto, setAgendamentoAberto] = useState(false);
   const [editandoIdentidade, setEditandoIdentidade] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const { pendente: pixPendente } = usePixPendente();
@@ -1563,6 +1558,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           if (Array.isArray(d.cart) && d.cart.length > 0) {
             setCart(d.cart);
             if (d.delType) setDelType(d.delType);
+            // Reserva volta junto, mas só se ainda for futura — data passada não ressuscita.
+            if (typeof d.agendadoParaISO === "string" && Date.parse(d.agendadoParaISO) > agoraEmMs()) setAgendadoParaISO(d.agendadoParaISO);
             if (d.delType === "delivery" && (d.enderecoAberto === true || d.screen === "sc-pay")) setEnderecoAberto(true);
             if (typeof d.bairroNome === "string") setBairroNome(d.bairroNome);
             else if (typeof d.pinoConfirmado?.bairro === "string") setBairroNome(d.pinoConfirmado.bairro);
@@ -1620,7 +1617,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     const destino = cart.length === 1 && cart[0].premioRanking && cart[0].price === 0 ? "sc-delivery" : "sc-cart";
     queueMicrotask(() => {
       setScreen(destino);
-      window.scrollTo({ top: 0, behavior: "instant" });
+      if (conteudoRef.current) conteudoRef.current.scrollTop = 0;
     });
   }, [cart, hydrated]);
 
@@ -1696,13 +1693,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       const pinoConfirmado = delType === "delivery" && recuperarPinoConfirmadoCheckout(pinoConfirmadoCheckout.current, {
         bairro: bairroIdx === "" ? "" : menu.neighborhoods[+bairroIdx]?.name ?? "", rua, numero, referencia,
       }, agoraEmMs());
-      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, enderecoAberto, bairroIdx, bairroNome, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan,
+      sessionStorage.setItem("cf_draft", JSON.stringify({ cart, screen, delType, agendadoParaISO, enderecoAberto, bairroIdx, bairroNome, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan,
         ...(pinoConfirmado ? { pinoConfirmado } : {}),
         ...(screen==="sc-delivery" && delType==="delivery" && gpsRecuperacao ? { gpsRecuperacao } : {}),
       }));
     } catch {}
 
-  }, [hydrated, cart, screen, delType, enderecoAberto, bairroIdx, bairroNome, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan, menu.neighborhoods, gpsRecuperacao]);
+  }, [hydrated, cart, screen, delType, agendadoParaISO, enderecoAberto, bairroIdx, bairroNome, rua, numero, referencia, payment, trocoOpcao, troco, observacao, plan, menu.neighborhoods, gpsRecuperacao]);
 
   useEffect(() => {
     if (!restoredDraft) return;
@@ -1713,7 +1710,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   useEffect(() => {
     const pedidoId = pedidoConfirmado?.id;
     const token = pedidoConfirmado?.statusToken;
-    if (!pedidoId || !token) return;
+    // Prévia fictícia local nunca consulta status de verdade.
+    if (!pedidoId || !token || pedidoId === "exemplo-ficticio") return;
     const pedidoIdSeguro = pedidoId;
     const tokenSeguro = token;
     let active = true;
@@ -1738,8 +1736,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         if (active && data.pagamentoStatus) {
           setStatusPixCliente(data.pagamentoStatus);
         }
+        // Não para no "pago": o painel ainda precisa confirmar o
+        // pedido (e, no misto, o dinheiro recebido vira
+        // "pago_total") pra tela do cliente confirmar junto,
+        // liberar Acompanhar e depois virar Ver pedido (Lucas).
         if (
-          data.pagamentoStatus === "pago" ||
           data.status === "cancelado" ||
           data.status === "entregue" ||
           tentativas >= 240
@@ -1763,7 +1764,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   }, [pedidoConfirmado?.id, pedidoConfirmado?.statusToken]);
 
   useEffect(() => {
-    if (screen !== "sc-done" || !pedidoConfirmado?.id || statusPixCliente !== "pago") return;
+    if (screen !== "sc-done" || !pedidoConfirmado?.id || pedidoConfirmado.id === "exemplo-ficticio" || statusPixCliente !== "pago") return;
     const pedidoId = String(pedidoConfirmado.id);
     if (conviteRankingPagamentoAvaliadoRef.current === pedidoId) return;
     conviteRankingPagamentoAvaliadoRef.current = pedidoId;
@@ -1819,15 +1820,33 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     go("sc-cart");
   }
   const safeCartReturnScreens = ["sc-start", "sc-build", "sc-border", "sc-addons", "sc-list", "sc-novidades", "sc-suco-leite", "sc-macarronada-size", "sc-macarronada-addon", "sc-delivery", "sc-pay", "sc-promo"];
-  function go(s: string) {
+  function go(s: string, voltando = false) {
     if(casaConferindo.current&&s!==screen){casaConferindo.current=false;gpsPedido.current.id++;setGpsEmBusca(false)}
-
+    if (conteudoRef.current) rolagemPorTela.current[screen] = conteudoRef.current.scrollTop;
     if (s === "sc-cart" && screen !== "sc-cart" && safeCartReturnScreens.includes(screen)) {
       setPreviousStepBeforeCart(screen);
     }
     setScreen(s);
-    window.scrollTo({ top: 0, behavior: "instant" });
+    // Voltar do navegador/celular volta tela, não sai do cardápio.
+    if (!voltando && s !== screen) {
+      try { window.history.pushState({ chefbotTela: s }, "", window.location.href); } catch {}
+    }
+    requestAnimationFrame(() => {
+      if (conteudoRef.current) conteudoRef.current.scrollTop = rolagemPorTela.current[s] ?? 0;
+    });
   }
+  useEffect(() => {
+    try {
+      if (!window.history.state?.chefbotTela) window.history.replaceState({ ...window.history.state, chefbotTela: telaAtualRef.current }, "", window.location.href);
+    } catch {}
+    const aoVoltar = (e: PopStateEvent) => {
+      const destino = (e.state as { chefbotTela?: string } | null)?.chefbotTela;
+      if (destino && destino !== telaAtualRef.current) go(destino, true);
+    };
+    window.addEventListener("popstate", aoVoltar);
+    return () => window.removeEventListener("popstate", aoVoltar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen]);
   function irParaSacolaAposItem() {
     go("sc-cart");
     setPreviousStepBeforeCart("sc-start");
@@ -2605,7 +2624,20 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     setDelType("delivery");
     setGpsNota("");
     setErroEntrega("");
-    window.scrollTo(0, 0);
+    if (conteudoRef.current) conteudoRef.current.scrollTop = 0;
+  }
+  function escolherReceber(tipo: "delivery" | "retirada" | "dine_in") {
+    if (tipo === "delivery") { selecionarDelivery(); return; }
+    setDelType(tipo); setBairroIdx(""); setErroEntrega("");
+  }
+  // Só no agendamento (Lucas, 2027-01-01): dentro do mesmo modal, clicou
+  // numa das três opções, já vai — buscar/consumo direto ao pagamento;
+  // entrega passa antes pelo endereço, como sempre. Fora daqui, nada muda.
+  function escolherReceberNoModal(tipo: "delivery" | "retirada" | "dine_in") {
+    setAgendamentoAberto(false);
+    if (tipo === "delivery") { selecionarDelivery(); return; }
+    setDelType(tipo); setBairroIdx(""); setErroEntrega("");
+    go("sc-pay");
   }
   function fecharModalGps() {
     gpsPedido.current.id++;
@@ -2635,7 +2667,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     setErroEntrega("");
     if (enderecoAberto) setEnderecoAberto(false);
     else setDelType(null);
-    window.scrollTo(0, 0);
+    if (conteudoRef.current) conteudoRef.current.scrollTop = 0;
   }
   function buscarLocalizacao() {
     if (gpsEmBusca || gpsModal==="confirmado" || delType !== "delivery") return;
@@ -2708,7 +2740,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       }
       setGpsEmBusca(false);
       setEnderecoAberto(true);
-      window.scrollTo(0, 0);
+      if (conteudoRef.current) conteudoRef.current.scrollTop = 0;
     };
     function fixarGpsSemEndereco(achou: { lat: number; lng: number }, precisao: number) {
       if (!pontoNaJanelaEndereco(achou)) {
@@ -2723,7 +2755,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       setGpsEmBusca(false);
       setEnderecoAberto(true);
       setErroEntrega("");
-      window.scrollTo(0, 0);
+      if (conteudoRef.current) conteudoRef.current.scrollTop = 0;
     }
     if (!navigator.geolocation) {
       if(gpsEstrito){informarGpsEstrito("falhou","Este navegador não tem GPS. Marque no mapa.");return}
@@ -2814,7 +2846,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           setComprovanteMapa(typeof q?.mapaColaborativo === "string" ? q.mapaColaborativo : null);
           if (ajuste.preencherRua && (!gpsObrigatorio || !rua.trim())) setRua(ajuste.preencherRua);
           setEnderecoAberto(true);
-          window.scrollTo(0, 0);
+          if (conteudoRef.current) conteudoRef.current.scrollTop = 0;
           setGpsNota(ajuste.sugestao.rua ? "Confira a rua e informe o número." : "Bairro encontrado. Digite a rua e o número.");
           setErroEntrega("");
         } catch {
@@ -3094,7 +3126,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     return "unknown";
   }
   function paymentLabel(value: string) { return value === "Cartao" ? "Cartão" : value === "Misto" ? "Pagamento misto" : value; }
-  function paymentIcon(value: string) { const Icon = ({ Pix: Zap, Dinheiro: Banknote, Cartao: CreditCard, Misto: Shuffle } as Record<string, typeof Wallet>)[value] || Wallet; return <Icon size={20} aria-hidden="true" />; }
+  function paymentIcon(value: string) { if (value === "Misto") return <span className="payment-icon-misto"><IconePix size={16} /><IconeDinheiro size={17} /></span>; const Icon = ({ Pix: IconePix, Dinheiro: IconeDinheiro, Cartao: IconeCartao } as Record<string, typeof IconePix>)[value]; return Icon ? <Icon size={22} /> : <Wallet size={20} aria-hidden="true" />; }
   function paymentHint(value: string) {
     return ({ Pix: "A loja confirma o Pix.", Dinheiro: "Escolha se precisa de troco.", Cartao: "Pague na maquininha.", Misto: "Parte no Pix, parte em dinheiro." } as Record<string, string>)[value] || "Forma de pagamento";
   }
@@ -3115,7 +3147,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       if (trocoOpcao === "sim" && troco.trim()) return `Troco para ${troco}`;
       return "Troco pendente";
     }
-    return "Selecionado";
+    // Selecionado já se vê no card forte; a linha curta continua explicando.
+    return paymentHint(value);
   }
   function focarDadosAposPagamento() {
     requestAnimationFrame(() => {
@@ -3129,6 +3162,9 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
     setErroPagamento("");
     // Selecionar não envia pedido nem gera cobrança. finish() segue sendo a única confirmação.
     if (value === "Pix" || value === "Cartao") {
+      // Tocar de novo no já selecionado mantém: não desseleciona nem pula a tela.
+      // Trocar é tocar em outra opção. Dinheiro/misto reabrem pra ajustar.
+      if (payment === value) return;
       setPayment(value);
       setTroco(""); setTrocoOpcao(null); setErroTroco("");
       setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto("");
@@ -3364,7 +3400,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         setBairroGpsConfirmado(false);
       }
       const pedidoConfirmadoFoiPix = !premioSemCobranca && !!payment?.toLowerCase().includes("pix");
-      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (pedidoConfirmadoFoiPix && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido recebido. Não conseguimos salvar o ponto; confira no acompanhamento."); if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
+      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (pedidoConfirmadoFoiPix && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido registrado. Não conseguimos salvar o ponto; confira no acompanhamento.") ; if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch (error) {
       if (iniciouEnvio || error instanceof TentativaPendente) setEnvioCheckoutIncerto(true);
       trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" });
@@ -3398,6 +3434,29 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
 
   const pixPedido = pedidoConfirmado?.pix;
   const isPagamentoPix = !premioSemCobranca && ((!!payment && payment.toLowerCase().includes("pix")) || !!pixPedido);
+  // Forma do bilhete da tela final. Dinheiro e cartão ao receber
+  // confirmam na hora; Pix puro e misto faltando a parte Pix só
+  // confirmam depois que o Pix cair (Lucas, 2027-01-01).
+  const formaPagamentoBilhete = isHibrido ? "misto" : payment === "Dinheiro" ? "dinheiro" : payment === "Cartao" ? "cartao" : "pix";
+  // Editar continua escondido enquanto qualquer Pix gerado não foi pago
+  // (puro ou parte do misto): editar mudaria o valor já gerado.
+  const pixNaoPago = isPagamentoPix && statusPixCliente !== "pago" && statusPixCliente !== "pago_total";
+  // Botão embaixo do bilhete (Lucas, 2027-01-01): só depois que o
+  // atendente confirma no painel (em_preparo/saiu_entrega/entregue
+  // — "novo" ainda não confirmou lá, então aqui também não) E o
+  // pagamento liberou a cozinha: Pix puro só pago; misto só com a
+  // parte Pix paga; dinheiro/cartão ao receber liberam na hora.
+  // Pix pendente, misto faltando Pix, revisão, conferência e
+  // cancelado nunca mostram: foco no pagamento.
+  // Nome do botão: enquanto prepara/saiu, "Acompanhar pedido".
+  // Dinheiro/cartão recebidos (ou misto total pago) só acontecem
+  // na entrega, e entregue também: aí acompanhar não faz mais
+  // sentido, vira "Ver pedido" (detalhe do pedido).
+  const pagamentoTodoConfirmado = premioSemCobranca || (formaPagamentoBilhete === "misto" ? statusPixCliente === "pago_total" : statusPixCliente === "pago" || statusPixCliente === "pago_total");
+  const pagamentoLiberouCozinha = premioSemCobranca || formaPagamentoBilhete === "dinheiro" || formaPagamentoBilhete === "cartao" || statusPixCliente === "pago" || statusPixCliente === "pago_total";
+  const pedidoConfirmadoNoPainel = statusPedidoConfirmado === "em_preparo" || statusPedidoConfirmado === "saiu_entrega" || statusPedidoConfirmado === "entregue";
+  const acompanharPedidoVisivel = pagamentoLiberouCozinha && pedidoConfirmadoNoPainel;
+  const verPedido = statusPedidoConfirmado === "entregue" || (pagamentoTodoConfirmado && !premioSemCobranca && formaPagamentoBilhete !== "pix");
   const pixCodigoCopiaECola = (pixPedido?.copiaECola || pixPedido?.qrCode || "").trim();
   const temPixCopiaECola = pixCodigoCopiaECola.length > 0;
   // Resumo da tela final (sc-done): reaproveita os mesmos estados/helpers já
@@ -3432,18 +3491,21 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               <TrabalheConoscoCardapio />
               <button className="theme-btn" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Trocar tema">{theme === "dark" ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}</button>
             </div>
+            {/* Colado na barra superior, sem espaço (Lucas, 2027-01-01):
+                "Aberto agora · Entrega" vive DENTRO do topo sólido,
+                uma peça só — nada de cardzinho separado atrás do texto. */}
+            <div className="pilot-shop-status-row" role="status">
+              <span className="pilot-shop-status" data-state={menu.horario?.aberto === true ? "open" : menu.horario?.aberto === false ? "closed" : "unknown"}>
+                {menu.horario?.aberto === true ? "Aberto agora" : menu.horario?.aberto === false ? "Fechado no momento" : "Horário não confirmado"}
+              </span>
+              {menu.horario?.aberto === true && <span className="pilot-shop-eta">Entrega: <strong>40 a 60 min</strong></span>}
+            </div>
           </header>
         )}
-        <main>
+        <main ref={conteudoRef}>
           {screen === "sc-start" && (
             <section className="screen active home-screen">
               {gpsEstrito&&casaEntrega&&casaEscolha===null&&<CasaEntregaConvite casa={casaEntrega} minhaCasa={ultimoEhCasa} onEscolher={sim=>setCasaEscolha(sim?casaEntrega:false)}/>}
-              <div className="pilot-shop-status-row" role="status">
-                <span className="pilot-shop-status" data-state={menu.horario?.aberto === true ? "open" : menu.horario?.aberto === false ? "closed" : "unknown"}>
-                  {menu.horario?.aberto === true ? "Aceitando pedidos" : menu.horario?.aberto === false ? "Fechado no momento" : "Horário não confirmado"}
-                </span>
-                {menu.horario?.aberto === true && <span className="pilot-shop-eta">Entrega: <strong>40 a 60 min</strong></span>}
-              </div>
               {/* Home limpa (Etapa 2): nenhum card de estado operacional aqui —
                   acompanhamento de pedido e Pix pendente vivem na barra
                   global (PixPendenteBar) e no indicador da aba Pedido, nunca
@@ -3675,7 +3737,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           {screen === "sc-promo" && promoSel && (
             <section className="screen active">
               <TopBack onClick={() => { setPromoSel(null); go("sc-start"); }} title="Promoção" />
-              <div className="screen-head"><div className="eyebrow">{promoSel.badge || "PROMOÇÃO"}</div><h2>{promoSel.title}</h2><p>{promoSel.description}</p></div>
+              <div className="screen-head">{promoSel.badge && promoSel.badge !== "PROMOÇÃO" && <div className="eyebrow">{promoSel.badge}</div>}<h2>{promoSel.title}</h2><p>{promoSel.description}</p></div>
               <div style={{ background: "var(--card)", borderRadius: 10, padding: "12px 14px", marginBottom: 16 }}>
                 <div style={{ fontSize: 12, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: 8 }}>O que vem na promoção</div>
                 {promoSel.mainItems.map((m, i) => (
@@ -3723,13 +3785,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               <TopBack onClick={() => go("sc-start")} title={({ lanche: "Lanches", macarronada: "Macarronada", bebida: "Bebidas", suco: "Sucos", hamburguer: "Hambúrguer", pastelForno: "Pastel de Forno", vitamina: "Vitaminas" } as Record<string, string>)[listCat] || "Escolha o produto"} />
               {(() => {
                 const cfg = {
-                  lanche: { eb: "Lanches & Porções", t: "Escolha seu lanche", data: lanchesEfetivos, emoji: "🍽️" },
+                  lanche: { eb: "", t: "Escolha seu lanche", data: lanchesEfetivos, emoji: "🍽️" },
                   macarronada: { eb: "", t: "Escolha sua macarronada", data: macarronadasEfetivas, emoji: ICONS.macarronada },
-                  bebida: { eb: "", t: "Bebidas geladas", data: bebidasEfetivas, emoji: ICONS.bebidas },
-                  suco: { eb: "Sucos naturais", t: "Sucos da casa", data: sucosEfetivos, emoji: ICONS.sucos },
+                  bebida: { eb: "", t: "Escolha sua bebida", data: bebidasEfetivas, emoji: ICONS.bebidas },
+                  suco: { eb: "", t: "Escolha seu suco", data: sucosEfetivos, emoji: ICONS.sucos },
                   hamburguer: { eb: "", t: "Escolha seu hambúrguer", data: hamburguesEfetivos, emoji: "🍔" },
                   pastelForno: { eb: "", t: "Escolha o sabor", data: pastelFornoEfetivo, emoji: "🥟" },
-                  vitamina: { eb: "", t: "Vitaminas da casa", data: vitaminasEfetivas, emoji: "🥛" },
+                  vitamina: { eb: "", t: "Escolha sua vitamina", data: vitaminasEfetivas, emoji: "🥛" },
                 }[listCat];
                 const mostrarBuscaLista = cfg.data.length > 6 || Boolean(listSearchQuery.trim());
                 const termoListaNorm = norm(listSearchQuery.trim());
@@ -3780,7 +3842,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           )}
           {screen === "sc-novidades" && (
             <section className="screen active list-screen pilot-category-screen">
-              <TopBack onClick={() => go("sc-start")} title="Novidades" />
+              <TopBack onClick={() => go("sc-start")} />
               <div className="screen-head"><div className="eyebrow">Acabou de chegar</div><h2>Novidades</h2><p>Só os itens mais novos do cardápio, por categoria.</p></div>
               {pizzaFlavorsNovos.length > 0 && (
                 <div className="novidade-secao">
@@ -3827,15 +3889,15 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           )}
           {screen === "sc-suco-leite" && sucoPendente && (
             <section className="screen active">
-              <TopBack onClick={() => { setSucoPendente(null); go("sc-list"); }} title="Como prefere o suco?" />
-              <div className="screen-head"><div className="eyebrow">Suco natural</div><h2>Com leite?</h2><p>{sucoPendente.name}</p></div>
+              <TopBack onClick={() => { setSucoPendente(null); go("sc-list"); }} title="Suco" />
+              <div className="screen-head"><h2>Com leite?</h2><p>{sucoPendente.name}</p></div>
               <div className="opt" onClick={() => addSucoLeite(false)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); addSucoLeite(false); } }}><div className="opt-emoji">S</div><div className="opt-body"><div className="opt-title">Sem leite</div></div></div>
               <div className="opt" onClick={() => addSucoLeite(true)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); addSucoLeite(true); } }}><div className="opt-emoji">+1</div><div className="opt-body"><div className="opt-title">Com leite</div></div><div className="opt-price">+{money(1)}</div></div>
             </section>
           )}          {screen === "sc-macarronada-size" && macarronadaPendente && (
             <section className="screen active">
               <TopBack onClick={() => { setMacarronadaPendente(null); go("sc-list"); }} title={macarronadaPendente.name} />
-              <div className="screen-head"><h2>Escolha o tamanho</h2><p>{macarronadaPendente.name}</p></div>
+              <div className="screen-head"><h2>Escolha o tamanho</h2></div>
               {(macarronadaPendente.sizes || []).map((s) => (
                 <div key={s.code} className="opt" onClick={() => addMacarronadaSize(s.code)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); addMacarronadaSize(s.code); } }}><div className="opt-emoji">🍽️</div><div className="opt-body"><div className="opt-title">Tamanho {s.code}</div></div><div className="opt-price">{money(s.price)}</div></div>
               ))}
@@ -3858,7 +3920,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           )}
           {screen === "sc-cart" && (
             <section className="screen active cart-screen pilot-cart-screen">
-              <TopBack onClick={backFromCart} title="Sacola" />
+              <TopBack onClick={backFromCart} />
+              {cart.length > 0 && <div className="screen-head"><h2>Sacola</h2></div>}
               {restoredDraft && (
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 10, background: "var(--brand-soft)", border: "1px solid var(--brand)", borderRadius: 14, padding: "12px 14px", marginBottom: 14 }}>
                   <span style={{ fontSize: 20, flexShrink: 0 }}>🍕</span>
@@ -3884,13 +3947,22 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           {screen === "sc-delivery" && (
             <section className={`screen active delivery-screen ${enderecoIsolado ? "delivery-screen--isolado" : ""} ${enderecoIsolado && pedeLocalizacao ? "delivery-screen--mapa-tela-inteira" : ""}`}>
               {!enderecoIsolado ? <>
-              <TopBack onClick={() => go("sc-cart")} title="Entrega" />
+              <TopBack onClick={() => go("sc-cart")} />
+              {/* Agendar por último (Lucas, 2027-01-01): primeiro COMO RECEBER nas três opções, agendar é só dia/hora no fim, tracejado, sem check, com resumo curto dentro. */}
               <div className="screen-head"><h2>Como prefere receber?</h2></div>
-              <div className={`opt ${delType === "delivery" ? "sel" : ""}`} onClick={selecionarDelivery} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); selecionarDelivery(); } }}><div className="opt-emoji"><Bike size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Entrega (delivery)</div><div className="opt-desc">Levamos até você</div></div><div className="opt-check" /></div>
-              <div className={`opt ${delType === "retirada" ? "sel" : ""}`} onClick={() => { setDelType("retirada"); setBairroIdx(""); setErroEntrega(""); }} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("retirada"); setBairroIdx(""); setErroEntrega(""); } }}><div className="opt-emoji"><Store size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Buscar na loja</div><div className="opt-desc">Sem taxa de entrega</div></div><div className="opt-check" /></div>
-              <div className={`opt ${delType === "dine_in" ? "sel" : ""}`} onClick={() => { setDelType("dine_in"); setBairroIdx(""); setErroEntrega(""); }} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("dine_in"); setBairroIdx(""); setErroEntrega(""); } }}><div className="opt-emoji"><UtensilsCrossed size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Consumo no local</div><div className="opt-desc">Comer aqui na pizzaria</div></div><div className="opt-check" /></div>
+              <div className={`opt ${delType === "delivery" ? "sel" : ""}`} onClick={() => escolherReceber("delivery")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("delivery"); } }}><div className="opt-emoji"><Bike size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Entrega (delivery)</div><div className="opt-desc">Levamos até você</div></div><div className="opt-check" /></div>
+              <div className={`opt ${delType === "retirada" ? "sel" : ""}`} onClick={() => escolherReceber("retirada")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("retirada"); } }}><div className="opt-emoji"><Store size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Buscar na loja</div><div className="opt-desc">Sem taxa de entrega</div></div><div className="opt-check" /></div>
+              <div className={`opt ${delType === "dine_in" ? "sel" : ""}`} onClick={() => escolherReceber("dine_in")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("dine_in"); } }}><div className="opt-emoji"><UtensilsCrossed size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Consumo no local</div><div className="opt-desc">Comer aqui na pizzaria</div></div><div className="opt-check" /></div>
+              <div className={`opt opt-agendar-opcional ${agendadoParaISO ? "com-reserva" : ""}`} onClick={() => setAgendamentoAberto(true)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setAgendamentoAberto(true); } }} aria-haspopup="dialog" aria-expanded={agendamentoAberto} aria-label={agendadoParaISO ? `Agendado para ${rotuloDataHora(Date.parse(agendadoParaISO))} — toque para trocar ou cancelar` : "Agendar para outro dia — sem agendar, é para hoje"}><div className="opt-emoji"><CalendarClock size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Agendar para outro dia</div><div className="opt-desc">{agendadoParaISO ? `${rotuloDataHora(Date.parse(agendadoParaISO))} · toque para trocar` : "Sem agendar, é para hoje"}</div></div><span className="opt-agendar-seta" aria-hidden="true"><ChevronRight size={19} /></span></div>
+              {agendamentoAberto && <AgendamentoCheckout onEscolher={(iso) => { setAgendadoParaISO(iso); if (iso) setDelType(null); else setAgendamentoAberto(false); }} onFechar={() => setAgendamentoAberto(false)} resumoAbaixo={false} valor={agendadoParaISO} horaAbertura={menu.horario?.horaAbertura} horaFechamento={menu.horario?.horaFechamento} abertoInicial aposConfirmar={(iso) => (<>
+                <h2 style={{ color: "var(--text, #332e29)", fontFamily: "var(--font-ui)", fontSize: 25, lineHeight: 1.12, letterSpacing: "-.03em", margin: "0 44px 5px 0", fontWeight: 650 }}>Como prefere receber?</h2>
+                <p style={{ color: "var(--text-sub, #7d7264)", fontSize: 14.5, lineHeight: 1.4, margin: "0 0 20px" }}>Reserva guardada — {rotuloDataHora(Date.parse(iso))}</p>
+                <div className="opt" onClick={() => escolherReceberNoModal("delivery")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceberNoModal("delivery"); } }}><div className="opt-emoji"><Bike size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Entrega (delivery)</div><div className="opt-desc">Levamos até você</div></div><div className="opt-check" /></div>
+                <div className="opt" onClick={() => escolherReceberNoModal("retirada")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceberNoModal("retirada"); } }}><div className="opt-emoji"><Store size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Buscar na loja</div><div className="opt-desc">Sem taxa de entrega</div></div><div className="opt-check" /></div>
+                <div className="opt" onClick={() => escolherReceberNoModal("dine_in")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceberNoModal("dine_in"); } }}><div className="opt-emoji"><UtensilsCrossed size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Consumo no local</div><div className="opt-desc">Comer aqui na pizzaria</div></div><div className="opt-check" /></div>
+              </>)} />}
               </> : <>
-                <button type="button" className="checkout-endereco-voltar" onClick={voltarEndereco} aria-label="Voltar"><ChevronRight size={21} aria-hidden="true" /></button>
+                <button type="button" className="checkout-endereco-voltar" onClick={voltarEndereco} aria-label="Voltar"><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></button>
                 {pedeLocalizacao ? (
                   <div className="checkout-localizacao checkout-localizacao--mapa" aria-label="Escolher endereço de entrega">
                     {gpsEstrito&&<p className="checkout-localizacao__selo">Ajude o motoboy a chegar mais rápido.</p>}
@@ -4073,16 +4145,16 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           )}
           {screen === "sc-pay" && (
             <section className="screen active pay-screen pilot-category-screen pilot-pay-screen">
-              <TopBack onClick={() => go("sc-delivery")} title="Pagamento" />
-              <div className="screen-head pay-head"><h2>{premioSemCobranca ? "Confirme seu prêmio" : "Como você quer pagar?"}</h2></div>
+              <TopBack onClick={() => go("sc-delivery")} />
+              <div className="screen-head pay-head"><h2>{premioSemCobranca ? "Confirme seu prêmio" : "Pagamento"}</h2></div>
 
 
-              <AgendamentoCheckout onEscolher={setAgendadoParaISO} />
+              <AgendamentoCheckout onEscolher={setAgendadoParaISO} valor={agendadoParaISO} horaAbertura={menu.horario?.horaAbertura} horaFechamento={menu.horario?.horaFechamento} />
               <div ref={pagamentoRef} className="pay-section-card payment-choice">
                 <div className="pay-section-title">{premioSemCobranca ? "Seu prêmio cobre esta pizza — sem cobrança" : "Escolha o pagamento"}</div>
                 {!premioSemCobranca && <div className="payment-grid">
                   {[...(menu.payments || []), "Misto"].map((p) => (
-                    <button key={p} type="button" className={`payment-card ${(p === "Misto" ? isHibrido || paymentModal === "Misto" : payment === p && paymentModal !== "Misto") ? "sel" : ""}`} aria-pressed={p === "Misto" ? isHibrido || paymentModal === "Misto" : payment === p && paymentModal !== "Misto"} onClick={() => openPaymentConfig(p)}>
+                    <button key={p} type="button" data-pagamento={p.toLowerCase()} className={`payment-card ${(p === "Misto" ? isHibrido || paymentModal === "Misto" : payment === p && paymentModal !== "Misto") ? "sel" : ""}`} aria-pressed={p === "Misto" ? isHibrido || paymentModal === "Misto" : payment === p && paymentModal !== "Misto"} onClick={() => openPaymentConfig(p)}>
                       <span className="payment-icon">{paymentIcon(p)}</span>
                       <span className="payment-card-text"><strong>{paymentLabel(p)}</strong><small>{paymentSummary(p)}</small></span>
                     </button>
@@ -4099,11 +4171,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                   <h3>Divida entre Pix e dinheiro</h3>
                   <div className="misto-fields">
                     <div className="field money-field">
-                      <label htmlFor="pilot-misto-pix">Valor no Pix</label>
+                      <label htmlFor="pilot-misto-pix"><span className="misto-campo-icone misto-campo-pix" aria-hidden="true"><IconePix size={18} /></span>Valor no Pix</label>
                       <input id="pilot-misto-pix" value={mistoPixInput} onChange={(e) => onChangeMistoPix(e.target.value)} inputMode="decimal" placeholder="Ex: 50" />
                     </div>
                     <div className="field money-field">
-                      <label htmlFor="pilot-misto-cash">Valor em dinheiro</label>
+                      <label htmlFor="pilot-misto-cash"><span className="misto-campo-icone misto-campo-dinheiro" aria-hidden="true"><IconeDinheiro size={18} /></span>Valor em dinheiro</label>
                       <input id="pilot-misto-cash" value={mistoDinheiroInput} onChange={(e) => onChangeMistoDinheiro(e.target.value)} inputMode="decimal" placeholder="Ex: 30" />
                     </div>
                   </div>
@@ -4232,13 +4304,25 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
           )}
           {screen === "sc-done" && (
             <section className="screen active done-screen">
-              <div className="success">
-                <div className={`check ${isPagamentoPix ? "check-compact" : ""}`}>{ICONS.check}</div>
-                <h2 className={isPagamentoPix ? "success-h2-compact" : ""}>Pedido recebido!</h2>
-                <p className={isPagamentoPix ? "success-p-compact" : ""}>Valeu, {nome.split(" ")[0]}! A pizzaria já recebeu seu pedido{isPagamentoPix ? "." : " e vai começar a preparar em breve."}</p>
+              <div className={`success success-pix ${pixNaoPago ? "success-pix-pendente" : ""}`}>
+                {/* Pix pendente: nada de check verde nem "Pedido recebido" no
+                    topo — isso diz "acabou", e o pedido só vai pra cozinha
+                    depois que o pagamento cair. O topo é o aviso de
+                    pagamento (PixPagamentoCard). Check+título voltam quando
+                    pago e seguem normais fora do Pix. */}
+                {/* Bilhete é a tela final de todas as formas pagas: título e
+                    status moram dentro dele, sem check/título duplicados fora.
+                    Só prêmio sem cobrança mantém o topo antigo. */}
+                {premioSemCobranca && (
+                  <>
+                    <div className="check">{ICONS.check}</div>
+                    <h2>Pedido recebido!</h2>
+                    <p>Valeu, {nome.split(" ")[0]}! A pizzaria já recebeu seu pedido e vai começar a preparar em breve.</p>
+                  </>
+                )}
                 {pedidoConfirmado && (
                   <>
-                    {!isPagamentoPix && (
+                    {premioSemCobranca && (
                       <>
                         <div className="pedido-pill">Pedido #{pedidoConfirmado.numero}</div>
                         {statusPedidoConfirmado !== "novo" && (
@@ -4261,13 +4345,22 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                         </div>
                       </>
                     )}
-                    {isPagamentoPix && (
+                    {/* Todas as confirmações pagas: voltar universal no topo
+                        (Lucas) volta pra corrigir/trocar forma na edição
+                        existente enquanto pedido novo/editável — backend
+                        invalida cobrança Pix antiga ao trocar. */}
+                    {!premioSemCobranca && statusPedidoConfirmado === "novo" && pedidoConfirmado.statusToken && (
+                      <div style={{ alignSelf: "stretch", marginBottom: 12 }}>
+                        <TopBack onClick={() => { window.location.href = `/pedido/editar/${pedidoConfirmado.id}?token=${encodeURIComponent(pedidoConfirmado.statusToken || "")}`; }} />
+                      </div>
+                    )}
+                    {!premioSemCobranca && (isPagamentoPix || isDinheiroPuro || isCartaoPuro) && (
                       <PixPagamentoCard
+                        formaPagamento={formaPagamentoBilhete}
                         statusPix={statusPixCliente}
                         statusLabel={PIX_STATUS_LABEL[statusPixCliente]}
                         pedidoNumero={pedidoConfirmado.numero}
                         pedidoTotal={pedidoConfirmado.total}
-                        pixPedido={pixPedido}
                         pixCodigoCopiaECola={pixCodigoCopiaECola}
                         temPixCopiaECola={temPixCopiaECola}
                         isHibrido={isHibrido}
@@ -4277,33 +4370,16 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                         onToast={showToast}
                       />
                     )}
-                    {!isPagamentoPix && isDinheiroPuro && (
-                      <div className="info-card-v2">
-                        <span className="info-icon-v2"><Banknote size={20} aria-hidden="true" /></span>
-                        <span className="info-text-v2">
-                          <strong>Pagamento em dinheiro na hora de receber o pedido.</strong>
-                          {trocoConfirmadoTexto && <span>Troco: {trocoConfirmadoTexto}</span>}
-                        </span>
-                      </div>
-                    )}
-                    {!isPagamentoPix && isCartaoPuro && (
-                      <div className="info-card-v2">
-                        <span className="info-icon-v2"><CreditCard size={20} aria-hidden="true" /></span>
-                        <span className="info-text-v2"><strong>Pagamento no cartão na hora de receber o pedido.</strong></span>
-                      </div>
-                    )}
-                    <a href={`/rastrear/${pedidoConfirmado.id}${pedidoConfirmado.statusToken ? `?token=${encodeURIComponent(pedidoConfirmado.statusToken)}` : ""}`} className="btn btn-icon" style={{ marginBottom: 10, textDecoration: "none" }}>
-                      <Bike size={19} aria-hidden="true" /> Acompanhar pedido
+                    {acompanharPedidoVisivel && (
+                    <a href={`/rastrear/${pedidoConfirmado.id}${pedidoConfirmado.statusToken ? `?token=${encodeURIComponent(pedidoConfirmado.statusToken)}` : ""}`} className="btn btn-icon acompanhar-pedido-btn" style={{ textDecoration: "none" }}>
+                      {verPedido ? <Receipt size={21} aria-hidden="true" /> : <Bike size={21} aria-hidden="true" />} {verPedido ? "Ver pedido" : "Acompanhar pedido"}
                     </a>
-                    {statusPedidoConfirmado === "novo" && pedidoConfirmado.statusToken && (
+                    )}
+                    {/* Avisos de corrigir/aceito não moram dentro do
+                        Acompanhar: seguem visíveis mesmo sem o botão
+                        (ex.: dinheiro ao receber ainda não confirmado). */}
+                    {!pixNaoPago && statusPedidoConfirmado === "novo" && pedidoConfirmado.statusToken && (
                       <>
-                        <a
-                          href={`/pedido/editar/${pedidoConfirmado.id}?token=${encodeURIComponent(pedidoConfirmado.statusToken)}`}
-                          className="btn btn-outline-v2 btn-icon"
-                          style={{ marginBottom: 8, textDecoration: "none" }}
-                        >
-                          <Pencil size={17} aria-hidden="true" /> Editar pedido
-                        </a>
                         <p className="hint-row"><Clock size={13} aria-hidden="true" /> Você ainda pode corrigir seu pedido enquanto ele não for aceito.</p>
                       </>
                     )}
@@ -4314,9 +4390,13 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                     )}
                    </>
                 )}
+                {/* Pix pendente (puro ou parte do misto): sem novo
+                    pedido competindo — foco no pagamento (Lucas). */}
+                {!pixNaoPago && (
                 <button className="btn btn-ghost btn-icon" style={{ marginTop: pedidoConfirmado ? 0 : 22 }} onClick={resetAll}>
                   <Plus size={17} aria-hidden="true" /> Fazer novo pedido
                 </button>
+                )}
               </div>
             </section>
           )}
@@ -4326,10 +4406,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               onDepois={adiarConviteRankingNestaSessao}
             />
           )}
+          {!enderecoIsolado && <div style={{ padding: "4px 0 0", textAlign: "center", fontSize: 11, color: "var(--text-secondary)", display: "flex", flexDirection: "column", alignItems: "center" }}>
+            {screen === "sc-start" && <div style={{ marginTop: 24 }}><TrabalheConoscoCardapio lugar="rodape" /></div>}
+            <a href="/privacidade" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>Privacidade</a>
+          </div>}
         </main>
-        {!enderecoIsolado && <div style={{ padding: "4px 0 12px", textAlign: "center", fontSize: 11, color: "var(--text-secondary)" }}>
-          <a href="/privacidade" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>Privacidade</a>
-        </div>}
       </div>
       {cartCount > 0 && screen === "sc-cart" && (
         <div className={`delivery-cta-bar pilot-cart-dock ${showBottomNav ? "stacked" : ""}`}>
@@ -4530,8 +4611,12 @@ export default function CardapioPage() {
   // O domínio principal também renderiza esta tela. Só aplica economia
   // depois de distinguir a vitrine pública do painel de estoque.
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  // Prévia fictícia local/dev: a aba Cardápio do painel mostra a tela do
+  // ATENDENTE (adicionar/editar/remover/esgotar), nunca a do cliente.
+  // Sem API e sem login; produção nunca liga (ver previaFicticiaLocal).
+  const [previaFicticia] = useState(() => previaFicticiaLocalNaUrlAtual());
   const { menu, erro, retry } = useLiveMenu({
-    respeitarExpediente: isAdmin === false, habilitado: isAdmin !== null,
+    respeitarExpediente: isAdmin === false, habilitado: isAdmin !== null && !previaFicticia,
   });
 
   useEffect(() => {
@@ -4552,6 +4637,8 @@ export default function CardapioPage() {
     queueMicrotask(() => setIsAdmin(ehEquipe));
   }, []);
 
+  if (previaFicticia) return <CardapioAtendentePrevia />;
+
   if (erro) return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16, background: "var(--background)", color: "var(--foreground)", fontFamily: "system-ui", padding: 24 }}>
       <div style={{ fontSize: 40 }}>🍕</div>
@@ -4571,7 +4658,7 @@ export default function CardapioPage() {
 }
 
 const CSS = `
-:root{--font-ui:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+:root{--font-ui:"Archivo","Archivo Fallback",ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;/* Tipografia única, clean e minimalista, dos títulos do fluxo (Lucas, 2027-01-01): Archivo local, a mesma do resto do site — sem Inter não carregada nem system-ui solta. */}
 :root[data-theme="dark"]{--bg:var(--background);--surface2:var(--surface-secondary);--text:var(--text-primary);--text-sub:var(--text-secondary);--text-faint:var(--text-muted);--brand:var(--primary);--brand-press:var(--primary-active);--brand-soft:var(--primary-soft);--brand-foreground:var(--on-primary);--gold:var(--brand-text);--green:var(--success);--green-soft:var(--success-surface);--green-foreground:var(--on-success);--line:rgba(var(--overlay-rgb), 0.08);--line-strong:rgba(var(--overlay-rgb), 0.16);}
 :root[data-theme="light"]{--bg:var(--background);--surface2:var(--surface-secondary);--text:var(--text-primary);--text-sub:var(--text-secondary);--text-faint:var(--text-muted);--brand:var(--primary);--brand-press:var(--primary-active);--brand-soft:var(--primary-soft);--brand-foreground:var(--on-primary);--gold:var(--brand-text);--green:var(--success);--green-soft:var(--success-surface);--green-foreground:var(--on-success);--line:rgba(var(--overlay-rgb), 0.08);--line-strong:rgba(var(--overlay-rgb), 0.14);}
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -4594,7 +4681,7 @@ header{width:100%;background:var(--surface);padding:18px 20px;border-bottom:1px 
 .eta{color:var(--text-sub);font-size:12.5px;font-weight:600}
 .status .dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 var(--green-soft)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
-.steps{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:50;display:flex;gap:8px;padding:12px 20px;align-items:center;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 1px 8px rgba(0,0,0,.16);transition:background .35s}
+.steps{position:fixed;top:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:50;display:flex;gap:8px;padding:12px 20px;align-items:center;background:var(--bg);border-bottom:1px solid var(--line);box-shadow:0 1px 8px rgba(51,46,41,.16);transition:background .35s}
 .step-chip{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--text-faint);letter-spacing:0}
 .step-chip .num{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line-strong);display:flex;align-items:center;justify-content:center;font-size:11px;transition:.25s}
 .step-chip.active{color:var(--text);font-weight:600}
@@ -4608,17 +4695,28 @@ main{width:100%;padding:6px 20px 20px}
 .screen{width:100%}
 .screen.active{display:block;animation:slide .4s cubic-bezier(.2,.8,.2,1)}
 @keyframes slide{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
-.top-back{display:flex;align-items:center;gap:12px;margin:4px 0 12px}
-.top-back button{width:38px;height:38px;display:flex;align-items:center;justify-content:center;padding:0;border:1px solid var(--line-strong);background:var(--surface2);color:var(--text-sub);font-family:var(--font-ui);font-size:17px;font-weight:700;border-radius:999px;box-shadow:var(--shadow-sm);flex-shrink:0}
-.top-back-title{font-size:16.5px;font-weight:800;color:var(--text);letter-spacing:-.2px}
-.header-min{padding:12px 20px}
+.top-back{display:flex;align-items:center;gap:12px;margin:4px 0 0}
+.top-back button{width:40px;height:40px;display:flex;align-items:center;justify-content:center;padding:0;border:none;background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text-sub);border-radius:50%;cursor:pointer;flex-shrink:0;transition:background .16s,transform .14s}
+.top-back button:active{transform:scale(.94)}
+.top-back button:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.top-back-title{font-family:var(--font-ui);font-size:16.5px;font-weight:650;color:var(--text);letter-spacing:-.02em}
+/* Montagem (Pizza/Borda/Adicionais/produto/Novidades/Pagamento): mesmo voltar
+   da Sacola/Entrega. Explícito aqui porque a regra antiga da montagem
+   (44px transparente, título 13px) ainda valia na tela do cliente. */
+.pilot-category-screen>.top-back button{width:40px!important;height:40px!important;padding:0;border:none;border-radius:50%;background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text-sub);box-shadow:none}
+.pilot-category-screen>.top-back .top-back-title{font-family:var(--font-ui);font-size:16.5px!important;font-weight:650;color:var(--text);letter-spacing:-.02em}
+.header-min{padding:12px 20px;position:sticky;top:0;z-index:41;background:var(--surface)}
+.header-min > .pilot-shop-status-row{margin-top:10px}
 .header-min .logo-mark{width:34px;height:34px;border-radius:10px;font-size:18px}
 .header-min .logo h1{font-size:15.5px}
 .header-min .logo p{font-size:12px;margin-top:2px}
-.screen-head{margin:18px 0 20px}
-.top-back + .screen-head{margin-top:8px}
-.eyebrow{font-size:11px;font-weight:600;color:var(--gold);text-transform:uppercase;letter-spacing:1.4px}
-.screen-head h2{font-family:var(--font-ui);font-weight:600;font-size:23px;letter-spacing:-.4px;margin-top:7px;line-height:1.2}
+/* Títulos (Lucas, 2027-01-01): um padrão só em todas as telas do cliente.
+   Pequeno ao lado do voltar = contexto; grande = a ação da tela.
+   Nunca os dois dizendo a mesma coisa. Respiro igual: 20px do voltar
+   até o título grande, 19px dele até o conteúdo. */
+.screen-head{margin:20px 0 19px}
+.eyebrow{font-size:11px;font-weight:600;color:var(--gold);text-transform:uppercase;letter-spacing:1.4px;margin-bottom:7px}
+.screen-head h2{font-family:var(--font-ui);font-weight:650;font-size:25px;letter-spacing:-.03em;margin:0;line-height:1.12}
 .screen-head p{font-size:14.5px;color:var(--text-sub);margin-top:7px;font-weight:400;line-height:1.5}
 .pizza-ctx{display:flex;align-items:center;gap:11px;background:var(--brand-soft);border-radius:14px;padding:12px 15px;margin:16px 0 2px}
 .pc-badge{background:var(--brand);color:var(--brand-foreground);font-weight:600;font-size:12px;padding:5px 11px;border-radius:20px;white-space:nowrap}
@@ -4630,6 +4728,11 @@ main{width:100%;padding:6px 20px 20px}
 .opt{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:17px;margin-bottom:10px;cursor:pointer;display:flex;align-items:center;gap:14px;transition:transform .14s,border-color .14s,background .14s;box-shadow:var(--shadow-sm)}
 .opt:active{transform:scale(.98)}
 .opt:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+/* Selecionado universal (todas as telas do cliente): contorno fino de
+   1px na cor de destaque + fundo suave da mesma cor + check/peso.
+   Nunca contorno duplo, grosso ou sombra de seleção. Chip/pílula é a
+   variante sem contorno: fundo cheio e texto invertido (hora). Cor só
+   muda onde já é identidade: especial roxo, reserva verde-água. */
 .opt.sel{border-color:var(--brand);background:var(--brand-soft)}
 .opt-emoji{font-size:27px;flex:0 0 auto;width:33px;text-align:center}
 .opt-body{flex:1;min-width:0}
@@ -4639,20 +4742,32 @@ main{width:100%;padding:6px 20px 20px}
 .opt-check{width:23px;height:23px;border-radius:50%;border:2px solid var(--line-strong);flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--brand-foreground);transition:.16s}
 .opt.sel .opt-check{background:var(--brand);border-color:var(--brand)}
 .opt.sel .opt-check::after{content:"✓"}
+.opt-agendar-opcional{background:transparent;border:1.5px dashed var(--line-strong);box-shadow:none;padding:13px 15px;margin-top:0;gap:11px}
+.opt-agendar-opcional .opt-emoji{width:24px;color:var(--text-sub);display:flex;align-items:center;justify-content:center}
+.opt-agendar-opcional .opt-emoji svg{width:18px;height:18px}
+.opt-agendar-opcional .opt-title{font-size:14px;font-weight:500;color:var(--text-sub)}
+.opt-agendar-opcional .opt-desc{font-size:12px;color:var(--text-faint)}
+/* Reserva guardada: tom verde-água próprio, nunca o amarelo de opção selecionada — agendar não é recebimento, então não pode parecer um segundo check. */
+.opt-agendar-seta{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;color:var(--text-sub);background:color-mix(in srgb,var(--text) 6%,transparent)}
+.opt-agendar-opcional.com-reserva{background:color-mix(in srgb,#2e9e7b 13%,transparent);border-color:color-mix(in srgb,#2e9e7b 55%,transparent)}
+.opt-agendar-opcional.com-reserva .opt-title{color:var(--text);font-weight:600}
+.opt-agendar-opcional.com-reserva .opt-desc{color:var(--text-sub)}
+.opt-agendar-opcional.com-reserva .opt-emoji{color:#24705f}
+.opt-agendar-opcional.com-reserva .opt-agendar-seta{color:#24705f;background:color-mix(in srgb,#2e9e7b 18%,transparent)}
 .home-screen{padding-bottom:8px}
 .promo-scroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -20px;padding:0 20px 4px}
 .promo-scroll::-webkit-scrollbar{display:none}
 /* Card de promoção é um "poster" sempre escuro (navy/graphite), independente
    do tema da página — por isso o texto usa valores fixos claros (não os
    tokens --text-* que invertem com o tema) para nunca perder contraste. */
-.promo-card{flex:0 0 86%;scroll-snap-align:start;background:linear-gradient(145deg,rgba(44,47,56,.9),rgba(25,34,48,.98) 58%,#192230);border:1px solid color-mix(in srgb, var(--primary) 28%, transparent);border-radius:22px;padding:20px;box-shadow:0 18px 50px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.04)}
+.promo-card{flex:0 0 86%;scroll-snap-align:start;background:linear-gradient(145deg,rgba(58,53,47,.92),rgba(36,32,29,.98) 58%,#332e29);border:1px solid color-mix(in srgb, var(--primary) 28%, transparent);border-radius:22px;padding:20px;box-shadow:0 18px 50px rgba(51,46,41,.34),inset 0 1px 0 rgba(255,255,255,.04)}
 .promo-label{color:#ffda3d;font-size:10.5px;font-weight:800;letter-spacing:1.4px;margin-bottom:10px}
-.promo-card h2{color:#f8fafc;font-size:25px;font-weight:850;line-height:1.08;letter-spacing:0;margin-bottom:8px}
-.promo-card p{color:#d1d5db;font-size:14px;line-height:1.45;margin-bottom:18px}
+.promo-card h2{color:#f4eee6;font-size:25px;font-weight:850;line-height:1.08;letter-spacing:0;margin-bottom:8px}
+.promo-card p{color:#d9d0c3;font-size:14px;line-height:1.45;margin-bottom:18px}
 .promo-btn{width:100%;border:0;border-radius:15px;background:var(--brand);color:var(--brand-foreground);padding:15px 16px;font-size:15px;font-weight:800;box-shadow:0 12px 26px color-mix(in srgb, var(--primary) 30%, transparent)}
 @media (min-width:640px){.promo-card{flex-basis:340px}}
 .home-copy{margin:24px 0 14px}
-.home-copy h2{color:var(--text-primary);font-size:22px;font-weight:850;letter-spacing:0;line-height:1.15}
+.home-copy h2{color:var(--text);font-family:var(--font-ui);font-size:25px;font-weight:650;letter-spacing:-.03em;line-height:1.12}
 .home-copy p{color:var(--text-secondary);font-size:14px;margin-top:6px}
 .home-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .home-cat{position:relative;min-height:112px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:14px 14px 15px;display:flex;flex-direction:column;color:var(--text-primary);box-shadow:var(--shadow-sm)}
@@ -4675,7 +4790,7 @@ main{width:100%;padding:6px 20px 20px}
 .home-novidades-body strong{font-size:15px;font-weight:800}
 .home-novidades-body span{font-size:12.5px;color:var(--text-sub);font-weight:400}
 .novidade-secao{margin-bottom:18px}
-.novelty-badge{display:inline-flex;align-items:center;width:max-content;border-radius:999px;background:#facc15;color:#3f3100;font-size:9.5px;font-weight:900;line-height:1;padding:5px 7px;text-transform:uppercase;letter-spacing:.55px;white-space:nowrap}
+.novelty-badge{display:inline-flex;align-items:center;width:max-content;border-radius:999px;background:#facc15;color:#4a3a14;font-size:9.5px;font-weight:900;line-height:1;padding:5px 7px;text-transform:uppercase;letter-spacing:.55px;white-space:nowrap}
 /* No card de categoria da home o selo é só apoio — nome + ícone continuam
    sendo o elemento dominante. Microbadge de verdade: fonte pequena, peso
    moderado (não 900 como o .novelty-badge base), padding mínimo, sem
@@ -4752,7 +4867,7 @@ main{width:100%;padding:6px 20px 20px}
 .flavor-opt-especial{border-left:3px solid color-mix(in srgb, #a78bfa 55%, transparent)}
 .flavor-opt-especial.sel{border-color:#a78bfa;background:color-mix(in srgb, #a78bfa 10%, var(--surface))}
 .switch{width:48px;height:28px;border-radius:20px;background:var(--line-strong);position:relative;flex:0 0 auto;transition:.22s}
-.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--foreground);transition:.22s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--foreground);transition:.22s;box-shadow:0 1px 3px rgba(51,46,41,.3)}
 .mam.on .switch{background:var(--brand)}
 .mam.on .switch::after{left:23px}
 .half-hint{font-size:13.5px;color:var(--gold);margin:-4px 0 12px;font-weight:500;padding-left:2px}
@@ -4800,19 +4915,19 @@ main{width:100%;padding:6px 20px 20px}
 .delivery-screen{padding-bottom:132px}
 .wrap.wrap-endereco-isolado{padding-top:0}
 .delivery-screen--isolado{padding:14px 0 28px}
-.checkout-endereco-voltar{display:grid;place-items:center;width:44px;height:44px;padding:0;margin:0 0 18px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface);color:var(--text);cursor:pointer}
-.checkout-endereco-voltar svg{transform:rotate(180deg)}
+.checkout-endereco-voltar{display:grid;place-items:center;width:40px;height:40px;padding:0;margin:0 0 18px;border:none;border-radius:50%;background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text-sub);cursor:pointer;transition:background .16s,transform .14s}
+.checkout-endereco-voltar:active{transform:scale(.94)}
 .checkout-endereco-voltar:focus-visible{outline:2px solid var(--text);outline-offset:3px}
 .delivery-screen--isolado .checkout-localizacao{max-width:460px;margin:0 auto;border-radius:22px;padding:16px;box-shadow:0 5px 18px #211b101d}
-.checkout-localizacao--formulario h2{margin:0 0 9px;font-size:22px}
-.delivery-screen--mapa-tela-inteira .checkout-endereco-voltar{position:fixed;z-index:72;top:max(14px,env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));margin:0}
+.checkout-localizacao--formulario h2{font-family:var(--font-ui);font-weight:650;letter-spacing:-.02em;margin:0 0 9px;font-size:22px}
+.delivery-screen--mapa-tela-inteira .checkout-endereco-voltar{position:fixed;z-index:72;top:max(14px,env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));margin:0;background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm)}
 .delivery-screen--isolado .checkout-localizacao--mapa{position:fixed;inset:0;z-index:71;isolation:isolate;display:grid;grid-template-columns:minmax(0,1fr);max-width:none;margin:0;border:0;border-radius:0;min-height:0;align-content:end;gap:8px;padding:12px max(16px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow:hidden;background:#2a3632;box-shadow:none}
 .delivery-screen--mapa-tela-inteira .checkout-localizacao__creditos{margin:0}
-.checkout-localizacao--mapa::before{content:"";position:absolute;inset:-10px;z-index:-1;background:linear-gradient(to bottom,transparent 42%,#161d1ba6),url("/mapa-alto-alegre-entrega.svg") center 44%/cover no-repeat;filter:blur(3px);pointer-events:none}
-.checkout-localizacao__cartao{justify-self:center;width:min(100%,330px);padding:17px 18px 15px;border:1px solid #ffffff38;border-radius:16px;background:#19201eeb;color:#fff;backdrop-filter:blur(10px)}
-.checkout-localizacao__cartao h2{margin:0;font-size:18px;line-height:1.2;letter-spacing:-.02em}
+.checkout-localizacao--mapa::before{content:"";position:absolute;inset:-10px;z-index:-1;background:linear-gradient(to bottom,transparent 42%,#24201da6),url("/mapa-alto-alegre-entrega.svg") center 44%/cover no-repeat;filter:blur(3px);pointer-events:none}
+.checkout-localizacao__cartao{justify-self:center;width:min(100%,330px);padding:17px 18px 15px;border:1px solid #ffffff38;border-radius:16px;background:#2e2925;color:#fff}
+.checkout-localizacao__cartao h2{font-family:var(--font-ui);font-weight:650;margin:0;font-size:18px;line-height:1.2;letter-spacing:-.02em}
 .checkout-localizacao__cartao p{margin:8px 0 14px;color:#e0e6e2;font-size:13px;line-height:1.35}
-.checkout-localizacao__creditos{justify-self:end;color:#eef3ef;font-size:10px;background:#1c2622db;padding:2px 5px;border-radius:4px}
+.checkout-localizacao__creditos{justify-self:end;color:#eef3ef;font-size:10px;background:#38322ddb;padding:2px 5px;border-radius:4px}
 .checkout-localizacao__creditos a{color:inherit;text-underline-offset:2px}
 .checkout-localizacao__creditos a:focus-visible,.checkout-localizacao__cartao .checkout-localizacao__acao:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .checkout-bairro-confirmado{padding:12px;margin:0;border-radius:10px;background:var(--brand-soft);font-weight:700}
@@ -4824,7 +4939,7 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-pino-ajustar svg{display:block;flex:none;margin:0}
 .checkout-localizacao{display:grid;gap:6px;margin:0 0 16px;padding:12px;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);scroll-margin-block-start:78px}
 .checkout-localizacao__nota{margin:0 0 2px;font-size:14px;color:var(--text);line-height:1.45}
-.checkout-localizacao .checkout-localizacao__acao{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:#f4ca4e;color:#2b220b;font-size:15px;font-weight:750}
+.checkout-localizacao .checkout-localizacao__acao{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:48px;background:#f4ca4e;color:#3a2f1f;font-size:15px;font-weight:750}
 .checkout-localizacao__acao--guiada{position:relative;overflow:hidden}
 .checkout-localizacao__acao--guiada:after{content:"";position:absolute;inset:-20% auto -20% -32%;width:25%;pointer-events:none;background:linear-gradient(100deg,transparent,#fff9,transparent);transform:skewX(-18deg);opacity:0}
 .checkout-localizacao__acao--guiada:not(:disabled):after{animation:checkout-brilho-localizacao 2.7s ease-out .5s 2}
@@ -4832,8 +4947,8 @@ main{width:100%;padding:6px 20px 20px}
 @media (prefers-reduced-motion:reduce){.checkout-localizacao__acao--guiada:after{animation:none!important}}
 .checkout-mapa-confirmado{height:clamp(132px,26svh,202px);position:relative;overflow:hidden;isolation:isolate;border-radius:15px;background:#2a3632;margin:0 0 10px}
 .checkout-mapa-confirmado>svg:first-child{position:absolute;inset:0;width:100%;height:100%}
-.checkout-mapa-confirmado__selo{position:absolute;top:9px;left:9px;background:#1b2422e8;color:#fff;border-radius:99px;padding:5px 8px;font-size:11px;font-weight:700}
-.checkout-mapa-confirmado__ponto{position:absolute;top:50%;left:50%;transform:translate(-50%,-94%);color:#231b0a;fill:#f4ca4e;filter:drop-shadow(0 3px 4px #0007)}
+.checkout-mapa-confirmado__selo{position:absolute;top:9px;left:9px;background:#2e2925e8;color:#fff;border-radius:99px;padding:5px 8px;font-size:11px;font-weight:700}
+.checkout-mapa-confirmado__ponto{position:absolute;top:50%;left:50%;transform:translate(-50%,-94%);color:#3a2f1f;fill:#f4ca4e;filter:drop-shadow(0 3px 4px #332e2977)}
 .checkout-mapa-confirmado .checkout-localizacao__creditos{position:absolute;right:6px;bottom:6px}
 .checkout-localizacao .checkout-localizacao__acao:disabled{opacity:.7}
 .checkout-localizacao__manual{min-height:42px;text-align:center;background:none;border:0;color:var(--text);font:inherit;font-size:14px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
@@ -4841,7 +4956,7 @@ main{width:100%;padding:6px 20px 20px}
 .checkout-localizacao__credito{font-size:11px;color:var(--text-sub);text-align:center}
 .checkout-localizacao__credito a{color:inherit;text-underline-offset:2px}
 .delivery-cta-bar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:55;background:linear-gradient(to top,var(--bg) 78%,transparent);padding:18px 20px calc(env(safe-area-inset-bottom) + 14px);pointer-events:none}
-.delivery-cta-inner{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line-strong);border-radius:20px;padding:14px;box-shadow:0 -10px 34px rgba(0,0,0,.28);pointer-events:auto}
+.delivery-cta-inner{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line-strong);border-radius:20px;padding:14px;box-shadow:0 -10px 34px rgba(51,46,41,.28);pointer-events:auto}
 .delivery-cta-info{min-width:74px;padding-left:6px}
 .delivery-cta-label{font-size:11px;color:var(--text-sub);font-weight:700;text-transform:uppercase;letter-spacing:.14em}
 .delivery-cta-total{font-size:18px;font-weight:800;color:var(--text);line-height:1.2;white-space:nowrap;margin-top:2px;display:block}
@@ -4854,7 +4969,6 @@ main{width:100%;padding:6px 20px 20px}
 .list-screen{padding-bottom:194px}
 .done-screen{padding-bottom:96px}
 .another-screen{padding-bottom:132px}
-.pay-head{margin-bottom:12px}
 .order-summary-compact{background:var(--surface);border:1px solid var(--line);border-radius:15px;margin:0 0 16px;box-shadow:var(--shadow-sm);overflow:hidden}
 .order-summary-compact summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;cursor:pointer;color:var(--text-sub);font-size:13px;font-weight:700}
 .order-summary-compact summary::-webkit-details-marker{display:none}
@@ -4864,7 +4978,46 @@ main{width:100%;padding:6px 20px 20px}
 .summary-line span{min-width:0}
 .summary-line strong{white-space:nowrap;color:var(--text);font-weight:700}
 .summary-edit{margin-top:8px;background:transparent;border:1px solid var(--line-strong);border-radius:999px;color:var(--text-sub);font-size:12.5px;font-weight:800;padding:8px 12px}
-.payment-choice{margin:0 0 16px}
+/* Agrupamento do pagamento: grupos longe (28px), dentro junto.
+   Explícito aqui porque o CSS externo não atualizou na tela. */
+.payment-choice{margin:0 0 28px}
+/* Cores padrão de pagamento: só ícone + fundo suave, espelho de pagamentoAprovado.css. */
+body .wrap .pilot-pay-screen{--pag-pix:#079b8d;--pag-dinheiro:#1e7a3c;--pag-cartao:#cf7d00}
+:root[data-theme="dark"] body .wrap .pilot-pay-screen{--pag-pix:#25c2b2;--pag-dinheiro:#4cc96f;--pag-cartao:#f0a832}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="pix"] .payment-icon{color:var(--pag-pix);background:color-mix(in srgb,var(--pag-pix) 12%,transparent)}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="dinheiro"] .payment-icon{color:var(--pag-dinheiro);background:color-mix(in srgb,var(--pag-dinheiro) 12%,transparent)}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="cartao"] .payment-icon{color:var(--pag-cartao);background:color-mix(in srgb,var(--pag-cartao) 14%,transparent)}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="misto"] .payment-icon{background:linear-gradient(90deg,color-mix(in srgb,var(--pag-pix) 14%,transparent) 50%,color-mix(in srgb,var(--pag-dinheiro) 14%,transparent) 50%)}
+body .wrap .pilot-pay-screen .payment-icon-misto{display:inline-flex;align-items:center;gap:2px}
+body .wrap .pilot-pay-screen .payment-icon-misto svg:first-child{color:var(--pag-pix)}
+body .wrap .pilot-pay-screen .payment-icon-misto svg:last-child{color:var(--pag-dinheiro)}
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="pix"] .payment-icon{background:color-mix(in srgb,var(--pag-pix) 20%,transparent)}
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="dinheiro"] .payment-icon{background:color-mix(in srgb,var(--pag-dinheiro) 20%,transparent)}
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="cartao"] .payment-icon{background:color-mix(in srgb,var(--pag-cartao) 22%,transparent)}
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="misto"] .payment-icon{background:linear-gradient(90deg,color-mix(in srgb,var(--pag-pix) 22%,transparent) 50%,color-mix(in srgb,var(--pag-dinheiro) 22%,transparent) 50%)}
+body .wrap .pilot-mixed-fields label[for="pilot-misto-pix"],body .wrap .pilot-mixed-fields label[for="pilot-misto-cash"]{display:flex;align-items:center;gap:7px}
+body .wrap .pilot-mixed-fields .misto-campo-icone{display:inline-flex;flex:none}
+body .wrap .pilot-mixed-fields .misto-campo-pix{color:var(--pag-pix)}
+body .wrap .pilot-mixed-fields .misto-campo-dinheiro{color:var(--pag-dinheiro)}
+.pilot-pay-screen .payment-choice{margin-bottom:28px!important}
+/* Seus dados (Lucas, 2027-01-01): mesma tela, título forte e campos
+   leves — num olhar se sabe que embaixo é dado, não outra escolha.
+   Explícito aqui porque o CSS externo não atualizou na tela. */
+.pilot-pay-personal .pay-section-title{font-size:16.5px!important;font-weight:750!important;letter-spacing:-.02em!important;color:var(--text)!important;margin-bottom:3px!important}
+.pilot-pay-personal .pay-section-help{font-size:12.5px;color:var(--text-sub);line-height:1.45;margin:0 0 14px}
+.pilot-pay-personal .identidade-row{margin-top:9px}
+.pilot-pay-personal .field{margin-bottom:10px}
+.pilot-pay-personal .field label{font-size:12.5px;font-weight:550;color:var(--text-sub);margin-bottom:6px}
+.pilot-pay-personal .field input{background:color-mix(in srgb,var(--text) 2%,transparent)!important;border:1px solid color-mix(in srgb,var(--text) 9%,transparent)!important;border-radius:16px;padding:0 14px;min-height:52px!important;font-size:15px;font-weight:500}
+.pilot-pay-personal .field input::placeholder{color:var(--text-sub);font-weight:400}
+.pilot-pay-personal .field input:focus{border-color:var(--brand)!important;background:color-mix(in srgb,var(--brand) 6%,transparent)!important}
+.pilot-pay-personal .identidade-avatar{background:color-mix(in srgb,var(--text) 5%,transparent);border:1px solid color-mix(in srgb,var(--text) 9%,transparent)}
+.pilot-pay-personal .identidade-nome{font-size:15.5px;font-weight:700}
+.pilot-pay-personal .identidade-explicacao{font-size:12.5px}
+.pilot-pay-personal .wa-badge{font-size:11.5px;font-weight:600;padding:3px 9px}
+.pilot-pay-personal .pilot-pay-notes{margin-top:6px}
+.pilot-pay-personal .pilot-pay-notes #pilot-pay-note{background:color-mix(in srgb,var(--text) 2%,transparent)!important;border:1px solid color-mix(in srgb,var(--text) 9%,transparent)!important;border-radius:16px;padding:12px 14px;font-size:15px;font-weight:500}
+.pilot-pay-personal .pilot-pay-notes #pilot-pay-note:focus{outline:none;border-color:var(--brand)!important;background:color-mix(in srgb,var(--brand) 6%,transparent)!important}
 .payment-grid{display:grid;gap:10px}
 .payment-card{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:16px;color:var(--text);padding:15px;box-shadow:var(--shadow-sm)}
 .payment-card.sel{border-color:var(--brand);background:var(--brand-soft)}
@@ -4877,7 +5030,7 @@ main{width:100%;padding:6px 20px 20px}
    mesmo bloco visual, mais respiro entre eles do que o antigo layout colado. */
 .pay-section-card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:18px 16px;margin-bottom:18px;box-shadow:var(--shadow-sm)}
 .pay-section-card:last-of-type{margin-bottom:0}
-.pay-section-title{font-size:11px;font-weight:700;color:var(--text-sub);text-transform:uppercase;letter-spacing:.16em;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.pay-section-title{font-family:var(--font-ui);font-size:11px;font-weight:650;color:var(--text-sub);text-transform:uppercase;letter-spacing:.16em;margin-bottom:14px;display:flex;align-items:center;gap:8px}
 .pay-section-help{font-size:13px;color:var(--text-sub);line-height:1.5;margin:0 0 12px}
 .pay-section-card .field:last-child{margin-bottom:0}
 .pay-section-card .field input{background:var(--surface2)}
@@ -4895,11 +5048,11 @@ main{width:100%;padding:6px 20px 20px}
 .obs-help-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:14px}
 .obs-icon{font-size:16px;line-height:1.5;flex:0 0 auto}
 .wa-inline-note{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.payment-modal-backdrop{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:20px}
-.payment-modal{width:100%;max-width:500px;background:var(--surface);border:1px solid var(--line-strong);border-radius:20px;padding:16px;box-shadow:0 -14px 45px rgba(0,0,0,.35);animation:sheet .22s ease-out}
+.payment-modal-backdrop{position:fixed;inset:0;z-index:80;background:rgba(51,46,41,.55);display:flex;align-items:flex-end;justify-content:center;padding:20px}
+.payment-modal{width:100%;max-width:500px;background:var(--surface);border:1px solid var(--line-strong);border-radius:20px;padding:16px;box-shadow:0 -14px 45px rgba(51,46,41,.35);animation:sheet .22s ease-out}
 .payment-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
 .payment-modal-kicker{font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:1px;font-weight:800}
-.payment-modal h3{font-size:21px;line-height:1.15;margin-top:3px}
+.payment-modal h3{font-family:var(--font-ui);font-size:21px;font-weight:650;letter-spacing:-.02em;line-height:1.15;margin-top:3px}
 .payment-modal-close{width:36px;height:36px;border-radius:999px;background:var(--surface2);border:1px solid var(--line-strong);color:var(--text-sub);font-size:22px;line-height:1}
 .payment-modal-body{color:var(--text-sub);font-size:14px;line-height:1.45}
 .payment-modal-body p + p{margin-top:7px}
@@ -4915,7 +5068,7 @@ main{width:100%;padding:6px 20px 20px}
 .payment-modal-actions.single{grid-template-columns:1fr}
 .payment-modal-actions .btn{padding:13px 10px}
 @keyframes sheet{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
-.flavor-modal-backdrop{position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+.flavor-modal-backdrop{position:fixed;inset:0;z-index:85;background:rgba(51,46,41,.6);display:flex;align-items:flex-end;justify-content:center;padding:16px}
 .flavor-modal{max-height:82vh;display:flex;flex-direction:column;padding-bottom:14px;background:var(--surface);overflow:hidden}
 .flavor-modal-body{overflow-y:auto;flex:1 1 auto;padding-right:2px;margin:2px 0 4px;scrollbar-width:thin;background:var(--surface)}
 .flavor-modal-body .opt{margin-bottom:8px}
@@ -4938,7 +5091,7 @@ main{width:100%;padding:6px 20px 20px}
 .combo-sticky{position:sticky;top:calc(var(--steps-h, 46px) + 10px);z-index:22;background:var(--surface);border-radius:12px}
 .combo.has-icon input{padding-left:38px}
 .combo .flavor-search-input{padding:12px 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);font-size:15px}
-.combo-dropdown{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow-md, 0 8px 24px rgba(0,0,0,.18));max-height:230px;overflow-y:auto;z-index:20}
+.combo-dropdown{position:absolute;left:0;right:0;top:calc(100% + 6px);background:var(--surface);border:1px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow-md, 0 8px 24px rgba(51,46,41,.18));max-height:230px;overflow-y:auto;z-index:20}
 .combo-opt{position:relative;padding:13px 14px;font-size:14px;color:var(--text);cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center}
 .combo-opt:hover,.combo-opt[aria-selected="true"]{background:var(--brand-soft)}
 /* Divisória sutil entre bairros: 10% de respiro em cada lado, nunca 100% da
@@ -4960,7 +5113,7 @@ main{width:100%;padding:6px 20px 20px}
 .combo-opt-bairro:not(:last-child)::after{left:var(--bairro-x);right:var(--bairro-x);opacity:1}
 .opt-desc-ingredients{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .cartbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:50;background:transparent;padding:0 20px calc(env(safe-area-inset-bottom) + 14px);pointer-events:none}
-.cartbar-inner{margin:0 auto;display:flex;align-items:center;gap:14px;background:var(--surface-elevated);border:1px solid var(--line-strong);border-radius:20px;padding:12px 12px 12px 16px;box-shadow:0 -10px 34px rgba(0,0,0,.35);pointer-events:auto}
+.cartbar-inner{margin:0 auto;display:flex;align-items:center;gap:14px;background:var(--surface-elevated);border:1px solid var(--line-strong);border-radius:20px;padding:12px 12px 12px 16px;box-shadow:0 -10px 34px rgba(51,46,41,.35);pointer-events:auto}
 .cartbar-info{flex:1}
 .cartbar-count{font-size:12.5px;color:var(--text-sub);font-weight:500}
 .cartbar-total{font-family:var(--font-ui);font-weight:700;font-size:15px;line-height:1.2;letter-spacing:0}
@@ -4978,12 +5131,142 @@ main{width:100%;padding:6px 20px 20px}
 .cardapio-illustration.compact .cardapio-illustration-title{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-sub);font-weight:600}
 .success{text-align:center;padding:34px 8px}
 .success .check{width:80px;height:80px;border-radius:50%;background:var(--green);margin:0 auto 20px;display:flex;align-items:center;justify-content:center;font-size:42px;color:var(--green-foreground);animation:pop .55s cubic-bezier(.2,1.4,.4,1)}
-.success .check.check-compact{width:52px;height:52px;font-size:26px;margin-bottom:12px}
+.success .check.check-compact{width:44px;height:44px;font-size:22px;margin-bottom:10px}
+.success.success-pix{padding-top:12px}
+/* Pix puro não pago: foco no pagamento — Acompanhar/Fazer novo nem
+   aparecem. Editar é exceção quieta (Lucas): lápis pequeno abaixo do
+   bilhete, sem competir com Copiar. Pagou, voltam; fora do Pix, iguais. */
+.pix-voltar-link{display:flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 0 12px;border:none;border-radius:50%;background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text-sub);text-decoration:none;transition:background .16s,transform .14s}
+.pix-voltar-link:active{transform:scale(.94)}
+.pix-voltar-link:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+/* Pix em bilhete (referência do Lucas), espelhado de pixVisualAprovado.css:
+   CSS externo já não atualizou na tela dele; regra explícita aqui pega. */
+.pix-premium.pilot-pix.pix-bilhete{container-type:inline-size;--bilhete-respiro:24px;--pag-pix:#079b8d;--pag-dinheiro:#1e7a3c;--pag-cartao:#cf7d00;--status-pendente:#b96a00;gap:0;margin-bottom:var(--bilhete-respiro);padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible;text-align:left;filter:drop-shadow(0 0 22px rgba(51,46,41,.20)) drop-shadow(0 10px 30px rgba(51,46,41,.18)) drop-shadow(0 2px 8px rgba(51,46,41,.10))}
+:root[data-theme="dark"] .pix-premium.pilot-pix.pix-bilhete{--pag-pix:#25c2b2;--pag-dinheiro:#4cc96f;--pag-cartao:#f0a832;--status-pendente:#f0a832;filter:drop-shadow(0 0 24px rgba(0,0,0,.55)) drop-shadow(0 10px 30px rgba(0,0,0,.45)) drop-shadow(0 2px 8px rgba(0,0,0,.30))}
+.pilot-pix .pix-bilhete-secao{background:var(--surface)}
+.pilot-pix .pix-bilhete-topo{--bilhete-respiro-visual:24px;padding:var(--bilhete-respiro-visual) var(--bilhete-respiro) 0;border-radius:26px 26px 0 0;-webkit-mask-image:radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);mask-composite:intersect}
+.pilot-pix .pix-bilhete-meio{padding:var(--bilhete-respiro);-webkit-mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px);mask-composite:intersect}
+.pilot-pix .pix-bilhete-meio:not(.pix-bilhete-ultima){-webkit-mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);mask-composite:intersect}
+.pilot-pix .pix-bilhete-canhoto{padding:0 0 calc(var(--bilhete-respiro) + 13px)}
+.pilot-pix .pix-bilhete-ultima{border-radius:0 0 14px 14px;-webkit-mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(ellipse 27% 13px at 50% 100%,transparent 97%,#000 100%);-webkit-mask-size:100% 100%,100% 100%,calc(100%/6) 100%;-webkit-mask-repeat:no-repeat,no-repeat,repeat-x;-webkit-mask-composite:source-in,source-in;mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(ellipse 27% 13px at 50% 100%,transparent 97%,#000 100%);mask-size:100% 100%,100% 100%,calc(100%/6) 100%;mask-repeat:no-repeat,no-repeat,repeat-x;mask-composite:intersect}
+.pilot-pix .pix-bilhete-meio.pix-bilhete-ultima{padding-bottom:calc(var(--bilhete-respiro) + 13px)}
+.pilot-pix .pix-alerta,.pilot-pix .pix-alerta.pago{padding:0;border:0;box-shadow:none;animation:none;background:none;text-align:center}
+.pilot-pix .pilot-pix-marca{display:block;width:72px;height:auto;margin:0 auto 12px;object-fit:contain}
+.pilot-pix .pix-pago-marca{display:block;width:50px;height:auto;margin:4px auto 0;object-fit:contain}
+.pilot-pix .pix-forma-icone{display:flex;align-items:center;justify-content:center;width:64px;height:64px;margin:0 auto 12px;border-radius:18px;background:var(--brand-soft);color:var(--brand-text)}
+.pilot-pix .pix-forma-dinheiro{background:color-mix(in srgb,var(--pag-dinheiro) 13%,transparent);color:var(--pag-dinheiro)}
+.pilot-pix .pix-forma-cartao{background:color-mix(in srgb,var(--pag-cartao) 15%,transparent);color:var(--pag-cartao)}
+.pilot-pix .pix-forma-misto{gap:5px;background:linear-gradient(90deg,color-mix(in srgb,var(--pag-pix) 15%,transparent) 50%,color-mix(in srgb,var(--pag-dinheiro) 15%,transparent) 50%)}
+.pilot-pix .pix-forma-misto svg:first-child{color:var(--pag-pix)}
+.pilot-pix .pix-forma-misto svg:last-child{color:var(--pag-dinheiro)}
+.pilot-pix .pix-alerta-headline{font-family:var(--font-ui);font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.12}
+.pilot-pix .pix-alerta.pago .pix-alerta-headline{color:var(--text)}
+.pilot-pix.pix-bilhete-pix.is-pago .pix-alerta.pago .pix-alerta-headline{color:var(--green)}
+.pilot-pix.pagamento-confirmado .pix-bilhete-secao{background:color-mix(in srgb,var(--green) 6%,var(--surface))}
+.pilot-pix.pagamento-confirmado .pix-alerta.pago .pix-alerta-headline{color:var(--green)}
+.pilot-pix.pagamento-confirmado .pix-linha .pix-linha-icone{color:var(--green);background:color-mix(in srgb,var(--green) 13%,transparent)}
+.pilot-pix.pagamento-parcial .pix-bilhete-topo,.pilot-pix.pagamento-parcial .pix-bilhete-meio,.pilot-pix.pagamento-parcial .pix-bilhete-canhoto{background:color-mix(in srgb,var(--status-pendente) 7%,var(--surface))}
+.pilot-pix.pagamento-parcial .pix-alerta-sub strong{color:var(--status-pendente)}
+.pilot-pix .pix-alerta.pendente .pix-alerta-headline{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--status-pendente)}
+.pilot-pix .pix-pendente-relogio{display:flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;color:var(--status-pendente);background:color-mix(in srgb,var(--status-pendente) 14%,transparent);animation:pendentePulso 1.8s ease-in-out infinite}
+@keyframes pendentePulso{0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--status-pendente) 28%,transparent)}50%{transform:scale(1.08);box-shadow:0 0 0 7px transparent}}
+@media(prefers-reduced-motion:reduce){.pilot-pix .pix-pendente-relogio{animation:none}}
+.pilot-pix .pix-alerta-sub{margin:8px auto 0;max-width:32ch;color:color-mix(in srgb,var(--text-sub) 82%,transparent);font-size:12.5px;font-weight:500;line-height:1.45;text-wrap:balance}
+.pilot-pix .pix-alerta-sub strong{color:var(--text-sub);font-weight:600}
+@supports (width:1cqw){.pilot-pix .pix-bilhete-topo{--bilhete-respiro-visual:clamp(24px,8cqw,32px)}}
+.pilot-pix .pix-bilhete-topo:has(.pix-confete){padding-top:calc(var(--bilhete-respiro-visual) + 6px)}
+.pilot-pix .pix-bilhete-divisoria{margin:calc(var(--bilhete-respiro-visual) - 4px) -11px 0;border-top:1.5px dashed color-mix(in srgb,var(--text) 22%,transparent)}
+.pilot-pix .pix-resumo-linha{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:16px;margin:0;padding:0;background:none;border:0}
+.pilot-pix .pix-resumo-campo{display:grid;gap:4px;min-width:0}
+.pilot-pix .pix-resumo-campo-valor{text-align:right;justify-items:end}
+.pilot-pix .pix-resumo-label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-sub)}
+/* Numero do pedido do MESMO tamanho/peso do total (Lucas, 2027-01-01): espelho de pixVisualAprovado.css, todo estado do bilhete. */
+.pilot-pix .pix-resumo-pedido{font-size:28px;font-weight:750;letter-spacing:-.03em;line-height:1.05;color:var(--text)}
+.pilot-pix .pix-resumo-linha .pix-resumo-campo-valor strong{font-size:28px;font-weight:750;letter-spacing:-.03em;line-height:1.05;color:var(--text)}
+.pilot-pix .pix-hibrido-card{margin-top:22px;padding:14px 16px;background:var(--surface2);border:0;border-radius:16px;box-shadow:none;font-size:13.5px}
+.pilot-pix .pix-linha{display:flex;align-items:center;gap:9px}
+.pilot-pix .pix-linha-icone{display:flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:13px}
+.pilot-pix .pix-linha-icone svg{width:32px;height:32px;flex:none}
+.pilot-pix .pix-linha-pix .pix-linha-icone{color:var(--pag-pix);background:color-mix(in srgb,var(--pag-pix) 13%,transparent)}
+.pilot-pix .pix-linha-dinheiro .pix-linha-icone{color:var(--pag-dinheiro);background:color-mix(in srgb,var(--pag-dinheiro) 13%,transparent)}
+.pilot-pix .pix-linha-cartao .pix-linha-icone{color:var(--pag-cartao);background:color-mix(in srgb,var(--pag-cartao) 15%,transparent)}
+.pilot-pix .pix-linha-troco .pix-linha-icone{color:color-mix(in srgb,var(--pag-dinheiro) 65%,transparent);background:color-mix(in srgb,var(--pag-dinheiro) 8%,transparent)}
+.pilot-pix.pix-bilhete-misto .pix-linha-falta{font-size:15px;font-weight:650;color:var(--text)}
+.pilot-pix.pix-bilhete-misto .pix-linha-falta strong{font-weight:800}
+/* Status do Pix no misto (Lucas, 2027-01-01): espelho de pixVisualAprovado.css — "pague agora" ambar com peso, Pix confirmado "pago" verde com peso. */
+.pilot-pix.pix-bilhete-misto .pix-pix-status{font-weight:800}
+.pilot-pix.pix-bilhete-misto .pix-pix-status.is-pendente{color:var(--status-pendente)}
+.pilot-pix.pix-bilhete-misto .pix-pix-status.is-pago{color:var(--green)}
+/* "Pago" do dinheiro/cartao (Lucas, 2027-01-01): espelho de pixVisualAprovado.css — mesmo verde e peso do "pago" do Pix. */
+.pilot-pix .pix-pago-status{color:var(--green);font-weight:800}
+/* "Ao receber" (Lucas, 2027-01-01): espelho de pixVisualAprovado.css — alerta ambar do pendente, SEM peso/bold. */
+.pilot-pix .pix-ao-receber{color:var(--status-pendente);font-weight:400}
+.pilot-pix.pix-bilhete-misto .pix-linha-pix .pix-linha-icone{background:none;border:0}
+.pilot-pix.pix-bilhete-misto .pix-linha{gap:12px}
+.pilot-pix.pix-bilhete-misto .pix-linha-falta .pix-linha-icone{width:54px;height:40px;border:0;background:none}
+.pilot-pix .pix-linha-logo{width:50px;height:auto;object-fit:contain}
+.pilot-pix.pix-bilhete-misto .pix-linha-pix.pix-linha-falta .pix-linha-logo{animation:pixFaltaPulso 1.6s ease-in-out infinite;transform-origin:center;will-change:transform,filter}
+@keyframes pixFaltaPulso{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 transparent) drop-shadow(0 0 0 transparent)}50%{transform:scale(1.12);filter:drop-shadow(0 3px 10px color-mix(in srgb,var(--pag-pix) 55%,transparent)) drop-shadow(0 0 14px color-mix(in srgb,var(--pag-pix) 28%,transparent))}}
+.pilot-pix.pix-bilhete-misto .pix-linha-dinheiro.pix-linha-falta-calma .pix-linha-icone{animation:dinheiroFaltaPulsoCalmo 2.4s ease-in-out infinite;transform-origin:center;will-change:transform,box-shadow}
+@keyframes dinheiroFaltaPulsoCalmo{0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--pag-dinheiro) 32%,transparent)}50%{transform:scale(1.06);box-shadow:0 0 0 7px transparent}}
+@media(prefers-reduced-motion:reduce){.pilot-pix.pix-bilhete-misto .pix-linha-pix.pix-linha-falta .pix-linha-logo{animation:none}.pilot-pix.pix-bilhete-misto .pix-linha-dinheiro.pix-linha-falta-calma .pix-linha-icone{animation:none}}
+:root[data-theme="dark"] .pilot-pix .pilot-pix-marca{background:#e6f4f1;border-radius:12px;padding:6px 10px;box-sizing:border-box}
+:root[data-theme="dark"] .pilot-pix .pix-linha-logo{background:#e6f4f1;border-radius:8px;padding:2px 3px;box-sizing:border-box}
+:root[data-theme="dark"] .pilot-pix .pix-pago-marca{background:#e6f4f1;border-radius:8px;padding:2px 3px;box-sizing:border-box}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve strong{font-weight:600}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve .pix-linha-icone{width:40px;height:40px;margin:0 7px;opacity:.62}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve .pix-linha-icone svg{width:26px;height:26px}
+.pilot-pix.pix-bilhete-misto .pix-linha-pix.pix-linha-leve .pix-linha-icone{width:54px;height:40px;margin:0;background:none}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve .pix-linha-logo{width:34px;opacity:.7}
+.pilot-pix.pix-bilhete-misto .pix-linha-dinheiro:not(.pix-linha-leve) .pix-linha-icone,.pilot-pix.pix-bilhete-misto .pix-linha-troco:not(.pix-linha-leve) .pix-linha-icone{margin:0 5px}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve strong,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve strong{font-weight:600}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve .pix-linha-icone,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve .pix-linha-icone{opacity:.62}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve .pix-linha-icone svg,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve .pix-linha-icone svg{width:26px;height:26px}
+.pilot-pix .pix-copia-cola-card{margin-top:22px;padding:0;background:none;border:0;box-shadow:none;gap:0}
+.pilot-pix .pix-copiar-btn{margin-top:0;background:var(--brand);color:var(--brand-foreground);border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:700;box-shadow:none}
+.pilot-pix .pix-copiar-btn.copiado{background:var(--green);color:var(--green-foreground);animation:pixPop .4s ease-out}
+.pilot-pix .pix-pos-pagamento{margin:12px 0 0;text-align:center;font-size:12px;color:color-mix(in srgb,var(--text-sub) 82%,transparent)}
+.pilot-pix .pix-qr-card{margin:0 13px;padding:calc(var(--bilhete-respiro) - 10px) 6px 0;background:none;border:0;border-top:1.5px dashed color-mix(in srgb,var(--text) 18%,transparent);box-shadow:none;gap:10px;text-align:center}
+.pilot-pix .pix-qr-toggle{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:10px 14px;background:none;border:0;border-radius:999px;font-family:var(--font-ui);font-size:14px;font-weight:700;color:var(--text);cursor:pointer}
+.pilot-pix .pix-qr-toggle:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.pilot-pix .pix-qr-chevron{color:var(--text-sub);transition:transform .2s ease}
+.pilot-pix .pix-qr-card.is-aberto .pix-qr-chevron{transform:rotate(180deg)}
+.pilot-pix .pix-qr-conteudo{display:grid;gap:10px;justify-items:center;padding-top:2px}
+.pilot-pix .pix-qr-titulo{margin:0;font-size:13px;font-weight:600;color:var(--text-sub)}
+.pilot-pix .pix-qr-glow{padding:8px;animation:none;max-width:min(100%,164px);margin-inline:auto;background:#fff;box-shadow:none;border-radius:14px}
+.pilot-pix .pix-qr-svg{width:min(148px,50vw);max-width:148px;height:auto}
+.pilot-pix .pix-confete{position:relative;display:block;width:104px;height:96px;margin:0 auto 2px}
+.pilot-pix .pix-confete::before{content:"";position:absolute;left:50%;bottom:2px;width:78px;height:26px;border-radius:50%;background:radial-gradient(ellipse,rgba(124,77,255,.30),rgba(255,150,40,.16) 58%,transparent 74%);filter:blur(5px);transform:translateX(-50%);animation:confeteSombra 5.2s ease-in-out 1.15s infinite}
+.pilot-pix .confete-icone-3d{position:absolute;left:50%;bottom:2px;width:80px;height:auto;transform-origin:38% 92%;animation:confeteExplode 1.15s cubic-bezier(.2,1.4,.3,1) both,confeteCalmo 5.2s ease-in-out 1.15s infinite;filter:drop-shadow(0 9px 11px rgba(84,52,140,.20)) saturate(1.04)}
+.pilot-pix .confete-brilho{position:absolute;left:50%;bottom:2px;width:80px;height:96px;transform-origin:38% 92%;pointer-events:none;mix-blend-mode:screen;background:linear-gradient(112deg,transparent 34%,rgba(255,255,255,.55) 49%,rgba(255,255,255,.08) 58%,transparent 72%);background-size:260% 100%;-webkit-mask-image:url(/cardapio/ilustracoes/pagamento/confete-clay.webp);-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:bottom center;mask-image:url(/cardapio/ilustracoes/pagamento/confete-clay.webp);mask-size:contain;mask-repeat:no-repeat;mask-position:bottom center;animation:confeteExplode 1.15s cubic-bezier(.2,1.4,.3,1) both,confeteCalmo 5.2s ease-in-out 1.15s infinite,confeteBrilho 1.15s ease-out both}
+.pilot-pix .clay-fita{position:absolute;overflow:visible;filter:drop-shadow(0 3px 3px rgba(51,46,41,.18))}
+.pilot-pix .clay-fita path{fill:none;stroke-linecap:round;stroke-width:9}
+.pilot-pix .fita-azul{left:2px;top:-3px;width:26px;height:41px;animation:pecaExplode .85s .12s cubic-bezier(.2,1.4,.3,1) both,fitaCalma 5.6s ease-in-out 1.1s infinite}
+.pilot-pix .fita-azul path{stroke:#4a9df5}
+.pilot-pix .fita-amarela{right:-2px;top:26px;width:38px;height:19px;animation:pecaExplode .85s .2s cubic-bezier(.2,1.4,.3,1) both,fitaCalma 6s ease-in-out 1.1s infinite reverse}
+.pilot-pix .fita-amarela path{stroke:#ffb92e}
+.pilot-pix .clay-estrela{position:absolute;right:10px;top:-5px;width:23px;height:23px;overflow:visible;filter:drop-shadow(0 3px 3px rgba(160,105,0,.25));animation:pecaExplode .9s .18s cubic-bezier(.2,1.4,.3,1) both,estrelaCalma 5.4s ease-in-out 1.15s infinite}
+.pilot-pix .clay-estrela path{fill:#ffc93c;stroke:#ffc93c;stroke-width:7;stroke-linejoin:round}
+.pilot-pix .clay-bolinha{position:absolute;border-radius:50%;box-shadow:inset -2px -3px 4px rgba(0,0,0,.14),inset 2px 2px 3px rgba(255,255,255,.45),0 3px 5px rgba(51,46,41,.16);animation:pecaExplode .8s cubic-bezier(.2,1.4,.3,1) both,bolinhaCalma 5s ease-in-out 1.1s infinite}
+.pilot-pix .bolinha-laranja{left:0;top:29px;width:9px;height:9px;background:radial-gradient(circle at 32% 28%,#ffb59a,#ff6a3d 72%);animation-delay:.08s,1.18s}
+.pilot-pix .bolinha-azul{right:2px;top:53px;width:9px;height:9px;background:radial-gradient(circle at 32% 28%,#a8dcff,#3d94f5 72%);animation-delay:.16s,1.26s}
+.pilot-pix .bolinha-amarela{left:14px;top:7px;width:8px;height:8px;background:radial-gradient(circle at 32% 28%,#ffe9a3,#ffb92e 72%);animation-delay:.24s,1.34s}
+.pilot-pix .bolinha-rosa{right:0;top:10px;width:8px;height:8px;background:radial-gradient(circle at 32% 28%,#ffb59a,#ff6a3d 72%);animation-delay:.3s,1.4s}
+@keyframes confeteExplode{0%{transform:translateX(-50%) translateY(14px) rotate(-7deg) scale(.55,.7)}45%{transform:translateX(-50%) translateY(-12px) rotate(4deg) scale(1.08,.94)}70%{transform:translateX(-50%) translateY(2px) rotate(-1.5deg) scale(.97,1.04)}100%{transform:translateX(-50%) translateY(0) rotate(-1deg) scale(1)}}
+@keyframes confeteCalmo{0%,100%{transform:translateX(-50%) translateY(0) rotate(-1deg)}50%{transform:translateX(-50%) translateY(-4px) rotate(1deg)}}
+@keyframes confeteSombra{0%,100%{transform:translateX(-50%) scale(1);opacity:.85}50%{transform:translateX(-50%) scale(.94);opacity:.65}}
+@keyframes pecaExplode{0%{opacity:0;transform:translateY(18px) scale(.2) rotate(-25deg)}55%{opacity:1;transform:translateY(-8px) scale(1.18) rotate(10deg)}100%{opacity:1;transform:translateY(0) scale(1) rotate(0)}}
+@keyframes fitaCalma{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-3px) rotate(2deg)}}
+@keyframes estrelaCalma{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+@keyframes bolinhaCalma{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(.97,1.03)}}
+@keyframes confeteBrilho{0%{background-position:130% 0;opacity:.22}45%{opacity:.9}100%{background-position:-60% 0;opacity:.25}}
+@media(prefers-reduced-motion:reduce){.pilot-pix .confete-icone-3d{animation:none;transform:translateX(-50%)}.pilot-pix .clay-fita,.pilot-pix .clay-estrela,.pilot-pix .clay-bolinha,.pilot-pix .pix-confete::before{animation:none}.pilot-pix .confete-brilho{animation:none;transform:translateX(-50%);opacity:.25}}
 @keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
-.success h2{font-family:var(--font-ui);font-weight:600;font-size:24px;margin-bottom:9px;letter-spacing:-.4px}
-.success h2.success-h2-compact{font-size:17px;margin-bottom:4px;color:var(--text-sub);font-weight:600}
+.success h2{font-family:var(--font-ui);font-weight:650;font-size:25px;margin-bottom:9px;letter-spacing:-.03em;line-height:1.12}
+.success h2.success-h2-compact{font-size:15px;margin-bottom:18px;color:var(--text-sub);font-weight:600}
 .success p{color:var(--text-sub);font-size:15px;margin-bottom:5px}
-.success p.success-p-compact{font-size:12.5px;margin-bottom:14px}
 .pedido-pill{display:inline-block;margin:14px 0 18px;padding:8px 18px;border-radius:999px;background:var(--surface2);color:var(--text);font-size:15px;font-weight:800;letter-spacing:-.2px}
 .ticket-card{position:relative;display:flex;align-items:stretch;margin:0 0 18px;border-radius:22px;background:linear-gradient(160deg, var(--brand-soft), var(--surface) 65%);border:1px solid color-mix(in srgb, var(--primary) 45%, transparent);box-shadow:0 14px 30px color-mix(in srgb, var(--primary) 18%, transparent);overflow:hidden}
 .ticket-card::before,.ticket-card::after{content:"";position:absolute;top:50%;width:26px;height:26px;border-radius:50%;background:var(--bg);transform:translateY(-50%);z-index:1}
@@ -5005,6 +5288,11 @@ main{width:100%;padding:6px 20px 20px}
 .btn-icon{display:flex;align-items:center;justify-content:center;gap:9px}
 .btn-outline-v2{background:transparent;border:1.5px solid var(--brand);color:var(--text)}
 .hint-row{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;color:var(--text-sub);margin:0 0 14px}
+/* Acompanhar pedido (Lucas): FORA do bilhete, embaixo e forte — e a
+   proxima acao depois de confirmar. Bilhete aprovado intocado;
+   Fazer novo segue quieto (ghost) abaixo dele. */
+.acompanhar-pedido-btn{min-height:60px;margin-bottom:12px;border-radius:18px;font-size:16.5px;font-weight:750;gap:10px;box-shadow:0 8px 24px var(--brand-soft)}
+.acompanhar-pedido-btn:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 .pix-resumo-linha{display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap;margin:2px 0 16px;font-size:13.5px;color:var(--text-sub);font-weight:600}
 .pix-resumo-linha strong{color:var(--text);font-weight:800}
 .pix-premium{display:flex;flex-direction:column;gap:14px;text-align:left;margin-bottom:16px}
@@ -5029,20 +5317,11 @@ main{width:100%;padding:6px 20px 20px}
 .pix-qr-svg{width:min(220px,60vw);max-width:220px;height:auto;display:block;border-radius:10px}
 .pix-qr-legenda{margin:0;font-size:12.5px;color:var(--text-sub);text-align:center}
 .pix-copia-cola-card{text-align:left;background:var(--surface);border:1px solid var(--line-strong);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-sm);animation:pixCardIn .4s ease-out .2s both}
-.pix-copia-cola-label{font-size:11px;font-weight:700;color:var(--text-sub);text-transform:uppercase;letter-spacing:.14em}
-.pix-copia-cola-campo{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:11px 13px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;color:var(--text-sub);line-height:1.5;word-break:break-all;max-height:74px;overflow:hidden}
 .pix-copiar-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--brand);color:var(--brand-foreground);border:none;border-radius:14px;padding:17px;font-family:var(--font-ui);font-size:16.5px;font-weight:800;cursor:pointer;transition:transform .14s,background .18s,color .18s,box-shadow .18s;box-shadow:0 6px 20px color-mix(in srgb, var(--primary) 45%, transparent)}
 .pix-copiar-btn:active{transform:scale(.97)}
 .pix-copiar-btn.copiado{background:var(--green);box-shadow:0 6px 20px color-mix(in srgb, var(--green) 45%, transparent);animation:pixPop .35s ease-out}
 .pix-reforco{display:flex;align-items:flex-start;gap:10px;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:13px;color:var(--text-sub);line-height:1.5;font-weight:600;animation:pixCardIn .4s ease-out .24s both}
 .pix-reforco svg{flex:0 0 auto;color:var(--brand-text);margin-top:1px}
-.pix-chave-manual{background:var(--surface);border:1px solid var(--line-strong);border-radius:16px;overflow:hidden;animation:pixCardIn .4s ease-out .28s both}
-.pix-chave-manual-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;background:transparent;border:none;padding:13px 16px;font-family:var(--font-ui);font-size:13.5px;font-weight:700;color:var(--text);cursor:pointer}
-.pix-chave-manual-toggle-label{display:flex;align-items:center;gap:8px;color:var(--text-sub)}
-.pix-chave-manual-chevron{transition:transform .2s}
-.pix-chave-manual-chevron.open{transform:rotate(180deg)}
-.pix-chave-manual-conteudo{padding:0 16px 14px;display:grid;gap:4px;font-size:13.5px;color:var(--text);line-height:1.5;animation:pixFadeIn .2s ease-out both}
-.pix-chave-manual-conteudo p{margin:0}
 .pix-como-funciona{background:var(--surface);border:1px solid var(--line-strong);border-radius:18px;padding:16px;animation:pixCardIn .4s ease-out .32s both}
 .pix-como-funciona-titulo{display:block;font-size:11px;font-weight:700;color:var(--text-sub);text-transform:uppercase;letter-spacing:.14em;margin-bottom:12px}
 .pix-como-funciona-passos{display:flex;flex-direction:column;gap:12px}
@@ -5059,7 +5338,7 @@ main{width:100%;padding:6px 20px 20px}
 @keyframes pixBounce{0%,100%{transform:translateY(0)}50%{transform:translateY(5px)}}
 @keyframes pixPop{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
 @media(min-width:640px){.pix-como-funciona-passos{flex-direction:row}.pix-passo{flex-direction:column;text-align:center;flex:1;gap:6px}}
-@media(prefers-reduced-motion:reduce){.pix-alerta,.pix-hibrido-card,.pix-qr-card,.pix-copia-cola-card,.pix-chave-manual,.pix-como-funciona,.pix-chave-manual-conteudo,.pix-reforco{animation:none}.pix-alerta,.pix-qr-glow,.pix-alerta-eyebrow .pix-alerta-dot,.pix-alerta-seta{animation:none}.pix-copiar-btn{transition:none}.pix-copiar-btn.copiado{animation:none}}
+@media(prefers-reduced-motion:reduce){.pix-alerta,.pix-hibrido-card,.pix-qr-card,.pix-copia-cola-card,.pix-como-funciona,.pix-reforco{animation:none}.pix-alerta,.pix-qr-glow,.pix-alerta-eyebrow .pix-alerta-dot,.pix-alerta-seta{animation:none}.pix-copiar-btn{transition:none}.pix-copiar-btn.copiado{animation:none}}
 /* Camada de notificação: precisa ficar ACIMA dos modais (payment 80,
    flavor 85) — é dentro do modal de sabores que nascem os avisos de limite
    de 2 sabores e de sabor esgotado; com z-index 60 eles apareciam atrás do
@@ -5077,10 +5356,7 @@ main{width:100%;padding:6px 20px 20px}
 .qty-card-sub{font-size:13px;color:var(--text-sub);margin-top:3px;font-weight:400}
 .qty-badge{font-size:10px;font-weight:700;color:var(--gold);background:var(--brand-soft);padding:2px 8px;border-radius:20px;white-space:nowrap;letter-spacing:.2px}
 .sc-build-screen{padding-top:10px;padding-bottom:96px}
-.build-back{position:relative;z-index:1;margin:-2px 0 14px;padding:0}
-.build-back-btn{background:var(--surface2);border:1px solid var(--line-strong);color:var(--text-sub);font-family:var(--font-ui);font-size:13px;font-weight:600;padding:7px 14px;border-radius:30px;cursor:pointer;box-shadow:var(--shadow-sm);transition:transform .14s}
-.build-back-btn:active{transform:scale(.96)}
-.build-foot{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:55;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.18);padding:12px 20px calc(env(safe-area-inset-bottom) + 14px)}
+.build-foot{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:540px;z-index:55;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(51,46,41,.18);padding:12px 20px calc(env(safe-area-inset-bottom) + 14px)}
 .build-foot-hint{font-size:12.5px;color:var(--text-sub);font-weight:700;text-align:center;margin-bottom:8px}
 .build-foot .btn{margin:0}
 `;

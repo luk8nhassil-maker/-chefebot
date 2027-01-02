@@ -1,14 +1,238 @@
-
-.pix-premium.pilot-pix{gap:12px}
-.pilot-pix .pix-alerta,.pilot-pix .pix-alerta.pago{padding:10px 6px;border:0;box-shadow:none;animation:none;background:none}
-.pilot-pix .pilot-pix-marca{display:block;margin:0 auto 10px;object-fit:contain}
-.pilot-pix .pix-alerta-headline{font-size:clamp(20px,5.7vw,25px);font-weight:800;letter-spacing:-.03em}
-.pilot-pix .pix-alerta-sub{margin:5px auto 0;max-width:30ch;color:var(--text-sub);font-size:13px;line-height:1.45}
-.pilot-pix .pix-resumo-linha{padding:9px 0;background:none;border:0}
-.pilot-pix .pix-qr-card,.pilot-pix .pix-copia-cola-card{padding:12px 0;background:none;border:0;box-shadow:none}
-.pilot-pix .pix-qr-glow{padding:13px;animation:none;max-width:min(100%,246px);margin-inline:auto;background:#fff;box-shadow:0 10px 26px #131b3018;border-radius:20px}
-.pilot-pix .pix-qr-svg{max-width:100%;height:auto}
-.pilot-pix .pix-copia-cola-campo{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pilot-pix .pix-copiar-btn:not(.copiado){background:var(--surface-secondary);color:var(--text);border:0}
-.pilot-pix .pix-copiar-btn.copiado{background:var(--brand);color:#1b1610;animation:pixPop .4s ease-out}
-@media(prefers-reduced-motion:reduce){.pilot-pix .pix-copiar-btn.copiado{animation:none}}
+/* Tela Pix em formato de bilhete (referência enviada pelo Lucas):
+   recorte DE VERDADE na forma — máscara radial corta os semicírculos
+   laterais nas junções e as bolinhas rasgadas da base. Nada de círculo
+   colado por cima: o fundo da página aparece através do corte, em
+   qualquer tema. O bilhete é feito de seções empilhadas (topo, meio,
+   canhoto); cada junção corta um quarto de círculo em cada seção e os
+   dois quartos formam o semicírculo lateral da referência. A sombra é
+   drop-shadow no pai, porque ela segue a forma recortada (box-shadow
+   seguiria o retângulo). Peso só no que importa: status, valor e
+   botão de copiar. */
+/* Cores padrão de pagamento (Lucas): Pix verde-água, dinheiro verde
+   escuro, cartão âmbar, misto metade/metade. Clean: a cor mora só no
+   ícone desenhado e no fundo suave — nunca bolinha, nunca card inteiro. */
+/* Respiro do bilhete (Lucas, etica de UI): escala de 8pt.
+   Lateral 24px; cima/baixo do topo 24-32px (8cqw com teto),
+   nunca a sobra lateral do nome (chegava a ~87px, exagerado).
+   Hierarquia e proximidade: respiro proporcional ao conteudo,
+   nome fica onde esta, animacao menor. Base rasgada soma 13px
+   do recorte e o respiro visivel continua 24px. */
+.pix-premium.pilot-pix.pix-bilhete{container-type:inline-size;--bilhete-respiro:24px;--pag-pix:#079b8d;--pag-dinheiro:#1e7a3c;--pag-cartao:#cf7d00;--status-pendente:#b96a00;gap:0;margin-bottom:var(--bilhete-respiro);padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible;text-align:left;filter:drop-shadow(0 0 22px rgba(51,46,41,.20)) drop-shadow(0 10px 30px rgba(51,46,41,.18)) drop-shadow(0 2px 8px rgba(51,46,41,.10))}
+/* Sombra do bilhete (Lucas, celular): MAIS sombra, no bilhete
+   TODO — em volta inteira (0 0), nao so embaixo. So sombra,
+   SEM contorno/borda, regra universal em TODOS os bilhetes
+   (esta regra e do bilhete inteiro). No escuro a sombra
+   precisa ser preta mais forte pra continuar visivel. */
+:root[data-theme="dark"] .pix-premium.pilot-pix.pix-bilhete{--pag-pix:#25c2b2;--pag-dinheiro:#4cc96f;--pag-cartao:#f0a832;--status-pendente:#f0a832;filter:drop-shadow(0 0 24px rgba(0,0,0,.55)) drop-shadow(0 10px 30px rgba(0,0,0,.45)) drop-shadow(0 2px 8px rgba(0,0,0,.30))}
+.pilot-pix .pix-bilhete-secao{background:var(--surface)}
+.pilot-pix .pix-bilhete-topo{--bilhete-respiro-visual:24px;padding:var(--bilhete-respiro-visual) var(--bilhete-respiro) 0;border-radius:26px 26px 0 0;-webkit-mask-image:radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);mask-composite:intersect}
+.pilot-pix .pix-bilhete-meio{padding:var(--bilhete-respiro);-webkit-mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px);mask-composite:intersect}
+/* Com canhoto embaixo, o meio também corta os quartos de baixo: sem isso
+   o segundo recorte ficava só metade (meia-lua dentro do bilhete). */
+.pilot-pix .pix-bilhete-meio:not(.pix-bilhete-ultima){-webkit-mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);-webkit-mask-composite:source-in;mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 0 100%,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 100%,transparent 12.5px,#000 13px);mask-composite:intersect}
+.pilot-pix .pix-bilhete-canhoto{padding:0 0 calc(var(--bilhete-respiro) + 13px)}
+/* Última seção: além dos recortes de cima, as bolinhas rasgadas da
+   base — 6 semicírculos cortados na borda de baixo, como na referência. */
+.pilot-pix .pix-bilhete-ultima{border-radius:0 0 14px 14px;-webkit-mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(ellipse 27% 13px at 50% 100%,transparent 97%,#000 100%);-webkit-mask-size:100% 100%,100% 100%,calc(100%/6) 100%;-webkit-mask-repeat:no-repeat,no-repeat,repeat-x;-webkit-mask-composite:source-in,source-in;mask-image:radial-gradient(circle 13px at 0 0,transparent 12.5px,#000 13px),radial-gradient(circle 13px at 100% 0,transparent 12.5px,#000 13px),radial-gradient(ellipse 27% 13px at 50% 100%,transparent 97%,#000 100%);mask-size:100% 100%,100% 100%,calc(100%/6) 100%;mask-repeat:no-repeat,no-repeat,repeat-x;mask-composite:intersect}
+.pilot-pix .pix-bilhete-meio.pix-bilhete-ultima{padding-bottom:calc(var(--bilhete-respiro) + 13px)}
+.pilot-pix .pix-alerta,.pilot-pix .pix-alerta.pago{padding:0;border:0;box-shadow:none;animation:none;background:none;text-align:center}
+.pilot-pix .pilot-pix-marca{display:block;width:72px;height:auto;margin:0 auto 12px;object-fit:contain}
+/* Pix pago (Lucas): logo oficial pequena abaixo do nome, identifica
+   que foi pago via Pix sem competir com o confete/titulo. */
+.pilot-pix .pix-pago-marca{display:block;width:50px;height:auto;margin:4px auto 0;object-fit:contain}
+/* Dinheiro/cartão/misto no mesmo bilhete: só o ícone desenhado em
+   caixinha suave (sem bolinha/círculo junto — decisão do Lucas),
+   mesmo peso visual da marca Pix. */
+.pilot-pix .pix-forma-icone{display:flex;align-items:center;justify-content:center;width:64px;height:64px;margin:0 auto 12px;border-radius:18px;background:var(--brand-soft);color:var(--brand-text)}
+.pilot-pix .pix-forma-dinheiro{background:color-mix(in srgb,var(--pag-dinheiro) 13%,transparent);color:var(--pag-dinheiro)}
+.pilot-pix .pix-forma-cartao{background:color-mix(in srgb,var(--pag-cartao) 15%,transparent);color:var(--pag-cartao)}
+.pilot-pix .pix-forma-misto{gap:5px;background:linear-gradient(90deg,color-mix(in srgb,var(--pag-pix) 15%,transparent) 50%,color-mix(in srgb,var(--pag-dinheiro) 15%,transparent) 50%)}
+.pilot-pix .pix-forma-misto svg:first-child{color:var(--pag-pix)}
+.pilot-pix .pix-forma-misto svg:last-child{color:var(--pag-dinheiro)}
+/* Tipografia universal dos títulos: mesma família (--font-ui/Archivo),
+   mesmo aperto e altura de linha do título grande das telas
+   (.screen-head h2, 25px/650). "Só falta pagar" é status, por isso
+   um passo acima (28px/800) — família e ritmo são os mesmos. */
+.pilot-pix .pix-alerta-headline{font-family:var(--font-ui);font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.12}
+/* Verde é identidade do dinheiro; título confirmado fica neutro.
+   Só o Pix pago ganha verde de sucesso no título. */
+.pilot-pix .pix-alerta.pago .pix-alerta-headline{color:var(--text)}
+.pilot-pix.pix-bilhete-pix.is-pago .pix-alerta.pago .pix-alerta-headline{color:var(--green)}
+/* REGRA UNIVERSAL do confirmado (Lucas): todo confirmado usa o
+   MESMO card verde do cartao confirmado, exatamente como esta —
+   veu verde bem suave no bilhete inteiro, titulo verde e icone de
+   dentro verde (cartao sai do ambar; dinheiro/troco/Pix idem).
+   Identifica num olhar, sem ler. Ambar e espera: Pix puro nao
+   pago e misto faltando o Pix ficam fora. Logo Pix do misto
+   continua solta, sem caixa
+   (regra mais especifica abaixo), pulsando se ainda falta. */
+.pilot-pix.pagamento-confirmado .pix-bilhete-secao{background:color-mix(in srgb,var(--green) 6%,var(--surface))}
+.pilot-pix.pagamento-confirmado .pix-alerta.pago .pix-alerta-headline{color:var(--green)}
+.pilot-pix.pagamento-confirmado .pix-linha .pix-linha-icone{color:var(--green);background:color-mix(in srgb,var(--green) 13%,transparent)}
+/* Misto faltando o Pix (Lucas, 2027-01-01): pendente coerente,
+   veu ambar no bilhete TODO, sem verde de confirmado no topo —
+   o pedido ainda nao foi confirmado. Nao confunde com Pix pago
+   nem com pago total, que continuam verdes. */
+.pilot-pix.pagamento-parcial .pix-bilhete-topo,.pilot-pix.pagamento-parcial .pix-bilhete-meio,.pilot-pix.pagamento-parcial .pix-bilhete-canhoto{background:color-mix(in srgb,var(--status-pendente) 7%,var(--surface))}
+.pilot-pix.pagamento-parcial .pix-alerta-sub strong{color:var(--status-pendente)}
+/* Status pendente = âmbar (regra universal do Lucas; vermelho
+   assustaria, pareceria erro). Pix puro não pago e misto faltando
+   a parte Pix: título âmbar + relógio pulsando = falta pagar. */
+.pilot-pix .pix-alerta.pendente .pix-alerta-headline{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--status-pendente)}
+.pilot-pix .pix-pendente-relogio{display:flex;flex:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;color:var(--status-pendente);background:color-mix(in srgb,var(--status-pendente) 14%,transparent);animation:pendentePulso 1.8s ease-in-out infinite}
+@keyframes pendentePulso{0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--status-pendente) 28%,transparent)}50%{transform:scale(1.08);box-shadow:0 0 0 7px transparent}}
+/* Voltar universal no Pix puro pendente (Lucas, sem pílula Editar):
+   círculo discreto de 40px no topo, igual às outras telas do cliente.
+   Espelhado no page.tsx. */
+.pix-voltar-link{display:flex;align-items:center;justify-content:center;width:40px;height:40px;margin:0 0 12px;border:none;border-radius:50%;background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text-sub);text-decoration:none;transition:background .16s,transform .14s}
+.pix-voltar-link:active{transform:scale(.94)}
+.pix-voltar-link:focus-visible{outline:2px solid var(--text);outline-offset:3px}
+.pilot-pix .pix-alerta-sub{margin:8px auto 0;max-width:32ch;color:color-mix(in srgb,var(--text-sub) 82%,transparent);font-size:12.5px;font-weight:500;line-height:1.45;text-wrap:balance}
+.pilot-pix .pix-alerta-sub strong{color:var(--text-sub);font-weight:600}
+/* Medida visual responsiva com teto profissional. O confete
+   vaza ~6px acima da caixa dele (estrela/fitas/imagem), então o topo
+   confirmado soma esses 6px pra o respiro que o olho vê ser a medida.
+   Embaixo, a caixa da linha do nome tem ~4px abaixo da letra, então a
+   margem até o tracejado desconta 4px. */
+@supports (width:1cqw){.pilot-pix .pix-bilhete-topo{--bilhete-respiro-visual:clamp(24px,8cqw,32px)}}
+.pilot-pix .pix-bilhete-topo:has(.pix-confete){padding-top:calc(var(--bilhete-respiro-visual) + 6px)}
+/* Tracejado na linha dos recortes, indo até a meia-lua (13px da borda:
+   o raio do recorte), encostando nela sem entrar. Acima dele, o
+   respiro visual do nome (medida acima); abaixo, o padding do meio
+   (24px). Canhoto: acima o padding do meio, abaixo calc(24px - 10px)
+   + 10px de padding do toque = 24px até o texto "Mostrar QR Code". */
+.pilot-pix .pix-bilhete-divisoria{margin:calc(var(--bilhete-respiro-visual) - 4px) -11px 0;border-top:1.5px dashed color-mix(in srgb,var(--text) 22%,transparent)}
+/* Dados do bilhete: rótulo leve em caixa alta, valor com peso. */
+.pilot-pix .pix-resumo-linha{flex-direction:row;align-items:flex-start;justify-content:space-between;gap:16px;margin:0;padding:0;background:none;border:0}
+.pilot-pix .pix-resumo-campo{display:grid;gap:4px;min-width:0}
+.pilot-pix .pix-resumo-campo-valor{text-align:right;justify-items:end}
+.pilot-pix .pix-resumo-label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-sub)}
+/* Numero do pedido do MESMO tamanho/peso do total (Lucas,
+   2027-01-01): regra unica do resumo, vale pra todo estado do
+   bilhete (Pix pendente/pago, dinheiro, cartao, misto e retomar). */
+.pilot-pix .pix-resumo-pedido{font-size:28px;font-weight:750;letter-spacing:-.03em;line-height:1.05;color:var(--text)}
+.pilot-pix .pix-resumo-linha .pix-resumo-campo-valor strong{font-size:28px;font-weight:750;letter-spacing:-.03em;line-height:1.05;color:var(--text)}
+/* Faixa clara interna (como a do cartão na referência). */
+.pilot-pix .pix-hibrido-card{margin-top:22px;padding:14px 16px;background:var(--surface2);border:0;border-radius:16px;box-shadow:none;font-size:13.5px}
+/* Ícone desenhado da forma antes de cada linha (nunca só bolinha:
+   Lucas pediu ver Pix/cédula); cor padrão no ícone, texto neutro. */
+.pilot-pix .pix-linha{display:flex;align-items:center;gap:9px}
+.pilot-pix .pix-linha-icone{display:flex;flex:none;align-items:center;justify-content:center;width:44px;height:44px;border-radius:13px}
+.pilot-pix .pix-linha-icone svg{width:32px;height:32px;flex:none}
+.pilot-pix .pix-linha-pix .pix-linha-icone{color:var(--pag-pix);background:color-mix(in srgb,var(--pag-pix) 13%,transparent)}
+.pilot-pix .pix-linha-dinheiro .pix-linha-icone{color:var(--pag-dinheiro);background:color-mix(in srgb,var(--pag-dinheiro) 13%,transparent)}
+.pilot-pix .pix-linha-cartao .pix-linha-icone{color:var(--pag-cartao);background:color-mix(in srgb,var(--pag-cartao) 15%,transparent)}
+.pilot-pix .pix-linha-troco .pix-linha-icone{color:color-mix(in srgb,var(--pag-dinheiro) 65%,transparent);background:color-mix(in srgb,var(--pag-dinheiro) 8%,transparent)}
+/* Misto: peso só no que falta (Lucas). Pix não pago = logo oficial
+   forte; dinheiro que não falta agora fica leve. Pix pago inverte. */
+.pilot-pix.pix-bilhete-misto .pix-linha-falta{font-size:15px;font-weight:650;color:var(--text)}
+.pilot-pix.pix-bilhete-misto .pix-linha-falta strong{font-weight:800}
+/* Status do Pix no misto (Lucas, 2027-01-01): "pague agora" ambar
+   com peso enquanto falta; Pix confirmado vira "pago" verde com
+   peso. So a palavra muda — linha leve/falta, logo e pulso ficam. */
+.pilot-pix.pix-bilhete-misto .pix-pix-status{font-weight:800}
+.pilot-pix.pix-bilhete-misto .pix-pix-status.is-pendente{color:var(--status-pendente)}
+.pilot-pix.pix-bilhete-misto .pix-pix-status.is-pago{color:var(--green)}
+/* "Pago" do dinheiro/cartao (Lucas, 2027-01-01): mesmo verde e
+   peso do "pago" do Pix — confirmado se le igual em toda linha.
+   Vale misto total pago, dinheiro puro pago e cartao puro pago. */
+.pilot-pix .pix-pago-status{color:var(--green);font-weight:800}
+/* "Ao receber" (Lucas, 2027-01-01): ainda falta uma acao da pessoa,
+   entao e alerta — ambar do pendente, mas SEM peso/bold (nao e
+   urgencia de agora como "pague agora"). Vale onde ao receber e a
+   acao que falta: misto Pix pago, dinheiro e cartao ao receber.
+   Misto faltando Pix: dinheiro segue leve, sem competir. */
+.pilot-pix .pix-ao-receber{color:var(--status-pendente);font-weight:400}
+/* Sem caixa no Pix (Lucas, clean): logo oficial solta e forte, peso
+   no que falta pagar. Só o dinheiro mantém caixinha. */
+.pilot-pix.pix-bilhete-misto .pix-linha-pix .pix-linha-icone{background:none;border:0}
+/* Proporção intuitiva (Lucas): Pix 60px pesava mais que o dinheiro
+   38px. Logo 50px é o menor tamanho em que o nome "pix" continua
+   perceptível num olhar; dinheiro leve 40px. Coluna fixa de 54px,
+   alturas iguais de 40px, textos alinhados. Peso no que falta vem
+   do texto forte e do dinheiro apagado, não do tamanho exagerado. */
+.pilot-pix.pix-bilhete-misto .pix-linha{gap:12px}
+.pilot-pix.pix-bilhete-misto .pix-linha-falta .pix-linha-icone{width:54px;height:40px;border:0;background:none}
+.pilot-pix .pix-linha-logo{width:50px;height:auto;object-fit:contain}
+/* Animacao do que falta (Lucas): so o Pix nao pago pulsa —
+   perceptivel num olhar, sem exagero: logo cresce 12% com halo
+   verde-agua em duas camadas, olho vai direto pra ele. Dinheiro
+   parado e leve (nao falta agora); Pix pago vira leve e para de
+   pulsar. Sem caixa de volta, sem pular layout (transform/filter). */
+.pilot-pix.pix-bilhete-misto .pix-linha-pix.pix-linha-falta .pix-linha-logo{animation:pixFaltaPulso 1.6s ease-in-out infinite;transform-origin:center;will-change:transform,filter}
+@keyframes pixFaltaPulso{0%,100%{transform:scale(1);filter:drop-shadow(0 0 0 transparent) drop-shadow(0 0 0 transparent)}50%{transform:scale(1.12);filter:drop-shadow(0 3px 10px color-mix(in srgb,var(--pag-pix) 55%,transparent)) drop-shadow(0 0 14px color-mix(in srgb,var(--pag-pix) 28%,transparent))}}
+/* Misto Pix pago, dinheiro nao confirmado (Lucas): pulso CALMO no
+   icone do dinheiro — mais lento (2.4s) e menor (1.06) que o Pix
+   que falta agora (1.6s/1.12), porque e ao receber, sem urgencia.
+   Halo verde do dinheiro, sem pular layout. Total pago e Pix
+   pendente: dinheiro leve e parado (sem esta classe). */
+.pilot-pix.pix-bilhete-misto .pix-linha-dinheiro.pix-linha-falta-calma .pix-linha-icone{animation:dinheiroFaltaPulsoCalmo 2.4s ease-in-out infinite;transform-origin:center;will-change:transform,box-shadow}
+@keyframes dinheiroFaltaPulsoCalmo{0%,100%{transform:scale(1);box-shadow:0 0 0 0 color-mix(in srgb,var(--pag-dinheiro) 32%,transparent)}50%{transform:scale(1.06);box-shadow:0 0 0 7px transparent}}
+/* Logo Pix oficial transparente (sem caixa branca): no escuro, fundo claro suave arredondado pra nome escuro continuar visível. */
+:root[data-theme="dark"] .pilot-pix .pilot-pix-marca{background:#e6f4f1;border-radius:12px;padding:6px 10px;box-sizing:border-box}
+:root[data-theme="dark"] .pilot-pix .pix-linha-logo{background:#e6f4f1;border-radius:8px;padding:2px 3px;box-sizing:border-box}
+:root[data-theme="dark"] .pilot-pix .pix-pago-marca{background:#e6f4f1;border-radius:8px;padding:2px 3px;box-sizing:border-box}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve strong{font-weight:600}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve .pix-linha-icone{width:40px;height:40px;margin:0 7px;opacity:.62}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve .pix-linha-icone svg{width:26px;height:26px}
+.pilot-pix.pix-bilhete-misto .pix-linha-pix.pix-linha-leve .pix-linha-icone{width:54px;height:40px;margin:0;background:none}
+.pilot-pix.pix-bilhete-misto .pix-linha-leve .pix-linha-logo{width:34px;opacity:.7}
+.pilot-pix.pix-bilhete-misto .pix-linha-dinheiro:not(.pix-linha-leve) .pix-linha-icone,.pilot-pix.pix-bilhete-misto .pix-linha-troco:not(.pix-linha-leve) .pix-linha-icone{margin:0 5px}
+/* Cartão/dinheiro puros pagos: mesma linha leve do total pago —
+   nada falta, sem competir com o título. Sem margem lateral:
+   linha única, alinhada à esquerda do card. */
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve strong,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve strong{font-weight:600}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve .pix-linha-icone,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve .pix-linha-icone{opacity:.62}
+.pilot-pix.pix-bilhete-cartao .pix-linha-leve .pix-linha-icone svg,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve .pix-linha-icone svg{width:26px;height:26px}
+.pilot-pix .pix-copia-cola-card{margin-top:22px;padding:0;background:none;border:0;box-shadow:none;gap:0}
+/* Código comprido escondido: só o botão de copiar aparece. */
+.pilot-pix .pix-copiar-btn{margin-top:0;background:var(--brand);color:var(--brand-foreground);border:0;border-radius:14px;padding:14px;font-size:16px;font-weight:700;box-shadow:none}
+.pilot-pix .pix-copiar-btn.copiado{background:var(--green);color:var(--green-foreground);animation:pixPop .4s ease-out}
+.pilot-pix .pix-pos-pagamento{margin:12px 0 0;text-align:center;font-size:12px;color:color-mix(in srgb,var(--text-sub) 82%,transparent)}
+/* Canhoto de baixo: tracejado até a meia-lua (13px da borda, o raio do
+   recorte), encostando nela sem entrar; QR no lugar do código de barras. */
+.pilot-pix .pix-qr-card{margin:0 13px;padding:calc(var(--bilhete-respiro) - 10px) 6px 0;background:none;border:0;border-top:1.5px dashed color-mix(in srgb,var(--text) 18%,transparent);box-shadow:none;gap:10px;text-align:center}
+/* QR escondido: só o toque "Mostrar QR Code" aparece no canhoto,
+   discreto, sem competir com copiar. Aberto, a setinha vira. */
+.pilot-pix .pix-qr-toggle{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:10px 14px;background:none;border:0;border-radius:999px;font-family:var(--font-ui);font-size:14px;font-weight:700;color:var(--text);cursor:pointer}
+.pilot-pix .pix-qr-toggle:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.pilot-pix .pix-qr-chevron{color:var(--text-sub);transition:transform .2s ease}
+.pilot-pix .pix-qr-card.is-aberto .pix-qr-chevron{transform:rotate(180deg)}
+.pilot-pix .pix-qr-conteudo{display:grid;gap:10px;justify-items:center;padding-top:2px}
+.pilot-pix .pix-qr-titulo{margin:0;font-size:13px;font-weight:600;color:var(--text-sub)}
+.pilot-pix .pix-qr-glow{padding:8px;animation:none;max-width:min(100%,164px);margin-inline:auto;background:#fff;box-shadow:none;border-radius:14px}
+.pilot-pix .pix-qr-svg{width:min(148px,50vw);max-width:148px;height:auto}
+/* Confete clay macio (referencia do Lucas): explode UMA vez ao abrir
+   (comemora, intuitivo), depois acalma flutuando leve. Nada de loop
+   agitado competindo com o bilhete. */
+.pilot-pix .pix-confete{position:relative;display:block;width:104px;height:96px;margin:0 auto 2px}
+.pilot-pix .pix-confete::before{content:"";position:absolute;left:50%;bottom:2px;width:78px;height:26px;border-radius:50%;background:radial-gradient(ellipse,rgba(124,77,255,.30),rgba(255,150,40,.16) 58%,transparent 74%);filter:blur(5px);transform:translateX(-50%);animation:confeteSombra 5.2s ease-in-out 1.15s infinite}
+.pilot-pix .confete-icone-3d{position:absolute;left:50%;bottom:2px;width:80px;height:auto;transform-origin:38% 92%;animation:confeteExplode 1.15s cubic-bezier(.2,1.4,.3,1) both,confeteCalmo 5.2s ease-in-out 1.15s infinite;filter:drop-shadow(0 9px 11px rgba(84,52,140,.20)) saturate(1.04)}
+.pilot-pix .confete-brilho{position:absolute;left:50%;bottom:2px;width:80px;height:96px;transform-origin:38% 92%;pointer-events:none;mix-blend-mode:screen;background:linear-gradient(112deg,transparent 34%,rgba(255,255,255,.55) 49%,rgba(255,255,255,.08) 58%,transparent 72%);background-size:260% 100%;-webkit-mask-image:url(/cardapio/ilustracoes/pagamento/confete-clay.webp);-webkit-mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:bottom center;mask-image:url(/cardapio/ilustracoes/pagamento/confete-clay.webp);mask-size:contain;mask-repeat:no-repeat;mask-position:bottom center;animation:confeteExplode 1.15s cubic-bezier(.2,1.4,.3,1) both,confeteCalmo 5.2s ease-in-out 1.15s infinite,confeteBrilho 1.15s ease-out both}
+.pilot-pix .clay-fita{position:absolute;overflow:visible;filter:drop-shadow(0 3px 3px rgba(51,46,41,.18))}
+.pilot-pix .clay-fita path{fill:none;stroke-linecap:round;stroke-width:9}
+.pilot-pix .fita-azul{left:2px;top:-3px;width:26px;height:41px;animation:pecaExplode .85s .12s cubic-bezier(.2,1.4,.3,1) both,fitaCalma 5.6s ease-in-out 1.1s infinite}
+.pilot-pix .fita-azul path{stroke:#4a9df5}
+.pilot-pix .fita-amarela{right:-2px;top:26px;width:38px;height:19px;animation:pecaExplode .85s .2s cubic-bezier(.2,1.4,.3,1) both,fitaCalma 6s ease-in-out 1.1s infinite reverse}
+.pilot-pix .fita-amarela path{stroke:#ffb92e}
+.pilot-pix .clay-estrela{position:absolute;right:10px;top:-5px;width:23px;height:23px;overflow:visible;filter:drop-shadow(0 3px 3px rgba(160,105,0,.25));animation:pecaExplode .9s .18s cubic-bezier(.2,1.4,.3,1) both,estrelaCalma 5.4s ease-in-out 1.15s infinite}
+.pilot-pix .clay-estrela path{fill:#ffc93c;stroke:#ffc93c;stroke-width:7;stroke-linejoin:round}
+.pilot-pix .clay-bolinha{position:absolute;border-radius:50%;box-shadow:inset -2px -3px 4px rgba(0,0,0,.14),inset 2px 2px 3px rgba(255,255,255,.45),0 3px 5px rgba(51,46,41,.16);animation:pecaExplode .8s cubic-bezier(.2,1.4,.3,1) both,bolinhaCalma 5s ease-in-out 1.1s infinite}
+.pilot-pix .bolinha-laranja{left:0;top:29px;width:9px;height:9px;background:radial-gradient(circle at 32% 28%,#ffb59a,#ff6a3d 72%);animation-delay:.08s,1.18s}
+.pilot-pix .bolinha-azul{right:2px;top:53px;width:9px;height:9px;background:radial-gradient(circle at 32% 28%,#a8dcff,#3d94f5 72%);animation-delay:.16s,1.26s}
+.pilot-pix .bolinha-amarela{left:14px;top:7px;width:8px;height:8px;background:radial-gradient(circle at 32% 28%,#ffe9a3,#ffb92e 72%);animation-delay:.24s,1.34s}
+.pilot-pix .bolinha-rosa{right:0;top:10px;width:8px;height:8px;background:radial-gradient(circle at 32% 28%,#ffb59a,#ff6a3d 72%);animation-delay:.3s,1.4s}
+@keyframes confeteExplode{0%{transform:translateX(-50%) translateY(14px) rotate(-7deg) scale(.55,.7)}45%{transform:translateX(-50%) translateY(-12px) rotate(4deg) scale(1.08,.94)}70%{transform:translateX(-50%) translateY(2px) rotate(-1.5deg) scale(.97,1.04)}100%{transform:translateX(-50%) translateY(0) rotate(-1deg) scale(1)}}
+@keyframes confeteCalmo{0%,100%{transform:translateX(-50%) translateY(0) rotate(-1deg)}50%{transform:translateX(-50%) translateY(-4px) rotate(1deg)}}
+@keyframes confeteSombra{0%,100%{transform:translateX(-50%) scale(1);opacity:.85}50%{transform:translateX(-50%) scale(.94);opacity:.65}}
+@keyframes pecaExplode{0%{opacity:0;transform:translateY(18px) scale(.2) rotate(-25deg)}55%{opacity:1;transform:translateY(-8px) scale(1.18) rotate(10deg)}100%{opacity:1;transform:translateY(0) scale(1) rotate(0)}}
+@keyframes fitaCalma{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-3px) rotate(2deg)}}
+@keyframes estrelaCalma{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-3px) rotate(4deg)}}
+@keyframes bolinhaCalma{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-4px) scale(.97,1.03)}}
+@keyframes confeteBrilho{0%{background-position:130% 0;opacity:.22}45%{opacity:.9}100%{background-position:-60% 0;opacity:.25}}
+@media(prefers-reduced-motion:reduce){.pilot-pix.pix-bilhete-misto .pix-linha-pix.pix-linha-falta .pix-linha-logo{animation:none}.pilot-pix.pix-bilhete-misto .pix-linha-dinheiro.pix-linha-falta-calma .pix-linha-icone{animation:none}.pilot-pix .pix-pendente-relogio{animation:none}.pilot-pix .pix-copiar-btn.copiado{animation:none}.pilot-pix .pix-qr-chevron{transition:none}.pilot-pix .confete-icone-3d{animation:none;transform:translateX(-50%)}.pilot-pix .clay-fita,.pilot-pix .clay-estrela,.pilot-pix .clay-bolinha,.pilot-pix .pix-confete::before{animation:none}.pilot-pix .confete-brilho{animation:none;transform:translateX(-50%);opacity:.25}}
+/* Acompanhar pedido (Lucas): FORA do bilhete, embaixo e forte. */
+.acompanhar-pedido-btn{min-height:60px;margin-bottom:12px;border-radius:18px;font-size:16.5px;font-weight:750;gap:10px;box-shadow:0 8px 24px var(--brand-soft)}
+.acompanhar-pedido-btn:focus-visible{outline:2px solid var(--brand);outline-offset:3px}

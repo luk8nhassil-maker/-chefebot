@@ -9,6 +9,9 @@ import { DIAS_EXPEDIENTE_CLIENTE } from '@/lib/expedienteEconomicoCliente'
 // preservado apenas para rollback técnico, nunca exposto como controle ativo.
 const EXIBIR_EDITOR_CARDAPIO_LEGADO = false
 import ThemeToggle from '@/components/ThemeToggle'
+import PontoPizzaria from './PontoPizzaria'
+import PagamentoMercadoPago from './PagamentoMercadoPago'
+import { previaFicticiaLocalNaUrlAtual } from '@/lib/previaFicticiaLocal'
 
 type Config = {
   nomePizzaria: string
@@ -16,6 +19,8 @@ type Config = {
   minutoAbertura?: number
   horaFechamento: number
   minutoFechamento?: number
+  horariosSemana?: Array<{ horaAbertura: number; minutoAbertura?: number; horaFechamento: number; minutoFechamento?: number } | null>
+  diasDiferentes?: Array<{ data: string; horario: { horaAbertura: number; minutoAbertura?: number; horaFechamento: number; minutoFechamento?: number } | null }>
   modoEconomicoCliente?: boolean
   diasExpedienteCliente?: number[]
   chavePix: string
@@ -24,22 +29,13 @@ type Config = {
   whatsappPizzaria: string
   tempoEntregaDelivery: string
   tempoEntregaRetirada: string
+  endereco?: string
+  // Ponto da pizzaria no mapa: origem da rota até a casa do cliente.
+  // Precisa viajar no "Salvar Configurações" para nunca ser apagado.
+  enderecoLat?: number
+  enderecoLng?: number
 }
 
-type ConfigFidelidade = {
-  ativo: boolean
-  pizzasParaPremio: number
-  tipoRecompensa: 'pizza_gratis' | 'desconto_fixo' | 'desconto_percentual'
-  descricaoRecompensa: string
-  validadeDias?: number
-}
-
-const FIDELIDADE_PADRAO: ConfigFidelidade = {
-  ativo: false,
-  pizzasParaPremio: 10,
-  tipoRecompensa: 'pizza_gratis',
-  descricaoRecompensa: 'Pizza grátis',
-}
 
 type ItemCardapio = { name: string; price: number }
 
@@ -78,6 +74,16 @@ const CONFIG_PADRAO: Config = {
   whatsappPizzaria: '',
   tempoEntregaDelivery: '40-60 minutos',
   tempoEntregaRetirada: '20-30 minutos',
+}
+
+// WhatsApp guardado só com dígitos; na tela lê formatado (Lucas, 2027-01-02).
+function formatarWhatsapp(valor: string): string {
+  const d = valor.replace(/\D/g, '').slice(0, 13)
+  if (d.length <= 2) return d
+  if (d.length <= 4) return `${d.slice(0, 2)} ${d.slice(2)}`
+  if (d.length <= 8) return `${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4)}`
+  if (d.length <= 12) return `${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, -4)}-${d.slice(-4)}`
+  return `${d.slice(0, 2)} ${d.slice(2, 4)} ${d.slice(4, 9)}-${d.slice(9)}`
 }
 
 function getUserRole(): string | null {
@@ -208,8 +214,86 @@ function FieldGroup({ label, children }: { label: string; children: React.ReactN
   )
 }
 
+
+// Tempo estimado (Lucas, 2027-01-02): de X a Y min grande, -/+ de 5 em 5.
+// O texto gravado continua "40-60 minutos": robô e confirmação leem igual.
+function lerTempoEstimado(texto: string): [number, number] {
+  const numeros = (texto.match(/\d+/g) ?? []).map(Number).filter(n => n > 0)
+  if (numeros.length >= 2) return [Math.min(numeros[0], numeros[1]), Math.max(numeros[0], numeros[1])]
+  if (numeros.length === 1) return [numeros[0], numeros[0] + 20]
+  return [40, 60]
+}
+function formatarTempoEstimado(de: number, ate: number) {
+  return `${de}-${ate} minutos`
+}
+
+function TempoEstimado({ titulo, valor, onMudar, quieto = false }: { titulo: string; valor: string; onMudar: (texto: string) => void; quieto?: boolean }) {
+  const [de, ate] = lerTempoEstimado(valor)
+  // Um controle só: -/+ move a faixa inteira de 5 em 5 (Lucas, 2027-01-02).
+  const mover = (passo: number) => {
+    const largura = ate - de
+    const d = Math.max(5, Math.min(240 - largura, de + passo))
+    onMudar(formatarTempoEstimado(d, d + largura))
+  }
+  const tamanho = quieto ? 36 : 48
+  const botao: React.CSSProperties = {
+    width: tamanho, height: tamanho, flex: `0 0 ${tamanho}px`, borderRadius: 12, border: BORDER,
+    background: 'var(--background)', color: quieto ? TEXT2 : TEXT, fontSize: quieto ? 18 : 22, fontWeight: 850,
+    cursor: 'pointer', fontFamily: FONT, lineHeight: 1,
+  }
+  if (quieto) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, color: TEXT2 }}>{titulo}</span>
+        <span style={{ fontSize: 15, fontWeight: 800, color: TEXT2, whiteSpace: 'nowrap' }}>{de} a {ate} min</span>
+        <button type="button" aria-label={`Diminuir ${titulo.toLowerCase()}`} onClick={() => mover(-5)} style={botao}>−</button>
+        <button type="button" aria-label={`Aumentar ${titulo.toLowerCase()}`} onClick={() => mover(5)} style={botao}>+</button>
+      </div>
+    )
+  }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <button type="button" aria-label={`Diminuir ${titulo.toLowerCase()}`} onClick={() => mover(-5)} style={botao}>−</button>
+      <span style={{ fontSize: 30, fontWeight: 850, color: TEXT, letterSpacing: '-0.5px', whiteSpace: 'nowrap' }}>
+        {de} a {ate} <span style={{ fontSize: 15, fontWeight: 800, color: TEXT2 }}>min</span>
+      </span>
+      <button type="button" aria-label={`Aumentar ${titulo.toLowerCase()}`} onClick={() => mover(5)} style={botao}>+</button>
+    </div>
+  )
+}
+
 export default function ConfiguracoesPage() {
   const router = useRouter()
+  // Prévia fictícia local/dev (Lucas): ?previa=ficticia abre a tela e o
+  // ponto da pizzaria sem login, só para olhar. Em produção é sempre
+  // falso: /api/configuracoes continua exigindo login e redirecionando.
+  const [previaFicticia] = useState(() => previaFicticiaLocalNaUrlAtual())
+  const [origem] = useState(() => typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('de'))
+  // Configuração aberta pelo Mais continua DENTRO do Admin (Lucas,
+  // 2027-01-02): cabeçalho do Admin e menu de baixo do admin com o
+  // Mais selecionado — nunca o shell/menu da atendente. Da atendente
+  // (de=/pedidos|/conversas|/cardapio), continua no mundo dela.
+  const veioDoAdmin = origem === 'admin-mais' || origem === '/admin' || (previaFicticia && !origem)
+  // Voltar para de onde veio: do Mais do admin volta para o Mais
+  // (não Painel); da atendente volta para a tela dela.
+  const voltar = () => {
+    const de = origem
+    const papel = getUserRole()
+    const donoDeVerdade = previaFicticia || papel === 'admin' || papel === 'dev'
+    if (((de === 'admin-mais' || de === '/admin') && donoDeVerdade) || (previaFicticia && !de)) {
+      router.push(previaFicticia ? '/admin?previa=ficticia&aba=mais' : '/admin')
+      return
+    }
+    if (de && ['/pedidos', '/conversas', '/cardapio'].includes(de)) {
+      router.push(previaFicticia ? `${de}?previa=ficticia` : de)
+      return
+    }
+    router.push(donoDeVerdade ? '/admin' : '/pedidos')
+  }
+  const irParaAbaAdmin = (aba: string) => {
+    const destino = ['painel', 'funcionarios', 'financeiro', 'mais'].includes(aba) ? aba : 'mais'
+    router.push(previaFicticia ? `/admin?previa=ficticia&aba=${destino}` : '/admin')
+  }
   const [aba, setAba] = useState<'geral' | 'cardapio'>('geral')
   const [config, setConfig] = useState<Config>(CONFIG_PADRAO)
   const [cardapio, setCardapio] = useState<Cardapio>(CARDAPIO_PADRAO)
@@ -218,12 +302,16 @@ export default function ConfiguracoesPage() {
   const [salvando, setSalvando] = useState(false)
   const [mensagem, setMensagem] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
+  // Separação (Lucas, 2027-01-02): Admin tem tudo; atendente só tempo
+  // estimado, horário e ponto. Identidade, Pix e limite são do dono.
+  // ?de=admin-mais só diz de onde veio (menu/voltar): NÃO dá poder.
+  // Quem manda é o papel real (admin/dev); na prévia fictícia local,
+  // vale o mundo escolhido para olhar.
+  const ehAdminConfig = previaFicticia ? veioDoAdmin : isAdmin
+  const mundoAdmin = veioDoAdmin && ehAdminConfig
   const [novoItem, setNovoItem] = useState('')
   const [novoPreco, setNovoPreco] = useState('')
   const [novoTaxa, setNovoTaxa] = useState('')
-  const [fidelidade, setFidelidade] = useState<ConfigFidelidade>(FIDELIDADE_PADRAO)
-  const [salvandoFidelidade, setSalvandoFidelidade] = useState(false)
-  const [mensagemFidelidade, setMensagemFidelidade] = useState('')
   // Correção da regra comercial do Calzone: `true` = "Reaproveitar sabores
   // da Pizza" (modo padrão/aprovado), `false` = usa a lista própria
   // calzoneFlavors. Espelha exatamente `flavorsMode` de
@@ -240,38 +328,63 @@ export default function ConfiguracoesPage() {
   // também atualiza este estado, nunca cria um segundo lugar que guarde modo.
   const [lanches, setLanches] = useState<Array<Record<string, unknown>>>([])
   const [horarioLido, setHorarioLido] = useState(false)
+  // Salvar só depois de ler o que já está salvo: se o GET falhar, a
+  // tela fica com valores padrão e salvar apagaria a config real
+  // (nome, WhatsApp, limite, tempos). Travado até recarregar e ler.
+  const [configLida, setConfigLida] = useState(false)
+  const [cardapioLido, setCardapioLido] = useState(false)
+  const [tempoEstado, setTempoEstado] = useState<'' | 'salvando' | 'salvo' | 'erro'>('')
+  const tempoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [identidadeEstado, setIdentidadeEstado] = useState<'' | 'salvando' | 'salvo' | 'erro'>('')
+  const identidadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
+    if (previaFicticia) {
+      // Só olhar: nenhum fetch, nenhum login, nenhum dado real. Salvar
+      // fica bloqueado nas funções abaixo e no PontoPizzaria.
+      queueMicrotask(() => {
+        setConfig({ ...CONFIG_PADRAO, nomePizzaria: 'Chefe da Pizza', whatsappPizzaria: '5598999999999' })
+        setCardapio(CARDAPIO_PADRAO)
+        setIsAdmin(veioDoAdmin) // prévia: Pix/identidade só no mundo do Admin; salvar bloqueado
+        setConfigLida(true)
+        setCardapioLido(true)
+        setChecking(false)
+        setLoading(false)
+      })
+      return
+    }
     queueMicrotask(() => {
       const role = getUserRole()
       const admin = role === 'admin' || role === 'dev'
       setIsAdmin(admin)
       setChecking(false)
-      if (admin) {
-        fetch('/api/fidelidade/config')
-          .then(r => (r.ok ? r.json() : null))
-          .then(data => { if (data) setFidelidade({ ...FIDELIDADE_PADRAO, ...data }) })
-          .catch(err => console.error('Falha ao carregar fidelidade:', err))
-      }
     })
     fetch('/api/configuracoes')
-      .then(r => { if (r.status === 401) { router.push('/login?callbackUrl=/configuracoes'); return null } return r.json() })
+      .then(r => {
+        if (r.status === 401) { router.push('/login?callbackUrl=/configuracoes'); return null }
+        if (!r.ok) throw new Error(`configuracoes ${r.status}`)
+        return r.json()
+      })
       .then(data => {
-        if (data) {
-          setConfig({ ...CONFIG_PADRAO, ...data })
-          setHorarioLido(true)
-          setLoading(false)
-        }
+        if (!data) return
+        if (typeof data !== 'object' || 'error' in data) throw new Error('configuracoes invalida')
+        setConfig({ ...CONFIG_PADRAO, ...data })
+        setHorarioLido(true)
+        setConfigLida(true)
+        setLoading(false)
       })
       .catch(err => {
+        // Sem leitura, salvar fica travado (configLida falso): nunca
+        // gravar o padrão por cima da configuração real da loja.
         console.error('Falha ao carregar configuracoes:', err)
-        setConfig(CONFIG_PADRAO)
         setLoading(false)
       })
     fetch('/api/cardapio?origem=configuracao')
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error(`cardapio ${r.status}`); return r.json() })
       .then(data => {
-        if (data) setCardapio({
+        if (!data || typeof data !== 'object' || 'error' in data) throw new Error('cardapio invalido')
+        setCardapioLido(true)
+        setCardapio({
           saltyFlavors: data.saltyFlavors || [],
           sweetFlavors: data.sweetFlavors || [],
           bebidas: data.bebidas || [],
@@ -292,10 +405,11 @@ export default function ConfiguracoesPage() {
         setCalzoneModoPizza(!calzone || calzone.flavorsMode !== 'own')
       })
       .catch(err => {
+        // Sem leitura, salvar bairros/taxas fica travado: o POST
+        // substitui o objeto inteiro e apagaria o cardápio real.
         console.error('Falha ao carregar cardapio:', err)
-        setCardapio(CARDAPIO_PADRAO)
       })
-  }, [router])
+  }, [router, previaFicticia, veioDoAdmin])
 
   function showMsg(msg: string) {
     setMensagem(msg)
@@ -303,29 +417,64 @@ export default function ConfiguracoesPage() {
   }
 
   const salvar = async () => {
+    if (previaFicticia) return // trava interna: prévia não grava, sem aviso na tela
+    if (!configLida) { showMsg('Não consegui ler a configuração salva. Recarregue a página para salvar.'); return }
     setSalvando(true)
     try {
       const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         // O horário tem botão próprio: este salvamento nunca o regrava.
-        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined }) })
-      if (res.ok) showMsg('✅ Configurações salvas!')
-      else showMsg('❌ Erro ao salvar.')
-    } catch { showMsg('❌ Erro ao salvar.') }
+        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, horariosSemana: undefined }) })
+      if (res.ok) showMsg('Configurações salvas ✓')
+      else showMsg('Não salvou. Tente de novo.')
+    } catch { showMsg('Não salvou. Tente de novo.') }
     setSalvando(false)
   }
 
-  const salvarFidelidade = async () => {
-    setSalvandoFidelidade(true)
-    setMensagemFidelidade('')
-    try {
-      const res = await fetch('/api/fidelidade/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fidelidade) })
-      setMensagemFidelidade(res.ok ? '✅ Fidelidade salva!' : '❌ Erro ao salvar.')
-    } catch { setMensagemFidelidade('❌ Erro ao salvar.') }
-    setSalvandoFidelidade(false)
-    setTimeout(() => setMensagemFidelidade(''), 3000)
+
+  // Tempo estimado salva sozinho (Lucas, 2027-01-02), igual ao horário:
+  // PATCH parcial só com os dois tempos, sem regravar o resto da tela.
+  const mudarTempoEstimado = (campo: 'tempoEntregaDelivery' | 'tempoEntregaRetirada', texto: string) => {
+    if (!previaFicticia && !configLida) { setTempoEstado('erro'); return }
+    const tempos = {
+      tempoEntregaDelivery: campo === 'tempoEntregaDelivery' ? texto : config.tempoEntregaDelivery,
+      tempoEntregaRetirada: campo === 'tempoEntregaRetirada' ? texto : config.tempoEntregaRetirada,
+    }
+    setConfig(prev => ({ ...prev, ...tempos }))
+    if (previaFicticia) return
+    setTempoEstado('salvando')
+    if (tempoTimer.current) clearTimeout(tempoTimer.current)
+    tempoTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/configuracoes', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(tempos) })
+        setTempoEstado(res.ok ? 'salvo' : 'erro')
+      } catch { setTempoEstado('erro') }
+    }, 600)
+  }
+
+  // Identidade salva sozinha (Lucas, 2027-01-02), igual horário/tempo:
+  // PATCH parcial só com nome e WhatsApp, sem regravar o resto da tela.
+  const mudarIdentidade = (campo: 'nomePizzaria' | 'whatsappPizzaria', valor: string) => {
+    if (!previaFicticia && !configLida) { setIdentidadeEstado('erro'); return }
+    const identidade = {
+      nomePizzaria: campo === 'nomePizzaria' ? valor : config.nomePizzaria,
+      whatsappPizzaria: campo === 'whatsappPizzaria' ? valor.replace(/\D/g, '').slice(0, 13) : config.whatsappPizzaria,
+    }
+    setConfig(prev => ({ ...prev, ...identidade }))
+    if (previaFicticia) return
+    if (!identidade.nomePizzaria.trim()) { setIdentidadeEstado('erro'); return }
+    setIdentidadeEstado('salvando')
+    if (identidadeTimer.current) clearTimeout(identidadeTimer.current)
+    identidadeTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/configuracoes', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(identidade) })
+        setIdentidadeEstado(res.ok ? 'salvo' : 'erro')
+      } catch { setIdentidadeEstado('erro') }
+    }, 600)
   }
 
   const alternarCalzoneModo = async () => {
+    if (previaFicticia) return
+    if (!cardapioLido) { setMensagemCalzoneModo('❌ Não consegui ler o cardápio salvo. Recarregue a página.'); return }
     const novoModo = calzoneModoPizza ? 'own' : 'pizza'
     setSalvandoCalzoneModo(true)
     setMensagemCalzoneModo('')
@@ -353,6 +502,8 @@ export default function ConfiguracoesPage() {
   }
 
   const salvarCardapio = async () => {
+    if (previaFicticia) return // trava interna: prévia não grava, sem aviso na tela
+    if (!cardapioLido) { showMsg('Não consegui ler o cardápio salvo. Recarregue a página para salvar.'); return }
     setSalvando(true)
     try {
       // `cardapio` já é o contrato explícito persistível (tipo `Cardapio`,
@@ -413,7 +564,7 @@ export default function ConfiguracoesPage() {
   )
 
   return (
-    <PanelShell showGestaoNav>
+    <PanelShell showGestaoNav menuAdmin={mundoAdmin} adminAba={mundoAdmin ? 'mais' : undefined} onAdminAba={mundoAdmin ? irParaAbaAdmin : undefined}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap');`}</style>
       <div style={{ minHeight: '100svh', background: BG, fontFamily: FONT, overflowX: 'hidden' }}>
 
@@ -431,12 +582,26 @@ export default function ConfiguracoesPage() {
         }}>
           <div style={{ maxWidth: 680, display: 'flex', alignItems: 'center', gap: 12 }}>
             <button
-              onClick={() => router.push('/admin')}
+              onClick={voltar}
               style={{ background: 'rgba(var(--overlay-rgb), 0.06)', border: BORDER, color: TEXT2, borderRadius: 10, padding: '10px 14px', cursor: 'pointer', fontSize: 14, minHeight: 48, fontFamily: FONT, fontWeight: 700, flexShrink: 0 }}
             >←</button>
+            {mundoAdmin && (
+              // Cabeçalho do Admin, igual ao da tela do dono: logo
+              // verdadeira 52×52 ao lado de Área do dono / Admin.
+              <img src="/logo-chefe-da-pizza.jpg" alt="Logo da Chefe da Pizza" width={52} height={52} style={{ width: 52, height: 52, flex: '0 0 52px', display: 'block', borderRadius: 14, objectFit: 'cover' }} />
+            )}
             <div style={{ minWidth: 0, flex: 1 }}>
-              <h1 style={{ color: TEXT, fontSize: 20, fontWeight: 900, margin: 0, letterSpacing: '-0.3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Configurações</h1>
-              <p style={{ color: TEXT2, fontSize: 11, fontWeight: 700, margin: '2px 0 0', textTransform: 'uppercase', letterSpacing: '0.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>ChefeBot · Alto Alegre</p>
+              {mundoAdmin ? (
+                <>
+                  <p style={{ color: TEXT2, fontSize: 11, fontWeight: 850, margin: 0, textTransform: 'uppercase', letterSpacing: '0.6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Área do dono · Admin</p>
+                  <h1 style={{ color: TEXT, fontSize: 20, fontWeight: 900, margin: '2px 0 0', letterSpacing: '-0.3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Configuração da loja</h1>
+                </>
+              ) : (
+                <>
+                  <h1 style={{ color: TEXT, fontSize: 20, fontWeight: 900, margin: 0, letterSpacing: '-0.3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{previaFicticia ? 'Configuração da loja' : 'Configurações'}</h1>
+                  <p style={{ color: TEXT2, fontSize: 11, fontWeight: 700, margin: '2px 0 0', textTransform: 'uppercase', letterSpacing: '0.5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>ChefeBot · Alto Alegre</p>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -445,103 +610,22 @@ export default function ConfiguracoesPage() {
         <div style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 32px)', paddingLeft: 16, paddingRight: 16, paddingTop: 16 }}>
           <div style={{ maxWidth: 680 }}>
 
-            {/* Abas */}
-            <div style={{ display: 'flex', gap: 6, marginBottom: 20, background: 'var(--surface)', border: BORDER, borderRadius: 12, padding: 4 }}>
-              {(['geral', 'cardapio'] as const).map(a => (
-                <button
-                  key={a}
-                  onClick={() => setAba(a)}
-                  style={{ flex: 1, padding: '10px 0', minHeight: 48, borderRadius: 9, border: 'none', cursor: 'pointer', fontWeight: 800, fontSize: 13, fontFamily: FONT, transition: 'all .15s', background: aba === a ? ACCENT : 'transparent', color: aba === a ? 'var(--foreground)' : TEXT2 }}
-                >
-                  {a === 'geral' ? '⚙️  Geral' : '🍕  Cardápio'}
-                </button>
-              ))}
-            </div>
-
-            {/* ── ABA GERAL ── */}
+            {/* Sem botão de engrenagem (Lucas, 2027-01-02): aba
+                única na prévia, engrenagem só repetia o título. A tela
+                abre direto no conteúdo, nos dois mundos. Bairros/taxas
+                (uso real) ficam num botão quieto no fim do conteúdo. */}
+            {/* ── CONTEÚDO DA CONFIGURAÇÃO ── */}
             {aba === 'geral' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-
-                {/* Acesso ao emissor fiscal pelo painel de administrador */}
-                {isAdmin && getUserRole() === 'admin' && (
-                  <SectionCard>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <span aria-hidden="true" style={{ fontSize: 23 }}>📄</span>
-                      <div>
-                        <strong style={{ display: 'block', fontSize: 15, color: TEXT }}>Nota fiscal da pizzaria</strong>
-                        <span style={{ display: 'block', fontSize: 12, color: TEXT2, lineHeight: 1.5 }}>
-                          Configure o emissor do ChefeBot e acompanhe o que falta para emitir.
-                        </span>
-                      </div>
-                    </div>
-                    <button type="button" onClick={() => router.push('/configuracoes/nota-fiscal')}
-                      style={{ minHeight: 48, borderRadius: 12, background: ACCENT,
-                        color: 'var(--primary-foreground)', border: 'none',
-                        fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: FONT }}>
-                      Configurar nota fiscal
-                    </button>
-                  </SectionCard>
-                )}
-
-                {/* Aparência (tema Light / Dark) */}
-                <SectionCard>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4 }}>
-                    <span style={{ fontSize: 16, flexShrink: 0 }}>🎨</span>
-                    <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px' }}>Aparência</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
-                    <div style={{ minWidth: 0 }}>
-                      <p style={{ color: TEXT, fontSize: 14, fontWeight: 700, margin: 0 }}>Tema do painel</p>
-                      <p style={{ color: TEXT2, fontSize: 12, fontWeight: 600, margin: '2px 0 0' }}>Claro é o padrão. Escuro fica salvo só neste dispositivo.</p>
-                    </div>
-                    <ThemeToggle />
-                  </div>
-                </SectionCard>
-
-                {/* Identidade */}
-                <SectionCard>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4 }}>
-                    <span style={{ fontSize: 16, flexShrink: 0 }}>🍕</span>
-                    <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Identidade</span>
-                  </div>
-                  <FieldGroup label="Nome da Pizzaria">
-                    <input
-                      type="text"
-                      value={config.nomePizzaria}
-                      onChange={e => setConfig(prev => ({ ...prev, nomePizzaria: e.target.value }))}
-                      style={inputStyle}
-                      placeholder="Ex: Chefe da Pizza"
-                    />
-                  </FieldGroup>
-
-                  <FieldGroup label="WhatsApp da Pizzaria">
-                    <div style={{ position: 'relative' }}>
-                      <span style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', fontSize: 15, pointerEvents: 'none' }}>📱</span>
-                      <input
-                        type="tel"
-                        value={config.whatsappPizzaria}
-                        onChange={e => setConfig(prev => ({ ...prev, whatsappPizzaria: e.target.value.replace(/\D/g, '') }))}
-                        style={{ ...inputStyle, paddingLeft: 40 }}
-                        placeholder="5598999999999 (com DDI)"
-                        maxLength={15}
-                      />
-                    </div>
-                    <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 700, margin: '6px 0 0' }}>
-                      Botão &quot;Falar com a pizzaria&quot; · inclua o código do país (55)
-                    </p>
-                  </FieldGroup>
-                </SectionCard>
-
                 {/* Horário */}
                 <SectionCard>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4 }}>
-                    <span style={{ fontSize: 16, flexShrink: 0 }}>⏰</span>
                     <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Horário de Funcionamento</span>
                   </div>
-                  {horarioLido
-                    ? <HorarioFuncionamentoForm salvo={config} onSalvo={horario => setConfig(prev => ({ ...prev, ...horario }))} />
+                  {previaFicticia || horarioLido
+                    ? <HorarioFuncionamentoForm salvo={config} previaFicticia={previaFicticia} onSalvo={horario => setConfig(prev => ({ ...prev, ...horario }))} />
                     : <p role="alert" style={{ margin: 0, color: TEXT2, fontSize: 13 }}>Não consegui ler o horário salvo. Recarregue a página para alterar.</p>}
-                  <div style={{ display: 'grid', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+                  {!previaFicticia && (<div style={{ display: 'grid', gap: 8, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: TEXT, fontWeight: 800 }}>
                       <input type="checkbox" checked={config.modoEconomicoCliente === true}
                         onChange={e => setConfig(prev => ({ ...prev, modoEconomicoCliente: e.target.checked }))} />
@@ -564,178 +648,153 @@ export default function ConfiguracoesPage() {
                         <p style={{ color: TEXT2, fontSize: 12, margin: '8px 0 0' }}>Fora desses dias e horários, o cardápio para as consultas automáticas. Pedidos e atendimento não mudam.</p>
                       </fieldset>
                     )}
+                  </div>)}
+                </SectionCard>
+
+
+                {/* Acesso ao emissor fiscal pelo painel de administrador */}
+                {ehAdminConfig && (previaFicticia || getUserRole() === 'admin') && (
+                  <SectionCard>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span aria-hidden="true" style={{ fontSize: 23 }}>📄</span>
+                      <div>
+                        <strong style={{ display: 'block', fontSize: 15, color: TEXT }}>Nota fiscal da pizzaria</strong>
+                        <span style={{ display: 'block', fontSize: 12, color: TEXT2, lineHeight: 1.5 }}>
+                          Configure o emissor do ChefeBot e acompanhe o que falta para emitir.
+                        </span>
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => router.push(previaFicticia ? '/configuracoes/nota-fiscal?previa=ficticia&de=admin-mais' : '/configuracoes/nota-fiscal')}
+                      style={{ minHeight: 48, borderRadius: 12, background: ACCENT,
+                        color: 'var(--primary-foreground)', border: 'none',
+                        fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: FONT }}>
+                      Configurar nota fiscal
+                    </button>
+                  </SectionCard>
+                )}
+
+                {/* Aparência: tema do aparelho, não é da loja — fora da prévia do dono */}
+                {!previaFicticia && (<SectionCard>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4 }}>
+                    <span style={{ fontSize: 16, flexShrink: 0 }}>🎨</span>
+                    <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px' }}>Aparência</span>
                   </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <p style={{ color: TEXT, fontSize: 14, fontWeight: 700, margin: 0 }}>Tema do painel</p>
+                      <p style={{ color: TEXT2, fontSize: 12, fontWeight: 600, margin: '2px 0 0' }}>Claro é o padrão. Escuro fica salvo só neste dispositivo.</p>
+                    </div>
+                    <ThemeToggle />
+                  </div>
+                </SectionCard>)}
+
+                {/* Identidade: só do dono (Lucas) */}
+                {ehAdminConfig && (<SectionCard>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <img src="/logo-chefe-da-pizza.jpg" alt="Logo da pizzaria" width={56} height={56} style={{ width: 56, height: 56, flex: '0 0 56px', display: 'block', borderRadius: 14, objectFit: 'cover' }} />
+                    <div style={{ minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px' }}>Identidade</span>
+                      <span style={{ display: 'block', fontSize: 15, fontWeight: 800, color: TEXT, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{config.nomePizzaria || 'Nome da pizzaria'}</span>
+                    </div>
+                  </div>
+                  <FieldGroup label="Nome da pizzaria">
+                    <input
+                      type="text"
+                      value={config.nomePizzaria}
+                      onChange={e => mudarIdentidade('nomePizzaria', e.target.value)}
+                      style={inputStyle}
+                      placeholder="Ex: Chefe da Pizza"
+                      autoComplete="organization"
+                    />
+                  </FieldGroup>
+                  <FieldGroup label="WhatsApp">
+                    <input
+                      type="tel"
+                      inputMode="tel"
+                      value={formatarWhatsapp(config.whatsappPizzaria)}
+                      onChange={e => mudarIdentidade('whatsappPizzaria', e.target.value)}
+                      style={inputStyle}
+                      placeholder="55 98 99999-9999"
+                      autoComplete="tel"
+                    />
+                  </FieldGroup>
+                  {!previaFicticia && identidadeEstado !== '' && (
+                    <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 700, margin: 0 }}>
+                      {identidadeEstado === 'salvando' ? 'Salvando…' : identidadeEstado === 'salvo' ? 'Salvo ✓' : 'Não salvou — confira o nome e o WhatsApp'}
+                    </p>
+                  )}
+                </SectionCard>)}
+
+                {/* Ponto da pizzaria no mapa (atendente marca uma vez) */}
+                <SectionCard>
+                  <PontoPizzaria
+                    config={config}
+                    previaFicticia={previaFicticia}
+                    onSalvo={ponto => setConfig(prev => ({ ...prev, ...ponto }))}
+                  />
                 </SectionCard>
 
                 {/* Tempo de entrega */}
                 <SectionCard>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4 }}>
-                    <span style={{ fontSize: 16, flexShrink: 0 }}>🛵</span>
                     <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Tempo Estimado de Entrega</span>
                   </div>
-                  <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 700, margin: '-10px 0 -4px' }}>
-                    O bot usa esse texto na confirmação do pedido
-                  </p>
-                  <FieldGroup label="Delivery 🛵">
-                    <input
-                      type="text"
-                      value={config.tempoEntregaDelivery}
-                      onChange={e => setConfig(prev => ({ ...prev, tempoEntregaDelivery: e.target.value }))}
-                      style={inputStyle}
-                      placeholder="Ex: 40-60 minutos"
-                      maxLength={30}
-                    />
-                  </FieldGroup>
-                  <FieldGroup label="Retirada na loja 🏪">
-                    <input
-                      type="text"
-                      value={config.tempoEntregaRetirada}
-                      onChange={e => setConfig(prev => ({ ...prev, tempoEntregaRetirada: e.target.value }))}
-                      style={inputStyle}
-                      placeholder="Ex: 20-30 minutos"
-                      maxLength={30}
-                    />
-                  </FieldGroup>
-
-                  <div style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)', border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)', borderRadius: 12, padding: '12px 14px' }}>
-                    <p style={{ color: TEXT2, fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', margin: '0 0 6px' }}>Preview da mensagem</p>
-                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 13, fontWeight: 600, margin: 0, lineHeight: 1.5 }}>
-                      {"\"Pedido confirmado! 🎉 Sua pizza chega em "}<span style={{ color: ACCENT, fontWeight: 900 }}>{config.tempoEntregaDelivery}</span>{" 🛵\""}
+                  <TempoEstimado titulo="Delivery" valor={config.tempoEntregaDelivery}
+                    onMudar={texto => mudarTempoEstimado('tempoEntregaDelivery', texto)} />
+                  <TempoEstimado titulo="Retirada na loja" quieto valor={config.tempoEntregaRetirada}
+                    onMudar={texto => mudarTempoEstimado('tempoEntregaRetirada', texto)} />
+                  {!previaFicticia && tempoEstado !== '' && (
+                    <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 700, margin: 0 }}>
+                      {tempoEstado === 'salvando' ? 'Salvando…' : tempoEstado === 'salvo' ? 'Salvo ✓' : 'Não salvou, mexa de novo'}
                     </p>
-                  </div>
+                  )}
                 </SectionCard>
 
-                {/* Pix + Admin */}
-                {isAdmin && (
-                  <SectionCard style={{ border: '1px solid color-mix(in srgb, var(--primary) 15%, transparent)', background: 'color-mix(in srgb, var(--primary) 3%, transparent)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 16, flexShrink: 0 }}>💸</span>
-                      <span style={{ fontSize: 13, fontWeight: 900, color: 'color-mix(in srgb, var(--primary) 90%, transparent)', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Pagamento</span>
-                      <span style={{ fontSize: 10, background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'color-mix(in srgb, var(--primary) 80%, transparent)', padding: '2px 8px', borderRadius: 20, fontWeight: 800, whiteSpace: 'nowrap' }}>Somente Admin</span>
-                    </div>
-                    <FieldGroup label="Chave Pix">
-                      <input
-                        type="text"
-                        placeholder="CPF, CNPJ, email ou telefone"
-                        value={config.chavePix}
-                        onChange={e => setConfig(prev => ({ ...prev, chavePix: e.target.value }))}
-                        style={{ ...inputStyle, border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)' }}
-                      />
-                    </FieldGroup>
-                    <FieldGroup label="Nome do Titular Pix">
-                      <input
-                        type="text"
-                        placeholder="Nome como aparece no Pix"
-                        value={config.nomeTitularPix}
-                        onChange={e => setConfig(prev => ({ ...prev, nomeTitularPix: e.target.value }))}
-                        style={{ ...inputStyle, border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)' }}
-                      />
-                      <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 700, margin: '6px 0 0' }}>
-                        Usado na validação automática do comprovante
-                      </p>
-                    </FieldGroup>
-                    <FieldGroup label="Limite de pedidos simultâneos (pico)">
-                      <input
-                        type="number"
-                        min={0}
-                        value={config.limitePico}
-                        onChange={e => setConfig(prev => ({ ...prev, limitePico: Number(e.target.value) }))}
-                        style={{ ...inputStyle, border: '1px solid color-mix(in srgb, var(--primary) 20%, transparent)' }}
-                        placeholder="0 = sem limite"
-                      />
-                      <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 700, margin: '6px 0 0' }}>
-                        Acima desse número, o bot avisa sobre demora extra · 0 = desativado
-                      </p>
-                    </FieldGroup>
-                  </SectionCard>
-                )}
-
-                {/* Fidelidade */}
-                {isAdmin && (
+                {/* Pagamento: Pix automático Mercado Pago, só Admin.
+                    Pix manual eliminado (Lucas, 2027-01-02): não é usado. */}
+                {ehAdminConfig && (
                   <SectionCard>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: -4, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 16, flexShrink: 0 }}>🎁</span>
-                      <span style={{ fontSize: 13, fontWeight: 900, color: TEXT, textTransform: 'uppercase', letterSpacing: '0.8px' }}>Fidelidade</span>
-                      <span style={{ fontSize: 10, background: 'color-mix(in srgb, var(--primary) 12%, transparent)', color: 'color-mix(in srgb, var(--primary) 80%, transparent)', padding: '2px 8px', borderRadius: 20, fontWeight: 800, whiteSpace: 'nowrap' }}>Somente Admin</span>
-                    </div>
-                    <button
-                      onClick={() => setFidelidade(prev => ({ ...prev, ativo: !prev.ativo }))}
-                      style={{ width: '100%', background: fidelidade.ativo ? 'color-mix(in srgb, var(--success) 10%, transparent)' : 'rgba(var(--overlay-rgb), 0.04)', border: `1.5px solid ${fidelidade.ativo ? 'color-mix(in srgb, var(--success) 40%, transparent)' : 'var(--border)'}`, borderRadius: 12, padding: '13px 16px', color: fidelidade.ativo ? 'var(--success)' : TEXT2, fontSize: 13, fontWeight: 800, cursor: 'pointer', minHeight: 48, fontFamily: FONT }}
-                    >
-                      {fidelidade.ativo ? '✅ Fidelidade ativa — toque para desativar' : '⭕ Fidelidade desativada — toque para ativar'}
-                    </button>
-                    <FieldGroup label="A cada quantas pizzas ganha recompensa">
-                      <input
-                        type="number"
-                        min={1}
-                        value={fidelidade.pizzasParaPremio}
-                        onChange={e => setFidelidade(prev => ({ ...prev, pizzasParaPremio: Number(e.target.value) }))}
-                        style={inputStyle}
-                      />
-                    </FieldGroup>
-                    <FieldGroup label="Tipo de recompensa">
-                      <select
-                        value={fidelidade.tipoRecompensa}
-                        onChange={e => setFidelidade(prev => ({ ...prev, tipoRecompensa: e.target.value as ConfigFidelidade['tipoRecompensa'] }))}
-                        style={inputStyle}
-                      >
-                        <option value="pizza_gratis">Pizza grátis</option>
-                        <option value="desconto_fixo">Desconto fixo (R$)</option>
-                        <option value="desconto_percentual">Desconto percentual (%)</option>
-                      </select>
-                    </FieldGroup>
-                    <FieldGroup label="Descrição da recompensa">
-                      <input
-                        type="text"
-                        placeholder="Ex: Pizza média grátis"
-                        value={fidelidade.descricaoRecompensa}
-                        onChange={e => setFidelidade(prev => ({ ...prev, descricaoRecompensa: e.target.value }))}
-                        style={inputStyle}
-                        maxLength={120}
-                      />
-                    </FieldGroup>
-                    <FieldGroup label="Validade da recompensa (dias, opcional)">
-                      <input
-                        type="number"
-                        min={0}
-                        value={fidelidade.validadeDias ?? 0}
-                        onChange={e => setFidelidade(prev => ({ ...prev, validadeDias: Number(e.target.value) || undefined }))}
-                        style={inputStyle}
-                        placeholder="0 = sem validade"
-                      />
-                    </FieldGroup>
-                    <button
-                      onClick={salvarFidelidade}
-                      disabled={salvandoFidelidade}
-                      style={{ width: '100%', height: 48, background: salvandoFidelidade ? 'var(--background)' : `linear-gradient(180deg, ${ACCENT}, var(--primary))`, border: 'none', borderRadius: 12, color: 'var(--primary-foreground)', fontSize: 14, fontWeight: 900, cursor: salvandoFidelidade ? 'not-allowed' : 'pointer', fontFamily: FONT, opacity: salvandoFidelidade ? 0.6 : 1 }}
-                    >
-                      {salvandoFidelidade ? 'Salvando...' : 'Salvar Fidelidade'}
-                    </button>
-                    {mensagemFidelidade && (
-                      <p style={{ textAlign: 'center', color: mensagemFidelidade.includes('✅') ? 'var(--success)' : 'var(--danger)', fontWeight: 800, fontSize: 13, margin: 0 }}>{mensagemFidelidade}</p>
-                    )}
+                    <PagamentoMercadoPago previaFicticia={previaFicticia} limitePico={config.limitePico}
+                      onLimitePico={valor => setConfig(prev => ({ ...prev, limitePico: valor }))} />
                   </SectionCard>
                 )}
 
+                {/* Fidelidade não existe no momento (Lucas, 2027-01-02): fora da atendente e do Admin. */}
+
+                {/* Botão essencial de hoje (Lucas, 2027-01-02): fica, limpo e sólido. */}
+                {!previaFicticia && !configLida && (
+                  <p role="alert" style={{ margin: 0, color: TEXT2, fontSize: 13, textAlign: 'center' }}>Não consegui ler a configuração salva. Recarregue a página para salvar — assim nada é apagado.</p>
+                )}
                 <button
+                  type="button"
                   onClick={salvar}
-                  disabled={salvando}
-                  style={{ width: '100%', height: 56, background: salvando ? 'var(--background)' : `linear-gradient(180deg, ${ACCENT}, var(--primary))`, border: 'none', borderRadius: 14, color: 'var(--primary-foreground)', fontSize: 16, fontWeight: 900, cursor: salvando ? 'not-allowed' : 'pointer', fontFamily: FONT, letterSpacing: '-0.2px', opacity: salvando ? 0.6 : 1 }}
+                  disabled={salvando || !configLida}
+                  style={{ width: '100%', height: 56, background: 'var(--primary)', border: 'none', borderRadius: 14, color: 'var(--primary-foreground)', fontSize: 16, fontWeight: 900, cursor: salvando || !configLida ? 'not-allowed' : 'pointer', fontFamily: FONT, letterSpacing: '-0.2px', opacity: salvando || !configLida ? 0.6 : 1 }}
                 >
-                  {salvando ? 'Salvando...' : 'Salvar Configurações'}
+                  {salvando ? 'Salvando…' : 'Salvar Configurações'}
                 </button>
 
                 {mensagem && (
-                  <div style={{ textAlign: 'center', padding: '12px 16px', background: mensagem.includes('✅') ? 'color-mix(in srgb, var(--success) 10%, transparent)' : 'color-mix(in srgb, var(--danger) 10%, transparent)', border: `1px solid ${mensagem.includes('✅') ? 'color-mix(in srgb, var(--success) 30%, transparent)' : 'color-mix(in srgb, var(--danger) 30%, transparent)'}`, borderRadius: 12 }}>
-                    <p style={{ color: mensagem.includes('✅') ? 'var(--success)' : 'var(--danger)', fontWeight: 800, fontSize: 14, margin: 0 }}>{mensagem}</p>
+                  <div style={{ textAlign: 'center', padding: '12px 16px', background: mensagem.includes('✓') ? 'color-mix(in srgb, var(--success) 10%, transparent)' : 'color-mix(in srgb, var(--danger) 10%, transparent)', border: `1px solid ${mensagem.includes('✓') ? 'color-mix(in srgb, var(--success) 30%, transparent)' : 'color-mix(in srgb, var(--danger) 30%, transparent)'}`, borderRadius: 12 }}>
+                    <p style={{ color: mensagem.includes('✓') ? 'var(--success)' : 'var(--danger)', fontWeight: 800, fontSize: 14, margin: 0 }}>{mensagem}</p>
                   </div>
+                )}
+                {!previaFicticia && (
+                  <button type="button" onClick={() => setAba('cardapio')}
+                    style={{ width: '100%', minHeight: 52, background: 'var(--surface)', border: BORDER, borderRadius: 14, color: TEXT, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: FONT }}>
+                    Bairros e taxas de entrega ›
+                  </button>
                 )}
               </div>
             )}
 
-            {/* ── ABA CARDÁPIO ── */}
-            {aba === 'cardapio' && (
+            {/* ── BAIRROS E TAXAS (uso real, sem aba) ── */}
+            {aba === 'cardapio' && !previaFicticia && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <button type="button" onClick={() => setAba('geral')}
+                  style={{ alignSelf: 'flex-start', minHeight: 48, padding: '10px 14px', background: 'var(--surface)', border: BORDER, borderRadius: 12, color: TEXT, fontSize: 14, fontWeight: 800, cursor: 'pointer', fontFamily: FONT }}>
+                  ← Voltar para configuração
+                </button>
 
                 {/* Aviso (cardápio oficial 2026): os campos abaixo (sabores,
                     tamanhos, bordas, bebidas, sucos) são o cardápio LEGADO,
@@ -940,15 +999,15 @@ export default function ConfiguracoesPage() {
 
                 <button
                   onClick={salvarCardapio}
-                  disabled={salvando}
-                  style={{ width: '100%', height: 56, background: salvando ? 'var(--background)' : `linear-gradient(180deg, ${ACCENT}, var(--primary))`, border: 'none', borderRadius: 14, color: 'var(--primary-foreground)', fontSize: 16, fontWeight: 900, cursor: salvando ? 'not-allowed' : 'pointer', fontFamily: FONT, letterSpacing: '-0.2px', opacity: salvando ? 0.6 : 1 }}
+                  disabled={salvando || !cardapioLido}
+                  style={{ width: '100%', height: 56, background: salvando ? 'var(--background)' : `linear-gradient(180deg, ${ACCENT}, var(--primary))`, border: 'none', borderRadius: 14, color: 'var(--primary-foreground)', fontSize: 16, fontWeight: 900, cursor: salvando || !cardapioLido ? 'not-allowed' : 'pointer', fontFamily: FONT, letterSpacing: '-0.2px', opacity: salvando || !cardapioLido ? 0.6 : 1 }}
                 >
                   {salvando ? 'Salvando...' : '💾 Salvar bairros e taxas'}
                 </button>
 
                 {mensagem && (
-                  <div style={{ textAlign: 'center', padding: '12px 16px', background: mensagem.includes('✅') ? 'color-mix(in srgb, var(--success) 10%, transparent)' : 'color-mix(in srgb, var(--danger) 10%, transparent)', border: `1px solid ${mensagem.includes('✅') ? 'color-mix(in srgb, var(--success) 30%, transparent)' : 'color-mix(in srgb, var(--danger) 30%, transparent)'}`, borderRadius: 12 }}>
-                    <p style={{ color: mensagem.includes('✅') ? 'var(--success)' : 'var(--danger)', fontWeight: 800, fontSize: 14, margin: 0 }}>{mensagem}</p>
+                  <div style={{ textAlign: 'center', padding: '12px 16px', background: mensagem.includes('✓') ? 'color-mix(in srgb, var(--success) 10%, transparent)' : 'color-mix(in srgb, var(--danger) 10%, transparent)', border: `1px solid ${mensagem.includes('✓') ? 'color-mix(in srgb, var(--success) 30%, transparent)' : 'color-mix(in srgb, var(--danger) 30%, transparent)'}`, borderRadius: 12 }}>
+                    <p style={{ color: mensagem.includes('✓') ? 'var(--success)' : 'var(--danger)', fontWeight: 800, fontSize: 14, margin: 0 }}>{mensagem}</p>
                   </div>
                 )}
               </div>

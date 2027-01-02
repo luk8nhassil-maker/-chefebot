@@ -1,5 +1,5 @@
 /* Sacola: one list, one subtotal, one primary action. */
-body .wrap .pilot-cart-screen > .top-back { margin-block-end: 16px; }
+/* Título Sacola: mesmo screen-head das outras telas (respiro vem da base). */
 body .wrap .pilot-cart-screen .pilot-cart-list {
   border-radius: 18px;
   background: var(--surface);
@@ -38,7 +38,7 @@ body .wrap .pilot-cart-screen .pilot-cart-add {
 body .wrap .pilot-cart-screen .pilot-cart-empty-action { width: 100%; min-height: 46px; }
 body .pilot-cart-dock .cart-cta-inner {
   padding: 10px 11px; gap: 12px;
-  box-shadow: 0 5px 18px rgba(0,0,0,.12);
+  box-shadow: 0 5px 18px rgba(51,46,41,.12);
 }
 body .pilot-cart-dock .delivery-cta-label { letter-spacing: 0; text-transform: none; font-size: 12px; font-weight: 600; }
 body .pilot-cart-dock .delivery-cta-total { font-size: 18px; white-space: nowrap; }
@@ -65,9 +65,10 @@ body .wrap .pilot-cart-screen .pilot-cart-empty-art {
 body .wrap .pilot-cart-screen .pilot-cart-empty h2 {
   margin: 0;
   color: var(--text);
-  font-size: clamp(19px, 5.8vw, 23px);
-  letter-spacing: -.025em;
-  font-weight: 750;
+  font-family: var(--font-ui);
+  font-size: 25px;
+  letter-spacing: -.03em;
+  font-weight: 650;
   line-height: 1.2;
 }
 body .wrap .pilot-cart-screen .pilot-cart-empty p {

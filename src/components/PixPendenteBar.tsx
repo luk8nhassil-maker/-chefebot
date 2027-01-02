@@ -162,9 +162,7 @@ export default function PixPendenteBar({ pendente }: { pendente: PixPendente | n
              (.delivery-cta-inner, .cartbar-inner, .payment-modal) — não é
              um valor novo. */
           border-radius:20px 20px 0 0;
-          background:color-mix(in srgb, var(--secondary) 86%, transparent);
-          -webkit-backdrop-filter:blur(20px) saturate(160%);
-          backdrop-filter:blur(20px) saturate(160%);
+          background:var(--secondary);
           border-top:1px solid color-mix(in srgb, var(--secondary-foreground) 14%, transparent);
           border-left:1px solid color-mix(in srgb, var(--secondary-foreground) 14%, transparent);
           border-right:1px solid color-mix(in srgb, var(--secondary-foreground) 14%, transparent);
@@ -176,9 +174,9 @@ export default function PixPendenteBar({ pendente }: { pendente: PixPendente | n
         .pix-pendente-bar-icon{
           width:30px;height:30px;border-radius:999px;flex-shrink:0;
           display:flex;align-items:center;justify-content:center;
-          background:color-mix(in srgb, var(--secondary-foreground) 13%, transparent);
-          border:1px solid color-mix(in srgb, var(--secondary-foreground) 18%, transparent);
-          color:var(--primary);
+          background:color-mix(in srgb, #25c2b2 18%, transparent);
+          border:1px solid color-mix(in srgb, #25c2b2 30%, transparent);
+          color:#25c2b2;
         }
         .pix-pendente-bar-content{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
         .pix-pendente-bar-badge{

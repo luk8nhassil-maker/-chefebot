@@ -74,7 +74,7 @@ export default function RootLayout({
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `
+            __html: process.env.NODE_ENV === "production" ? `
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function() {
                   navigator.serviceWorker.register('/sw.js', {
@@ -82,6 +82,21 @@ export default function RootLayout({
                     updateViaCache: 'none'
                   }).catch(function() {});
                 });
+              }
+            ` : `
+              // Dev/local: chunks não têm hash e o SW servia chunk velho
+              // (ChunkLoadError/SyntaxError ao voltar de Bilhetes p/ Início).
+              // Desregistra e limpa caches antigos; produção não muda.
+              if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  regs.forEach(function(r) { r.unregister(); });
+                }).catch(function() {});
+              }
+              if ('caches' in window) {
+                caches.keys().then(function(keys) {
+                  keys.filter(function(k) { return k.indexOf('chefebot-') === 0; })
+                    .forEach(function(k) { caches.delete(k); });
+                }).catch(function() {});
               }
             `,
           }}

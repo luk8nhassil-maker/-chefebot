@@ -6,7 +6,7 @@ vi.mock("@/lib/redis", () => ({
   redis: {
     get: vi.fn(async (key: string) => (redisStore.has(key) ? redisStore.get(key) : null)),
     set: vi.fn(async (key: string, value: unknown) => { redisStore.set(key, value); return "OK"; }),
-    del: vi.fn(async () => 1),
+    del: vi.fn(async (key: string) => (redisStore.delete(key) ? 1 : 0)),
   },
 }));
 
@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 
 describe("POST /api/cliente/login — nunca vaza telefone ou codigo OTP no log", () => {
-  test("provider nao configurado: loga so mensagem generica, sem telefone nem codigo, preserva resposta ok", async () => {
+  test("provider nao configurado: nao finge envio — 503, codigo cancelado, sem telefone nem codigo no log", async () => {
     delete process.env.EVOLUTION_API_URL;
     delete process.env.EVOLUTION_API_KEY;
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -44,9 +44,12 @@ describe("POST /api/cliente/login — nunca vaza telefone ou codigo OTP no log",
     const res = await POST(requestLogin({ telefone: TELEFONE }));
     const data = await res.json();
 
-    expect(res.status).toBe(200);
-    expect(data.ok).toBe(true);
+    expect(res.status).toBe(503);
+    expect(data.ok).toBe(false);
+    expect(data.error).toContain("Não conseguimos enviar o código agora");
     expect(fetch).not.toHaveBeenCalled();
+    expect(redisStore.has(`cliente:otp:${TELEFONE}`)).toBe(false);
+    expect(redisStore.has(`cliente:otp_cooldown:${TELEFONE}`)).toBe(false);
 
     const texto = textoDosLogs(logSpy, errorSpy);
     expect(texto).not.toContain(TELEFONE);

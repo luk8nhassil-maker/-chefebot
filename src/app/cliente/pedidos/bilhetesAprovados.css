@@ -17,15 +17,22 @@
   gap: 12px;
   border-block-end: 1px solid var(--border);
 }
-.bilhetes-head h1 { margin: 0; font-size: 18px; font-weight: 800; }
+.bilhetes-head h1 { margin: 0; font-size: 16.5px; font-weight: 650; letter-spacing: -.02em; }
+/* Mesmo botão voltar do cardápio: círculo discreto 40px, fundo suave, seta fina. */
 .bilhetes-back {
   display: grid;
   place-items: center;
-  flex: 0 0 48px;
-  height: 48px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  justify-self: start;
   border-radius: 50%;
-  color: inherit;
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--foreground-secondary);
+  transition: background .16s, transform .14s;
 }
+.bilhetes-back:active { transform: scale(.94); }
+.bilhetes-back:focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
 .bilhetes-empty {
   display: grid;
   justify-items: center;
@@ -96,7 +103,7 @@
 @media(prefers-reduced-motion:reduce){.bilhete-live-dot::after{animation:none;opacity:.75}}
 .bilhete-aberto:not([open]){display:none}
 .bilhete-aberto{width:min(calc(100% - 24px),434px);max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain;margin:auto;padding:0;border:0;border-radius:18px;background:var(--surface);color:var(--text-primary);box-shadow:0 12px 50px #17252240}
-.bilhete-aberto::backdrop{background:#18243468;backdrop-filter:blur(3px)}
+.bilhete-aberto::backdrop{background:#18243468}
 .bilhete-aberto-papel{--bilhete-espaco:clamp(14px,4.4vw,20px);background:var(--surface)}
 .bilhete-aberto-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:13px var(--bilhete-espaco);border-bottom:1px solid var(--border)}
 .bilhete-aberto-topo p{margin:0;color:var(--text-secondary);font-size:12px;overflow-wrap:anywhere}
@@ -118,13 +125,19 @@
 .bilhete-aberto-acompanhar{background:var(--primary);color:var(--primary-foreground);text-decoration:none}
 
 /* Histórico aprovado: filtros fixos, papel, canhoto e bilhete detalhado. */
-.pilot-bilhetes .bilhetes-cabecalho-fixo{position:sticky;top:0;z-index:3;padding-top:env(safe-area-inset-top);background:color-mix(in srgb,var(--background) 90%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.pilot-bilhetes .bilhetes-cabecalho-fixo{position:sticky;top:0;z-index:3;padding-top:env(safe-area-inset-top);background:var(--background)}
 .pilot-bilhetes .bilhetes-cabecalho-fixo .bilhetes-head{margin:auto;width:min(100%,640px);padding-inline:clamp(20px,5vw,36px);min-height:62px;display:grid;grid-template-columns:52px minmax(0,1fr) 52px;gap:0;border:0;position:relative}
 .pilot-bilhetes .bilhetes-cabecalho-fixo .bilhetes-head::after{content:"";position:absolute;inset:auto clamp(20px,5vw,36px) 0;height:1px;background:var(--border)}
 .pilot-bilhetes .bilhetes-cabecalho-fixo h1{text-align:center;font-size:15px;font-weight:760}
 .pilot-bilhetes .bilhetes-filtros{width:min(calc(100% - 40px),568px);margin:8px auto 7px;display:grid;grid-template-columns:.84fr 1.32fr 1fr;gap:3px;padding:3px;border-radius:15px;background:color-mix(in srgb,var(--foreground) 6%,var(--background))}
 .pilot-bilhetes .bilhetes-filtros button{position:relative;min-width:0;min-height:44px;padding:3px 5px;border:0;border-radius:12px;background:transparent;color:var(--foreground-secondary);font:inherit;font-size:clamp(12px,3.35vw,14px);font-weight:700;cursor:pointer}
-.pilot-bilhetes .bilhetes-filtros button[aria-pressed=true]{color:var(--primary-foreground);background:var(--primary);box-shadow:0 1px 3px #261a0015}
+/* Pesos por importância (Lucas): Em andamento é o que importa agora
+   (pedido vivo) = forte; Todos = médio; Entregues = histórico, leve.
+   Selecionado continua claro: fundo cheio + peso forte em qualquer um. */
+.pilot-bilhetes .bilhetes-filtros button[data-filtro=todos]{font-weight:650}
+.pilot-bilhetes .bilhetes-filtros button[data-filtro=andamento]{color:var(--foreground);font-weight:850}
+.pilot-bilhetes .bilhetes-filtros button[data-filtro=entregues]{color:var(--foreground-muted);font-weight:550}
+.pilot-bilhetes .bilhetes-filtros button[aria-pressed=true]{color:var(--primary-foreground);background:var(--primary);box-shadow:0 1px 3px #261a0015;font-weight:850}
 .pilot-bilhetes .bilhetes-filtros button:disabled{opacity:.6;cursor:default}
 .pilot-bilhetes .bilhetes-filtros button:focus-visible,.pilot-bilhetes input:focus-visible,.bilhete-acao-lista:focus-visible{outline:2px solid var(--foreground);outline-offset:2px}
 .pilot-bilhetes .bilhetes-filtro-contagem{position:absolute;top:-7px;right:-2px;display:grid;place-items:center;min-width:20px;height:20px;padding-inline:4px;border-radius:999px;background:#c92b3f;color:#fff;box-shadow:0 0 0 2px var(--background);font-size:11px;font-weight:850;font-variant-numeric:tabular-nums;pointer-events:none}

@@ -149,3 +149,27 @@ describe("/conversas — atalhos e revisão do pedido", () => {
     expect(fonte).toContain("Só para conferência. Nenhum pedido é criado aqui.");
   });
 });
+
+describe("/conversas — prévia fictícia local sem login", () => {
+  test("semeia conversas fictícias e nunca chama API na prévia", () => {
+    expect(fonte).toContain("previaFicticiaLocalNaUrlAtual()");
+    expect(fonte).toContain("Cliente fictício");
+    expect(fonte).toContain("if (previaFicticia) return");
+    expect(fonte).not.toContain("AVISO_PREVIA_FICTICIA");
+  });
+});
+
+describe("/conversas — filtro Tudo/Hoje/Semana/Mês/Ano (main PR #688, layout local preservado)", () => {
+  test("filtro vale pela última mensagem e Tudo mostra todas de novo", () => {
+    expect(fonte).toContain('import { FiltroPeriodo } from "@/components/TelaSimples"');
+    expect(fonte).toContain('import { inicioDoPeriodo, PERIODOS, type Periodo } from "@/lib/periodo"');
+    expect(fonte).toContain("const [periodo, setPeriodo] = useState<Periodo | null>(null)");
+    expect(fonte).toContain("const desde = periodo ? inicioDoPeriodo(periodo) : 0");
+    expect(fonte).toContain("(!desde || c.ultimaTs >= desde)");
+    expect(fonte).toContain("<FiltroPeriodo atual={periodo} aoEscolher={setPeriodo} aoVerTudo={() => setPeriodo(null)} />");
+    expect(fonte).toContain("Nenhuma conversa {PERIODOS[periodo].texto}. Toque em Tudo para ver as outras.");
+    // Layout local continua: filtros da caixa e descrição seguem na tela.
+    expect(fonte).toContain('className="cv-filtros"');
+    expect(fonte).toContain("Todas as conversas, com a fila primeiro.");
+  });
+});

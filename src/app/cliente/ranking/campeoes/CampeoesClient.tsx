@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Crown } from "lucide-react";
+import { ChevronLeft, Crown } from "lucide-react";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import type { CampeaoPublico } from "@/lib/ranking3/campeoes";
 
@@ -11,7 +11,7 @@ const datas = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "
 
 export function HistoricoCampeoes({ estado, tentar }: { estado: Estado; tentar: () => void }) {
   return <main className="cf-champs">
-    <nav aria-label="Caminho"><Link href="/cliente" prefetch={false}>‹ Voltar ao perfil</Link></nav>
+    <nav aria-label="Caminho"><Link className="cf-champs-back" href="/cliente" prefetch={false} aria-label="Voltar ao perfil"><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></Link></nav>
     <header><p>Ranking do Chefe</p><h1>Campeões</h1><span>Primeiros lugares das últimas 12 temporadas encerradas.</span></header>
     {estado.tipo === "carregando" && <p role="status">Carregando campeões…</p>}
     {estado.tipo === "login" && <section className="cf-champ-card"><h2>Entre para ver os campeões</h2><Link href="/cliente?next=%2Fcliente%2Franking%2Fcampeoes" prefetch={false}>Entrar na minha conta</Link></section>}

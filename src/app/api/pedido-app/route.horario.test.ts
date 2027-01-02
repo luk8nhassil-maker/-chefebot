@@ -67,7 +67,7 @@ describe("POST /api/pedido-app — loja fechada não recebe pedido novo", () => 
     relogio(hora);
     const res = await POST(req());
     expect(res.status).toBe(409);
-    expect(await res.json()).toMatchObject({ ok: false, code: "loja_fechada", error: expect.stringContaining("das 17h31 às 21h07") });
+    expect(await res.json()).toMatchObject({ ok: false, code: "loja_fechada", error: expect.stringContaining("Abrimos") });
     expect(store.has("pedidos")).toBe(false);
   });
   it.each(["17:31:00", "21:06:59"])("aceita às %s", async (hora) => {
@@ -86,6 +86,14 @@ describe("POST /api/pedido-app — loja fechada não recebe pedido novo", () => 
     relogio("22:00:00");
     const res = await POST_ADMIN(req({ clientRequestId: "req-painel-horario-0001" }, true));
     expect(await res.json()).toMatchObject({ ok: true });
+  });
+  it("dia fechado na semana recusa pedido novo", async () => {
+    const dia = { horaAbertura: 17, minutoAbertura: 31, horaFechamento: 21, minutoFechamento: 7 };
+    store.set("config:pizzaria", { ...dia, horariosSemana: [dia, dia, dia, dia, null, dia, dia] });
+    relogio("19:00:00");
+    const res = await POST(req());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "loja_fechada", error: expect.stringContaining("amanhã às 17h31") });
   });
   it("sem horário válido salvo, não bloqueia a venda", async () => {
     store.delete("config:pizzaria");

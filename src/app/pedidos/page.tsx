@@ -43,6 +43,7 @@ import { iniciarPollingVisivel } from "@/lib/pollingVisivel"
 import { ESCALONAMENTO_TTL_MS, ehApenasPedidoDeAtendimento } from "@/lib/escalonamento"
 import { chaveExpedienteOperacional } from "@/lib/expedienteOperacional"
 import { calcularMediaPreparoMinutos, contarPedidosOperacionais, contarPizzasVendidas } from "@/lib/pedidosMetricas"
+import { entregadoresPreviaFicticia, pedidosPainelPreviaFicticia, previaFicticiaLocalNaUrlAtual } from "@/lib/previaFicticiaLocal"
 import {
   interpretarRespostaPedidos,
   MENSAGEM_FALHA_CARGA_PEDIDOS,
@@ -76,6 +77,10 @@ type Pedido = PedidoComPremio & {
   pagamento?: string
   troco?: string
   pixConfirmado?: boolean
+  // Marca real de dinheiro/cartão recebidos (Lucas, 2027-01-01), gravada
+  // por /api/orders/receber-pagamento. Sem ela, é "ao receber".
+  dinheiroRecebidoEm?: string
+  cartaoRecebidoEm?: string
   pix?: {
     status?: string
     confirmadoPor?: string
@@ -265,7 +270,11 @@ function pedidoFoiEditado(p: Pick<Pedido, "editStatus">): boolean {
 function ReservaMotoboyDetalhe({ pedido, semPino }: { pedido: Pedido; semPino: boolean }) {
   const rotulo = rotuloReservaMotoboy(pedido)
   if (pedido.saidaSemPino && pedido.status === "saiu_entrega") {
-    return <span style={{ fontSize: 12, color: "var(--info)", fontWeight: 750 }}>Em rota pelo endereço, sem mapa</span>
+    return <span style={{ fontSize: 12, color: "var(--info)", fontWeight: 750 }}>Em rota pelo endereço, cliente no mapa aguardando localização</span>
+  }
+  // Saiu sem motoboy acionado: o cliente abre o mapa com a rota até a casa dele.
+  if (pedido.status === "saiu_entrega" && !pedido.entregador?.nome && !isPedidoRetirada(pedido) && !isPedidoDineIn(pedido)) {
+    return <span style={{ fontSize: 12, color: "var(--info)", fontWeight: 750 }}>Saiu sem motoboy acionado, cliente no mapa aguardando localização</span>
   }
   if (semPino && (pedido.status === "em_preparo" || pedido.status === "saiu_entrega")) {
     return <span style={{ fontSize: 12, color: "var(--attention-text)", fontWeight: 750 }}>Pino a confirmar. O pedido precisa de um ponto válido no mapa para iniciar a rota.</span>
@@ -506,6 +515,10 @@ const inscreverDesktopPedidos = (atualizar: () => void) => {
 const escritorioNaoConfirmado = () => false
 
 export default function PedidosPage() {
+  // Prévia fictícia local/dev (Lucas): ?previa=ficticia mostra o painel com
+  // pedidos de mentira, sem login. Em produção é sempre falso: /api/orders
+  // continua exigindo login e redirecionando para /login como antes.
+  const [previaFicticia] = useState(() => previaFicticiaLocalNaUrlAtual())
   const mapaEntregasHabilitado = useMapaEntregasAtendimento()
   const mostraMapa = useSyncExternalStore(inscreverDesktopPedidos, desktopPedidos, escritorioNaoConfirmado)
   const [semPinoNoMapa,setSemPinoNoMapa] = useState<readonly string[]>([])
@@ -571,7 +584,7 @@ export default function PedidosPage() {
   // A busca global acha também o que já saiu da lista ativa. Esse bilhete é
   // carregado à parte, só para consulta, e vale enquanto a mesma busca estiver
   // na tela; o detailId continua restrito aos pedidos ativos.
-  const buscaGlobal = filtro !== "tempo_real" && !!busca.trim() && !buscaLocalDeSalao(busca)
+  const buscaGlobal = !previaFicticia && filtro !== "tempo_real" && !!busca.trim() && !buscaLocalDeSalao(busca)
   const [consultaBilhete, setConsultaBilhete] = useState<{ id: string; busca: string; pedido?: Pedido; erro?: string } | null>(null)
   const bilheteConsultado = buscaGlobal && consultaBilhete?.busca === busca.trim() ? consultaBilhete : null
   const fecharDetalhe = () => { setConsultaBilhete(null); setDetailId(null) }
@@ -798,6 +811,7 @@ export default function PedidosPage() {
   // quando a revisão muda ou quando uma expiração local exige a limpeza
   // preguiçosa já existente (edição/escalonamento/virada de expediente).
   const carregarPedidosCompleto = async (revisaoLida: number | null) => {
+    if (previaFicticia) return
     let resultado: ResultadoCargaPedidos<Pedido>
     try {
       resultado = await leituraComPrazo(async signal => interpretarRespostaPedidos<Pedido>(await fetch("/api/orders?operacional=true", { signal })))
@@ -853,6 +867,7 @@ export default function PedidosPage() {
   }
 
   const carregarPedidos = async () => {
+    if (previaFicticia) return
     const agora = Date.now()
     let revisaoAtual: number | null = null
 
@@ -892,6 +907,25 @@ export default function PedidosPage() {
 
   useEffect(() => {
     const tituloOriginal = tituloOriginalRef.current
+    if (previaFicticia) {
+      const ficticios = pedidosPainelPreviaFicticia() as Pedido[]
+      queueMicrotask(() => {
+        setPedidos(ficticios)
+        pedidosRef.current = ficticios
+        prevIdsRef.current = ficticios.map(p => p.id)
+        setLoading(false)
+        setJaCarregouPedidos(true)
+        setErroCarga(null)
+        setIsAdmin(false)
+        setUserName("Lucas (prévia)")
+        muteadoRef.current = true
+        setMuteado(true)
+        setNow(agoraEmMs())
+        setCarregandoArquivados(false)
+      })
+      const tickPrevia = setInterval(() => setNow(agoraEmMs()), 1000)
+      return () => { clearInterval(tickPrevia); document.title = tituloOriginal }
+    }
     const user = getUserInfo()
     if (user) queueMicrotask(() => { setIsAdmin(user.role === "admin" || user.role === "dev"); setUserName(user.name || "Kellyne") })
     const savedMute = localStorage.getItem("chefebot-mute") === "true"
@@ -929,9 +963,10 @@ export default function PedidosPage() {
     const pararPollingPedidos = iniciarPollingVisivel({ executar: carregarPedidos, intervaloMs: 3000, pausarOculto: false })
     const tick = setInterval(() => setNow(agoraEmMs()), 1000)
     return () => { if (wakeLock) wakeLock.release(); document.removeEventListener("visibilitychange", handleVisibility); window.removeEventListener("beforeinstallprompt", handleInstall); pararPollingPedidos(); clearInterval(tick); if (piscarRef.current) clearInterval(piscarRef.current); if (somRepetidoRef.current) clearInterval(somRepetidoRef.current); document.title = tituloOriginal }
-  }, [router])
+  }, [router, previaFicticia])
 
   useEffect(() => {
+    if (previaFicticia) { queueMicrotask(() => { setPedidosArquivados([]); setCarregandoArquivados(false); setErroArquivados(false) }); return }
     if (filtro !== "arquivados") return
     let atual = true
     queueMicrotask(() => {
@@ -953,6 +988,7 @@ export default function PedidosPage() {
   }, [filtro, tentativaArquivados])
 
   useEffect(() => {
+    if (previaFicticia) { queueMicrotask(() => setSessoes([])); return }
     if (filtro !== "tempo_real") return
     const carregarSessoes = () => {
       return fetch(`/api/sessoes-ativas?t=${agoraEmMs()}`, { cache: "no-store" })
@@ -1010,6 +1046,7 @@ export default function PedidosPage() {
   }, [sessaoAtiva])
 
   const carregarHistoricoConversa = async (phone: string) => {
+    if (previaFicticia) return
     try {
       const r = await fetch(`/api/pedido-combinado?phone=${encodeURIComponent(phone)}`)
       if (r.ok) {
@@ -1061,6 +1098,7 @@ export default function PedidosPage() {
   }, [historicoMsgs])
 
   const limparHistorico = async () => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     setLimpando(true)
     try {
       const r = await fetch("/api/orders", { method: "DELETE" })
@@ -1070,14 +1108,19 @@ export default function PedidosPage() {
   }
 
   const arquivarExpediente = async () => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     setArquivandoExpediente(true)
     try {
       const r = await fetch("/api/arquivar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ todos: true }) })
       if (r.ok) {
-        // Remove pedidos não-finalizados da lista ativa sem recarregar a página
-        setPedidos(prev => prev.filter(p => p.status === "entregue" || p.status === "cancelado"))
+        const data = await r.json().catch(() => ({}))
+        // Remove pedidos não-finalizados da lista ativa sem recarregar a página.
+        // Pedido em edição do cliente NÃO é arquivado no servidor — continua na fila.
+        setPedidos(prev => prev.filter(p => p.status === "entregue" || p.status === "cancelado" || pedidoEmEdicao(p)))
         setModalArquivarExpediente(false)
-        showSimpleToast("Pedidos não resolvidos arquivados com sucesso.")
+        showSimpleToast(data.mantidosEditando > 0
+          ? "Pedidos arquivados. Pedido em edição do cliente ficou na fila."
+          : "Pedidos não resolvidos arquivados com sucesso.")
       }
     } catch {}
     setArquivandoExpediente(false)
@@ -1098,6 +1141,7 @@ export default function PedidosPage() {
   // `reconciliandoPixRef` (não só o state) evita duas chamadas concorrentes
   // — manual e automática compartilham o mesmo guard.
   const executarReconciliacaoPix = async (manual: boolean) => {
+    if (previaFicticia) return false // trava interna, sem aviso na tela
     if (reconciliandoPixRef.current) return false
     reconciliandoPixRef.current = true
     setReconciliandoPix(true)
@@ -1132,6 +1176,7 @@ export default function PedidosPage() {
   // alert, nunca bloqueia a UI; só atualiza o texto de "última verificação"
   // quando recuperou algo, reaproveitando o mesmo espaço já existente no painel.
   const executarGuardiaoPixPainel = async () => {
+    if (previaFicticia) return
     try {
       const r = await fetch("/api/admin/mercadopago/guardiao-pix", { method: "POST" })
       const data = await r.json().catch(() => null)
@@ -1168,7 +1213,7 @@ export default function PedidosPage() {
   // fixo), sempre olhando pedidosRef.current no momento do agendamento —
   // nunca precisa recriar o loop quando a lista muda.
   useEffect(() => {
-    if (!isAdmin || loading) return
+    if (previaFicticia || !isAdmin || loading) return
     let cancelado = false
     let timeoutId: ReturnType<typeof setTimeout> | null = null
 
@@ -1191,10 +1236,12 @@ export default function PedidosPage() {
   }, [isAdmin, loading])
 
   const assumirConversa = async (phone: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     try { await fetch("/api/assumir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ telefone: phone }) }); setManuais(prev => ({ ...prev, [phone]: true })) } catch {}
   }
 
   const assumirSessao = async (phone: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     setAssumindoSessao(phone)
     try {
       const r = await fetch("/api/assumir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ telefone: phone }) })
@@ -1206,6 +1253,7 @@ export default function PedidosPage() {
   }
 
   const devolverSessaoParaBot = async (phone: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     setDevolvendoSessaoBot(phone)
     try {
       await fetch("/api/devolver-para-bot", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ telefone: phone }) })
@@ -1215,6 +1263,7 @@ export default function PedidosPage() {
   }
 
   const reviverConversa = async (phone: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     if (!confirm("Reviver conversa e devolver para o robô?")) return
     setRevivendoConversa(phone)
     try {
@@ -1225,6 +1274,7 @@ export default function PedidosPage() {
   }
 
   const arquivarConversa = async (phone: string, step: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     const ehPix = step === 'aguardando_pix'
     if (ehPix && !confirm('Esta conversa está aguardando comprovante de Pix.\nDeseja mesmo arquivá-la?')) return
     setArquivandoConversa(phone)
@@ -1243,6 +1293,7 @@ export default function PedidosPage() {
   }
 
   const enviarMensagemHumana = async (phone: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     // Trava síncrona: bloqueia envios duplicados (ex.: Enter apertado 2x rápido)
     // antes de qualquer await ou atualização de estado assíncrona.
     if (sendInFlightRef.current) return
@@ -1285,6 +1336,7 @@ export default function PedidosPage() {
   }
 
   const abrirPedidoCombinado = async (phone: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     setCarregandoPedidoCombinado(true)
     setPedidoCombinadoPhone(phone)
     try {
@@ -1301,6 +1353,7 @@ export default function PedidosPage() {
   }
 
   const criarPedidoCombinado = async () => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     if (!pedidoCombinadoRascunho || !pedidoCombinadoPhone) return
     const r = pedidoCombinadoRascunho
     setCriandoPedidoCombinado(true)
@@ -1341,6 +1394,7 @@ export default function PedidosPage() {
   }
 
   const marcarResolvido = async (phone: string, pedidoId: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     try {
       await fetch("/api/resolver", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }) })
       setManuais(prev => ({ ...prev, [phone]: false }))
@@ -1359,6 +1413,7 @@ export default function PedidosPage() {
     limpeza?: { motivo: Pendencia["motivo"]; acao: OpcaoResolucao["acao"] },
     opcoes?: { modo?: "avancar"; silent?: boolean; estadoVisto?: PedidoEstadoVisto; escolhaEntregaConfirmada?: boolean },
   ) => {
+    if (previaFicticia) return false // trava interna, sem aviso na tela
     if (atualizandoRef.current.has(id)) return false
     const pedido = pedidos.find(p => p.id === id)
     if (!pedido) return false
@@ -1419,6 +1474,7 @@ export default function PedidosPage() {
   }
 
   async function carregarEntregadores(pedidoId: string) {
+    if (previaFicticia) { setEntregadores({ estado: "pronto", lista: entregadoresPreviaFicticia() }); return }
     consultaEntregadores.current?.abort()
     const consulta = new AbortController()
     consultaEntregadores.current = consulta
@@ -1501,6 +1557,7 @@ export default function PedidosPage() {
   }
 
   async function abrirNovoPedido() {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     setErroMenu(null)
     // Cardápio já em mãos: abre direto, sem nova requisição.
     if (menuManual) { setNovoPedidoAberto(true); return }
@@ -1559,6 +1616,7 @@ export default function PedidosPage() {
   const detalhePedido = bilheteConsultado ? bilheteConsultado.pedido ?? null : pedidos.find(p => p.id === detailId) || null
 
   const abrirResultadoBusca = async (id: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     if (pedidos.some(p => p.id === id)) {
       setConsultaBilhete(null)
       setDetailId(id)
@@ -1705,6 +1763,12 @@ export default function PedidosPage() {
   }
 
   const abrirVerificacaoPix = (id: string) => {
+    // Cliente editando: atendente não confirma Pix do valor antigo.
+    const pedido = pedidos.find(p => p.id === id)
+    if (pedido && pedidoEmEdicao(pedido)) {
+      showSimpleToast("Cliente editando o pedido. Aguarde ele concluir para conferir o Pix.")
+      return
+    }
     setPixChecklist({ conferiu: false, valorBate: false, clienteCorreto: false })
     setPixSenha("")
     setPixSenhaVisivel(false)
@@ -1729,7 +1793,17 @@ export default function PedidosPage() {
   const podeConfirmarPix = checklistCompleto && pixSenha.length > 0 && !pixConfirmando
 
   const confirmarPixManual = async (id: string) => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     if (!podeConfirmarPix) return
+    // Modal aberto antes de a edição começar: barra aqui também (o
+    // servidor revalida com 409 cliente_editando — fonte da verdade).
+    const pedidoAtual = pedidos.find(p => p.id === id)
+    if (pedidoAtual && pedidoEmEdicao(pedidoAtual)) {
+      setPixSenha("")
+      setPixErro("O cliente está editando este pedido. Aguarde ele concluir ou o tempo de edição expirar.")
+      void carregarPedidosCompleto(null)
+      return
+    }
     setPixConfirmando(true)
     setPixErro(null)
     try {
@@ -1750,6 +1824,13 @@ export default function PedidosPage() {
           : `PAGAMENTO CONFIRMADO COM SEGURANÇA — ${formatarValorReais(data.valorConfirmado)} foi registrado como recebido.`)
         setPixConfirmando(false)
         resetarVerificacaoPix()
+        return
+      }
+      if (r.status === 409 && data.code === "cliente_editando") {
+        setPixSenha("")
+        setPixErro(data.error || "O cliente está editando este pedido. Aguarde ele concluir.")
+        setPixConfirmando(false)
+        void carregarPedidosCompleto(null)
         return
       }
       if (r.status === 409) {
@@ -1779,6 +1860,31 @@ export default function PedidosPage() {
   const pagamentoJaConfirmadoClient = (p: Pick<Pedido, "pixConfirmado" | "pix">): boolean =>
     p.pixConfirmado === true || p.pix?.status === "confirmado"
 
+  // Dinheiro/cartão recebidos (Lucas, 2027-01-01): um toque grava a marca
+  // real no servidor; o cliente vê pago_total/Ver pedido no polling.
+  // Idempotente no servidor — toque repetido não muda o carimbo.
+  const marcarPagamentoRecebido = async (id: string, metodo: "dinheiro" | "cartao") => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
+    try {
+      const r = await fetch("/api/orders/receber-pagamento", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, metodo }),
+      })
+      const data = await r.json().catch(() => ({}))
+      if (!r.ok || !data?.ok) {
+        showSimpleToast(data?.error || "Não foi possível marcar como recebido agora.")
+        return
+      }
+      setPedidos(prev => prev.map(p => p.id === id
+        ? { ...p, ...(metodo === "dinheiro" ? { dinheiroRecebidoEm: data.recebidoEm } : { cartaoRecebidoEm: data.recebidoEm }) }
+        : p))
+      showSimpleToast(metodo === "dinheiro" ? "Dinheiro marcado como recebido." : "Cartão marcado como recebido.")
+    } catch {
+      showSimpleToast("Não foi possível marcar como recebido. Verifique a conexão e tente novamente.")
+    }
+  }
+
   const abrirEditarPagamento = (p: Pedido) => {
     setModalEditarPagamento(p.id)
     setFormEditarPagamento({ pagamento: p.pagamento || "", troco: p.troco || "" })
@@ -1790,6 +1896,7 @@ export default function PedidosPage() {
     setErroEdicaoPagamento(null)
   }
   const salvarEdicaoPagamento = async () => {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     if (!modalEditarPagamento || salvandoEdicaoPagamento) return
     setSalvandoEdicaoPagamento(true)
     setErroEdicaoPagamento(null)
@@ -2027,7 +2134,7 @@ export default function PedidosPage() {
                   <span style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-muted)" }}>Comprovante não é confirmação de pagamento.</span>
                 </div>
               )}
-              {!somenteConsulta && !isDone && (
+              {!somenteConsulta && !isDone && !emEdicaoDetail && (
                 <>
                   <button onClick={() => abrirVerificacaoPix(p.id)} style={{ height: 48, border: "none", borderRadius: 12, background: "var(--attention-text)", color: "var(--background)", fontSize: 14, fontWeight: 900, letterSpacing: ".2px" }}>
                     VERIFICAR PAGAMENTO
@@ -2050,12 +2157,35 @@ export default function PedidosPage() {
         )}
 
         {/* Verificar pagamento — pagamento misto com Pix ainda não confirmado (breakdown acima não é alterado) */}
-        {!somenteConsulta && hibridoParts && isPix && !p.pixConfirmado && !isDone && !isCanceled && (
+        {!somenteConsulta && hibridoParts && isPix && !p.pixConfirmado && !isDone && !isCanceled && !emEdicaoDetail && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <button onClick={() => abrirVerificacaoPix(p.id)} style={{ height: 46, border: "1px solid var(--attention-border)", borderRadius: 14, background: "var(--attention-surface)", color: "var(--attention-text)", fontSize: 14, fontWeight: 900, flexShrink: 0 }}>
               VERIFICAR PAGAMENTO
             </button>
             <span style={{ fontSize: 10, fontWeight: 800, color: "var(--foreground-muted)", textAlign: "center", textTransform: "uppercase", letterSpacing: ".4px" }}>Ação manual de exceção</span>
+          </div>
+        )}
+
+        {/* Dinheiro/cartão recebidos (Lucas, 2027-01-01): selo verde com
+            peso quando já recebido; botão limpo, sem vidro, para marcar.
+            Vale também depois de entregue — é quando o dinheiro chega.
+            Cancelado e cliente editando: nada aqui. */}
+        {!isCanceled && !emEdicaoDetail && (/dinheiro/i.test(pagamento) || /cart|crédito|credito|débito|debito/i.test(pagamento)) && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {/dinheiro/i.test(pagamento) && (p.dinheiroRecebidoEm ? (
+              <span style={{ fontSize: 13, color: "var(--success)", fontWeight: 800 }}>✓ Dinheiro recebido</span>
+            ) : !somenteConsulta && (
+              <button onClick={() => marcarPagamentoRecebido(p.id, "dinheiro")} style={{ height: 44, border: "1.5px solid var(--success)", borderRadius: 12, background: "var(--surface)", color: "var(--success)", fontSize: 14, fontWeight: 800 }}>
+                Marcar dinheiro como recebido
+              </button>
+            ))}
+            {/cart|crédito|credito|débito|debito/i.test(pagamento) && (p.cartaoRecebidoEm ? (
+              <span style={{ fontSize: 13, color: "var(--success)", fontWeight: 800 }}>✓ Cartão recebido</span>
+            ) : !somenteConsulta && (
+              <button onClick={() => marcarPagamentoRecebido(p.id, "cartao")} style={{ height: 44, border: "1.5px solid var(--success)", borderRadius: 12, background: "var(--surface)", color: "var(--success)", fontSize: 14, fontWeight: 800 }}>
+                Marcar cartão como recebido
+              </button>
+            ))}
           </div>
         )}
 
@@ -2065,7 +2195,7 @@ export default function PedidosPage() {
         </div>
 
         {/* Editar forma de pagamento — só antes de qualquer confirmação real do dinheiro */}
-        {!somenteConsulta && !isDone && !isCanceled && !emEdicaoDetail && !p.comandaId && pagamento !== PAGAMENTO_SALAO_EM_ABERTO && !pagamentoJaConfirmadoClient(p) && (
+        {!somenteConsulta && !isDone && !isCanceled && !emEdicaoDetail && !p.comandaId && pagamento !== PAGAMENTO_SALAO_EM_ABERTO && !pagamentoJaConfirmadoClient(p) && !p.dinheiroRecebidoEm && !p.cartaoRecebidoEm && (
           <button onClick={() => abrirEditarPagamento(p)} style={{ height: 40, border: "1px solid var(--surface-secondary)", borderRadius: 12, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 800 }}>
             Editar forma de pagamento
           </button>
@@ -2112,7 +2242,7 @@ export default function PedidosPage() {
 
         {/* WhatsApp */}
         {p.telefone && p.telefone !== "App" && (
-          <button onClick={() => window.open(whatsappLink(p.telefone), "_blank")} style={{ height: 46, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexShrink: 0 }}>
+          <button onClick={() => previaFicticia ? undefined : window.open(whatsappLink(p.telefone), "_blank")} style={{ height: 46, border: "1px solid var(--border)", borderRadius: 14, background: "transparent", color: "var(--foreground-secondary)", fontSize: 14, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexShrink: 0 }}>
             <span style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--success)" }} />
             Falar com {firstName} no WhatsApp
           </button>
@@ -2293,7 +2423,7 @@ export default function PedidosPage() {
       {/* Gate de limpeza operacional — bloqueante enquanto houver pendência, e
           só na visão de pedidos ativos: em "arquivados" e "tempo real" a
           operadora está fazendo outra coisa. Ativo por padrão; false explícito é rollback. */}
-      {limpezaOperacionalAtiva() && (
+      {!previaFicticia && limpezaOperacionalAtiva() && (
         <LimpezaOperacionalGate
           pedidos={pedidosVisiveis}
           onResolver={resolverPendenciaOperacional}
@@ -2332,7 +2462,7 @@ export default function PedidosPage() {
               <button onClick={toggleMute} title={muteado ? "Sons desativados" : "Sons ativados"} style={{ fontSize: 15, lineHeight: 1, background: muteado ? "color-mix(in srgb, var(--danger) 10%, transparent)" : "transparent", border: `1px solid ${muteado ? "color-mix(in srgb, var(--danger) 35%, transparent)" : "var(--surface-secondary)"}`, padding: "5px 8px", borderRadius: 16 }}>{muteado ? "🔇" : "🔊"}</button>
               {isAdmin && <button onClick={() => router.push("/admin")} style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-secondary)", background: "transparent", border: "1px solid var(--surface-secondary)", padding: "6px 10px", borderRadius: 16 }}>Admin</button>}
               {isAdmin && <button onClick={reconciliarPixMercadoPago} disabled={reconciliandoPix} title={ultimaVerificacaoPix ? `Última verificação: ${ultimaVerificacaoPix}` : "Consulta a API do Mercado Pago para confirmar Pix pendentes"} style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-secondary)", background: "transparent", border: "1px solid var(--surface-secondary)", padding: "6px 10px", borderRadius: 16, opacity: reconciliandoPix ? 0.6 : 1, cursor: reconciliandoPix ? "not-allowed" : "pointer" }}>{reconciliandoPix ? "Verificando..." : "Verificar pagamentos Pix Mercado Pago"}</button>}
-              <button onClick={() => fetch("/api/auth/logout", { method: "POST" }).then(() => router.push("/login"))} style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-muted)", background: "transparent", border: "1px solid var(--border)", padding: "6px 10px", borderRadius: 16 }}>Sair</button>
+              <button onClick={() => previaFicticia ? undefined : fetch("/api/auth/logout", { method: "POST" }).then(() => router.push("/login"))} style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-muted)", background: "transparent", border: "1px solid var(--border)", padding: "6px 10px", borderRadius: 16 }}>Sair</button>
             </div>
           </div>
 
@@ -2343,12 +2473,12 @@ export default function PedidosPage() {
             </p>
           )}
 
-          <Link href="/pedidos/mapa" prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
-            <MapPinned size={17} aria-hidden="true" /> Mapa de entrega
+          <Link href={previaFicticia ? "/configuracoes?previa=ficticia&de=/pedidos" : "/pedidos/mapa"} prefetch={false} className={stylesAcessoSalao.atalho} style={{ textDecoration: "none", marginInlineEnd: 8 }}>
+            <MapPinned size={17} aria-hidden="true" /> {previaFicticia ? "Ponto da pizzaria" : "Mapa de entrega"}
           </Link>
-          <ControleWhatsAppPedidos onRoboNovo={aoSaberRoboNovo} />
-          <RoboNovoModal />
-          <AtualizacaoAutomatica />
+          {!previaFicticia && <ControleWhatsAppPedidos onRoboNovo={aoSaberRoboNovo} />}
+          {!previaFicticia && <RoboNovoModal />}
+          {!previaFicticia && <AtualizacaoAutomatica />}
 
           <details className="po-historico">
             <summary>Histórico e números</summary>
@@ -2837,7 +2967,7 @@ export default function PedidosPage() {
               ? NEXT_STATUS[alvoAcaoFamilia.status]
               : null
             const alvoEmEdicaoFamilia = alvoAcaoFamilia ? pedidoEmEdicao(alvoAcaoFamilia) : false
-            const alvoPixPendenteFamilia = !!alvoAcaoFamilia && pixPendenteParaAceite(alvoAcaoFamilia)
+            const alvoPixPendenteFamilia = !!alvoAcaoFamilia && !alvoEmEdicaoFamilia && pixPendenteParaAceite(alvoAcaoFamilia)
             const alvoScFamilia = alvoAcaoFamilia ? STATUS_COLOR[alvoAcaoFamilia.status] : null
             const alvoRotuloFamilia = alvoAcaoFamilia?.rodadaNumero === 1
               ? "Pedido inicial"
@@ -2925,7 +3055,7 @@ export default function PedidosPage() {
                       : undefined}
                     status={pixEmRevisaoOuSuspeito || (pixPendente ? (hibridoParts ? "Aguardando Pix parcial" : "Aguardando Pix") : getStatusLabel(pedido))}
                     tomStatus={pixPendente || pixEmRevisaoOuSuspeito ? "var(--attention-text)" : sc.accent}
-                    reservaMotoboy={pedido.saidaSemPino && pedido.status === "saiu_entrega" ? "Sem mapa" : rotuloReservaMotoboy(pedido)}
+                    reservaMotoboy={pedido.status === "saiu_entrega" && !isDineIn && !isRetirada && (pedido.saidaSemPino || !pedido.entregador?.nome) ? "Rota até a casa do cliente" : rotuloReservaMotoboy(pedido)}
                     semPino={(pedido.status === "em_preparo" || pedido.status === "saiu_entrega") && semPinoNoMapa.includes(pedido.id)}
                     origem={pedido.origem === "site" || pedido.origem === "app" ? "Site" : pedido.origem === "painel" ? "Painel" : pedido.origem === "whatsapp" ? "WhatsApp" : undefined}
                     premio={premioDoPedido(pedido)}
@@ -2943,7 +3073,7 @@ export default function PedidosPage() {
                     ) : pixPendente && !emEdicao ? (
                       <button type="button" onClick={() => abrirVerificacaoPix(pedido.id)} title="Ação manual de exceção"
                         style={{ padding: "0 10px", border: 0, borderRadius: 10, background: "var(--attention-surface)", color: "var(--attention-text)", fontWeight: 800 }}>Conferir Pix</button>
-                    ) : !pixPendente && !isDone && !isCanceled && nextStatus ? (
+                    ) : !isDone && !isCanceled && nextStatus && (!pixPendente || emEdicao) ? (
                       <button type="button" onClick={() => void acionarEtapaPrincipal(pedido)}
                         disabled={atualizando.has(pedido.id) || emEdicao} title={emEdicao ? "Aguarde o cliente concluir a edição" : undefined}
                         style={{ padding: "0 10px", border: 0, borderRadius: 10, background: emEdicao ? "var(--surface-secondary)" : sc.btnBg, color: emEdicao ? "var(--foreground-muted)" : sc.btnFg, fontWeight: 850 }}>
@@ -3016,7 +3146,7 @@ export default function PedidosPage() {
 
       {/* Toast */}
       {toastVisible && (
-        <div role={toast?.erro ? "alert" : "status"} style={{ position: "fixed", bottom: 96, left: 0, right: 0, margin: "0 auto", width: "calc(100% - 32px)", maxWidth: 343, background: "var(--surface)", border: "1px solid var(--surface-elevated)", borderRadius: 16, padding: "12px 12px 12px 16px", display: "flex", alignItems: "center", gap: 12, animation: "cbToastIn .25s ease both", zIndex: toast?.erro ? 4010 : 50, boxShadow: "0 12px 32px rgba(0,0,0,.55)" }}>
+        <div className="painel-toast" role={toast?.erro ? "alert" : "status"} style={{ position: "fixed", bottom: 96, left: 0, right: 0, margin: "0 auto", width: "calc(100% - 32px)", maxWidth: 343, background: "var(--surface)", border: "1px solid var(--surface-elevated)", borderRadius: 16, padding: "12px 12px 12px 16px", display: "flex", alignItems: "center", gap: 12, animation: "cbToastIn .25s ease both", zIndex: toast?.erro ? 4010 : 50, boxShadow: "0 12px 32px rgba(0,0,0,.55)" }}>
           <span style={{ flex: 1, fontSize: 14, fontWeight: 800, letterSpacing: "-0.2px" }}>{toast?.text}</span>
           <button onClick={consultarPedidoConfirmado} style={{ border: "none", background: "color-mix(in srgb, var(--primary) 16%, transparent)", color: "var(--brand-text)", fontWeight: 900, fontSize: 14, padding: "11px 14px", borderRadius: 11, flexShrink: 0 }}>Atualizar pedidos</button>
         </div>
@@ -3059,7 +3189,7 @@ export default function PedidosPage() {
               {entregadores.estado === "pronto" && <>
                 {entregadores.lista.length === 0 && <p role="status" style={{ margin: 0, color: "var(--foreground-secondary)" }}>{entregadores.pinoPendente ? "Sem pino confirmado pelo cliente. Nenhum entregador pode ser selecionado neste pedido." : "Nenhum entregador ativo. Confira os cadastros da loja."}</p>}
                 {entregadores.lista.map(e => <button type="button" key={e.id} disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador(e)} style={{ minHeight: 51, border: "1px solid var(--surface-secondary)", borderRadius: 13, background: "var(--surface)", color: "var(--foreground)", fontSize: 16, fontWeight: 800, textAlign: "left", padding: "0 13px" }}>{e.nome}</button>)}
-                <button type="button" disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador()} style={{ minHeight: 44, border: 0, borderRadius: 10, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 750 }}>Sair sem enviar link</button>
+                <button type="button" disabled={atualizando.has(modalEntrega.pedidoId)} onClick={() => confirmarEscolhaEntregador()} style={{ minHeight: 44, border: 0, borderRadius: 10, background: "transparent", color: "var(--foreground-secondary)", fontSize: 13, fontWeight: 750 }}>Sair sem enviar link · cliente vê a rota até a casa</button>
               </>}
             </div>
           </>

@@ -6,7 +6,7 @@
    Fonte ÚNICA da verdade para cor. Nunca use hex/rgb soltos em páginas ou
    componentes: consuma sempre um token semântico via var(--token).
 
-   Marca oficial:  primary #FFCD00 · navy #192230 · slate #3D474E · graphite #2C2F38
+   Marca oficial:  primary #FFCD00 · cinza quente #332e29 · fundo escuro #24201d
    O amarelo é a AÇÃO PRINCIPAL / identidade — use com contenção (botões, item
    ativo, foco, detalhes). Nunca amarelo em grandes áreas, warning ou texto
    amarelo sobre fundo claro. Estados "pendente/atenção" usam roxo (--attention).
@@ -26,31 +26,31 @@
   color-scheme: light;
 
   /* Superfícies */
-  --background: #f6f7f9;
-  --surface: #ffffff;
-  --surface-secondary: #eef1f4;
-  --surface-elevated: #ffffff;
+  --background: #f7f4ef;
+  --surface: #fffdf9;
+  --surface-secondary: #f0ebe3;
+  --surface-elevated: #fffdf9;
 
   /* Texto */
-  --foreground: #192230;
-  --foreground-secondary: #3d474e;
-  --foreground-muted: #66727c;
+  --foreground: #332e29;
+  --foreground-secondary: #5c554d;
+  --foreground-muted: #7f766c;
   /* Aliases nomeados por função (mesmo valor de --foreground*) — use qualquer
      um dos dois pares, não crie um terceiro. */
   --text-primary: var(--foreground);
   --text-secondary: var(--foreground-secondary);
   --text-muted: var(--foreground-muted);
-  --text-disabled: #9ca3af;
+  --text-disabled: #a89e93;
 
   /* Bordas */
-  --border: #dce1e6;
-  --border-strong: #c7cdd3;
+  --border: #e3dcd2;
+  --border-strong: #cfc4b6;
 
   /* Ação principal / marca (amarelo) */
   --primary: #ffcd00;
   --primary-hover: #e6b900;
   --primary-active: #cca400;
-  --primary-foreground: #192230;
+  --primary-foreground: #332a1e;
   /* superfície suave da marca — para item ativo de navegação, chips leves */
   --primary-soft: #fff6cc;
   --primary-soft-foreground: #7a5c00;
@@ -61,8 +61,8 @@
   --brand-text: #6b5700;
 
   /* Ação secundária (navy) */
-  --secondary: #192230;
-  --secondary-hover: #2c2f38;
+  --secondary: #3a352f;
+  --secondary-hover: #4a443d;
   --secondary-foreground: #ffffff;
 
   /* Status — cor sólida (ícones, dots, indicadores) */
@@ -101,21 +101,21 @@
   --on-success: #ffffff;
 
   /* Desabilitado / neutro */
-  --disabled-background: #e5e7eb;
-  --disabled-foreground: #9ca3af;
+  --disabled-background: #e9e2d8;
+  --disabled-foreground: #a89e93;
 
   /* Foco de teclado (visível nos dois temas) */
   --focus-ring: #cca400;
 
   /* Overlay adaptativo: substitui rgba(255,255,255,a) / divisores.
      No Light usamos preto translúcido; no Dark, branco translúcido. */
-  --overlay-rgb: 25, 34, 48;
+  --overlay-rgb: 51, 46, 41;
 
   /* Sombra base (mais suave no Light) */
-  --shadow-color: 25, 34, 48;
-  --shadow-sm: 0 1px 2px rgba(25, 34, 48, 0.06);
-  --shadow-md: 0 4px 12px rgba(25, 34, 48, 0.08);
-  --shadow-lg: 0 12px 32px rgba(25, 34, 48, 0.12);
+  --shadow-color: 51, 46, 41;
+  --shadow-sm: 0 1px 2px rgba(51, 46, 41, 0.06);
+  --shadow-md: 0 4px 12px rgba(51, 46, 41, 0.08);
+  --shadow-lg: 0 12px 32px rgba(51, 46, 41, 0.12);
 
   /* Marca WhatsApp (não muda entre temas — é cor de marca externa) */
   --whatsapp: #25d366;
@@ -124,39 +124,39 @@
 
 /* ---------------------------------------------------------------------------
    TEMA DARK (opcional — ativado por escolha explícita do usuário)
-   Base navy/graphite — nunca preto puro.
+   Base cinza quente premium — nunca preto puro.
    -------------------------------------------------------------------------- */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --background: #192230;
-  --surface: #232a33;
-  --surface-secondary: #2c2f38;
-  --surface-elevated: #343a43;
+  --background: #24201d;
+  --surface: #2e2925;
+  --surface-secondary: #38322d;
+  --surface-elevated: #443c35;
 
-  --foreground: #f8fafc;
-  --foreground-secondary: #d1d5db;
-  --foreground-muted: #9ca3af;
+  --foreground: #f4eee6;
+  --foreground-secondary: #d9d0c3;
+  --foreground-muted: #b7aa9b;
   --text-primary: var(--foreground);
   --text-secondary: var(--foreground-secondary);
   --text-muted: var(--foreground-muted);
-  --text-disabled: #6b7280;
+  --text-disabled: #8a7f72;
 
-  --border: #3d474e;
-  --border-strong: #59636b;
+  --border: #4b443c;
+  --border-strong: #655a4f;
 
   --primary: #ffcd00;
   --primary-hover: #ffd633;
   --primary-active: #e6b900;
-  --primary-foreground: #192230;
+  --primary-foreground: #332a1e;
   --primary-soft: rgba(255, 205, 0, 0.14);
   --primary-soft-foreground: #ffcd00;
   /* Amarelo claro — tem contraste suficiente sobre superfícies escuras, ainda
      assim reservado a detalhes estratégicos (nunca corpo de texto comum). */
   --brand-text: #ffda3d;
 
-  --secondary: #3d474e;
-  --secondary-hover: #4b565e;
+  --secondary: #4a443d;
+  --secondary-hover: #5a5249;
   --secondary-foreground: #ffffff;
 
   --success: #22c55e;
@@ -189,19 +189,19 @@
   --on-secondary: var(--secondary-foreground);
   --on-danger: #ffffff;
   /* Verde escuro/saturado do Dark pede texto navy, não branco, pra contraste. */
-  --on-success: #192230;
+  --on-success: #24201d;
 
-  --disabled-background: #343a43;
-  --disabled-foreground: #6b7280;
+  --disabled-background: #443c35;
+  --disabled-foreground: #8a7f72;
 
   --focus-ring: #ffd633;
 
   --overlay-rgb: 255, 255, 255;
 
-  --shadow-color: 0, 0, 0;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-color: 36, 32, 29;
+  --shadow-sm: 0 1px 2px rgba(36, 32, 29, 0.35);
+  --shadow-md: 0 4px 12px rgba(36, 32, 29, 0.4);
+  --shadow-lg: 0 12px 32px rgba(36, 32, 29, 0.5);
 
   --whatsapp: #25d366;
   --whatsapp-foreground: #ffffff;
@@ -336,4 +336,46 @@ div[aria-label^="Pedidos da comanda "] > div > div:nth-child(2) > span:last-chil
    -------------------------------------------------------------------------- */
 .sal-shell button[aria-expanded] + div:has(> strong) {
   display: none !important;
+}
+
+/* Cara de aplicativo — só fluxo do cliente (cardápio/sacola/entrega/pagar/
+   bilhetes): topo e menu fixos, só o meio rola onde há informação.
+   Sem rolagem da página, sem pulo, sem barra feia. Leve: só CSS. */
+html:has(.wrap-cliente-visual),
+body:has(.wrap-cliente-visual) {
+  height: 100dvh;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+body:has(.wrap-cliente-visual) { padding-bottom: 0 !important; }
+.wrap-cliente-visual {
+  height: 100dvh !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+.wrap-cliente-visual > header,
+.wrap-cliente-visual > .steps,
+.wrap-cliente-visual > .bilhetes-cabecalho-fixo { flex: 0 0 auto; }
+.wrap-cliente-visual > main,
+.wrap-cliente-visual > .cliente-conteudo,
+.wrap-cliente-visual > .bilhetes-corpo {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.wrap-cliente-visual > main::-webkit-scrollbar,
+.wrap-cliente-visual > .cliente-conteudo::-webkit-scrollbar,
+.wrap-cliente-visual > .bilhetes-corpo::-webkit-scrollbar { display: none; }
+.wrap-cliente-visual > main { padding-bottom: calc(env(safe-area-inset-bottom) + 132px) !important; }
+.wrap-cliente-visual .header-min { position: relative; top: auto; }
+.wrap-cliente-visual .home-screen > .pilot-shop-status-row { top: 0; }
+.wrap-cliente-visual .combo-sticky { top: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .wrap-cliente-visual .screen.active { animation: none; }
 }

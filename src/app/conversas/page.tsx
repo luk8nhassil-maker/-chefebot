@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useState, useRef } from "react"
 import ConfirmDialog from '@/components/ConfirmDialog'
 import { useRouter } from "next/navigation"
 import PanelShell from "@/components/PanelShell"
+import { pedidosPainelPreviaFicticia, previaFicticiaLocalNaUrlAtual } from "@/lib/previaFicticiaLocal"
 import { buscaConversa, combinaContato, dadosRascunho, idPedidoExato, telefoneBrasil, textoAudio } from "./operacao"
 import { FiltroPeriodo } from "@/components/TelaSimples"
 import { inicioDoPeriodo, PERIODOS, type Periodo } from "@/lib/periodo"
@@ -156,8 +157,12 @@ function msgSenderLabel(msg: { autor: string; texto?: string | null }): string {
 
 export default function ConversasPage() {
   const router = useRouter()
-  const [pedidos, setPedidos] = useState<Pedido[]>([])
-  const [loading, setLoading] = useState(true)
+  // Prévia fictícia local/dev: conversas de mentira, sem API/login/WhatsApp.
+  const [previaFicticia] = useState(() => previaFicticiaLocalNaUrlAtual())
+  const [pedidos, setPedidos] = useState<Pedido[]>(() => previaFicticia
+    ? pedidosPainelPreviaFicticia().map((p, i) => ({ ...p, escalonado: i === 0, horarioEscalonado: i === 0 ? Date.now() - 6 * 60_000 : undefined }))
+    : [])
+  const [loading, setLoading] = useState(!previaFicticia)
   const [now, setNow] = useState(0)
   const [confirmando, setConfirmando] = useState<Pedido | null>(null)
   const [confirmandoContato, setConfirmandoContato] = useState<{phone: string; nome: string} | null>(null)
@@ -218,9 +223,14 @@ export default function ConversasPage() {
   }
 
   // Recentes: all conversations from last 30 min (conversa:* TTL)
-  const [conversasRecentes, setConversasRecentes] = useState<ConversaRecente[]>([])
+  const [conversasRecentes, setConversasRecentes] = useState<ConversaRecente[]>(() => previaFicticia ? [
+    { phone: "5500000000000", nome: "Cliente fictício", ultimaMensagem: "Oi, quero uma pizza grande", ultimaTs: Date.now() - 6 * 60_000, status: "aguardando", mensagensCount: 3 },
+    { phone: "5500000000001", nome: "Cliente fictício 2", ultimaMensagem: "Obrigado!", ultimaTs: Date.now() - 18 * 60_000, status: "robo", mensagensCount: 5 },
+    { phone: "5500000000002", nome: "Cliente fictício 3", ultimaMensagem: "Já chegou, valeu", ultimaTs: Date.now() - 34 * 60_000, status: "finalizado", mensagensCount: 4 },
+  ] : [])
 
   async function carregarRecentes() {
+    if (previaFicticia) return
     try {
       const r = await fetch("/api/conversas/recentes")
       if (r.ok) {
@@ -234,6 +244,7 @@ export default function ConversasPage() {
   }
 
   function carregar() {
+    if (previaFicticia) return
     fetch("/api/orders")
       .then(r => { if (r.status === 401) { router.push("/login?callbackUrl=/conversas"); return null } return r.json() })
       .then(data => { if (data) { setPedidos(Array.isArray(data) ? data : []); setLoading(false) } })
@@ -271,6 +282,14 @@ export default function ConversasPage() {
   useEffect(() => {
     if (!conversaSelecionada) return
     const phone = conversaSelecionada
+    if (previaFicticia) {
+      const agora = Date.now()
+      queueMicrotask(() => setHistorico({ phone, erro: false, cursor: null, anteriores: false, mensagens: [
+        { autor: "cliente", texto: "Oi, quero uma pizza grande", ts: agora - 6 * 60_000 },
+        { autor: "bot", texto: "Oi! Peça pelo cardápio digital.", ts: agora - 5 * 60_000 },
+      ] }))
+      return
+    }
     let ativo = true
     let tentativa: AbortController | null = null
     let tipoEmCurso: "recentes" | "anteriores" | null = null
@@ -384,6 +403,7 @@ export default function ConversasPage() {
   }
 
   async function enviarMensagem() {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     const phone = conversaSelecionada
     const texto = rascunho?.texto.trim()
     if (!phone || !texto || bloqueiosEnvioRef.current.has(phone)) return
@@ -435,6 +455,7 @@ export default function ConversasPage() {
   }
 
   async function acionarContato(acao: "assumir" | "devolver-para-bot" | "arquivar-conversa", phone: string) {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     if (emAcao.current) return
     emAcao.current = true
     setAcaoContato(phone)
@@ -455,6 +476,7 @@ export default function ConversasPage() {
   }
 
   async function consultarRascunho(phone: string) {
+    if (previaFicticia) return // trava interna, sem aviso na tela
     consultaResumo.current?.abort()
     const request = new AbortController()
     consultaResumo.current = request
@@ -469,6 +491,7 @@ export default function ConversasPage() {
   }
 
   async function finalizarAtendimento(p: Pedido) {
+    if (previaFicticia) { setConfirmando(null); return }
     setFinalizando(p.id); setConfirmando(null)
     try {
       const r = await fetch("/api/finalizar-atendimento", {
@@ -587,7 +610,7 @@ export default function ConversasPage() {
           background: var(--background);
           border-radius: 0;
           overflow: hidden;
-          height: calc(100svh - 72px - env(safe-area-inset-bottom) - var(--sinal-altura, 0px));
+          height: calc(100svh - 72px - env(safe-area-inset-bottom));
         }
         @media (min-width: 768px) {
           .cv-root {
@@ -597,11 +620,11 @@ export default function ConversasPage() {
               0 24px 80px rgba(0,0,0,.72),
               0 4px 24px rgba(0,0,0,.42),
               0 0 0 1px rgba(var(--overlay-rgb), 0.05);
-            height: calc(100vh - 32px - var(--sinal-altura, 0px));
+            height: calc(100vh - 32px);
           }
         }
         @media (min-width: 1024px) {
-          .cv-root { margin: 12px 16px 12px 8px; height: calc(100dvh - 24px - var(--sinal-altura, 0px)); }
+          .cv-root { margin: 12px 16px 12px 8px; height: calc(100dvh - 24px); }
         }
 
         /* ── Left column ── */

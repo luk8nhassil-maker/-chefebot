@@ -47,10 +47,10 @@ beforeEach(() => {
 
 const itemPizza = { kind: "pizza" as const, name: "Pizza G", detail: "Calabresa", price: 50, qty: 2 };
 
-function pedidoRequest(opts: { clienteToken?: string; itens?: unknown[] } = {}) {
+function pedidoRequest(opts: { clienteToken?: string; itens?: unknown[]; telefone?: string } = {}) {
   const body = {
     cliente: "Fulano de Tal",
-    telefone: "86999998888",
+    telefone: opts.telefone ?? "86999998888",
     itens: opts.itens ?? [itemPizza],
     tipoEntrega: "retirada",
     pagamento: "Dinheiro",
@@ -73,13 +73,23 @@ describe("POST /api/pedido-app — vinculo opcional com area do cliente", () => 
     expect(pedidosSalvos[0].clienteId).toBeUndefined();
   });
 
-  test("cliente logado tem o pedido vinculado ao clienteId e a contagem de pizzas", async () => {
-    const res = await POST(pedidoRequest({ clienteToken: "token-cliente-logado" }));
+  test("cliente logado com o mesmo WhatsApp tem o pedido vinculado ao clienteId e a contagem de pizzas", async () => {
+    const res = await POST(pedidoRequest({ clienteToken: "token-cliente-logado", telefone: "11900000001" }));
     expect(res.status).toBe(200);
 
     const pedidosSalvos = redisStore.get("pedidos") as Array<Record<string, unknown>>;
     expect(pedidosSalvos[0].clienteId).toBe("cli_logado");
+    expect(pedidosSalvos[0].telefone).toBe("11900000001");
     expect(pedidosSalvos[0].pizzasCount).toBe(2);
+  });
+
+  test("logado pedindo para outro WhatsApp: bilhete fica pelo numero do pedido, sem clienteId da conta errada", async () => {
+    const res = await POST(pedidoRequest({ clienteToken: "token-cliente-logado", telefone: "86999998888" }));
+    expect(res.status).toBe(200);
+
+    const pedidosSalvos = redisStore.get("pedidos") as Array<Record<string, unknown>>;
+    expect(pedidosSalvos[0].clienteId).toBeUndefined();
+    expect(pedidosSalvos[0].telefone).toBe("86999998888");
   });
 
   test("cookie de cliente invalido/expirado nao impede o pedido de ser salvo (fallback anonimo)", async () => {

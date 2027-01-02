@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { gerarOtp, OTP_TTL_SEGUNDOS, podeReenviarOtp } from "@/lib/clienteAuth";
+import { cancelarOtp, gerarOtp, OTP_TTL_SEGUNDOS, podeReenviarOtp } from "@/lib/clienteAuth";
 import { sanitizeTelefoneCliente } from "@/lib/clientes";
 import { validarTokenCardapio } from "@/lib/cardapioToken";
 import { enviarTextoWhatsApp } from "@/lib/whatsappMensagem";
@@ -10,7 +10,9 @@ function sanitizePhoneEnvio(telefone: string): string {
   return digits.startsWith("55") && digits.length >= 12 ? digits : "55" + digits;
 }
 
-async function enviarOtpPorWhatsapp(telefone: string, codigo: string): Promise<void> {
+// true = confirmado ou ainda pode chegar (fila/resultado incerto).
+// false = não saiu; quem chama cancela o código e avisa sem fingir envio.
+async function enviarOtpPorWhatsapp(telefone: string, codigo: string): Promise<boolean> {
   // Guarda de segurança do E2E HTTP local (scripts/e2e-ranking-gamificacao-http.mjs
   // + scripts/run-e2e-ranking-http.sh): com CHEFEBOT_E2E=1, o código já foi
   // gerado e gravado no Redis LOCAL de teste por gerarOtp (chamado antes
@@ -20,24 +22,29 @@ async function enviarOtpPorWhatsapp(telefone: string, codigo: string): Promise<v
   // "1" e este guard não muda nada do comportamento de produção/dev normal.
   if (process.env.CHEFEBOT_E2E === "1") {
     console.log("[ChefeBot] CHEFEBOT_E2E=1 — OTP gerado só no Redis de teste; Evolution nunca é chamada.");
-    return;
+    return true;
   }
   const texto = `Seu código para entrar no ChefeBot é: *${codigo}*\n\nVale por 5 minutos.`;
   try {
     const resultado = await enviarTextoWhatsApp(sanitizePhoneEnvio(telefone), texto, {
       prioridade: "critica", maxAttempts: 1, expiresAt: Date.now() + OTP_TTL_SEGUNDOS * 1000,
     });
-    if (!resultado.ok) {
-      // Mantém diagnóstico operacional sem expor telefone, OTP ou detalhes
-      // do provider. Um resultado incerto fica na outbox para reconciliação.
-      if (resultado.motivo === "provider_not_configured") {
-        console.log("[ChefeBot] Provider de WhatsApp não configurado — OTP não enviado.");
-      } else {
-        console.error("[ChefeBot] OTP aceito na fila mas ainda sem confirmação do provider.");
-      }
+    if (resultado.ok) return true;
+    // Fila, timeout e rede são incertos: o código ainda pode chegar, então
+    // ele continua válido. Os demais motivos são recusa definitiva.
+    if (["queued_pending", "timeout", "network_error", "ambiguous"].includes(resultado.motivo ?? "")) {
+      console.error("[ChefeBot] OTP ainda sem confirmação do provider.");
+      return true;
     }
+    if (resultado.motivo === "provider_not_configured") {
+      console.log("[ChefeBot] Provider de WhatsApp não configurado — OTP não enviado.");
+    } else {
+      console.error("[ChefeBot] OTP não enviado pelo provider.");
+    }
+    return false;
   } catch {
     console.error("[ChefeBot] Erro ao enviar OTP por WhatsApp.");
+    return false;
   }
 }
 
@@ -74,7 +81,14 @@ export async function POST(req: NextRequest) {
     }
 
     const codigo = await gerarOtp(telefone);
-    await enviarOtpPorWhatsapp(telefone, codigo);
+    const envioAceito = await enviarOtpPorWhatsapp(telefone, codigo);
+    if (!envioAceito) {
+      await cancelarOtp(telefone);
+      return NextResponse.json(
+        { ok: false, error: "Não conseguimos enviar o código agora. Tente de novo em instantes." },
+        { status: 503 }
+      );
+    }
 
     // Código de suporte da tentativa (traceId): aleatório, curto, sem PII —
     // correlaciona telemetria/logs de UMA tentativa sem expor nada.

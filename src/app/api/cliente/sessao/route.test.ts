@@ -49,6 +49,7 @@ describe("GET /api/cliente/sessao — ativacao da sessao por navegacao", () => {
     const cookie = res.headers.get("set-cookie") || "";
     expect(cookie).toContain("cliente-token=");
     expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain(`Max-Age=${60 * 60 * 24 * 180}`);
     // o redirect nunca carrega o ticket nem o telefone
     expect(res.headers.get("location")).not.toContain(ticket);
     expect(cookie).not.toContain(PHONE);

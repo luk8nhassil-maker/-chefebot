@@ -12,6 +12,7 @@ import BilheteAcompanhamentoCliente, { PontoAoVivoBilhete, pedidoComRotaAoVivo, 
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
 import { fetchCliente } from '@/lib/clienteSessaoFront'
+import { bilhetesPreviaFicticia, previaFicticiaLocalNaUrlAtual } from '@/lib/previaFicticiaLocal'
 import { installBehaviorPageExitTracking, trackBehavior } from '@/lib/behaviorClient'
 import {
   filtrarPedidosPorBusca,
@@ -69,6 +70,10 @@ function CardPedido({ p, abrir, primeiraDobra }: { p: PedidoClienteResumo; abrir
   )
 }
 export default function ClientePedidosPage() {
+  // Prévia fictícia local/dev (Lucas): ?previa=ficticia mostra bilhetes de
+  // mentira sem pedir acesso. Em produção isto é sempre falso e a sessão
+  // real continua sendo exigida pela API, como antes.
+  const [previaFicticia] = useState(() => previaFicticiaLocalNaUrlAtual())
   const [tela, setTela] = useState<Tela>('carregando')
   const { pendente: pixPendente } = usePixPendente()
   const [pedidos, setPedidos] = useState<PedidoClienteResumo[]>([])
@@ -95,12 +100,19 @@ export default function ClientePedidosPage() {
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
+    if (previaFicticia) return
     trackBehavior('app_open', { source: 'orders', screen: 'cliente-pedidos' })
     trackBehavior('screen_view', { source: 'orders', screen: 'cliente-pedidos', target: 'orders' })
     return installBehaviorPageExitTracking('orders')
-  }, [])
+  }, [previaFicticia])
 
   const carregar = useCallback(async () => {
+    if (previaFicticia) {
+      // Só olhar: nenhum fetch, nenhuma sessão, nenhum dado real.
+      setPedidos(bilhetesPreviaFicticia())
+      setTela('ok')
+      return
+    }
     try {
       const res = await fetchCliente('/api/cliente/pedidos', { cache: 'no-store' })
       if (res.status === 401) {
@@ -117,7 +129,7 @@ export default function ClientePedidosPage() {
     } catch {
       setTela('erro')
     }
-  }, [])
+  }, [previaFicticia])
 
   useEffect(() => {
     // Busca inicial ao montar — setState acontece dentro de `carregar`
@@ -180,13 +192,13 @@ export default function ClientePedidosPage() {
     <div className="pilot-bilhetes wrap-cliente-visual" style={{ background: cores.fundo, minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: cores.navy, display: 'flex', flexDirection: 'column' }}>
       <div className="bilhetes-cabecalho-fixo">
         <header className="bilhetes-head">
-          <Link href="/pedido" className="bilhetes-back" aria-label="Voltar"><ChevronLeft size={28} aria-hidden="true" /></Link>
+          <Link href="/pedido" className="bilhetes-back" aria-label="Voltar"><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></Link>
           <h1>Bilhetes</h1>
         </header>
         {(tela === 'carregando' || (tela === 'ok' && pedidos.length > 0)) && (
           <div className="bilhetes-filtros" role="group" aria-label="Filtrar bilhetes">
             {FILTROS_BILHETES.map(({ id, nome }) => (
-              <button key={id} type="button" aria-pressed={id === filtro} aria-controls="bilhetes-resultados" disabled={tela === 'carregando'} onClick={() => setFiltro(id)}>
+              <button key={id} type="button" data-filtro={id} aria-pressed={id === filtro} aria-controls="bilhetes-resultados" disabled={tela === 'carregando'} onClick={() => setFiltro(id)}>
                 {nome}{id === 'andamento' && emAndamento > 0 && <span className="bilhetes-filtro-contagem" aria-label={`${emAndamento} pedidos`}>{emAndamento}</span>}
               </button>
             ))}
@@ -296,8 +308,8 @@ export default function ClientePedidosPage() {
       </main>
 
       {tela === "ok" && bilhete && <BilheteAcompanhamentoCliente key={bilhete.id} pedido={bilhete} fechar={() => selecionarBilhete(null)} />}
-      <PixPendenteBar pendente={pixPendente} />
-      <ClientBottomNav active="pedido" onSacolaClick={abrirSacola} pixPendente={!!pixPendente} bilheteEmAndamento={tela === 'ok' && emAndamento > 0} />
+      {!previaFicticia && <PixPendenteBar pendente={pixPendente} />}
+      <ClientBottomNav active="pedido" onSacolaClick={abrirSacola} pixPendente={!previaFicticia && !!pixPendente} bilheteEmAndamento={tela === 'ok' && emAndamento > 0} />
     </div>
   )
 }

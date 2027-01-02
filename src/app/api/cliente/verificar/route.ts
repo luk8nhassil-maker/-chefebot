@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verificarOtp, criarTokenCliente, criarTicketSessao, criarSessaoPortatil, criarTicketAtivacaoPerfil, CLIENTE_COOKIE } from "@/lib/clienteAuth";
+import { verificarOtp, criarTokenCliente, criarTicketSessao, criarSessaoPortatil, criarTicketAtivacaoPerfil, CLIENTE_COOKIE, CLIENTE_SESSAO_DURACAO_SEGUNDOS } from "@/lib/clienteAuth";
 import { contaDoTelefone } from "@/lib/contaCliente";
 import { obterOuCriarCliente, sanitizeTelefoneCliente, normalizarNomeCliente, clienteProximaEtapa } from "@/lib/clientes";
 import { validarTokenCardapio } from "@/lib/cardapioToken";
@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 60 * 60 * 24 * 30,
+      maxAge: CLIENTE_SESSAO_DURACAO_SEGUNDOS,
     });
     return res;
   } catch (error) {

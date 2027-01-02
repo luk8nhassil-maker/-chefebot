@@ -335,7 +335,7 @@ it.each([true,false])("casa salva: escolha %s muda o botão da sacola e preserva
  const convite=await screen.findByRole("dialog",{name:"Usar este endereço?"});
  expect(convite).toHaveTextContent("S/N");
  expect(convite).toHaveTextContent("Portão azul");
- fireEvent.click(screen.getByRole("button",{name:aceita?"Sim":"Não"}));
+ fireEvent.click(screen.getByRole("button",{name:aceita?"Usar este endereço":"Trocar"}));
  fireEvent.click(await screen.findByRole("button",{name:/sacola/i}));
  fireEvent.click(await screen.findByRole("button",{name:aceita?"Ir para o pagamento":"Ir para entrega"}));
  if(aceita){
@@ -368,8 +368,7 @@ it.each([false, true])("resgate abre a etapa certa sem finalizar o pedido (com i
       expect(await screen.findByText("Pepsi Lata")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Usar minha localização" })).not.toBeInTheDocument();
     } else expect(await screen.findByText(/Como prefere receber/i)).toBeVisible();
-    // O endereço é limpo num efeito, que pode vir logo depois da tela aparecer.
-    await waitFor(() => expect(window.location.search).not.toContain("resgatar-premio"));
+    expect(window.location.search).not.toContain("resgatar-premio");
     expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
   } finally { window.history.replaceState({}, "", initial); }
 });

@@ -186,6 +186,17 @@ describe("PATCH /api/configuracoes — horario instantaneo", () => {
     expect(redis.set).not.toHaveBeenCalled();
   });
 
+  test("grava a semana por dia, com fechado e 24 horas", async () => {
+    const dia = { horaAbertura: 18, minutoAbertura: 0, horaFechamento: 23, minutoFechamento: 0 };
+    const horariosSemana = [null, dia, dia, dia, dia, dia, { horaAbertura: 0, minutoAbertura: 0, horaFechamento: 24, minutoFechamento: 0 }];
+    const res = await PATCH(requestComBody("PATCH", "token-atendente", { horariosSemana }));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(redis.set).mock.calls.at(-1)?.[1]).toMatchObject({ horariosSemana });
+    vi.mocked(redis.set).mockClear();
+    expect((await PATCH(requestComBody("PATCH", "token-admin", { horariosSemana: [dia] }))).status).toBe(400);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+
   test("exige autenticacao", async () => {
     vi.mocked(redis.set).mockClear();
     const res = await PATCH(requestComBody("PATCH", undefined, { horaAbertura: 18, horaFechamento: 23 }));
@@ -207,5 +218,114 @@ describe("modo econômico do cliente no horário do expediente", () => {
     const res = await POST(postRequestComCookie("token-admin", { ...CONFIG_MOCK, modoEconomicoCliente: true, diasExpedienteCliente: dias }));
     expect(res.status).toBe(400);
     expect(redis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("tempo estimado salva sozinho (Lucas, 2027-01-02)", () => {
+  test("PATCH só dos tempos preserva horário e Pix, sem vazar Pix à atendente", async () => {
+    const res = await PATCH(requestComBody("PATCH", "token-atendente", { tempoEntregaDelivery: "45-65 minutos", tempoEntregaRetirada: "20-30 minutos" }));
+    expect(res.status).toBe(200);
+    const gravado = vi.mocked(redis.set).mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(gravado).toMatchObject({ tempoEntregaDelivery: "45-65 minutos", chavePix: CONFIG_MOCK.chavePix, horaAbertura: CONFIG_MOCK.horaAbertura });
+    expect((await res.json()).config.chavePix).toBeUndefined();
+  });
+  test.each(["40 minutos", "60-40 minutos", "0-10 minutos", "40-999 minutos", 40])("rejeita tempo inválido sem gravar: %s", async (tempoEntregaDelivery) => {
+    vi.mocked(redis.set).mockClear();
+    expect((await PATCH(requestComBody("PATCH", "token-admin", { tempoEntregaDelivery }))).status).toBe(400);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /api/configuracoes — identidade salva sozinha (Lucas, 2027-01-02)", () => {
+  test("admin atualiza só nome/WhatsApp e preserva Pix, horário e tempos", async () => {
+    const res = await PATCH(requestComBody("PATCH", "token-admin", { nomePizzaria: "Chefe da Pizza", whatsappPizzaria: "55 98 99999-9999" }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.config).toMatchObject({ nomePizzaria: "Chefe da Pizza", whatsappPizzaria: "5598999999999", chavePix: CONFIG_MOCK.chavePix, horaAbertura: 18, tempoEntregaDelivery: "40-60 minutos" });
+  });
+  test("atendente não muda identidade", async () => {
+    vi.mocked(redis.set).mockClear();
+    const res = await PATCH(requestComBody("PATCH", "token-atendente", { nomePizzaria: "Outra" }));
+    expect(res.status).toBe(403);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+  test("nome vazio ou WhatsApp curto não grava", async () => {
+    vi.mocked(redis.set).mockClear();
+    expect((await PATCH(requestComBody("PATCH", "token-admin", { nomePizzaria: "  " }))).status).toBe(400);
+    expect((await PATCH(requestComBody("PATCH", "token-admin", { whatsappPizzaria: "123" }))).status).toBe(400);
+    expect(redis.set).not.toHaveBeenCalled();
+  });
+});
+
+describe("furos fechados: atendente não grava identidade/limite e PATCH de horário não devolve Pix", () => {
+  test("POST da atendente ignora nome, WhatsApp, limite, endereço e aceita* — preserva o salvo, mas grava tempo", async () => {
+    vi.mocked(redis.get).mockResolvedValueOnce({
+      ...CONFIG_MOCK, limitePico: 7, endereco: "Rua salva", aceitaDinheiro: true, aceitaCartao: true,
+    });
+    const res = await POST(postRequestComCookie("token-atendente", {
+      nomePizzaria: "Pizzaria Invadida",
+      whatsappPizzaria: "5500000000000",
+      limitePico: 999,
+      endereco: "Rua invadida",
+      aceitaDinheiro: false,
+      aceitaCartao: false,
+      temMotoboy: false,
+      fazDelivery: false,
+      aceitaRetirada: false,
+      chavePix: "chave-invasora",
+      nomeTitularPix: "Invasor",
+      tempoEntregaDelivery: "45-65 minutos",
+      tempoEntregaRetirada: "20-30 minutos",
+    }));
+    expect(res.status).toBe(200);
+    const gravado = vi.mocked(redis.set).mock.calls.at(-1)?.[1] as Record<string, unknown>;
+    expect(gravado).toMatchObject({
+      nomePizzaria: CONFIG_MOCK.nomePizzaria,
+      whatsappPizzaria: CONFIG_MOCK.whatsappPizzaria,
+      limitePico: 7,
+      endereco: "Rua salva",
+      aceitaDinheiro: true,
+      aceitaCartao: true,
+      chavePix: CONFIG_MOCK.chavePix,
+      nomeTitularPix: CONFIG_MOCK.nomeTitularPix,
+      tempoEntregaDelivery: "45-65 minutos",
+    });
+    const body = await res.json();
+    expect(body.config.chavePix).toBeUndefined();
+    expect(body.config.nomePizzaria).toBe(CONFIG_MOCK.nomePizzaria);
+    expect(body.config.limitePico).toBe(7);
+  });
+
+  test("POST do admin continua gravando identidade e limite", async () => {
+    const res = await POST(postRequestComCookie("token-admin", {
+      ...CONFIG_MOCK, nomePizzaria: "Chefe da Pizza Nova", whatsappPizzaria: "5598888888888", limitePico: 12,
+    }));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(redis.set).mock.calls.at(-1)?.[1]).toMatchObject({
+      nomePizzaria: "Chefe da Pizza Nova", whatsappPizzaria: "5598888888888", limitePico: 12,
+    });
+  });
+
+  test("PATCH de horário simples da atendente grava, mas a resposta não traz Pix", async () => {
+    const res = await PATCH(requestComBody("PATCH", "token-atendente", { horaAbertura: 17, horaFechamento: 23 }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.config.horaAbertura).toBe(17);
+    expect(body.config.chavePix).toBeUndefined();
+    expect(body.config.nomeTitularPix).toBeUndefined();
+    // No banco o Pix continua intacto.
+    expect(vi.mocked(redis.set).mock.calls.at(-1)?.[1]).toMatchObject({ chavePix: CONFIG_MOCK.chavePix });
+  });
+
+  test("PATCH da semana da atendente grava, mas a resposta não traz Pix; admin recebe", async () => {
+    const dia = { horaAbertura: 18, minutoAbertura: 0, horaFechamento: 23, minutoFechamento: 0 };
+    const horariosSemana = [dia, dia, dia, dia, dia, dia, dia];
+    const resAtendente = await PATCH(requestComBody("PATCH", "token-atendente", { horariosSemana }));
+    expect(resAtendente.status).toBe(200);
+    const bodyAtendente = await resAtendente.json();
+    expect(bodyAtendente.config.chavePix).toBeUndefined();
+    expect(bodyAtendente.config.nomeTitularPix).toBeUndefined();
+    const resAdmin = await PATCH(requestComBody("PATCH", "token-admin", { horariosSemana }));
+    expect((await resAdmin.json()).config.chavePix).toBe(CONFIG_MOCK.chavePix);
   });
 });

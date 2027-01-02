@@ -826,6 +826,7 @@ export default function ClientePage() {
   const [perfilErro, setPerfilErro] = useState(false)
   const [fidelidadeErro, setFidelidadeErro] = useState(false)
   const [modoPreview, setModoPreview] = useState(false)
+  const [veioDosBilhetes, setVeioDosBilhetes] = useState(false)
   const [previewAviso, setPreviewAviso] = useState('')
   const codigoRef = useRef<HTMLInputElement>(null)
   const fotoInputRef = useRef<HTMLInputElement>(null)
@@ -833,6 +834,7 @@ export default function ClientePage() {
   const [editandoFotoPerfil, setEditandoFotoPerfil] = useState(false)
 
   useEffect(() => {
+    setVeioDosBilhetes(nextPermitidoAtual() === '/cliente/pedidos')
     trackBehavior('app_open', { source: 'cliente', screen: 'cliente' })
     return installBehaviorPageExitTracking('cliente')
   }, [])
@@ -1485,6 +1487,10 @@ export default function ClientePage() {
       // Ticket de ativação do perfil (uso único, só para o PATCH do nome se
       // cookie/JWE falharem) — só em memória, nunca em sessionStorage.
       ativacaoTicketRef.current = typeof data.ativacaoToken === 'string' ? data.ativacaoToken : null
+      // Veio dos Bilhetes: número confirmado abre os bilhetes direto, sem
+      // etapa de nome/fidelidade no caminho (Lucas, 2027-01-01).
+      const destino = nextPermitidoAtual()
+      if (destino) { window.location.href = destino; return }
       const next = data.next === 'points' ? 'points' : 'name'
       if (next === 'name') {
         setNome('')
@@ -1541,6 +1547,8 @@ export default function ClientePage() {
         return
       }
       telemetria('name_saved', { trace: traceId })
+      const destino = nextPermitidoAtual()
+      if (destino) { window.location.href = destino; return }
       abrirPontos()
     } catch { setErro('Erro de conexão. Tente novamente.') }
     setEnviando(false)
@@ -1777,10 +1785,10 @@ export default function ClientePage() {
           <h1>Perfil</h1>
         </header>
       )}
-      {!modoPreview && step !== 'perfil' && <div style={{ background: cores.cardBg, borderBottom: `1px solid ${cores.cardBorda}`, padding: '12px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      {!modoPreview && step !== 'perfil' && step !== 'carregando' && <div style={{ background: cores.cardBg, borderBottom: `1px solid ${cores.cardBorda}`, padding: '12px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Pizza size={22} color={cores.navy} />
-          <div style={{ fontSize: 15, fontWeight: 700, color: cores.navy }}>Minha fidelidade</div>
+          {veioDosBilhetes ? <Receipt size={22} color={cores.navy} /> : <Pizza size={22} color={cores.navy} />}
+          <div style={{ fontSize: 15, fontWeight: 700, color: cores.navy }}>{veioDosBilhetes ? 'Meus bilhetes' : 'Minha fidelidade'}</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }} />
       </div>}
@@ -1813,7 +1821,7 @@ export default function ClientePage() {
               {waMascarado}
             </div>
             <p style={{ fontSize: 13.5, color: cores.textoSecundario, margin: 0, lineHeight: 1.5, textAlign: 'center' }}>
-              Confirme seu WhatsApp para ativar sua fidelidade, acompanhar suas recompensas e não perder nenhuma vantagem.
+              {veioDosBilhetes ? 'Confirme para ver só os seus bilhetes.' : 'Confirme seu WhatsApp para ativar sua fidelidade, acompanhar suas recompensas e não perder nenhuma vantagem.'}
             </p>
             {erro && <p style={{ color: cores.perigo, fontSize: 13, margin: 0, textAlign: 'center' }}>{erro}</p>}
             <button onClick={pedirCodigoVinculo} disabled={enviando} style={{ ...botaoPrimario, opacity: enviando ? 0.6 : 1 }}>
@@ -1831,10 +1839,14 @@ export default function ClientePage() {
         {step === 'telefone' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 420, margin: '0 auto' }}>
             <div style={{ textAlign: 'center', marginBottom: 4 }}>
-              {iconeCirculo(<Gift size={30} color={cores.amarelo} />)}
-              <h1 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 6px' }}>Entre com seu WhatsApp</h1>
+              {veioDosBilhetes ? (
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
+                  <Image src="/cardapio/ilustracoes/bilhetes/bilhetes-vazio-3d.webp" alt="" width={160} height={132} decoding="async" unoptimized />
+                </div>
+              ) : iconeCirculo(<Gift size={30} color={cores.amarelo} />)}
+              <h1 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 6px' }}>{veioDosBilhetes ? 'Meus bilhetes' : 'Entre com seu WhatsApp'}</h1>
               <p style={{ fontSize: 13.5, color: cores.textoSecundario, margin: 0, lineHeight: 1.5 }}>
-                Suas pizzas começam a contar rumo à sua recompensa.
+                {veioDosBilhetes ? 'Confirme seu WhatsApp. Só os seus bilhetes aparecem aqui.' : 'Suas pizzas começam a contar rumo à sua recompensa.'}
               </p>
             </div>
             <input
@@ -1849,6 +1861,11 @@ export default function ClientePage() {
             <button onClick={pedirCodigo} disabled={enviando} style={{ ...botaoPrimario, opacity: enviando ? 0.6 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               <Phone size={16} /> {enviando ? 'Enviando...' : 'Receber código no WhatsApp'}
             </button>
+            {veioDosBilhetes && (
+              <p style={{ fontSize: 12.5, color: cores.textoTerciario, margin: 0, textAlign: 'center' }}>
+                Neste celular, você confirma uma vez só.
+              </p>
+            )}
             {waToken && waMascarado && (
               <button onClick={() => { setErro(''); setStep('confirmar') }} style={{ ...botaoTextoDiscreto, textAlign: 'center' }}>
                 Voltar para o número encontrado
@@ -1857,7 +1874,7 @@ export default function ClientePage() {
             <a href="/pedido" style={{ textAlign: 'center', fontSize: 13, color: cores.textoSecundario, textDecoration: 'none' }}>
               Prefiro pedir sem entrar agora
             </a>
-            {PREVIEW_LOCAL_DISPONIVEL && (
+            {PREVIEW_LOCAL_DISPONIVEL && !veioDosBilhetes && (
               <button onClick={entrarPreview} style={{ ...botaoTextoDiscreto, textAlign: 'center' }}>
                 Abrir Preview local seguro
               </button>
@@ -1872,8 +1889,8 @@ export default function ClientePage() {
               <h1 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 6px' }}>Confira seu WhatsApp</h1>
               <p style={{ fontSize: 13.5, color: cores.textoSecundario, margin: 0, lineHeight: 1.5 }}>
                 {otpViaVinculo && waFinal
-                  ? `Enviamos um código para o número final ${waFinal}.`
-                  : 'Enviamos um código de 6 dígitos pro seu WhatsApp.'}
+                  ? `Digite o código do WhatsApp final ${waFinal}.`
+                  : 'Digite o código de 6 dígitos do seu WhatsApp.'}
               </p>
             </div>
             <input
@@ -1891,7 +1908,7 @@ export default function ClientePage() {
             />
             {erro && <p style={{ color: cores.perigo, fontSize: 13, margin: 0 }}>{erro}</p>}
             <button onClick={confirmarCodigo} disabled={enviando} style={{ ...botaoPrimario, opacity: enviando ? 0.6 : 1 }}>
-              {enviando ? 'Confirmando...' : 'Confirmar código'}
+              {enviando ? 'Confirmando...' : veioDosBilhetes ? 'Ver meus bilhetes' : 'Confirmar código'}
             </button>
             <button
               onClick={reenviarCodigo}
@@ -1917,7 +1934,7 @@ export default function ClientePage() {
               {iconeCirculo(<Sparkles size={28} color={cores.amarelo} />)}
               <h1 style={{ fontSize: 18, fontWeight: 800, margin: '0 0 6px' }}>Como podemos chamar você?</h1>
               <p style={{ fontSize: 13.5, color: cores.textoSecundario, margin: 0, lineHeight: 1.5 }}>
-                Seu WhatsApp já está confirmado. Falta só seu nome para ativar suas vantagens.
+                {veioDosBilhetes ? 'Seu WhatsApp já está confirmado. Falta só seu nome para abrir seus bilhetes.' : 'Seu WhatsApp já está confirmado. Falta só seu nome para ativar suas vantagens.'}
               </p>
             </div>
             <input
@@ -1932,7 +1949,7 @@ export default function ClientePage() {
             />
             {erro && <p style={{ color: cores.perigo, fontSize: 13, margin: 0 }}>{erro}</p>}
             <button onClick={salvarNome} disabled={enviando} style={{ ...botaoPrimario, opacity: enviando ? 0.6 : 1 }}>
-              {enviando ? 'Ativando...' : 'Ativar minha fidelidade'}
+              {enviando ? 'Confirmando...' : veioDosBilhetes ? 'Ver meus bilhetes' : 'Ativar minha fidelidade'}
             </button>
             {erro && traceId && (
               <p style={{ fontSize: 11, color: cores.textoTerciario, margin: 0, textAlign: 'center' }}>
@@ -2411,7 +2428,7 @@ export default function ClientePage() {
         {/* Compatibilidade estrutural: onClick={sair}; loyaltyLabel={modoPreview ? 'Fidelidade' : 'Pontos'}.
             A UI aprovada usa Fidelidade e o logout oficial permanece em onSair. */}
         <ClientBottomNav
-        active="pontos"
+        active={veioDosBilhetes ? 'pedido' : 'pontos'}
         onSacolaClick={abrirSacola}
         pixPendente={!!pixPendente}
         onInicioClick={modoPreview ? () => setPreviewAviso('Início: navegação simulada. Nenhum pedido real foi aberto.') : undefined}

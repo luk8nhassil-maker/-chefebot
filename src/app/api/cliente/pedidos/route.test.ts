@@ -331,6 +331,24 @@ describe("Selo de entrega em rota", () => {
   });
 });
 
+describe("Saiu abre o mapa no bilhete", () => {
+  test("sem motoboy acionado ou sem pino marca mapaAguardandoLocalizacao; acionado aguardando, não", async () => {
+    vi.mocked(redis.get).mockResolvedValueOnce([{ ...PEDIDOS_FIXTURE[0], status: "saiu_entrega", tipoEntrega: "delivery", entregador: undefined }]);
+    let data = await (await GET(requestComCookie("token-cliente-a"))).json();
+    expect(data.pedidos[0]).toMatchObject({ mapaAguardandoLocalizacao: true });
+    expect(data.pedidos[0]).not.toHaveProperty("rotaAoVivo");
+    expect(data.pedidos[0]).not.toHaveProperty("semMapa");
+    vi.mocked(redis.get).mockResolvedValueOnce([{ ...PEDIDOS_FIXTURE[0], status: "saiu_entrega", tipoEntrega: "delivery", entregador: { id: "motoboy-a" }, saidaSemPino: true }]);
+    vi.mocked(redis.mget).mockResolvedValueOnce([[{ pedidoId: PEDIDOS_FIXTURE[0].id, status: "em_rota" }], null, null]);
+    data = await (await GET(requestComCookie("token-cliente-a"))).json();
+    expect(data.pedidos[0]).toMatchObject({ mapaAguardandoLocalizacao: true });
+    vi.mocked(redis.get).mockResolvedValueOnce([{ ...PEDIDOS_FIXTURE[0], status: "saiu_entrega", tipoEntrega: "delivery", entregador: { id: "motoboy-a" } }]);
+    vi.mocked(redis.mget).mockResolvedValueOnce([[{ pedidoId: PEDIDOS_FIXTURE[0].id, status: "pendente" }], null, null]);
+    data = await (await GET(requestComCookie("token-cliente-a"))).json();
+    expect(data.pedidos[0]).not.toHaveProperty("mapaAguardandoLocalizacao");
+  });
+});
+
 describe("GET /api/cliente/pedidos — arquivo durável de bilhetes", () => {
   test("mescla papel terminal de dezenas de dias, sem duplicar e sem filtrar cancelados", async () => {
     const antigo = prepararBilheteCliente({

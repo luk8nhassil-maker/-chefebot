@@ -1,4 +1,4 @@
-import { lerHorario, type HorarioSalvo } from "@/lib/horarioFuncionamento";
+import { dataLocalISO, horarioNaData, lerSemana, type ConfigHorario } from "@/lib/horarioFuncionamento";
 
 export const DIAS_EXPEDIENTE_CLIENTE = [
   "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb",
@@ -28,13 +28,13 @@ const DESLOCAMENTO_MARANHAO = -3 * HORA;
 
 /** Só controla as consultas do link. Não altera a regra de venda ou do bot. */
 export function agendaEconomicaCliente(
-  config: Preferencias & HorarioSalvo,
+  config: Preferencias & ConfigHorario,
   agora: number,
 ): AgendaEconomicaCliente | undefined {
   if (config.modoEconomicoCliente !== true) return;
   const { diasExpedienteCliente: dias } = config;
-  const horario = lerHorario(config);
-  if (!horario || (dias !== undefined && !diasExpedienteValidos(dias))) return;
+  const semana = lerSemana(config);
+  if (!semana || (dias !== undefined && !diasExpedienteValidos(dias))) return;
 
   const local = agora + DESLOCAMENTO_MARANHAO;
   const meiaNoite = Math.floor(local / DIA) * DIA;
@@ -42,7 +42,10 @@ export function agendaEconomicaCliente(
   // Começa em ontem: um expediente pode atravessar a meia-noite.
   const turnos: { inicio: number; fim: number }[] = [];
   for (let dia = -1; dia <= 8; dia++) {
-    if (dias && !dias.includes((diaDaSemana + dia + 7) % 7)) continue;
+    const diaSemana = (diaDaSemana + dia + 7) % 7;
+    if (dias && !dias.includes(diaSemana)) continue;
+    const horario = horarioNaData(config, dataLocalISO(agora, dia));
+    if (!horario) continue;
     const base = meiaNoite + dia * DIA - DESLOCAMENTO_MARANHAO;
     const inicio = base + horario.inicio * MINUTO;
     const fim = base + horario.fim * MINUTO;

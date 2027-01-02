@@ -22,6 +22,9 @@ it("só lista pronta confirma e o PATCH envia apenas a identificação",()=>{
  expect(confirmacao).toContain("escolhaEntregaConfirmada: true");
  expect(confirmacao).toContain("entregador ? { id: entregador.id } : undefined");
  const modal=fonte.slice(fonte.indexOf("{/* A lista é atualizada ao abrir;"),fonte.indexOf("{/* Confirmação: arquivar entregues"));
- expect(modal.indexOf('entregadores.estado === "pronto"')).toBeLessThan(modal.indexOf("Sair sem enviar link"));
+ expect(modal.indexOf('entregadores.estado === "pronto"')).toBeLessThan(modal.indexOf("Sair sem enviar link · cliente vê a rota até a casa"));
+ // A atendente vê a consequência na escolha: sem link, cliente abre o mapa
+ expect(fonte).toContain("Saiu sem motoboy acionado, cliente no mapa aguardando localização");
+ expect(fonte).not.toContain("cliente sem mapa");
  expect(modal).not.toMatch(/montarLinkAcesso|window\.open/);
 });

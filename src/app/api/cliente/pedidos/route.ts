@@ -85,6 +85,12 @@ export async function GET(req: NextRequest) {
     ...paraResumoPublico(p),
     ...(rotasVisiveis.has(p.id) ? { rotaAoVivo: true } : {}),
     ...(rotasIniciadas.has(p.id) ? { rotaIniciada: true } : {}),
+    // Saiu sem motoboy acionado ou sem pino (Lucas, 2027-01-01): o
+    // bilhete diz "A caminho" e abre o mapa com a rota até a casa,
+    // nunca "Aguardando entregador" para sempre.
+    ...(p.status === "saiu_entrega" && p.tipoEntrega === "delivery" && !p.isArchived &&
+      p.endereco !== "Retirada na loja" && p.endereco !== "Consumo no local" &&
+      (!p.entregador?.id || p.saidaSemPino) ? { mapaAguardandoLocalizacao: true } : {}),
   }));
 
   const porId = new Map<string, PedidoClienteResumo>();

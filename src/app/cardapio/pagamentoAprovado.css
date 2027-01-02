@@ -1,5 +1,5 @@
 /* Payment follows the same panels and fixed CTA as the rest of the checkout. */
-body .wrap .pilot-pay-screen .screen-head { margin: 18px 0 13px; }
+body .wrap .pilot-pay-screen .screen-head { margin: 20px 0 19px; }
 body .wrap .pilot-pay-screen .pilot-pay-demo {
   color: var(--text-secondary);
   font-size: 12px;
@@ -10,26 +10,41 @@ body .wrap .pilot-pay-screen .pay-section-card {
   margin-block: 0 10px;
   box-shadow: none;
 }
+/* Agrupamento (Lucas, 2027-01-01): grupos longe, dentro junto.
+   Título + selo da reserva = contexto; "Escolha o pagamento" colada
+   nos cards (7px) e cards a 8px; entre grupos, 28px — selo até a
+   escolha e último card até "Seus dados". */
 body .wrap .pilot-pay-screen .payment-choice {
   padding: 0;
-  margin-block-end: 13px;
+  margin-block-end: 28px;
   background: transparent;
   border: 0;
 }
 body .wrap .pilot-pay-screen .payment-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 8px;
 }
+/* Clean: não selecionado é leve; só o selecionado tem peso. */
 body .wrap .pilot-pay-screen .payment-card {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
   min-block-size: 64px;
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 11px 14px;
   column-gap: 12px;
   text-align: start;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 9%, transparent);
+  transition: background .18s ease, border-color .18s ease, transform .12s ease;
+}
+body .wrap .pilot-pay-screen .payment-card:active { transform: scale(.99); }
+/* Contorno fino: uma linha só, igual aos outros selecionados. */
+body .wrap .pilot-pay-screen .payment-card.sel {
+  background: var(--brand-soft);
+  border-color: var(--brand);
   box-shadow: none;
 }
 body .wrap .pilot-pay-screen .payment-card::after {
@@ -37,7 +52,7 @@ body .wrap .pilot-pay-screen .payment-card::after {
   display: block;
   inline-size: 16px;
   block-size: 16px;
-  border: 1.5px solid var(--line-strong);
+  border: 1.5px solid color-mix(in srgb, var(--text-primary) 22%, transparent);
   border-radius: 50%;
 }
 body .wrap .pilot-pay-screen .payment-card.sel::after {
@@ -49,16 +64,33 @@ body .wrap .pilot-pay-screen .payment-card:focus-visible {
   outline-offset: 1px;
 }
 body .wrap .pilot-pay-screen .payment-icon {
-  color: var(--text-primary);
-  border-radius: 10px;
+  inline-size: 38px;
+  block-size: 38px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  border-radius: 12px;
 }
-body .wrap .pilot-pay-screen .payment-card-text strong { font-size: 14px; }
+body .wrap .pilot-pay-screen .payment-card.sel .payment-icon {
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 16%, transparent);
+}
+body .wrap .pilot-pay-screen .payment-card-text strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
+body .wrap .pilot-pay-screen .payment-card.sel .payment-card-text strong { font-weight: 750; }
+body .wrap .pilot-pay-screen .payment-card-text small {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
 body .wrap .pilot-pay-screen .payment-card-text small { overflow-wrap: anywhere; }
 body .wrap .pilot-pay-screen .pay-section-title {
+  font-family: var(--font-ui);
   font-size: 14px;
-  font-weight: 740;
+  font-weight: 650;
+  letter-spacing: -.01em;
   text-transform: none;
-  letter-spacing: 0;
   color: var(--text-primary);
   margin-block-end: 7px;
 }
@@ -157,3 +189,87 @@ body .wrap .pilot-pay-screen .order-summary-compact .pilot-pay-summary-count {
 
 
 body .pilot-payment-cta .delivery-cta-inner{min-block-size:58px}
+
+/* Seus dados (Lucas, 2027-01-01): mesma tela, título forte e campos
+   leves — num olhar se sabe que embaixo é dado, não outra escolha.
+   Espelho das regras explícitas em page.tsx. */
+body .wrap .pilot-pay-screen .pilot-pay-personal .pay-section-title {
+  font-size: 16.5px;
+  font-weight: 750;
+  letter-spacing: -.02em;
+  margin-block-end: 3px;
+}
+body .wrap .pilot-pay-screen .pilot-pay-personal .pay-section-help {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-block-end: 14px;
+}
+body .wrap .pilot-pay-screen .pilot-pay-personal .field { margin-block-end: 10px; }
+body .wrap .pilot-pay-screen .pilot-pay-personal .field label {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  margin-block-end: 6px;
+}
+body .wrap .pilot-pay-screen .pilot-pay-personal .field input {
+  background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 9%, transparent);
+  border-radius: 16px;
+  min-block-size: 52px;
+  font-size: 15px;
+  font-weight: 500;
+}
+body .wrap .pilot-pay-screen .pilot-pay-personal .field input:focus {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 6%, transparent);
+}
+
+/* Cores padrão de pagamento (Lucas): Pix verde-água, dinheiro verde
+   escuro, cartão âmbar, misto metade/metade. Clean: a cor mora só no
+   ícone e no fundo suave dele — selecionado continua no contorno fino
+   universal, card nunca vira bloco colorido. Mesmo padrão do bilhete. */
+body .wrap .pilot-pay-screen {
+  --pag-pix: #079b8d;
+  --pag-dinheiro: #1e7a3c;
+  --pag-cartao: #cf7d00;
+}
+:root[data-theme="dark"] body .wrap .pilot-pay-screen {
+  --pag-pix: #25c2b2;
+  --pag-dinheiro: #4cc96f;
+  --pag-cartao: #f0a832;
+}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="pix"] .payment-icon {
+  color: var(--pag-pix);
+  background: color-mix(in srgb, var(--pag-pix) 12%, transparent);
+}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="dinheiro"] .payment-icon {
+  color: var(--pag-dinheiro);
+  background: color-mix(in srgb, var(--pag-dinheiro) 12%, transparent);
+}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="cartao"] .payment-icon {
+  color: var(--pag-cartao);
+  background: color-mix(in srgb, var(--pag-cartao) 14%, transparent);
+}
+body .wrap .pilot-pay-screen .payment-card[data-pagamento="misto"] .payment-icon {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pag-pix) 14%, transparent) 50%, color-mix(in srgb, var(--pag-dinheiro) 14%, transparent) 50%);
+}
+body .wrap .pilot-pay-screen .payment-icon-misto { display: inline-flex; align-items: center; gap: 2px; }
+body .wrap .pilot-pay-screen .payment-icon-misto svg:first-child { color: var(--pag-pix); }
+body .wrap .pilot-pay-screen .payment-icon-misto svg:last-child { color: var(--pag-dinheiro); }
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="pix"] .payment-icon { background: color-mix(in srgb, var(--pag-pix) 20%, transparent); }
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="dinheiro"] .payment-icon { background: color-mix(in srgb, var(--pag-dinheiro) 20%, transparent); }
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="cartao"] .payment-icon { background: color-mix(in srgb, var(--pag-cartao) 22%, transparent); }
+body .wrap .pilot-pay-screen .payment-card.sel[data-pagamento="misto"] .payment-icon {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pag-pix) 22%, transparent) 50%, color-mix(in srgb, var(--pag-dinheiro) 22%, transparent) 50%);
+}
+/* Divisão do misto: só o ícone desenhado da cor padrão em cada campo
+   (sem bolinha — decisão do Lucas). */
+body .wrap .pilot-mixed-fields label[for="pilot-misto-pix"],
+body .wrap .pilot-mixed-fields label[for="pilot-misto-cash"] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+body .wrap .pilot-mixed-fields .misto-campo-icone { display: inline-flex; flex: none; }
+body .wrap .pilot-mixed-fields .misto-campo-pix { color: var(--pag-pix); }
+body .wrap .pilot-mixed-fields .misto-campo-dinheiro { color: var(--pag-dinheiro); }

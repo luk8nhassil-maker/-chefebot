@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { consumirTicketSessao, criarTokenCliente, CLIENTE_COOKIE } from "@/lib/clienteAuth";
+import { consumirTicketSessao, criarTokenCliente, CLIENTE_COOKIE, CLIENTE_SESSAO_DURACAO_SEGUNDOS } from "@/lib/clienteAuth";
 import { buscarClientePorId, clienteProximaEtapa } from "@/lib/clientes";
 
 // GET /api/cliente/sessao?tk=... — ativa a sessão do cliente numa RESPOSTA DE
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/",
-      maxAge: 60 * 60 * 24 * 30,
+      maxAge: CLIENTE_SESSAO_DURACAO_SEGUNDOS,
     });
     return res;
   } catch (error) {

@@ -1,5 +1,5 @@
 /* Alerta de GPS: mesma moldura Stories e hierarquia do alerta de entrega do painel. */
-dialog.gps-story{position:fixed;inset:0;margin:auto;width:min(calc(100vw - 20px),30rem);width:min(calc(100dvw - 20px),30rem, max(18rem,calc((100dvh - 20px) * .5625)));aspect-ratio:9/16;max-height:calc(100dvh - 20px);box-sizing:border-box;padding:0;border:0;border-radius:clamp(15px,4vw,25px);background:#fff;color:#182230;box-shadow:0 22px 65px #131d393a;overflow:auto}
+dialog.gps-story{position:fixed;inset:0;margin:auto;width:min(calc(100vw - 20px),30rem);width:min(calc(100dvw - 20px),30rem, max(18rem,calc((100dvh - 20px) * .5625)));aspect-ratio:9/16;max-height:calc(100dvh - 20px);box-sizing:border-box;padding:0;border:0;border-radius:clamp(15px,4vw,25px);background:#fff;color:#332e29;box-shadow:0 22px 65px #131d393a;overflow:auto}
 dialog.gps-story.gps-story--so-mapa{aspect-ratio:auto}
 .gps-story--so-mapa .gps-story__corpo{gap:16px}
 .gps-story::backdrop{background:#1b23347a}
@@ -8,10 +8,10 @@ dialog.gps-story.gps-story--so-mapa{aspect-ratio:auto}
 .gps-story__contador span{display:block;padding:4px 8px;border-radius:999px;background:#f6f5f2;color:#38362f;border:1px solid #dedbd3;font:750 12px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 .gps-story__cena{flex:1 0 auto;min-height:100px;position:relative;display:grid;grid-template-columns:minmax(0,1fr);place-items:center}
 .gps-story__decisao{display:grid;gap:9px}
-.gps-story h2{margin:0;font:850 clamp(35px,9.8vw,48px)/1.01 system-ui,sans-serif;letter-spacing:-.035em;color:#182230}
+.gps-story h2{margin:0;font:850 clamp(35px,9.8vw,48px)/1.01 system-ui,sans-serif;letter-spacing:-.035em;color:#332e29}
 .gps-story h2:focus{outline:none}
 .gps-story__acao,.gps-story__voltar{width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;font:850 clamp(14px,3.6vw,16px)/1.25 system-ui,sans-serif}
-.gps-story__acao{background:#ffcf3e;color:#241b06}
+.gps-story__acao{background:#ffcf3e;color:#3a2f1f}
 .gps-story__acao:disabled{opacity:.65;cursor:wait}
 .gps-story__voltar{background:#f6f5f2;color:#38362f;border:1px solid #dedbd3;font-weight:720}
 .gps-story button:focus-visible{outline:2px solid #81560b;outline-offset:2px}
@@ -20,7 +20,7 @@ dialog.gps-story.gps-story--so-mapa{aspect-ratio:auto}
 
 .gps-story__decisao{text-align:center}
 
-.gps-story__passos{margin:0;padding:10px 11px 10px 2em;border:1px solid #ede6d7;border-radius:12px;background:#f8f6ef;text-align:left;display:grid;gap:6px;color:#313b49;font:500 .875rem/1.35 system-ui,sans-serif}
+.gps-story__passos{margin:0;padding:10px 11px 10px 2em;border:1px solid #ede6d7;border-radius:12px;background:#f8f6ef;text-align:left;display:grid;gap:6px;color:#5c554d;font:500 .875rem/1.35 system-ui,sans-serif}
 .gps-story__passos li+li{border-top:1px solid #e9e4d7;padding-top:6px}
 .gps-story__passos li::marker{font-weight:800;color:#81560b}
 
