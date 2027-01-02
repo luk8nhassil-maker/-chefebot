@@ -32,7 +32,7 @@ export function areaLoja(horario: Horario | null, agora: number): Area {
 }
 
 export function areaPedidos(saude: Leitura<{ redis: string; orders: string }>): Area {
-  return area({ nome: "Pedidos", href: "/dev/redis-status", botao: "Ver a memória do sistema" }, saude, "Não consegui conferir os pedidos", (s) =>
+  return area({ nome: "Pedidos", href: "#pedidos-dev", botao: "Ver o que houve" }, saude, "Não consegui conferir os pedidos", (s) =>
     s.redis === "ok" && s.orders === "ok"
       ? { nivel: "ok", texto: "O sistema está lendo os pedidos" }
       : { nivel: "problema", texto: "O sistema não está lendo os pedidos", titulo: "O sistema não consegue ler os pedidos", acao: SUPORTE });
@@ -46,7 +46,7 @@ export function areaVeredito(fixo: { nome: string; href: string; botao: string; 
 /** A leitura do bloqueio diz "livre" quando a memória cai: só vale se ela respondeu. */
 export function areaPlano(travada: Leitura<boolean>, memoriaOk: Leitura<boolean>): Area {
   const lido = travada === undefined || memoriaOk === undefined ? undefined : travada === null || !memoriaOk ? null : { travada };
-  return area({ nome: "Plano da loja", href: "/dev/assinatura-bloqueio", botao: "Ver o bloqueio" }, lido, "Não consegui conferir se a loja está travada", (v) =>
+  return area({ nome: "Plano da loja", href: "#plano-dev", botao: "Ver o bloqueio" }, lido, "Não consegui conferir se a loja está travada", (v) =>
     v.travada
       ? { nivel: "atencao", texto: "Travada para cobrar o plano", titulo: "A loja está travada para cobrar o plano", acao: "Se o plano já foi pago, destrave." }
       : { nivel: "ok", texto: "Liberada, sem bloqueio" });

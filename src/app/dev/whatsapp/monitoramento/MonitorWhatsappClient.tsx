@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Atualizar, Bloco, dataHora, Detalhes, Faixa, lista, muted, Numeros, SemDados, TelaSimples, texto, Itens } from '@/components/TelaSimples'
+import { Atualizar, Bloco, dataHora, Detalhes, Faixa, lista, muted, Numeros, panel, SemDados, TelaSimples, texto, Itens } from '@/components/TelaSimples'
+import { Abre } from '@/components/TelaAqui'
+import EntregaWhatsappClient from '../../entrega-whatsapp/EntregaWhatsappClient'
 import { detalharCentral, resumirCentral, type SinalGeral, type SnapshotMonitor } from '@/lib/resumoCentralWhatsapp'
 
 async function lerSinal(signal?: AbortSignal): Promise<SinalGeral | null> {
@@ -59,6 +61,9 @@ export default function MonitorWhatsappClient() {
     {faixa && resumo && <Faixa rotulo="Situação da Central WhatsApp" {...faixa} itens={resumo.itens} />}
     <Atualizar em={snapshot?.checkedAt ?? null} carregando={loading} aoClicar={() => { setLoading(true); void refresh() }} />
 
+    <section aria-label="Entrega no cliente" style={{ ...panel, padding: '4px 18px', marginBottom: 12 }}>
+      <Abre tela={{ href: '/dev/entrega-whatsapp', texto: 'Abrir em tela cheia' }} linha={<span style={{ display: 'block', padding: '12px 0', fontSize: 15, fontWeight: 700 }}>As mensagens chegaram no cliente?</span>}><EntregaWhatsappClient /></Abre>
+    </section>
     {detalhes && <Detalhes>
       <Bloco nome="O que faz tudo funcionar">
         <Itens itens={detalhes.servicos.map(i => ({ nome: `${i.nome} (${i.tecnico})`, nivel: i.nivel, texto: `${i.estado}. ${i.texto}` }))} />
@@ -67,7 +72,7 @@ export default function MonitorWhatsappClient() {
         {detalhes.contagem.length ? <Numeros linhas={detalhes.contagem} /> : <p style={texto}>Não deu para ler os números agora.</p>}
       </Bloco>
       <Bloco nome="O que passa pela fila?">
-        <p style={texto}>{detalhes.uso} Para saber se chegaram no cliente, veja <a href="/dev/entrega-whatsapp" style={{ color: 'var(--foreground)', fontWeight: 700 }}>Entrega do WhatsApp</a>.</p>
+        <p style={texto}>{detalhes.uso}</p>
       </Bloco>
       {detalhes.falhas.length > 0 && <Bloco nome="Últimas falhas">
         <ul style={lista}>

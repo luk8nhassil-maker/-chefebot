@@ -1,15 +1,18 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, Clock, Info } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Info } from 'lucide-react'
 import type { Nivel } from '@/lib/sinalWhatsapp'
 import { COR_CANCELADO } from '@/lib/corCancelado'
+import { Abre, LinkAqui } from './TelaAqui'
+
+export { TelaSimples } from './TelaAqui'
 
 // Peças das telas de acompanhamento: pergunta no topo, faixa com a resposta,
 // lista curta e detalhes fechados. Só desenham; quem decide é src/lib/resumo*.
 
 /** `neutro` é informação sem veredito: nem verde, nem alerta. */
 export type NivelTela = Nivel | 'neutro'
-/** Com `href`, a linha inteira leva para a tela daquele assunto. */
-export type Item = { nome: string; nivel: NivelTela; texto: string; href?: string }
+/** Com `abre`, a linha mostra o assunto ali mesmo, sem trocar de tela. */
+export type Item = { nome: string; nivel: NivelTela; texto: string; abre?: { id: string; conteudo: ReactNode; tela?: { href: string; texto: string } } }
 
 const COR: Record<NivelTela, string> = { ok: 'success', atencao: 'attention', problema: 'danger', neutro: 'info' }
 const ICONE = { ok: CheckCircle2, atencao: Clock, problema: AlertTriangle, neutro: Info }
@@ -26,19 +29,6 @@ export const botao: CSSProperties = { minHeight: 44, padding: '0 16px', borderRa
 const FUSO = 'America/Fortaleza'
 export const hora = (v: number) => new Date(v).toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' }).replace(':', 'h')
 export const dataHora = (v: number) => `${new Date(v).toLocaleDateString('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit' })} às ${hora(v)}`
-
-export function TelaSimples({ nome, pergunta, inicio = false, children }: { nome: string; pergunta: string; inicio?: boolean; children: ReactNode }) {
-  return <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--foreground)', fontFamily: "'Archivo', sans-serif" }}>
-    <main style={{ maxWidth: 760, margin: '0 auto', padding: '28px 18px 64px' }}>
-      {!inicio && <a href="/dev" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: muted, textDecoration: 'none', fontSize: 13 }}>
-        <ArrowLeft size={15} aria-hidden="true" /> Área Dev
-      </a>}
-      <h1 style={{ fontSize: 20, fontWeight: 700, margin: inicio ? '0 0 4px' : '18px 0 4px' }}>{nome}</h1>
-      <p style={{ color: muted, fontSize: 13, margin: '0 0 18px', lineHeight: 1.5 }}>{pergunta}</p>
-      {children}
-    </main>
-  </div>
-}
 
 /** Enquanto não há dados: carregando, ou o motivo de não ter aberto. */
 export function SemDados({ erro }: { erro: string | null }) {
@@ -80,9 +70,7 @@ export function Itens({ itens }: { itens: Item[] }) {
         </span>
       </>
       return <li key={i.nome} style={{ borderTop: n ? border : 'none' }}>
-        {i.href
-          ? <a href={i.href} style={{ ...linha, color: 'inherit', textDecoration: 'none' }}>{conteudo}<ChevronRight size={18} aria-hidden="true" style={{ flexShrink: 0, alignSelf: 'center', marginLeft: 'auto', color: muted }} /></a>
-          : <div style={linha}>{conteudo}</div>}
+        {i.abre ? <Abre id={i.abre.id} tela={i.abre.tela} linha={<span style={linha}>{conteudo}</span>}>{i.abre.conteudo}</Abre> : <div style={linha}>{conteudo}</div>}
       </li>
     })}
   </ul>
@@ -101,7 +89,7 @@ export function Atualizar({ em, carregando, aoClicar }: { em: number | null; car
 export function AtualizarLink({ em, href }: { em: number | null; href: string }) {
   return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '0 0 18px' }}>
     <span style={{ fontSize: 13, color: muted }}>{em ? `Atualizado às ${hora(em)}` : ''}</span>
-    <a href={href} style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Atualizar</a>
+    <LinkAqui href={href} style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Atualizar</LinkAqui>
   </div>
 }
 
@@ -141,7 +129,7 @@ export function Numeros({ linhas }: { linhas: Array<{ nome: string; valor: numbe
 export function Barras({ linhas }: { linhas: Array<{ nome: string; valor: number | null; destaque?: boolean }> }) {
   const maior = Math.max(1, ...linhas.map(l => l.valor ?? 0))
   return <ul style={lista}>
-    {linhas.map(l => <li key={l.nome} style={{ display: 'grid', gridTemplateColumns: 'minmax(92px, 130px) minmax(0, 1fr) 74px', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 14 }}>
+    {linhas.map(l => <li key={l.nome} style={{ display: 'grid', gridTemplateColumns: 'min(130px, 34%) minmax(0, 1fr) min(74px, 26%)', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 14 }}>
       <span style={{ fontWeight: l.destaque ? 700 : 400 }}>{l.nome}</span>
       <span aria-hidden="true" style={{ height: 12, borderRadius: 4, background: 'var(--surface-secondary)' }}>
         {!!l.valor && <span style={{ display: 'block', height: 12, minWidth: 4, width: `${(l.valor / maior) * 100}%`, borderRadius: 4, background: 'var(--info)' }} />}

@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LinkAqui } from '@/components/TelaAqui'
+import RevisarAqui from '../analytics/mapa-colaborativo/RevisarAqui'
 import DevHome from './DevHome'
 import type { DadosPanorama } from './carregarPanorama'
 
 const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }))
 vi.mock('next/navigation', () => { const r = { push: vi.fn(), refresh }; return { useRouter: () => r } })
+
+const montar = { localizacao: vi.fn(), mapa: vi.fn() }
 
 const dados: DadosPanorama = {
   horario: { inicio: 0, fim: 1440 },
@@ -24,7 +28,7 @@ const BOAS: Record<string, unknown> = {
     metrics: { pending: 0, inFlight: 0, queued: 1, accepted: 1, failed: 0, ambiguous: 0, unresolved: 0, oldestWaitingMs: null },
   },
   '/api/dev/whatsapp/inbox-status': {
-    checkedAt: agora, rollout: 'all', allowedPhoneCount: 0, active: true, agendaRecuperacao: 'ok', trafego: {},
+    checkedAt: agora, rollout: 'all', allowedPhoneCount: 0, active: true, agendaRecuperacao: 'ok', trafego: { desde: null, dias: [], total7d: 0, picoHora: null, picoMinuto: null },
     queue: { pending: 0, inFlight: 0, queuedTotal: 5, doneTotal: 5, ambiguousTotal: 0, unresolved: 0, lastWorkerAt: agora },
   },
   '/api/dev/assinatura-bloqueio': { ok: true, bloqueioManual: { blocked: false } },
@@ -40,28 +44,30 @@ function servidor(troca: Record<string, Resposta> = {}) {
   })
 }
 const situacao = () => within(screen.getByRole('region', { name: 'Situação da loja' }))
+const abrirLinha = (id: string) => { const d = document.getElementById(id) as HTMLDetailsElement; d.open = true; fireEvent(d, new Event('toggle')) }
 const parte = (id: string) => within(document.getElementById(id)!)
 
-beforeEach(() => { fake.mockReset(); refresh.mockClear(); vi.stubGlobal('fetch', fake); location.hash = '' })
+beforeEach(() => { fake.mockReset(); montar.localizacao.mockReset(); montar.mapa.mockReset(); refresh.mockClear(); vi.stubGlobal('fetch', fake); location.hash = '' })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('Situação da loja', () => {
-  it('fica verde quando tudo foi conferido, e cada linha abre a tela dela', async () => {
-    servidor(); render(<DevHome dados={dados} />)
+  it('fica verde quando tudo foi conferido, e nenhuma linha troca de tela', async () => {
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
     expect(screen.getByText('Conferindo a loja…')).toBeTruthy()
     expect(await situacao().findByText('Está tudo bem na loja')).toBeTruthy()
-    expect(situacao().getByRole('link', { name: /WhatsApp Conectado/ }).getAttribute('href')).toBe('/dev/whatsapp/monitoramento')
+    expect(situacao().getByText('Conectado, enviando e recebendo')).toBeTruthy()
+    expect(situacao().queryByRole('link')).toBeNull()
     expect(situacao().getByText(/Aberta agora/)).toBeTruthy()
   })
   it('com uma leitura falhando não fica verde e não apaga as outras', async () => {
-    servidor({ '/api/dev/whatsapp/inbox-status': () => json({}, 503) }); render(<DevHome dados={dados} />)
+    servidor({ '/api/dev/whatsapp/inbox-status': () => json({}, 503) }); render(<DevHome montar={montar} dados={dados} />)
     expect(await situacao().findByText('Não consegui conferir se o robô está lendo')).toBeTruthy()
     expect(await situacao().findByText('Liberada, sem bloqueio')).toBeTruthy()
     expect(screen.queryByText('Está tudo bem na loja')).toBeNull()
-    expect(situacao().getByRole('link', { name: 'Abrir a Fila WhatsApp' }).getAttribute('href')).toBe('/dev/whatsapp-inbox')
+    expect(situacao().getByRole('link', { name: 'Ver o que houve' }).getAttribute('href')).toBe('#fila-dev')
   })
   it('deixa de ser verde se cair depois, ao atualizar', async () => {
-    servidor(); render(<DevHome dados={dados} />)
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
     await situacao().findByText('Está tudo bem na loja')
     servidor({ '/api/dev/health': () => json({ redis: { status: 'down' }, orders: { status: 'down' } }) })
     fireEvent.click(await screen.findByRole('button', { name: 'Atualizar' }))
@@ -70,28 +76,85 @@ describe('Situação da loja', () => {
   })
 })
 
+describe('Abrir ali mesmo', () => {
+  it('só busca ao tocar, mostra o conteúdo no lugar, deixa a tela cheia à mão e fecha', async () => {
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
+    await situacao().findByText('Está tudo bem na loja')
+    const lidas = () => fake.mock.calls.filter(([u]) => u === '/api/dev/whatsapp/inbox-status').length
+    expect(lidas()).toBe(1)
+    abrirLinha('fila-dev')
+    expect(await parte('fila-dev').findByText('Mensagens que os clientes mandaram')).toBeTruthy()
+    expect(lidas()).toBe(2)
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+    expect(parte('fila-dev').getByRole('link', { name: 'Abrir em tela cheia' }).getAttribute('href')).toBe('/dev/whatsapp-inbox')
+    fireEvent.click(parte('fila-dev').getByRole('button', { name: 'Fechar' }))
+    expect((document.getElementById('fila-dev') as HTMLDetailsElement).open).toBe(false)
+  })
+  it('uma parte que quebra avisa ali e não derruba a página', async () => {
+    const aviso = vi.spyOn(console, 'error').mockImplementation(() => {})
+    servidor({ '/api/dev/whatsapp/inbox-status': () => json({ ...(BOAS['/api/dev/whatsapp/inbox-status'] as object), trafego: null }) })
+    render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('fila-dev')
+    expect(await parte('fila-dev').findByText(/Não consegui mostrar esta parte/)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Visão geral')
+    aviso.mockRestore()
+  })
+  it('o plano mostra a situação sem botão que trava ou destrava', async () => {
+    servidor({ '/api/dev/assinatura-bloqueio': () => json({ ok: true, bloqueioManual: { blocked: true, valorCentavos: 24999, updatedAt: null, updatedBy: null } }) })
+    render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('plano-dev')
+    expect(await parte('plano-dev').findByText(/cobrando R\$\s249,99/)).toBeTruthy()
+    expect(parte('plano-dev').getAllByRole('button').map(b => b.textContent)).toEqual(['Fechar'])
+  })
+  it('tela do servidor: período troca ali, falha avisa e deixa tentar de novo', async () => {
+    servidor(); montar.localizacao.mockResolvedValueOnce(null).mockResolvedValue(<LinkAqui href="?periodo=30">30 dias</LinkAqui>)
+    render(<DevHome montar={montar} dados={dados} />)
+    expect(montar.localizacao).not.toHaveBeenCalled()
+    abrirLinha('entrega-dev')
+    expect(await parte('entrega-dev').findByText(/Entre de novo como desenvolvedor/)).toBeTruthy()
+    fireEvent.click(parte('entrega-dev').getByRole('button', { name: 'Tentar de novo' }))
+    fireEvent.click(await parte('entrega-dev').findByRole('link', { name: '30 dias' }))
+    await waitFor(() => expect(montar.localizacao).toHaveBeenLastCalledWith('periodo=30'))
+  })
+  it('conferir um nome salva, mostra o resultado e atualiza os números de fora', async () => {
+    servidor(); const salvar = vi.fn().mockResolvedValue('confirmada')
+    montar.mapa.mockResolvedValue(<RevisarAqui salvar={salvar}><button name="acao" value="confirmar">Confirmar</button></RevisarAqui>)
+    const { rerender } = render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('nomes-dev')
+    fireEvent.click(await parte('nomes-dev').findByRole('button', { name: 'Confirmar' }))
+    await waitFor(() => expect(montar.mapa).toHaveBeenLastCalledWith('revisao=confirmada&desenho=0'))
+    expect(salvar).toHaveBeenCalledOnce(); expect(refresh).toHaveBeenCalledOnce()
+    // A atualização da página traz funções novas: a parte aberta não recomeça.
+    const nova = vi.fn()
+    rerender(<DevHome montar={{ localizacao: nova, mapa: nova }} dados={dados} />)
+    await act(async () => {})
+    expect(nova).not.toHaveBeenCalled()
+  })
+})
+
 describe('Números da loja', () => {
-  const linha = (nome: string) => within(screen.getByRole('region', { name: 'Números da loja' })).getByText(nome).closest('a')!.textContent
+  const linha = (nome: string) => screen.getByText(nome).closest('summary')!.textContent
   it('mostra o dado real e separa zero, falha e contagem desligada', () => {
-    servidor(); const { rerender } = render(<DevHome dados={dados} />)
+    servidor(); const { rerender } = render(<DevHome montar={montar} dados={dados} />)
     expect(linha('Lugar da entrega')).toContain('183 de 228 visitas marcaram o lugar')
     expect(linha('Nomes de rua')).toContain('3 nomes para conferir12 sugestões em 30 dias. 4 de 9 bairros')
-    rerender(<DevHome dados={{ ...dados, gps: { ativo: true, visitas: null, marcaram: null }, mapa: { ...dados.mapa, recebidos: 0, emRevisao: 0 } }} />)
+    rerender(<DevHome montar={montar} dados={{ ...dados, gps: { ativo: true, visitas: null, marcaram: null }, mapa: { ...dados.mapa, recebidos: 0, emRevisao: 0 } }} />)
     expect(linha('Lugar da entrega')).toContain('Não deu para ler agora')
     expect(linha('Nomes de rua')).toContain('Nada para conferir0 sugestões')
-    rerender(<DevHome dados={{ ...dados, gps: { ativo: false, visitas: null, marcaram: null } }} />)
+    rerender(<DevHome montar={montar} dados={{ ...dados, gps: { ativo: false, visitas: null, marcaram: null } }} />)
     expect(linha('Lugar da entrega')).toContain('A contagem está desligada')
   })
-  it('mostra o mapa com as regiões, e some se a leitura falhar', () => {
-    servidor(); const { rerender } = render(<DevHome dados={dados} />)
+  it('mostra o mapa com as regiões, e só o desenho some se a leitura falhar', () => {
+    servidor(); const { rerender } = render(<DevHome montar={montar} dados={dados} />)
     const mapa = within(screen.getByRole('region', { name: 'Mapa dos nomes de rua' }))
     expect(mapa.getByText('Confirmado e para conferir: 7 sugestões, 1 nome confirmado, 1 para conferir')).toBeTruthy()
-    expect(mapa.getByRole('link', { name: 'Abrir o mapa' }).getAttribute('href')).toBe('/dev/analytics/mapa-colaborativo')
-    rerender(<DevHome dados={{ ...dados, mapa: { ...dados.mapa, desenho: null } }} />)
-    expect(screen.queryByRole('region', { name: 'Mapa dos nomes de rua' })).toBeNull()
+    expect(mapa.getByText('3 nomes para conferir')).toBeTruthy()
+    rerender(<DevHome montar={montar} dados={{ ...dados, mapa: { ...dados.mapa, desenho: null } }} />)
+    expect(screen.queryByRole('img', { name: /Regiões aproximadas/ })).toBeNull()
+    expect(mapa.getByText('Nomes de rua')).toBeTruthy()
   })
   it('a busca acha as telas', () => {
-    servidor(); render(<DevHome dados={dados} />)
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
     fireEvent.change(screen.getByLabelText('Buscar tela'), { target: { value: 'pix' } })
     expect(within(screen.getByRole('region', { name: 'Telas encontradas' })).getByRole('link').getAttribute('href')).toBe('/dev/pix')
   })
@@ -99,7 +162,7 @@ describe('Números da loja', () => {
 
 describe('Partes fechadas da página', () => {
   it('o link com # abre a parte certa', async () => {
-    servidor(); render(<DevHome dados={dados} />)
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
     const erros = document.getElementById('erros-dev') as HTMLDetailsElement
     expect(erros.open).toBe(false)
     location.hash = '#erros-dev'
@@ -108,7 +171,8 @@ describe('Partes fechadas da página', () => {
   })
   it('uma falha no aprendizado não derruba os erros e só repete a leitura que falhou', async () => {
     let n = 0
-    servidor({ '/api/padroes': () => ++n === 1 ? json({}, 503) : json([padrao]) }); render(<DevHome dados={dados} />)
+    servidor({ '/api/padroes': () => ++n === 1 ? json({}, 503) : json([padrao]) }); render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('erros-dev')
     expect(await parte('erros-dev').findByText('O robô travou ao ler uma mensagem do WhatsApp')).toBeTruthy()
     expect(parte('erros-dev').getByText('10/12 às 00h01')).toBeTruthy()
     fireEvent.click(await parte('diagnostico-dev').findByRole('button', { name: 'Tentar de novo' }))
@@ -118,7 +182,7 @@ describe('Partes fechadas da página', () => {
   it('não mostra sucesso se a correção falhar; mantém o texto para tentar de novo', async () => {
     let n = 0
     servidor({ '/api/padroes': init => init?.method !== 'PATCH' ? json([padrao]) : ++n === 1 ? json({}, 503) : json({ ok: true, padrao: { ...padrao, interpretado: 'sem cebola mesmo' } }) })
-    render(<DevHome dados={dados} />)
+    render(<DevHome montar={montar} dados={dados} />)
     const p = parte('diagnostico-dev')
     fireEvent.click(await p.findByRole('button', { name: 'Corrigir sem cebola' }))
     fireEvent.change(p.getByLabelText('O robô deve entender'), { target: { value: 'sem cebola mesmo' } })
@@ -130,7 +194,8 @@ describe('Partes fechadas da página', () => {
     expect(p.getByText('sem cebola mesmo')).toBeTruthy()
   })
   it('limpa a lista de erros somente com confirmação', async () => {
-    servidor({ '/api/logs': init => init?.method === 'DELETE' ? json({ ok: true }) : json(antigo) }); render(<DevHome dados={dados} />)
+    servidor({ '/api/logs': init => init?.method === 'DELETE' ? json({ ok: true }) : json(antigo) }); render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('erros-dev')
     const p = parte('erros-dev')
     const apagou = () => fake.mock.calls.filter(([, i]) => i?.method === 'DELETE').length
     fireEvent.click(await p.findByRole('button', { name: 'Limpar lista' }))
@@ -142,7 +207,7 @@ describe('Partes fechadas da página', () => {
     await waitFor(() => expect(apagou()).toBe(1))
   })
   it('apagar pedidos exige senha e a frase exata', () => {
-    servidor(); render(<DevHome dados={dados} />)
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
     const p = parte('reset-dev')
     const botao = p.getByRole('button', { name: 'Apagar pedidos e conversas' })
     fireEvent.change(p.getByLabelText('Senha para apagar'), { target: { value: 'x' } })

@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Atualizar, Barras, Bloco, Detalhes, Faixa, Numeros, Painel, SemDados, TelaSimples, texto } from '@/components/TelaSimples'
+import { Atualizar, Barras, Bloco, Detalhes, Faixa, Numeros, Painel, panel, SemDados, TelaSimples, texto } from '@/components/TelaSimples'
+import { Abre } from '@/components/TelaAqui'
+import EntregaWhatsappClient from '../entrega-whatsapp/EntregaWhatsappClient'
 import { resumirFilaEntrada, resumirMovimento, type DadosFilaEntrada } from '@/lib/resumoFilaEntrada'
 
 export default function DevWhatsappInboxPage() {
@@ -45,6 +47,9 @@ export default function DevWhatsappInboxPage() {
         {mov.horaCheia && <p style={{ ...texto, marginTop: 10 }}>Hora mais cheia: <strong style={{ color: 'var(--foreground)' }}>{mov.horaCheia}</strong></p>}
       </Painel>
 
+      <section aria-label="Entrega no cliente" style={{ ...panel, padding: '4px 18px', marginBottom: 12 }}>
+        <Abre tela={{ href: '/dev/entrega-whatsapp', texto: 'Abrir em tela cheia' }} linha={<span style={{ display: 'block', padding: '12px 0', fontSize: 15, fontWeight: 700 }}>As mensagens chegaram no cliente?</span>}><EntregaWhatsappClient /></Abre>
+      </section>
       <Detalhes>
         <Bloco nome="Hoje, hora a hora">
           {mov.horasHoje.length ? <Barras linhas={mov.horasHoje} /> : <p style={texto}>Nenhuma mensagem hoje ainda.</p>}
@@ -61,7 +66,6 @@ export default function DevWhatsappInboxPage() {
           <p style={texto}>
             Ela guarda a mensagem do cliente até o robô ler. Se o sistema cair, a mensagem não se perde.
             {dados.rollout !== 'all' && ' Antes de colocar todos os clientes na fila, o suporte precisa conferir se ela aguenta a hora mais cheia.'}
-            {' '}Para saber se a resposta chegou no cliente, veja <a href="/dev/entrega-whatsapp" style={{ color: 'var(--foreground)', fontWeight: 700 }}>Entrega do WhatsApp</a>.
           </p>
         </Bloco>
       </Detalhes>

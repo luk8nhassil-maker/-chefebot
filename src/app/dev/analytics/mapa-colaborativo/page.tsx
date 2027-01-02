@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AtualizarLink, Bloco, border, botao, Detalhes, Faixa, lista, muted, Numeros, Painel, TelaSimples, texto, type NivelTela } from '@/components/TelaSimples';
 import MapaSugestoes, { nSugestoes } from '@/components/dev/MapaSugestoes';
+import { LinkAqui } from '@/components/TelaAqui';
+import RevisarAqui from './RevisarAqui';
 import { verifyToken } from '@/lib/auth';
 import { chaveContribuicao,MIN_VISITAS,quadraColaborativa,resumirMapa } from '@/lib/mapaColaborativo';
 import { mapaColaborativoAtivo } from '@/lib/mapaColaborativoToken';
@@ -13,14 +15,19 @@ async function exigeDev(){
   const raw=(await cookies()).get('auth-token')?.value;
   if(!raw||(await verifyToken(raw))?.role!=='dev')redirect('/login');
 }
-async function revisar(form:FormData){
+/** Confere quem é, grava e diz o que aconteceu, sem trocar de página. */
+async function salvarRevisao(form:FormData):Promise<keyof typeof mensagensRevisao>{
   'use server';
   await exigeDev();
   const acao=form.get('acao'),chave=form.get('chave');
-  if(!mapaColaborativoAtivo()||typeof chave!=='string'||chave.length!==64||(acao!=='confirmar'&&acao!=='ignorar'))return;
+  if(!mapaColaborativoAtivo()||typeof chave!=='string'||chave.length!==64||(acao!=='confirmar'&&acao!=='ignorar'))return 'indisponivel';
   const atualizou=await revisarContribuicao(chave,acao).catch(()=>false);
   revalidatePath(url);
-  redirect(url+'?revisao='+(atualizou?(acao==='confirmar'?'confirmada':'ignorada'):'indisponivel')+'#revisar-nomes');
+  return atualizou?(acao==='confirmar'?'confirmada':'ignorada'):'indisponivel';
+}
+async function revisar(form:FormData){
+  'use server';
+  redirect(url+'?revisao='+await salvarRevisao(form)+'#revisar-nomes');
 }
 const demo=()=>{
   const itens=[
@@ -35,6 +42,11 @@ const demo=()=>{
   for(const i of itens){const z=quadraColaborativa(i.bairro,i.lat,i.lon);if(z){const k=chaveContribuicao(z,i.rua);totais.set(k,i.total);if(i.ok)aprovados.add(k);}}
   return resumirMapa(totais,aprovados,new Set());
 };
+const botoes=(i:{chave:string;rua:string})=><>
+    <input type="hidden" name="chave" value={idRevisaoMapa(i.chave)} />
+    <button name="acao" value="confirmar" aria-label={`Confirmar ${i.rua}`} style={{...botao,cursor:'pointer',background:'var(--primary)',color:'var(--primary-foreground)',border:'none'}}>Confirmar</button>
+    <button name="acao" value="ignorar" aria-label={`Ignorar ${i.rua}`} style={{...botao,cursor:'pointer'}}>Ignorar</button>
+</>;
 const LIMITE_LISTA=40;
 const br=(n:number)=>n.toLocaleString('pt-BR');
 const mensagensRevisao={
@@ -50,16 +62,16 @@ function resposta(dados:ReturnType<typeof resumirMapa>,pendentes:number):{nivel:
   return {nivel:'neutro',titulo:'Nenhuma sugestão nos últimos 30 dias',acao:null};
 }
 
-export default async function MapaColaborativoDev({searchParams}:{searchParams:Promise<{demo?:string;revisao?:string}>}){
+export default async function MapaColaborativoDev({searchParams}:{searchParams:Promise<{demo?:string;revisao?:string;aqui?:string;desenho?:string}>}){
   await exigeDev();
-  const {demo:modoDemo,revisao}=await searchParams;
+  const {demo:modoDemo,revisao,aqui,desenho}=await searchParams;
   const simulado=modoDemo==='1';
   const mensagem=!simulado&&revisao&&Object.hasOwn(mensagensRevisao,revisao)
     ?mensagensRevisao[revisao as keyof typeof mensagensRevisao]:null;
   const ativo=mapaColaborativoAtivo();
   const dados=simulado?demo():ativo?await lerColaboracoes().catch(()=>null):null;
   const agora=new Date().getTime();
-  const troca=<p style={{...texto,margin:'0 0 18px'}}><a href={simulado?url:url+'?demo=1'} style={{color:'var(--info-text)',fontWeight:700}}>{simulado?'Voltar para os dados da loja':'Ver um exemplo com dados inventados'}</a></p>;
+  const troca=<p style={{...texto,margin:'0 0 18px'}}><LinkAqui href={simulado?url:url+'?demo=1'} style={{color:'var(--info-text)',fontWeight:700}}>{simulado?'Voltar para os dados da loja':'Ver um exemplo com dados inventados'}</LinkAqui></p>;
   const aviso=mensagem&&<p role={mensagem.nivel==='danger'?'alert':'status'} style={{margin:'0 0 12px',padding:'10px 14px',borderRadius:12,background:`var(--${mensagem.nivel}-surface)`,color:`var(--${mensagem.nivel}-text)`,fontSize:14,fontWeight:700}}>{mensagem.texto}</p>;
   const moldura={nome:'Mapa colaborativo',pergunta:'Quais nomes de rua os clientes estão ensinando para a loja?'};
   if(!dados)return <TelaSimples {...moldura}>
@@ -91,20 +103,17 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
         <ul style={lista}>
           {pendentes.slice(0,LIMITE_LISTA).map((i,n)=><li key={i.chave} style={{borderTop:n?border:'none',padding:'12px 0',display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',fontSize:15,lineHeight:1.45}}>
             <div style={{minWidth:0}}><strong>{i.rua}</strong><div style={{color:muted,fontSize:14}}>{i.bairro}, {nSugestoes(i.total)}</div></div>
-            {!simulado&&ativo&&<form action={revisar} style={{display:'flex',gap:8}}>
-              <input type="hidden" name="chave" value={idRevisaoMapa(i.chave)} />
-              <button name="acao" value="confirmar" aria-label={`Confirmar ${i.rua}`} style={{...botao,cursor:'pointer',background:'var(--primary)',color:'var(--primary-foreground)',border:'none'}}>Confirmar</button>
-              <button name="acao" value="ignorar" aria-label={`Ignorar ${i.rua}`} style={{...botao,cursor:'pointer'}}>Ignorar</button>
-            </form>}
+            {!simulado&&ativo&&(aqui==='1'?<RevisarAqui salvar={salvarRevisao}>{botoes(i)}</RevisarAqui>:<form action={revisar} style={{display:'flex',gap:8}}>{botoes(i)}</form>)}
           </li>)}
         </ul>
         {pendentes.length>LIMITE_LISTA&&<p style={texto}>Mostrando {LIMITE_LISTA} de {br(pendentes.length)}. Os outros aparecem conforme você confere.</p>}
       </Painel>}
     </div>
 
-    <Painel nome="De onde vieram as sugestões">
+    {/* Na Visão geral o desenho já está logo acima. */}
+    {desenho!=='0'&&<Painel nome="De onde vieram as sugestões">
       <MapaSugestoes areas={dados.areas} areasEmColeta={dados.areasEmColeta} />
-    </Painel>
+    </Painel>}
 
     {dados.porBairro.length>0&&<Painel nome="Por bairro">
       <ul style={lista}>
@@ -114,7 +123,7 @@ export default async function MapaColaborativoDev({searchParams}:{searchParams:P
       </ul>
     </Painel>}
 
-    {troca}
+    {desenho!=='0'&&troca}
     <Detalhes>
       <Bloco nome="Como funciona"><p style={texto}>O cliente pode sugerir o nome da rua dele ao pedir. Quando o mesmo nome chega {MIN_VISITAS} vezes no mesmo lugar, ele entra na lista para você conferir.</p></Bloco>
       <Bloco nome="O que acontece ao confirmar"><p style={texto}>O nome fica guardado como certo só nesta tela. Não muda o mapa do cliente, os bairros nem as taxas de entrega.</p></Bloco>
