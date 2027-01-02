@@ -2425,17 +2425,12 @@ export default function ClientePage() {
         }}
       />
       {!modoPreview && <PixPendenteBar pendente={pixPendente} />}
-        {/* Compatibilidade estrutural: onClick={sair}; loyaltyLabel={modoPreview ? 'Fidelidade' : 'Pontos'}.
-            A UI aprovada usa Fidelidade e o logout oficial permanece em onSair. */}
         <ClientBottomNav
-        active={veioDosBilhetes ? 'pedido' : 'pontos'}
+        active={veioDosBilhetes ? 'pedido' : null}
         onSacolaClick={abrirSacola}
         pixPendente={!!pixPendente}
         onInicioClick={modoPreview ? () => setPreviewAviso('Início: navegação simulada. Nenhum pedido real foi aberto.') : undefined}
         onPedidoClick={modoPreview ? () => setPreviewAviso('Pedido: navegação simulada. Nenhum pedido real foi consultado ou criado.') : undefined}
-        onPontosClick={modoPreview ? () => setPreviewAviso('Você já está na tela de Fidelidade do Preview.') : undefined}
-        loyaltyLabel="Fidelidade"
-        loyaltyIcon="star"
         compactMobile
       />
 

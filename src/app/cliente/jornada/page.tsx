@@ -479,7 +479,7 @@ export default function JornadaDoChefPage() {
       </div>
 
       <PixPendenteBar pendente={pixPendente} />
-      <ClientBottomNav active="pontos" onSacolaClick={abrirSacola} pixPendente={!!pixPendente} />
+      <ClientBottomNav active={null} onSacolaClick={abrirSacola} pixPendente={!!pixPendente} />
     </div>
   )
 }

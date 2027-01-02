@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
 const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf-8");
 
 describe("/cliente — Área do Cliente renomeada para Pontos", () => {
-  test("usa o menu inferior compartilhado, marcando Pontos como ativo", () => {
+  test("usa o menu inferior compartilhado, sem aba própria (Pontos saiu do menu)", () => {
     expect(fonte).toContain("import ClientBottomNav from '@/components/ClientBottomNav'");
-    expect(fonte).toContain("active={veioDosBilhetes ? 'pedido' : 'pontos'}");
+    expect(fonte).toContain("active={veioDosBilhetes ? 'pedido' : null}");
     expect(fonte).toContain('Meus bilhetes');
     expect(fonte).toContain('Confirme seu WhatsApp. Só os seus bilhetes aparecem aqui.');
     expect(fonte).toContain('Neste celular, você confirma uma vez só.');
@@ -49,7 +49,7 @@ describe("/cliente — Área do Cliente renomeada para Pontos", () => {
 
   test("botão Sair é preservado", () => {
     expect(fonte).toContain("Sair da conta");
-    expect(fonte).toMatch(/onClick=\{sair\}/);
+    expect(fonte).toMatch(/onSair=\{[^}]*sair/);
   });
 
   test("nunca remove o rascunho cf_draft ao abrir Pontos", () => {
@@ -279,7 +279,6 @@ describe("/cliente — Fidelidade: painel, missões, ranking, indicação, carte
     expect(fonte).toContain('Próximo presente');
     expect(fonte).toContain('Sua posição');
     expect(fonte).toContain('Fortaleça sua posição');
-    expect(fonte).toContain("loyaltyLabel={modoPreview ? 'Fidelidade' : 'Pontos'}");
   });
 
   test("modal do Preview oferece somente os cinco canais aprovados", () => {

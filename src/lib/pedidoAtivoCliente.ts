@@ -3,7 +3,7 @@
 // e para não duplicar a mesma regra (TTL de 3h do "pedido ativo", flag de
 // "abrir sacola" entre páginas) em cada tela.
 
-export type ClientBottomNavTab = "inicio" | "sacola" | "pedido" | "pontos";
+export type ClientBottomNavTab = "inicio" | "sacola" | "pedido";
 
 const TRES_HORAS_MS = 3 * 60 * 60 * 1000;
 
