@@ -10,18 +10,13 @@ import {
   pagamentoAindaValido,
 } from "@/lib/pagamentoComposto";
 import { nextFlavorSelection } from "@/lib/pizzaSabores";
+import type { ItemApp } from "@/lib/pedidoAppItens";
+import type { PizzaSizeCode } from "@/lib/catalog/officialMenu2026";
+import type { SimpleCatalogProduct } from "@/lib/catalog/simpleProducts";
+import { resolverItemComSelecaoEstruturada, resolverItemComSelecaoSimplesEstruturada } from "@/lib/pedidoAppSelecaoEstruturada";
 import { useDialogA11y } from "@/components/useDialogA11y";
 import { Bike, Check, ChevronDown, Clock, Store, TriangleAlert, UtensilsCrossed } from "lucide-react";
 import { IconeCartao, IconeDinheiro, IconePix } from "@/app/cardapio/PagamentoIcones";
-
-type ItemApp = {
-  kind: "pizza" | "simple" | "promo";
-  name: string;
-  detail?: string;
-  price: number;
-  qty: number;
-  promoId?: string;
-};
 
 type TipoEntrega = "delivery" | "retirada" | "dine_in";
 
@@ -52,10 +47,6 @@ type IniciarResposta = {
 };
 
 const money = (v: number) => "R$ " + v.toFixed(2).replace(".", ",");
-
-function norm(v: string) {
-  return v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-}
 
 // Mesmo padrão da tela de status (Lucas, 2027-01-01): informações
 // adicionais escondidas atrás da setinha; tocar abre para baixo,
@@ -833,41 +824,37 @@ const qtyBtn: React.CSSProperties = { width: 40, height: 40, borderRadius: "50%"
 const primaryBtn: React.CSSProperties = { border: "none", background: "var(--primary)", color: "var(--primary-foreground)" };
 const overlayStyle: React.CSSProperties = { position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: 20 };
 
+// Mesmo cardápio e mesmo cálculo que o servidor usa ao salvar: as opções e os
+// preços vêm do catálogo oficial (menu.pizzaCatalog / menu.catalog) e o item
+// segue com os IDs. As listas antigas (menu.saltyFlavors, menu.lanches...) não
+// entram aqui: têm nomes e preços que o cardápio da loja não usa mais.
+type AbaAdicionar = "pizza" | "lanche" | "macarronada" | "bebida" | "suco" | "calzone";
+
+function produtosDaAba(catalog: NonNullable<MenuType["catalog"]>, aba: AbaAdicionar): SimpleCatalogProduct[] {
+  const lista = aba === "lanche" ? [...catalog.hamburgueres, ...catalog.lanches, ...catalog.pastelForno]
+    : aba === "macarronada" ? catalog.macarronadas
+    : aba === "bebida" ? catalog.bebidas
+    : aba === "suco" ? [...catalog.sucos, ...catalog.vitaminas]
+    : aba === "calzone" ? catalog.calzone
+    : [];
+  return lista.filter((p) => p.available);
+}
+
 function AdicionarItemModal({ menu, onFechar, onAdicionar }: { menu: MenuType; onFechar: () => void; onAdicionar: (item: ItemApp) => void }) {
-  const [aba, setAba] = useState<"pizza" | "lanche" | "macarronada" | "bebida" | "suco" | "calzone">("pizza");
-  const [size, setSize] = useState<string>(menu.sizes[0]?.code || "");
+  const { pizzaCatalog, catalog } = menu;
+  const [aba, setAba] = useState<AbaAdicionar>("pizza");
+  const [size, setSize] = useState<string>("P");
   const [f1, setF1] = useState<string | null>(null);
   const [f2, setF2] = useState<string | null>(null);
   const [border, setBorder] = useState<string | null>(null);
-  const flavors = [...menu.saltyFlavors, ...menu.sweetFlavors];
-  const calzoneItem = menu.lanches.find((l) => norm(l.name) === "calzone");
-  // Lista efetiva de sabores do Calzone (aba "calzone" abaixo): com o
-  // catálogo oficial presente, é SEMPRE `produto.flavors` (já calculada por
-  // buildSimpleCatalog conforme flavorsMode via resolverFlavorsModeEfetivo —
-  // mesma fonte que o Cardápio Público usa) — nunca `flavors` (lista cheia
-  // da pizza, usada pela aba "pizza" acima, sem relação com flavorsMode).
-  // HARDENING (auditoria independente, ciclo de autoauditoria pós-9ª
-  // rodada): esta tela de edição de pedido tinha a MESMA lacuna do Cardápio
-  // Público e do Pedido Manual/Salão (já corrigidas) — a aba calzone sempre
-  // mostrava `flavors` incondicionalmente, nunca refletindo o modo "own". O
-  // servidor (officialUnitPrice, em POST /api/pedido-app/[id]/editar/salvar)
-  // já recusava a escolha errada — aqui só corrige o que É mostrado.
-  //
-  // HARDENING (auditoria independente, 2º ciclo de autoauditoria): a
-  // condição decidia pelo RESULTADO do `.find` (produto encontrado ou não),
-  // não pela presença genuína de `menu.catalog` — com o catálogo presente
-  // mas sem o Calzone nele, caía de volta para `flavors` (lista legada da
-  // pizza), que o servidor sempre recusaria de qualquer forma. Agora
-  // `menu.catalog` ausente é o ÚNICO caso que autoriza `flavors`.
-  const calzoneFlavorNames = menu.catalog
-    ? menu.catalog.lanches.find((l) => l.name === calzoneItem?.name)?.flavors?.map((f) => f.name) ?? []
-    : flavors;
-  const macarronadas = menu.lanches.filter((l) => norm(l.name).includes("macarronada") && l.sizes?.length);
-  const simplesLanches = menu.lanches.filter((l) => norm(l.name) !== "calzone" && !norm(l.name).includes("macarronada"));
-  const [macarronadaSel, setMacarronadaSel] = useState<{ name: string; price: number; sizes?: { code: string; price: number }[] } | null>(null);
-  const [sucoSel, setSucoSel] = useState<{ name: string; price: number } | null>(null);
+  const [produtoSel, setProdutoSel] = useState<string | null>(null);
   // ESC/armadilha de foco: o modal de adicionar item só fechava clicando fora.
   const modalRef = useDialogA11y(true, onFechar);
+
+  const tamanho = pizzaCatalog?.sizes.find((s) => s.code === size);
+  const sabores = (pizzaCatalog?.flavors ?? []).filter((f) => f.available && !!tamanho && f.pricesBySizeCode[tamanho.code] !== undefined);
+  // Mini nunca leva borda (regra do cardápio oficial).
+  const bordas = size === "MINI" ? [] : (pizzaCatalog?.borders ?? []).filter((b) => b.available);
 
   // Mesma regra do Cardápio Público, literalmente a mesma função
   // (@/lib/pizzaSabores): até 2 sabores, tocar num sabor já escolhido
@@ -880,22 +867,49 @@ function AdicionarItemModal({ menu, onFechar, onAdicionar }: { menu: MenuType; o
     setF2(next.f2);
   }
 
-  function confirmarPizza() {
-    const sizeInfo = menu.sizes.find((s) => s.code === size);
-    if (!sizeInfo || !f1) return;
-    const mam = !!f2;
-    const flavorText = mam ? `${f1} / ${f2}` : f1;
-    const borderInfo = border ? menu.borders.find((b) => b.label === border) : null;
-    const isPM = size === "P" || size === "M";
-    const borderPrice = borderInfo ? (isPM ? borderInfo.priceSmall : borderInfo.priceLarge) : 0;
-    onAdicionar({
-      kind: "pizza",
-      name: `Pizza ${size}${mam ? " (meio a meio)" : ""}`,
-      detail: `${flavorText}${border ? ` · borda ${border}` : ""}`,
-      price: sizeInfo.price + borderPrice,
-      qty: 1,
-    });
+  // Nem todo sabor existe em todo tamanho (ex.: especiais na Mini): ao trocar
+  // de tamanho, sai da escolha o que não vale mais.
+  function escolherTamanho(code: string) {
+    const serve = (nome: string | null) => !!nome && !!pizzaCatalog?.flavors.some((f) => f.name === nome && f.pricesBySizeCode[code as PizzaSizeCode] !== undefined);
+    const mantidos = [f1, f2].filter(serve);
+    setSize(code);
+    setF1(mantidos[0] ?? null);
+    setF2(mantidos[1] ?? null);
+    if (code === "MINI") setBorder(null);
   }
+
+  // Nome, detalhe e preço saem do mesmo resolvedor do servidor.
+  function montarPizza(): ItemApp | null {
+    if (!pizzaCatalog || !tamanho || !f1) return null;
+    const flavorIds = [f1, f2].flatMap((nome) => sabores.find((f) => f.name === nome)?.id ?? []);
+    const borderId = bordas.find((b) => b.label === border)?.id;
+    if (flavorIds.length !== (f2 ? 2 : 1) || (border && !borderId)) return null;
+    const pizzaSelection = { sizeId: tamanho.id, flavorIds, ...(borderId ? { borderId } : {}) };
+    const resolvido = resolverItemComSelecaoEstruturada({ kind: "pizza", name: "", price: 0, qty: 1, pizzaSelection }, pizzaCatalog);
+    return resolvido.ok ? { ...resolvido.item, pizzaSelection } : null;
+  }
+  const pizzaPronta = montarPizza();
+
+  function montarSimples(simpleSelection: NonNullable<ItemApp["simpleSelection"]>): ItemApp | null {
+    if (!catalog) return null;
+    const resolvido = resolverItemComSelecaoSimplesEstruturada({ kind: "simple", name: "", price: 0, qty: 1, simpleSelection }, catalog);
+    return resolvido.ok ? { ...resolvido.item, simpleSelection } : null;
+  }
+
+  // Escolhas que o produto exige (tamanho, sabor ou leite); vazio = direto.
+  function opcoesDoProduto(p: SimpleCatalogProduct): { chave: string; rotulo: string; item: ItemApp }[] {
+    const opcoes = p.strategy === "size" ? (p.sizes ?? []).map((s) => ({ chave: s.id, rotulo: `Tamanho ${s.code}`, item: montarSimples({ productId: p.id, sizeId: s.id }) }))
+      : p.strategy === "milk" ? (["sem", "com"] as const).map((milk) => ({ chave: milk, rotulo: milk === "com" ? "Com leite" : "Sem leite", item: montarSimples({ productId: p.id, milk }) }))
+      : p.strategy === "single_flavor" || p.strategy === "flavor_priced" ? (p.flavors ?? []).filter((f) => f.available).map((f) => ({ chave: f.id, rotulo: f.name, item: montarSimples({ productId: p.id, flavorId: f.id }) }))
+      : [];
+    return opcoes.flatMap((o) => (o.item ? [{ ...o, item: o.item }] : []));
+  }
+
+  const produtos = catalog ? produtosDaAba(catalog, aba) : [];
+  // Um produto só na aba (Calzone) já abre nas opções dele.
+  const produtoAberto = produtos.find((p) => p.id === produtoSel) ?? (produtos.length === 1 && produtos[0].strategy !== "fixed" ? produtos[0] : undefined);
+  const linhaBtn: React.CSSProperties = { ...btnBase, height: "auto", minHeight: 44, padding: "8px 12px", gap: 10, alignItems: "center", textAlign: "left", color: "var(--foreground)", justifyContent: "space-between", display: "flex", border: "1px solid var(--surface-secondary)", background: "transparent" };
+  const chip = (sel: boolean): React.CSSProperties => ({ ...btnBase, color: "var(--foreground)", border: `1px solid ${sel ? "var(--primary)" : "var(--surface-secondary)"}`, background: sel ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent" });
 
   return (
     <div style={overlayStyle} onClick={onFechar}>
@@ -910,111 +924,79 @@ function AdicionarItemModal({ menu, onFechar, onAdicionar }: { menu: MenuType; o
             ["suco", "Sucos"],
             ["calzone", "Calzone"],
           ] as const).map(([k, label]) => (
-            <button key={k} onClick={() => setAba(k)} style={{ ...btnBase, padding: "0 10px", height: 32, fontSize: 12, border: `1px solid ${aba === k ? "var(--primary)" : "var(--surface-secondary)"}`, background: aba === k ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent" }}>
+            <button key={k} aria-pressed={aba === k} onClick={() => { setAba(k); setProdutoSel(null); }} style={{ ...chip(aba === k), padding: "0 10px", height: 32, fontSize: 12 }}>
               {label}
             </button>
           ))}
         </div>
 
-        {aba === "pizza" && (
+        {(!pizzaCatalog || !catalog) && <p role="status" style={{ fontSize: 13, color: "var(--foreground-secondary)", margin: 0 }}>Carregando o cardápio…</p>}
+
+        {aba === "pizza" && pizzaCatalog && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {menu.sizes.map((s) => (
-                <button key={s.code} onClick={() => setSize(s.code)} style={{ ...btnBase, padding: "0 12px", height: 34, fontSize: 12, border: `1px solid ${size === s.code ? "var(--primary)" : "var(--surface-secondary)"}`, background: size === s.code ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent" }}>
-                  {s.label} · {money(s.price)}
+              {pizzaCatalog.sizes.map((s) => (
+                <button key={s.id} aria-pressed={size === s.code} onClick={() => escolherTamanho(s.code)} style={{ ...chip(size === s.code), padding: "0 12px", height: 34, fontSize: 12 }}>
+                  {s.label}
                 </button>
               ))}
             </div>
             <p style={{ fontSize: 12, color: "var(--foreground-secondary)", margin: 0 }}>Escolha até 2 sabores (meio a meio):</p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 160, overflowY: "auto" }}>
-              {flavors.map((f) => {
-                const sel = f1 === f || f2 === f;
+              {sabores.map((f) => {
+                const sel = f1 === f.name || f2 === f.name;
                 return (
-                  <button key={f} onClick={() => pickFlavor(f)} style={{ ...btnBase, padding: "0 10px", height: 30, fontSize: 11, border: `1px solid ${sel ? "var(--primary)" : "var(--surface-secondary)"}`, background: sel ? "color-mix(in srgb, var(--primary) 15%, transparent)" : "transparent" }}>
-                    {f}
+                  <button key={f.id} aria-pressed={sel} onClick={() => pickFlavor(f.name)} style={{ ...chip(sel), padding: "0 10px", height: 30, fontSize: 11 }}>
+                    {f.name}
                   </button>
                 );
               })}
             </div>
-            {menu.borders.length > 0 && (
+            {bordas.length > 0 && tamanho && (
               <>
                 <p style={{ fontSize: 12, color: "var(--foreground-secondary)", margin: 0 }}>Borda (opcional):</p>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  <button onClick={() => setBorder(null)} style={{ ...btnBase, padding: "0 10px", height: 30, fontSize: 11, border: `1px solid ${!border ? "var(--primary)" : "var(--surface-secondary)"}` }}>Sem borda</button>
-                  {menu.borders.map((b) => (
-                    <button key={b.label} onClick={() => setBorder(b.label)} style={{ ...btnBase, padding: "0 10px", height: 30, fontSize: 11, border: `1px solid ${border === b.label ? "var(--primary)" : "var(--surface-secondary)"}` }}>
-                      {b.label}
+                  <button aria-pressed={!border} onClick={() => setBorder(null)} style={{ ...chip(!border), padding: "0 10px", height: 30, fontSize: 11 }}>Sem borda</button>
+                  {bordas.map((b) => (
+                    <button key={b.id} aria-pressed={border === b.label} onClick={() => setBorder(b.label)} style={{ ...chip(border === b.label), padding: "0 10px", height: 30, fontSize: 11 }}>
+                      {b.label} · {money(b.pricesBySizeCode[tamanho.code as Exclude<PizzaSizeCode, "MINI">] / 100)}
                     </button>
                   ))}
                 </div>
               </>
             )}
-            <button style={{ ...btnBase, ...primaryBtn, opacity: f1 ? 1 : 0.5 }} disabled={!f1} onClick={confirmarPizza}>Adicionar pizza</button>
+            <button style={{ ...btnBase, ...primaryBtn, opacity: pizzaPronta ? 1 : 0.5 }} disabled={!pizzaPronta} onClick={() => { if (pizzaPronta) onAdicionar(pizzaPronta); }}>
+              Adicionar pizza{pizzaPronta ? ` · ${money(pizzaPronta.price)}` : ""}
+            </button>
           </div>
         )}
 
-        {aba === "lanche" && (
+        {aba !== "pizza" && catalog && !produtoAberto && (
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {simplesLanches.map((l) => (
-              <button key={l.name} style={{ ...btnBase, justifyContent: "space-between", display: "flex", border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => onAdicionar({ kind: "simple", name: l.name, detail: "", price: l.price, qty: 1 })}>
-                <span>{l.name}</span><span>{money(l.price)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {aba === "macarronada" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {!macarronadaSel && macarronadas.map((m) => (
-              <button key={m.name} style={{ ...btnBase, border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => setMacarronadaSel(m)}>{m.name}</button>
-            ))}
-            {macarronadaSel && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <p style={{ fontSize: 13, fontWeight: 800, margin: 0 }}>{macarronadaSel.name}</p>
-                {(macarronadaSel.sizes || []).map((s) => (
-                  <button key={s.code} style={{ ...btnBase, justifyContent: "space-between", display: "flex", border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => { onAdicionar({ kind: "simple", name: macarronadaSel.name, detail: `Tamanho ${s.code}`, price: s.price, qty: 1 }); setMacarronadaSel(null); }}>
-                    <span>Tamanho {s.code}</span><span>{money(s.price)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {aba === "bebida" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            {menu.bebidas.map((b) => (
-              <button key={b.name} style={{ ...btnBase, justifyContent: "space-between", display: "flex", border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => onAdicionar({ kind: "simple", name: b.name, detail: "", price: b.price, qty: 1 })}>
-                <span>{b.name}</span><span>{money(b.price)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {aba === "suco" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {!sucoSel && menu.sucos.map((s) => (
-              <button key={s.name} style={{ ...btnBase, border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => setSucoSel(s)}>{s.name}</button>
-            ))}
-            {sucoSel && (
-              <div style={{ display: "flex", gap: 8 }}>
-                <button style={{ ...btnBase, flex: 1, border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => { onAdicionar({ kind: "simple", name: sucoSel.name, detail: "Sem leite", price: sucoSel.price, qty: 1 }); setSucoSel(null); }}>Sem leite</button>
-                <button style={{ ...btnBase, flex: 1, border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => { onAdicionar({ kind: "simple", name: sucoSel.name, detail: "Com leite", price: sucoSel.price + 1, qty: 1 }); setSucoSel(null); }}>Com leite (+{money(1)})</button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {aba === "calzone" && calzoneItem && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <p style={{ fontSize: 12, color: "var(--foreground-secondary)", margin: 0 }}>Escolha 1 sabor:</p>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 200, overflowY: "auto" }}>
-              {calzoneFlavorNames.map((f) => (
-                <button key={f} style={{ ...btnBase, padding: "0 10px", height: 30, fontSize: 11, border: "1px solid var(--surface-secondary)", background: "transparent" }} onClick={() => onAdicionar({ kind: "simple", name: calzoneItem.name, detail: `Sabor: ${f}`, price: calzoneItem.price, qty: 1 })}>
-                  {f}
+            {produtos.length === 0 && <p style={{ fontSize: 13, color: "var(--foreground-secondary)", margin: 0 }}>Nada disponível aqui agora.</p>}
+            {produtos.map((p) => {
+              const direto = p.strategy === "fixed";
+              return (
+                <button key={p.id} style={linhaBtn} onClick={() => {
+                  if (!direto) { setProdutoSel(p.id); return; }
+                  const item = montarSimples({ productId: p.id });
+                  if (item) onAdicionar(item);
+                }}>
+                  <span>{p.name}</span>{direto && <span style={{ whiteSpace: "nowrap" }}>{money(p.priceCents / 100)}</span>}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+          </div>
+        )}
+
+        {aba !== "pizza" && produtoAberto && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <p style={{ fontSize: 13, fontWeight: 800, margin: 0 }}>{produtoAberto.name}</p>
+            {opcoesDoProduto(produtoAberto).map((o) => (
+              <button key={o.chave} style={linhaBtn} onClick={() => onAdicionar(o.item)}>
+                <span>{o.rotulo}</span><span style={{ whiteSpace: "nowrap" }}>{money(o.item.price)}</span>
+              </button>
+            ))}
           </div>
         )}
 

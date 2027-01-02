@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { redis } from "@/lib/redis";
-import { obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
+import { idsBebidasLegadasLiberadas, obterEsgotadosEfetivos, obterEsgotadosLegado, obterEstoqueItens } from "@/lib/estoque";
 import { mutarPedidos } from "@/lib/pedidosConcorrencia";
 import { getMENUDinamico } from "@/lib/menu.server";
 import { computeTaxaApp, buildEnderecoApp } from "@/lib/pedidoAppLogic";
@@ -28,7 +28,8 @@ import {
 } from "@/lib/pedidoAppSelecaoEstruturada";
 import { buildPizzaCatalog } from "@/lib/catalog/pizzas";
 import { buildSimpleCatalog } from "@/lib/catalog/simpleProducts";
-import { construirSnapshotItem, construirSnapshotOficial } from "@/lib/pedidoSnapshot";
+import { construirSnapshotItem, construirSnapshotOficial, type SelecaoSnapshot } from "@/lib/pedidoSnapshot";
+import { ligarItensAoPedido } from "@/lib/pedidoEdicaoItens";
 import type { PedidoRedis } from "@/types/pedidoRedis";
 import { montarResumoAlteracoes } from "@/lib/pedidoEdicaoResumo";
 import {
@@ -204,7 +205,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     } else {
       const menu = await getMENUDinamico({ incluirMapaEntrega: body.tipoEntrega === "delivery" });
 
-      const temPromo = itensBodyReq.some((item) => item.kind === "promo");
+      // Linhas que já estavam no pedido voltam da tela só com nome/detalhe;
+      // aqui recuperam os IDs e o preço que o próprio servidor gravou. Só o
+      // que é novo ou aumentou de quantidade é conferido de novo abaixo.
+      const linhas = ligarItensAoPedido(pedido, itensBodyReq);
+      const aConferir = linhas.flatMap((linha) => (linha.tipo === "conferir" ? [linha.item] : []));
+      const pedidoDoSalao = !!pedido.snapshotOficial?.itens.some((item) =>
+        item.selecao && "productId" in item.selecao && item.selecao.productId.startsWith("salao-suco-"));
+
+      const temPromo = aConferir.some((item) => item.kind === "promo");
       const promos = temPromo ? ((await redis.get<Promocao[]>(PROMOS_KEY)) || []) : [];
       const esgotadosPromo = temPromo ? (await obterEsgotadosEfetivos(menu)) : [];
       const catalogoPromo = temPromo ? catalogoDoMenu(menu as never) : [];
@@ -225,19 +234,26 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // `esgotados` é lido FRESCO do Redis (compartilhado pelos dois
       // catálogos) sempre que algum item precisa dele — um sabor/produto que
       // esgota entre a montagem da edição e o salvamento é pego aqui.
-      const temSelecaoPizzaEstruturada = itensBodyReq.some((item) => temSelecaoEstruturada(item));
-      const temSelecaoSimplesEstruturadaAlgumItem = itensBodyReq.some((item) => temSelecaoSimplesEstruturada(item));
+      const temSelecaoPizzaEstruturada = aConferir.some((item) => temSelecaoEstruturada(item));
+      const temSelecaoSimplesEstruturadaAlgumItem = aConferir.some((item) => temSelecaoSimplesEstruturada(item));
       const precisaCatalogoEstruturado = temSelecaoPizzaEstruturada || temSelecaoSimplesEstruturadaAlgumItem;
       const [esgotadosLegado, estoqueItens] = precisaCatalogoEstruturado
         ? await Promise.all([obterEsgotadosLegado(), obterEstoqueItens()])
         : [[], {}];
       const esgotadosIds = Object.values(estoqueItens).filter((item) => item.esgotado).map((item) => item.id);
       const pizzaCatalog = temSelecaoPizzaEstruturada ? buildPizzaCatalog(menu, esgotadosLegado, esgotadosIds) : null;
-      const simpleCatalog = temSelecaoSimplesEstruturadaAlgumItem ? buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds) : null;
+      const simpleCatalog = temSelecaoSimplesEstruturadaAlgumItem ? buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds, pedidoDoSalao ? "salao" : "public", idsBebidasLegadasLiberadas(estoqueItens)) : null;
 
-      let itensValidados: { itemCanonico: ItemApp; linha: string; unitPrice: number | null; qty: number; motivo?: string }[];
+      let itensValidados: { itemCanonico: ItemApp; linha: string; unitPrice: number | null; qty: number; selecao?: SelecaoSnapshot; motivo?: string }[];
       try {
-        itensValidados = itensBodyReq.map((item) => {
+        itensValidados = linhas.map((linhaEdicao) => {
+          const { item } = linhaEdicao;
+          if (linhaEdicao.tipo === "preservada") {
+            return { itemCanonico: item, linha: formatItem(item), unitPrice: linhaEdicao.precoUnitario, qty: item.qty, selecao: linhaEdicao.selecao };
+          }
+          if (linhaEdicao.tipo === "presente_aumentado") {
+            return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: "A quantidade do presente não pode aumentar" };
+          }
           // Fail-closed (hardening pós-auditoria, 5ª rodada): pizzaSelection
           // E simpleSelection juntas no mesmo item nunca são resolvidas por
           // precedência silenciosa — o item inteiro é rejeitado ANTES de
@@ -253,6 +269,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
               linha: formatItem(resolvido.item),
               unitPrice: resolvido.item.price,
               qty: item.qty,
+              selecao: item.pizzaSelection ?? item.simpleSelection,
             };
           }
           // Itens simples com seleção estruturada por ID (Fase 6 — Calzone,
@@ -267,6 +284,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
               linha: formatItem(resolvido.item),
               unitPrice: resolvido.item.price,
               qty: item.qty,
+              selecao: item.pizzaSelection ?? item.simpleSelection,
             };
           }
           const unitPriceLegado = item.kind === "promo" ? promoUnitPrice(item) : officialUnitPrice(item, menu as MenuPedidoApp);
@@ -286,8 +304,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       }
       const itemInvalido = itensValidados.find((item) => item.unitPrice === null);
       if (itemInvalido) {
-        console.error("[ChefeBot] Item de edição de pedido rejeitado:", itemInvalido.motivo ?? "motivo não capturado");
-        return NextResponse.json({ ok: false, error: "Item inválido", motivo: itemInvalido.motivo }, { status: 400 });
+        // Nome do produto no log (nunca dados do cliente): sem ele não dá para
+        // saber qual item do cardápio causou a recusa.
+        const nomeItem = [itemInvalido.itemCanonico.name, itemInvalido.itemCanonico.detail]
+          .filter((parte): parte is string => typeof parte === "string" && !!parte.trim()).join(" ").replace(/\s+/g, " ").slice(0, 120);
+        console.error("[ChefeBot] Item de edição de pedido rejeitado:", itemInvalido.motivo ?? "motivo não capturado", "| item:", nomeItem || "sem nome");
+        return NextResponse.json({
+          ok: false,
+          error: nomeItem
+            ? `Não deu para confirmar "${nomeItem}" agora. Volte a quantidade que estava, tire esse item ou fale com a loja.`
+            : "Não deu para confirmar um dos itens agora. Tire o item que você adicionou ou fale com a loja.",
+          motivo: itemInvalido.motivo,
+        }, { status: 400 });
       }
       itensCanonicos = itensValidados.map((item) => item.itemCanonico);
       itens = itensValidados.map((item) => item.linha);
@@ -317,16 +345,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // descontoFidelidade cru aqui quebraria
       // subtotalCents - descontoCents + taxaCents === totalCents.
       const descontoEfetivo = subtotal - subtotalComDesconto;
-      const itensBody = itensBodyReq;
       snapshotOficial = construirSnapshotOficial({
-        itens: itensValidados.map((item, i) =>
+        itens: itensValidados.map((item) =>
           construirSnapshotItem({
             kind: item.itemCanonico.kind,
             nome: item.itemCanonico.name,
             detalhe: item.itemCanonico.detail,
             quantidade: item.qty,
             precoUnitarioReais: item.unitPrice!,
-            selecao: itensBody[i].pizzaSelection ?? itensBody[i].simpleSelection,
+            selecao: item.selecao,
           })
         ),
         subtotalReais: subtotal,

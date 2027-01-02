@@ -1016,3 +1016,126 @@ describe("edição nunca passa por cima de dinheiro que já entrou", () => {
     expect((store.get("pedidos") as Record<string, unknown>[])[0]).toMatchObject({ pagamento: "Pix", pixConfirmado: true });
   });
 });
+
+describe("POST salvar — item comprado pelo cardápio oficial volta da tela só com nome/detalhe", () => {
+  // Reproduz a recusa vista na loja em 01/01/2027 (21h13): a tela de edição
+  // devolve os itens do pedido sem IDs e o cardápio antigo não conhece o sabor.
+  type Linha = { kind: string; name: string; detail?: string; price: number; qty: number; [k: string]: unknown };
+  const gravar = (linhas: (Linha & { selecao?: unknown })[], extra: Record<string, unknown> = {}) => {
+    const total = linhas.reduce((s, l) => s + l.price * l.qty, 0);
+    return seedPedido({
+      itens: linhas.map((l) => `${l.name} ${l.detail ?? ""}`.trim()),
+      itensDetalhados: linhas.map((l) => { const item = { ...l }; delete item.selecao; return item; }),
+      total,
+      snapshotOficial: {
+        itens: linhas.map((l) => ({
+          kind: l.kind, nome: l.name, ...(l.detail ? { detalhe: l.detail } : {}), quantidade: l.qty,
+          precoUnitarioCents: Math.round(l.price * 100), totalCents: Math.round(l.price * 100) * l.qty,
+          ...(l.selecao ? { selecao: l.selecao } : {}),
+        })),
+        subtotalCents: total * 100, descontoFidelidadeCents: 0, taxaEntregaCents: 0, totalCents: total * 100,
+        entrega: { tipo: "retirada" }, pagamento: "Dinheiro", criadoEm: "2027-01-02T00:00:00.000Z",
+      },
+      ...extra,
+    });
+  };
+  const SEIS_QUEIJOS = { kind: "pizza", name: "Pizza G", detail: "6 Queijos", price: 55, qty: 1, selecao: { sizeId: "size-g", flavorIds: ["flavor-6-queijos"] } };
+
+  // `mudar` recebe exatamente o que a tela recebe do iniciar.
+  async function editar(mudar: (itens: Linha[]) => Linha[] = (i) => i) {
+    const inicio = await json(await iniciar(req({ statusToken: TOKEN }), paramsFor(PEDIDO_ID)));
+    const itens = (inicio.pedido as { itensDetalhados: Linha[] }).itensDetalhados;
+    const res = await salvar(req({
+      statusToken: TOKEN, editSessionId: inicio.editSessionId, revision: inicio.revision,
+      itens: mudar(structuredClone(itens)), tipoEntrega: "retirada", pagamento: "Dinheiro", troco: "Sem troco", observacao: "sem cebola",
+    }), paramsFor(PEDIDO_ID));
+    return { status: res.status, data: await json(res), pedido: (store.get("pedidos") as Array<Record<string, never>>)[0] as Record<string, unknown> };
+  }
+
+  it("sabor que só existe no cardápio oficial: salva sem recusar e mantém os IDs para a próxima edição", async () => {
+    gravar([SEIS_QUEIJOS]);
+    for (let vez = 0; vez < 2; vez++) {
+      const { status, data, pedido } = await editar();
+      expect(status).toBe(200);
+      expect(data.total).toBe(55);
+      expect((pedido.snapshotOficial as { itens: { selecao?: unknown }[] }).itens[0].selecao).toEqual(SEIS_QUEIJOS.selecao);
+    }
+  });
+
+  it("calzone, pastel, macarronada com adicional, suco, bebida e Mini: nenhum é recusado nem muda de preço", async () => {
+    gravar([
+      { kind: "simple", name: "Calzone", detail: "Sabor: Mazine", price: 35, qty: 1, selecao: { productId: "product-calzone", flavorId: "flavor-mazini" } },
+      { kind: "simple", name: "Pastel de Forno", detail: "Sabor: Frango", price: 25, qty: 1, selecao: { productId: "product-pastel-de-forno", flavorId: "flavor-frango" } },
+      { kind: "simple", name: "Macarronada de Carne", detail: "Tamanho P + Bacon", price: 38, qty: 1, selecao: { productId: "macarronada-de-carne", sizeId: "macarronada-de-carne-size-p", addOnId: "macarronada-adicional-bacon" } },
+      { kind: "simple", name: "Cajá", detail: "com leite", price: 9, qty: 1, selecao: { productId: "suco-caja", milk: "com" } },
+      { kind: "simple", name: "Coca-Cola 2L", price: 15, qty: 1, selecao: { productId: "bebida-coca-cola-2l" } },
+      { kind: "pizza", name: "Pizza MINI", detail: "Calabresa", price: 15, qty: 1, selecao: { sizeId: "size-mini", flavorIds: ["flavor-calabresa"] } },
+    ]);
+    const { status, data } = await editar();
+    expect(status).toBe(200);
+    expect(data.total).toBe(137);
+  });
+
+  it("sabor que existe nos dois cardápios não muda de preço, e o adicional continua cobrado", async () => {
+    gravar([{ kind: "pizza", name: "Pizza G", detail: "Calabresa · adicional Bacon", price: 55, qty: 1, selecao: { sizeId: "size-g", flavorIds: ["flavor-calabresa"], addOnIds: ["addon-bacon"] } }]);
+    expect((await editar()).data.total).toBe(55); // antes: R$ 50 do cardápio antigo, sem o adicional
+  });
+
+  it("preço adulterado na linha já gravada é ignorado", async () => {
+    gravar([SEIS_QUEIJOS]);
+    expect((await editar((i) => [{ ...i[0], price: 0.01 }])).data.total).toBe(55);
+  });
+
+  it("preço gravado pelo navegador em item legado não é usado: vale o do snapshot", async () => {
+    const pedido = gravar([{ kind: "simple", name: "Refrigerante 2L", detail: "", price: 15, qty: 1 }]) as Record<string, unknown>;
+    store.set("pedidos", [{ ...pedido, itensDetalhados: [{ kind: "simple", name: "Refrigerante 2L", detail: "", price: 0.01, qty: 1 }] }]);
+    const { data, pedido: salvo } = await editar();
+    expect(data.total).toBe(15);
+    expect((salvo.itensDetalhados as Linha[])[0].price).toBe(15);
+  });
+
+  it("aumentar a quantidade recalcula pelo cardápio oficial; diminuir mantém o preço combinado", async () => {
+    gravar([{ ...SEIS_QUEIJOS, qty: 2 }]);
+    expect((await editar((i) => [{ ...i[0], qty: 3 }])).data.total).toBe(165);
+    expect((await editar((i) => [{ ...i[0], qty: 1 }])).data.total).toBe(55);
+  });
+
+  it("sabor que esgotou: manter o item é aceito, aumentar é recusado com o nome do item", async () => {
+    gravar([SEIS_QUEIJOS]);
+    store.set("esgotados", ["6 Queijos"]);
+    const aumentou = await editar((i) => [{ ...i[0], qty: 2 }]);
+    expect(aumentou.status).toBe(400);
+    expect(String(aumentou.data.error)).toContain("Pizza G 6 Queijos");
+    expect(aumentou.pedido.total).toBe(55);
+    store.set("pedidos", []);
+    gravar([SEIS_QUEIJOS]);
+    expect((await editar()).status).toBe(200);
+  });
+
+  it("repetir a linha no envio não repete o preço gravado: cada linha vale uma vez", async () => {
+    gravar([SEIS_QUEIJOS]);
+    const { status, pedido } = await editar((i) => [i[0], i[0]]);
+    expect(status).toBe(400);
+    expect(pedido.total).toBe(55);
+  });
+
+  it("presente da Jornada continua grátis, mas não pode ser multiplicado nem duplicado", async () => {
+    const presente = { kind: "pizza", name: "Pizza P", detail: "Calabresa", price: 0, qty: 1, recompensaJornadaId: "rec_1" };
+    const comPresente = () => gravar([SEIS_QUEIJOS, presente]);
+    comPresente();
+    const ok = await editar();
+    expect(ok.data.total).toBe(55);
+    expect((ok.pedido.itensDetalhados as Linha[])[1].recompensaJornadaId).toBe("rec_1");
+    comPresente();
+    expect((await editar((i) => [i[0], { ...i[1], qty: 2 }])).status).toBe(400);
+    comPresente();
+    const duplicado = await editar((i) => [i[0], i[1], i[1]]);
+    expect(duplicado.data.total ?? 999).toBeGreaterThan(55);
+  });
+
+  it("item novo por ID junto com item já pedido: soma os dois", async () => {
+    gravar([SEIS_QUEIJOS]);
+    const { data } = await editar((i) => [...i, { kind: "simple", name: "", price: 0, qty: 1, simpleSelection: { productId: "bebida-coca-cola-2l" } }]);
+    expect(data.total).toBe(70);
+  });
+});
