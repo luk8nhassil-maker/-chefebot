@@ -1,165 +1,70 @@
-"use client";
+'use client'
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useState } from 'react'
+import { Atualizar, Barras, Bloco, Detalhes, Faixa, Numeros, Painel, SemDados, TelaSimples, texto } from '@/components/TelaSimples'
+import { resumirFilaEntrada, resumirMovimento, type DadosFilaEntrada } from '@/lib/resumoFilaEntrada'
 
-type Queue = {
-  queuedTotal: number; doneTotal: number; ambiguousTotal: number; unresolved: number;
-  pending: number; inFlight: number; lastWorkerAt: number;
-};
-type Readiness = {
-  status: "saudavel" | "observando" | "problema";
-  motivos: string[];
-  processamentoLocalConfirmado: boolean;
-  recuperacaoConfigurada: boolean;
-  capacidadeGeralComprovada: false;
-  liberacaoGeralAutorizada: false;
-};
-type Traffic = {
-  total7d: number;
-  coberturaDias: number;
-  suficienteParaRepresentatividade: boolean;
-  desde: number | null;
-  fuso: string;
-  observacao: string;
-  picoHora: { data: string; hora: number; mensagens: number } | null;
-  picoMinuto: { quando: string; mensagens: number } | null;
-  dias: Array<{ data: string; total: number; picoMinuto: number; picoMinutoEm: string | null; horas: number[] }>;
-};
-type Monitor = {
-  checkedAt: number;
-  active: boolean;
-  rollout: string;
-  allowedPhoneCount: number;
-  agendaRecuperacao: string;
-  queue: Queue;
-  trafego: Traffic;
-  avaliacao: Readiness;
-  note: string;
-};
+export default function DevWhatsappInboxPage() {
+  const [dados, setDados] = useState<DadosFilaEntrada | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [carregando, setCarregando] = useState(true)
 
-const panel: React.CSSProperties = {
-  background: "#ffffff", color: "#152238", border: "1px solid #d9e2ef",
-  borderRadius: 14, padding: 20,
-};
-const toNumber = (n: number) => Number.isFinite(n) ? n.toLocaleString("pt-BR") : "—";
-
-export default function MonitorFilaWhatsappDevPage() {
-  const [data, setData] = useState<Monitor | null>(null);
-  const [error, setError] = useState("");
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const refresh = useCallback(async () => {
+  const carregar = useCallback(async () => {
     try {
-      const res = await fetch("/api/dev/whatsapp/inbox-status", { cache: "no-store", credentials: "same-origin" });
-      if (!res.ok) throw new Error(res.status === 401 || res.status === 403
-        ? "Acesso exclusivo para desenvolvedores autenticados."
-        : "Não foi possível ler a fila com segurança.");
-      const json: Monitor = await res.json();
-      if (!json.queue || !json.avaliacao || !json.trafego) throw new Error("Diagnóstico incompleto.");
-      setData(json);
-      setError("");
-      setUpdatedAt(Date.now());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Dados indisponíveis.");
-      setData(null); // Nunca exibir situação antiga como se fosse atual.
-    }
-  }, []);
+      const res = await fetch('/api/dev/whatsapp/inbox-status', { cache: 'no-store' })
+      if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'Esta tela é só para desenvolvedores.' : 'O sistema não respondeu.')
+      setDados(await res.json())
+      setErro(null)
+    } catch (e) {
+      setErro(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Confira a internet deste aparelho.')
+    } finally { setCarregando(false) }
+  }, [])
+
   useEffect(() => {
-    void refresh();
-    const interval = setInterval(() => { void refresh(); }, 60_000);
-    return () => clearInterval(interval);
-  }, [refresh]);
+    queueMicrotask(() => { void carregar() })
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void carregar() }, 60_000)
+    return () => window.clearInterval(t)
+  }, [carregar])
 
-  const queue = data?.queue;
-  const readiness = data?.avaliacao;
-  const trafego = data?.trafego;
-  const horas = trafego ? Array.from({ length: 24 }, (_, hora) => ({
-    hora, quantidade: trafego.dias.reduce((total, dia) => total + (dia.horas[hora] || 0), 0),
-  })) : [];
-  const maiorHora = Math.max(1, ...horas.map(h => h.quantidade));
-  const summary = !readiness ? "Sem dados confiáveis"
-    : readiness.status === "saudavel" ? "Fila funcionando — capacidade geral ainda não comprovada"
-    : readiness.status === "problema" ? "Problema identificado — não ampliar"
-    : "Em observação — não ampliar";
-  return (
-    <main style={{ maxWidth: 1000, margin: "0 auto", minHeight: "100vh", padding: "24px 16px", background: "#f8fafc", color: "#152238" }}>
-      <nav style={{ marginBottom: 20 }}><Link href="/dev" style={{ color: "#175cd3" }}>← Voltar ao DEV</Link></nav>
-      <h1 style={{ fontSize: 25, marginBottom: 6 }}>Saúde da fila do WhatsApp</h1>
-      <p style={{ opacity: .7, marginTop: 0 }}>Somente leitura, sem mensagens de teste. Atualiza automaticamente a cada minuto.</p>
-      <section style={panel} aria-live="polite">
-        <h2 style={{ fontSize: 18, marginTop: 0 }}>{summary}</h2>
-        {error && <p role="alert" style={{ color: "#b42318" }}>{error}</p>}
-        {data && <>
-          <p>Nova fila: <strong>{data.active ? "Ativa" : "Inativa"}</strong> · Alcance: <strong>{data.rollout === "all" ? "Todos" : data.rollout === "allowlist" ? "Somente números autorizados" : "Desligada"}</strong></p>
-          <p>Agenda de recuperação: <strong>{data.agendaRecuperacao === "ok" ? "Confirmada no QStash" : "Não confirmada (" + data.agendaRecuperacao + ")"}</strong></p>
-          <p>Processamento local: <strong>{readiness?.processamentoLocalConfirmado ? "Confirmado por contadores" : "Não comprovado"}</strong></p>
-          <p>Capacidade para todos: <strong>Não comprovada; exige pico real, limite QStash e margem de recuperação.</strong></p>
-        </>}
-      </section>
+  const resumo = dados && resumirFilaEntrada(dados)
+  const mov = dados && resumirMovimento(dados.trafego)
+  // Falhou a atualização: o último resultado bom não pode continuar verde.
+  const faixa = resumo && (erro && resumo.nivel !== 'problema' ? { nivel: 'atencao' as const, titulo: 'Não consegui atualizar', acao: erro } : resumo)
 
-      {trafego && <section style={{ ...panel, marginTop: 16 }}>
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Horários de pico reais</h2>
-        <p>Mensagens dos clientes nos últimos 7 dias: <strong>{toNumber(trafego.total7d)}</strong></p>
-        <p>Coleta: <strong>{trafego.coberturaDias} de 7 dias completos</strong>.
-          {" "}{trafego.suficienteParaRepresentatividade
-            ? "Janela mínima de observação atingida. Ainda é preciso avaliar quotas e dias de maior movimento."
-            : "Ainda não há uma semana completa de dados; não extrapolar a demanda."}
+  return <TelaSimples nome="Fila WhatsApp" pergunta="O robô está lendo as mensagens que os clientes mandam?">
+    {!dados && <SemDados erro={erro} />}
+    {faixa && resumo && <Faixa rotulo="Situação da Fila WhatsApp" {...faixa} itens={resumo.itens} />}
+    <Atualizar em={dados?.checkedAt ?? null} carregando={carregando} aoClicar={() => { setCarregando(true); void carregar() }} />
+
+    {dados && mov && <>
+      <Painel nome="Mensagens que os clientes mandaram">
+        <p style={{ ...texto, marginBottom: 10 }}>
+          <strong style={{ fontSize: 26, fontWeight: 800, color: 'var(--foreground)' }}>{mov.total.toLocaleString('pt-BR')}</strong> nos últimos 7 dias, contando todos os clientes
         </p>
-        <p>Pico em uma hora: <strong>{trafego.picoHora
-          ? `${toNumber(trafego.picoHora.mensagens)} mensagens às ${String(trafego.picoHora.hora).padStart(2, "0")}h em ${trafego.picoHora.data}`
-          : "Sem dados"}</strong></p>
-        <p>Pico em um minuto: <strong>{trafego.picoMinuto
-          ? `${toNumber(trafego.picoMinuto.mensagens)} mensagens em ${trafego.picoMinuto.quando}`
-          : "Sem dados"}</strong></p>
-        <p style={{ fontSize: 12, opacity: .7 }}>Fuso: {trafego.fuso}. Horários abaixo somam os sete dias disponíveis.</p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 7 }}>
-          {horas.map(({ hora, quantidade }) => <div key={hora} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-            <span style={{ width: 27 }}>{String(hora).padStart(2, "0")}h</span>
-            <div style={{ flex: 1, height: 10, background: "#e3eaf3", borderRadius: 5, overflow: "hidden" }}>
-              <div style={{ width: `${quantidade / maiorHora * 100}%`, height: "100%", background: "#2563eb" }} />
-            </div>
-            <span style={{ width: 24, textAlign: "right" }}>{quantidade}</span>
-          </div>)}
-        </div>
-        <p style={{ fontSize: 13, marginTop: 20, fontWeight: 650 }}>Movimento por dia</p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {trafego.dias.map(d => <div key={d.data} style={{ border: "1px solid #d9e2ef", borderRadius: 9, padding: 10, fontSize: 12 }}>
-            <div>{d.data}</div><strong>{toNumber(d.total)} mensagens</strong>
-          </div>)}
-        </div>
-        <p style={{ fontSize: 12, opacity: .7, marginTop: 14 }}>{trafego.observacao}</p>
-        <p style={{ fontSize: 12, opacity: .75 }}>Uso diário da cota QStash: <strong>não disponível nesta leitura</strong>.
-          {" "}Sem essa informação, o painel não autoriza liberar para todos.</p>
-      </section>}
-      {queue && <>
-        <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginTop: 16 }}>
-          {[
-            ["Recebidas na fila", queue.queuedTotal],
-            ["Processadas localmente", queue.doneTotal],
-            ["Aguardando", queue.pending],
-            ["Em processamento", queue.inFlight],
-            ["Resultado incerto", queue.ambiguousTotal],
-            ["Exigem investigação", queue.unresolved],
-          ].map(([label, value]) => <div key={String(label)} style={panel}>
-            <div style={{ opacity: .75, fontSize: 13 }}>{label}</div>
-            <div style={{ fontSize: 27, fontWeight: 750, marginTop: 8 }}>{toNumber(value as number)}</div>
-          </div>)}
-        </section>
-        <section style={{ ...panel, marginTop: 16 }}>
-          <h2 style={{ marginTop: 0, fontSize: 17 }}>O que falta para liberar a todos?</h2>
-          <ul style={{ paddingLeft: 22, lineHeight: 1.7 }}>
-            {readiness?.motivos.map((m, i) => <li key={i}>{m}</li>)}
-          </ul>
-          <p style={{ opacity: .8, fontSize: 13 }}>
-            Uma mensagem marcada como concluída significa processamento interno, não entrega confirmada no celular.
-            Os contadores são acumulados desde a ativação desta fila; não representam o histórico do WhatsApp antigo.
+        <Barras linhas={mov.dias} />
+        {mov.horaCheia && <p style={{ ...texto, marginTop: 10 }}>Hora mais cheia: <strong style={{ color: 'var(--foreground)' }}>{mov.horaCheia}</strong></p>}
+      </Painel>
+
+      <Detalhes>
+        <Bloco nome="Hoje, hora a hora">
+          {mov.horasHoje.length ? <Barras linhas={mov.horasHoje} /> : <p style={texto}>Nenhuma mensagem hoje ainda.</p>}
+        </Bloco>
+        {mov.minutoCheio && <Bloco nome="Minuto mais cheio"><p style={texto}>{mov.minutoCheio}</p></Bloco>}
+        <Bloco nome="Mensagens que passaram pela fila">
+          <Numeros linhas={[
+            { nome: 'Entraram', valor: dados.queue.queuedTotal, texto: 'Desde que a fila foi ligada' },
+            { nome: 'Lidas pelo robô', valor: dados.queue.doneTotal, texto: 'O robô leu e terminou' },
+            { nome: 'Sendo lidas agora', valor: dados.queue.inFlight, texto: 'O robô está cuidando delas' },
+          ]} />
+        </Bloco>
+        <Bloco nome="Para que serve a fila?">
+          <p style={texto}>
+            Ela guarda a mensagem do cliente até o robô ler. Se o sistema cair, a mensagem não se perde.
+            {dados.rollout !== 'all' && ' Antes de colocar todos os clientes na fila, o suporte precisa conferir se ela aguenta a hora mais cheia.'}
+            {' '}Para saber se a resposta chegou no cliente, veja <a href="/dev/entrega-whatsapp" style={{ color: 'var(--foreground)', fontWeight: 700 }}>Entrega do WhatsApp</a>.
           </p>
-          <p style={{ opacity: .7, fontSize: 12 }}>
-            Último processamento: {queue.lastWorkerAt > 0 ? new Date(queue.lastWorkerAt).toLocaleString("pt-BR") : "sem informação"}.
-            {" "}Atualizado: {updatedAt ? new Date(updatedAt).toLocaleTimeString("pt-BR") : "aguardando"}.
-          </p>
-        </section>
-      </>}
-    </main>
-  );
+        </Bloco>
+      </Detalhes>
+    </>}
+  </TelaSimples>
 }

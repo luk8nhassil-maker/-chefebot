@@ -12,8 +12,8 @@ describe("/admin — métricas por período", () => {
   })
 
   test("cards não ficam rotulados como Hoje quando outro período está selecionado", () => {
-    expect(fonte).toContain("Pedidos do período")
-    expect(fonte).toContain("Faturamento do período")
+    expect(fonte).toContain("Vendas {NOME_PERIODO[periodo]}")
+    expect(fonte).toContain("dos últimos 7 dias")
     expect(fonte).not.toContain(">Pedidos hoje</p>")
     expect(fonte).not.toContain(">Faturamento dia</p>")
   })

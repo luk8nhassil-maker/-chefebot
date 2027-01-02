@@ -7,11 +7,11 @@ export const gruposDev=[
   {nome:'Operação',itens:[
     {nome:'Central WhatsApp',href:'/dev/whatsapp/monitoramento',descricao:'Está tudo bem? Fila, falhas e conexão'},
     {nome:'Entrega WhatsApp',href:'/dev/entrega-whatsapp',descricao:'Mensagens do robô que chegaram, por Android e iPhone'},
-    {nome:'Fila WhatsApp',href:'/dev/whatsapp-inbox',descricao:'Acompanhar mensagens recebidas'},
-    {nome:'WhatsApp técnico',href:'/dev/whatsapp',descricao:'Acesso ao diagnóstico e teste controlado'},
-    {nome:'Pix',href:'/dev/pix',descricao:'Acompanhar integrações de pagamento'},
-    {nome:'Bloqueio do plano',href:'/dev/assinatura-bloqueio',descricao:'Bloquear e desbloquear com Pix manual'},
-    {nome:'Painel administrativo',href:'/admin',descricao:'Voltar ao painel de operação da loja'},
+    {nome:'Fila WhatsApp',href:'/dev/whatsapp-inbox',descricao:'O robô está lendo as mensagens dos clientes?'},
+    {nome:'WhatsApp técnico',href:'/dev/whatsapp',descricao:'Conexão e teste de verdade no celular'},
+    {nome:'Pix',href:'/dev/pix',descricao:'Quantos pagaram e quem confirmou'},
+    {nome:'Bloqueio do plano',href:'/dev/assinatura-bloqueio',descricao:'Travar ou liberar a loja para cobrar o plano'},
+    {nome:'Painel administrativo',href:'/admin',descricao:'Pedidos, vendas, cardápio e configurações da loja'},
   ]},
   {nome:'Crescimento',itens:[
     {nome:'Radar de vendas',href:'/dev/radar-vendas',descricao:'Indicações e conversões pagas'},

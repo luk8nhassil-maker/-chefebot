@@ -9,7 +9,7 @@ import {
 
 const LINK_CARDAPIO = "https://chefedapizza.com.br/cardapio";
 const TEXTO_LINK_OBRIGATORIO =
-  "Se preferir ver o cardápio digital, é só acessar:\nhttps://chefedapizza.com.br/cardapio";
+  "Pra fazer seu pedido bem mais rápido, toque no link do cardápio:\nhttps://chefedapizza.com.br/cardapio";
 
 function historicoFake(overrides: Partial<ClienteHistorico> = {}): ClienteHistorico {
   return {
@@ -30,7 +30,7 @@ describe("regra: link do cardápio digital nas mensagens de entrada", () => {
     // A saudação inicial usa a copy padrão (mensagemSaudacaoPadrao em
     // src/lib/bot.ts), não a frase genérica usada nas outras entradas
     // (retorno, reinício de sessão etc.) — mas o link continua obrigatório.
-    expect(msg).toContain("cardápio digital");
+    expect(msg).toContain("link do cardápio");
     expect(msg).toContain(LINK_CARDAPIO);
   });
 

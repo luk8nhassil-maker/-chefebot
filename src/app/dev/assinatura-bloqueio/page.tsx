@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
+import { Bloco, border, botao, dataHora, Detalhes, Faixa, Painel, SemDados, TelaSimples, texto } from '@/components/TelaSimples'
 import { extrairValorPixCopiaEColaCentavos } from '@/lib/pixCopiaECola'
 
 type BloqueioManual = {
@@ -41,6 +42,7 @@ export default function AssinaturaBloqueioPage() {
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [mensagem, setMensagem] = useState('')
+  const [erroAbrir, setErroAbrir] = useState<string | null>(null)
 
   useEffect(() => {
     fetch('/api/dev/assinatura-bloqueio', { cache: 'no-store', credentials: 'same-origin' })
@@ -56,7 +58,7 @@ export default function AssinaturaBloqueioPage() {
           : null
         if (doCodigoSalvo !== null) setValor(formatarInputReais(doCodigoSalvo))
       })
-      .catch(() => setMensagem('Não consegui carregar. Você está logado como Dev?'))
+      .catch(() => setErroAbrir('Confira a internet e se você entrou como desenvolvedor.'))
       .finally(() => setCarregando(false))
   }, [])
 
@@ -146,114 +148,70 @@ export default function AssinaturaBloqueioPage() {
   }
 
   const bloqueado = estado?.blocked === true
+  const naoPodeBloquear = salvando || carregando || valorDivergente
+  const campo: React.CSSProperties = { boxSizing: 'border-box', width: '100%', marginTop: 8, padding: '12px 14px', borderRadius: 12, border, background: 'var(--background)', color: 'var(--foreground)', fontFamily: 'inherit', fontSize: 16, fontWeight: 700 }
+  const rotulo: React.CSSProperties = { display: 'block', fontSize: 15, fontWeight: 700 }
+  const grande: React.CSSProperties = { ...botao, width: '100%', minHeight: 52, border: 'none', fontSize: 16 }
 
-  return (
-    <main className="mx-auto w-full max-w-xl p-4 text-zinc-50 sm:p-6">
-      <h1 className="text-2xl font-black">Bloqueio do plano</h1>
-      <p className="mt-1 text-sm font-medium text-zinc-300">
-        Sua chave mestre. Você bloqueia, a tela do atendente mostra o Pix. Pagou, você desbloqueia.
+  const formulario = <>
+    <label htmlFor="pix-bloqueio" style={rotulo}>1. Cole o código Pix da cobrança</label>
+    <p style={{ ...texto, fontSize: 13 }}>Crie a cobrança no app do Nubank e copie o link ou o código.</p>
+    <textarea id="pix-bloqueio" value={pix} onChange={(e) => aoMudarPix(e.target.value)} rows={3} placeholder="Cole aqui" style={{ ...campo, fontSize: 14, resize: 'vertical' }} />
+
+    <label htmlFor="valor-bloqueio" style={{ ...rotulo, marginTop: 16 }}>2. Confira o valor, em reais</label>
+    <input id="valor-bloqueio" value={valor} onChange={(e) => setValor(e.target.value)} inputMode="decimal" placeholder="249,99" style={{ ...campo, fontSize: 18 }} />
+    {valorCodigoCentavos !== null && !valorDivergente && (
+      <p style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 700, color: 'var(--success-text)' }}>É o mesmo valor do código Pix: {moeda(valorCodigoCentavos)}.</p>
+    )}
+    {valorDivergente && valorCodigoCentavos !== null && (
+      <p role="alert" style={{ margin: '8px 0 0', fontSize: 14, fontWeight: 700, color: 'var(--danger-text)' }}>
+        O código Pix é de {moeda(valorCodigoCentavos)}. Coloque o mesmo valor para poder bloquear.
       </p>
-      {preview && (
-        <p className="mt-3 rounded-xl border border-amber-500/50 bg-amber-950 px-3 py-2 text-sm font-bold text-amber-200">
-          Ambiente de teste (preview): nada aqui mexe no sistema real.
-        </p>
-      )}
+    )}
+    {(valorCodigoCentavos !== null || pix.trim().startsWith('https://')) && (
+      <div style={{ marginTop: 16, textAlign: 'center' }}>
+        <div style={{ width: 'fit-content', maxWidth: '100%', margin: '0 auto', padding: 12, borderRadius: 20, background: '#ffffff', border }}>
+          <QRCodeSVG value={pix.trim()} size={192} level="M" marginSize={2} bgColor="#ffffff" fgColor="#000000" className="h-auto w-full max-w-[220px]" aria-label="Prévia do QR Code que a tela do atendente vai mostrar" />
+        </div>
+        <p style={{ ...texto, fontSize: 13, marginTop: 8 }}>É este QR Code que aparece para a loja pagar.</p>
+      </div>
+    )}
 
-      <section className="mt-5 rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-lg">
-        <p className={`text-base font-black ${bloqueado ? 'text-red-400' : 'text-emerald-400'}`}>
-          {carregando
-            ? 'Carregando...'
-            : bloqueado
-              ? `🔒 Bloqueado${estado?.valorCentavos ? ` — ${moeda(estado.valorCentavos)}` : ''}`
-              : '🔓 Liberado'}
-        </p>
-        {estado?.updatedAt && (
-          <p className="mt-1 text-xs font-medium text-zinc-400">
-            Última mudança: {new Date(estado.updatedAt).toLocaleString('pt-BR')}
-            {estado.updatedBy ? ` por ${estado.updatedBy}` : ''}
-          </p>
-        )}
-      </section>
+    <p style={{ ...rotulo, margin: '18px 0 8px' }}>3. Trave a tela do atendente</p>
+    <button type="button" disabled={naoPodeBloquear} onClick={() => void bloquear()}
+      style={{ ...grande, background: naoPodeBloquear ? 'var(--disabled-background)' : 'var(--danger-text)', color: naoPodeBloquear ? 'var(--disabled-foreground)' : 'var(--surface)', cursor: naoPodeBloquear ? 'not-allowed' : 'pointer' }}>
+      {salvando ? 'Salvando…' : bloqueado ? 'Bloquear de novo com estes dados' : 'Bloquear agora'}
+    </button>
+  </>
 
-      <section className="mt-4 rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-lg">
-        <label className="block text-sm font-black text-zinc-50" htmlFor="valor-bloqueio">
-          Valor que eles devem (em reais)
-        </label>
-        <input
-          id="valor-bloqueio"
-          value={valor}
-          onChange={(e) => setValor(e.target.value)}
-          inputMode="decimal"
-          placeholder="249,99"
-          className="mt-2 w-full rounded-xl border border-zinc-600 bg-zinc-950 px-4 py-3 text-lg font-black text-white placeholder:font-semibold placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
-        />
+  return <TelaSimples nome="Bloqueio do plano" pergunta="A loja está liberada ou travada para pagar o plano?">
+    {preview && <p style={{ margin: '0 0 12px', padding: '10px 14px', borderRadius: 12, background: 'var(--attention-surface)', color: 'var(--attention-text)', fontSize: 14, fontWeight: 700 }}>
+      Você está na versão de teste: nada aqui mexe na loja de verdade.
+    </p>}
 
-        <label className="mt-4 block text-sm font-black text-zinc-50" htmlFor="pix-bloqueio">
-          Link ou código Pix do Nubank
-        </label>
-        <textarea
-          id="pix-bloqueio"
-          value={pix}
-          onChange={(e) => aoMudarPix(e.target.value)}
-          rows={3}
-          placeholder="Cole aqui o link ou o código Pix da cobrança"
-          className="mt-2 w-full rounded-xl border border-zinc-600 bg-zinc-950 px-4 py-3 text-sm font-semibold text-white placeholder:font-semibold placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
-        />
-        <p className="mt-1 text-xs font-medium text-zinc-400">
-          Gere a cobrança Pix no app Nubank e cole aqui. O valor do código é reconhecido sozinho. Pix não tem taxa.
-        </p>
-        {valorCodigoCentavos !== null && !valorDivergente && (
-          <p className="mt-3 rounded-xl border border-emerald-500/50 bg-emerald-950 px-3 py-2 text-sm font-black text-emerald-200">
-            Valor no código: {moeda(valorCodigoCentavos)} — já preenchido acima.
-          </p>
-        )}
-        {valorDivergente && valorCodigoCentavos !== null && (
-          <p className="mt-3 rounded-xl border border-red-500/60 bg-red-950 px-3 py-2 text-sm font-black text-red-200">
-            Atenção: o valor digitado é diferente do valor do código Pix ({moeda(valorCodigoCentavos)}).
-            Corrija para o mesmo valor para poder bloquear.
-          </p>
-        )}
-        {(valorCodigoCentavos !== null || pix.trim().startsWith('https://')) && (
-          <div className="mt-4 text-center">
-            <div className="mx-auto w-fit max-w-full rounded-3xl bg-white p-3 shadow-lg">
-              <QRCodeSVG
-                value={pix.trim()}
-                size={192}
-                level="M"
-                marginSize={2}
-                bgColor="#ffffff"
-                fgColor="#000000"
-                className="h-auto w-full max-w-[220px]"
-                aria-label="Prévia do QR Code que a tela do atendente vai mostrar"
-              />
-            </div>
-            <p className="mt-2 text-xs font-bold text-zinc-300">
-              Prévia do QR Code: é esse que aparece na tela do atendente para escanear e pagar.
-            </p>
-          </div>
-        )}
+    {!estado && <SemDados erro={carregando ? null : erroAbrir} />}
+    {estado && <Faixa rotulo="Situação do bloqueio" nivel={bloqueado ? 'atencao' : 'ok'}
+      titulo={bloqueado ? `Loja travada${estado.valorCentavos ? `, cobrando ${moeda(estado.valorCentavos)}` : ''}` : 'Loja liberada'}
+      acao={bloqueado ? 'Quando o dinheiro cair na sua conta, toque em Desbloquear.' : 'O atendente usa o sistema normalmente.'}>
+      {(bloqueado || estado.updatedAt) && <div style={{ padding: 16, background: 'var(--surface)' }}>
+        {bloqueado && <button type="button" disabled={salvando || carregando} onClick={() => void desbloquear()}
+          style={{ ...grande, marginBottom: estado.updatedAt ? 12 : 0, background: 'var(--primary)', color: 'var(--primary-foreground)', opacity: salvando ? 0.6 : 1, cursor: salvando ? 'wait' : 'pointer' }}>
+          {salvando ? 'Salvando…' : 'Desbloquear'}
+        </button>}
+        {estado.updatedAt && <p style={{ ...texto, fontSize: 13 }}>
+          Última mudança em {dataHora(new Date(estado.updatedAt).getTime())}{estado.updatedBy ? `, por ${estado.updatedBy}` : ''}.
+        </p>}
+      </div>}
+    </Faixa>}
+    {mensagem && <p role="status" style={{ margin: '0 0 14px', padding: '12px 14px', borderRadius: 12, border, background: 'var(--surface)', fontSize: 15, fontWeight: 700, lineHeight: 1.4 }}>{mensagem}</p>}
 
-        <button
-          type="button"
-          disabled={salvando || carregando || valorDivergente}
-          onClick={() => void bloquear()}
-          className="mt-5 w-full rounded-2xl bg-red-600 px-4 py-4 text-base font-black text-white shadow-lg shadow-red-950/50 hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {salvando ? 'Salvando...' : bloqueado ? 'Bloquear de novo com estes dados' : 'Bloquear agora'}
-        </button>
-        <button
-          type="button"
-          disabled={salvando || carregando || !bloqueado}
-          onClick={() => void desbloquear()}
-          className="mt-3 w-full rounded-2xl bg-emerald-600 px-4 py-4 text-base font-black text-white shadow-lg shadow-emerald-950/50 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Desbloquear
-        </button>
-
-        {mensagem && (
-          <p className="mt-4 rounded-xl border border-zinc-600 bg-zinc-950 px-3 py-2 text-sm font-bold text-zinc-50">{mensagem}</p>
-        )}
-      </section>
-    </main>
-  )
+    {bloqueado
+      ? <Detalhes nome="Mudar o valor ou o código Pix"><div style={{ borderTop: border, padding: '14px 0' }}>{formulario}</div></Detalhes>
+      : <Painel nome="Travar para cobrar">{formulario}</Painel>}
+    <div style={{ height: 14 }} />
+    <Detalhes nome="O que acontece quando eu travo?">
+      <Bloco nome="Na loja"><p style={texto}>A tela do atendente para na hora e mostra o valor e o QR Code do Pix.</p></Bloco>
+      <Bloco nome="Para liberar"><p style={texto}>O sistema não vê o pagamento sozinho. Você confere no Nubank e toca em Desbloquear. A tela volta ao normal.</p></Bloco>
+    </Detalhes>
+  </TelaSimples>
 }

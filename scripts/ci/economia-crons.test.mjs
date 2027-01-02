@@ -23,9 +23,10 @@ describe("Vercel crons — modo economia seguro", () => {
     expect(paths).not.toContain("/api/cron/mcp-observer");
   });
 
-  it("mantém os quatro crons legados e somente a virada diária aprovada do Ranking 3", () => {
+  it("mantém só os crons aprovados: legados, Ranking 3 e a conferência do pacote ChefBot", () => {
     expect(paths.sort()).toEqual([
       "/api/cron",
+      "/api/cron/pacote-chefbot",
       "/api/cron/pix-pendente",
       "/api/cron/ranking-autopilot",
       "/api/cron/ranking-podio",
@@ -36,6 +37,11 @@ describe("Vercel crons — modo economia seguro", () => {
   it("agenda o Pódio somente uma vez por dia às 21:00 UTC", () => {
     const cron = (config.crons ?? []).find((item) => item.path === "/api/cron/ranking-podio");
     expect(cron).toEqual({ path: "/api/cron/ranking-podio", schedule: "0 21 * * *" });
+  });
+
+  it("agenda a conferência do pacote ChefBot a cada 5 minutos", () => {
+    const cron = (config.crons ?? []).find((item) => item.path === "/api/cron/pacote-chefbot");
+    expect(cron).toEqual({ path: "/api/cron/pacote-chefbot", schedule: "*/5 * * * *" });
   });
 
   it("agenda o robô em observação uma vez por dia", () => {

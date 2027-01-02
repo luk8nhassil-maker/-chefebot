@@ -7,7 +7,7 @@ import { processMessage, createInitialSession, type BotSession } from "./bot";
 
 const LINK_CARDAPIO = "https://chefedapizza.com.br/cardapio";
 const TEXTO_LINK_OBRIGATORIO =
-  "Se preferir ver o cardápio digital, é só acessar:\nhttps://chefedapizza.com.br/cardapio";
+  "Pra fazer seu pedido bem mais rápido, toque no link do cardápio:\nhttps://chefedapizza.com.br/cardapio";
 
 function sessaoCategoria(over: Partial<BotSession> = {}): BotSession {
   return { ...createInitialSession(), step: "category", customerName: "Ana", cart: [], deliveryFee: 0, ...over };
