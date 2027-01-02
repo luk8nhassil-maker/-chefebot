@@ -82,6 +82,10 @@ export function resumirLoja(areas: Area[]): { nivel: Nivel | "neutro"; titulo: s
 const COMPROVANTE = "Um comprovante de Pix";
 const FRASES: Array<[string, string]> = [
   ["Robô novo travou ao responder", "O robô travou ao responder um cliente"],
+  ["Áudio do cliente não baixou", "O robô não conseguiu abrir o áudio de um cliente"],
+  ["Arquivo do cliente não baixou", "O robô não conseguiu abrir a foto ou o arquivo de um cliente"],
+  ["Serviço que ouve áudio falhou", "O serviço que ouve os áudios não respondeu. Peça ao suporte para conferir o crédito"],
+  ["Serviço que lê comprovante falhou", "O serviço que lê os comprovantes não respondeu. Peça ao suporte para conferir o crédito"],
   ["Erro no webhook WhatsApp", "O robô travou ao ler uma mensagem do WhatsApp"],
   ["Erro ao processar comprovante", `${COMPROVANTE} deu erro na leitura`],
   ["Erro ao baixar comprovante", `${COMPROVANTE} não abriu`],

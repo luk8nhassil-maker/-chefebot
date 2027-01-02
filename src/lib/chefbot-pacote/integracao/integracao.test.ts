@@ -55,6 +55,26 @@ const portas: PortasPacote = {
 };
 
 describe("orquestrador — ordem de prioridade", () => {
+  it.each([
+    ["em_preparo", "cozinha"],
+    ["saiu_entrega", "saiu"],
+  ] as const)("áudio de quem tem pedido %s nunca fica sem resposta", async (status, statusPedido) => {
+    const r = await decidirPacote(
+      { tipo: "audio", duracaoSeg: 8, messageId: "a9" },
+      ctx({
+        sessao: { ...criarSessao(PHONE), statusPedido },
+        pedidos: [{ id: "p1", telefone: PHONE, status, criadoEm: new Date(AGORA - 10 * 60_000).toISOString() }],
+      }),
+      portas,
+    );
+    expect(r.motivo).toBe("audio-responder_status");
+    expect(r.mensagens).toHaveLength(1);
+    expect(r.mensagens[0]).not.toContain("cardapio");
+    if (status === "saiu_entrega") expect(r.mensagens[0]).toMatch(/Nossa equipe vai ouvir/);
+    else expect(r.mensagens[0]).not.toMatch(/Nossa equipe vai ouvir/);
+    expect(r.avisos.length).toBeGreaterThan(0);
+  });
+
   it("bloqueado vence tudo, silêncio total", async () => {
     const r = await decidirPacote(
       { tipo: "texto", texto: "quero falar com atendente" },

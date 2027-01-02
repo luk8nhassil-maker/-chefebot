@@ -14,6 +14,7 @@ import { resumirCasoParaAprendizado, registrarCasoPendente, consumirCasoPendente
 import { log } from "@/lib/logger";
 import { analisarComprovantePix } from "@/lib/analisarComprovante";
 import { transcreverAudio } from "@/lib/transcribeAudio";
+import { baixarMidiaWhatsapp } from "@/lib/baixarMidiaWhatsapp";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
 import { salvarStatusConexao, StatusConexao } from "@/lib/conexaoWhatsapp";
 import { ehConfirmacaoPedido } from "@/lib/confirmacaoPedido";
@@ -740,6 +741,8 @@ function ehObjeto(valor: unknown): valor is Record<string, unknown> {
   return typeof valor === "object" && valor !== null;
 }
 
+const avisarFalhaTranscricao = (motivo: string) => log("aviso", "Serviço que ouve áudio falhou", motivo);
+
 function obterCampo(valor: unknown, chave: string): unknown {
   return ehObjeto(valor) ? valor[chave] : undefined;
 }
@@ -1451,6 +1454,7 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+    const ehAudioRecebido = Boolean(data?.message?.audioMessage || data?.message?.pttMessage);
     try {
       const pacote = await processarEntradaPacote(
         {
@@ -1461,24 +1465,10 @@ export async function POST(req: NextRequest) {
           },
           enviar: (phoneDestino, texto) => enviarMensagem(phoneDestino, texto),
           registrarCliente: (phoneDestino, marcador) => registrarMensagem(phoneDestino, "cliente", marcador),
-          baixarMidia: async (dataMidia) => {
-            const configMidia = obterConfigEvolution();
-            if (!configMidia) return null;
-            const downloadRes = await fetch(
-              `${configMidia.baseUrl}/chat/getBase64FromMediaMessage/${configMidia.instanceName}`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json", apikey: configMidia.apiKey },
-                body: JSON.stringify({ message: obterCampo(dataMidia, "data") || obterCampo(dataMidia, "message") || dataMidia }),
-              },
-            );
-            if (!downloadRes.ok) return null;
-            const downloadData: unknown = await downloadRes.json();
-            const base64 = extrairTextoSeguro(obterCampo(downloadData, "base64"));
-            if (!base64) return null;
-            return { base64, mimetype: extrairTextoSeguro(obterCampo(downloadData, "mimetype")) || "application/octet-stream" };
-          },
-          transcrever: (base64, mimetype) => transcreverAudio(base64, mimetype),
+          baixarMidia: (dataMidia) =>
+            baixarMidiaWhatsapp(obterConfigEvolution(), dataMidia, (motivo) =>
+              log("aviso", `${ehAudioRecebido ? "Áudio" : "Arquivo"} do cliente não baixou`, motivo)),
+          transcrever: (base64, mimetype) => transcreverAudio(base64, mimetype, avisarFalhaTranscricao),
           iaPagaComprovante: async (bytes, mimetype, pedidoEsperado) => {
             const mediaType = (["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(mimetype)
               ? mimetype
@@ -1490,6 +1480,7 @@ export async function POST(req: NextRequest) {
               config.chavePix,
               config.nomeTitularPix || config.nomePizzaria,
             );
+            if (analise.falha) await log("aviso", "Serviço que lê comprovante falhou", analise.falha);
             const dataBr = analise.dataPagamento?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
             return {
               campos: {
@@ -1649,20 +1640,12 @@ export async function POST(req: NextRequest) {
       // do processamento caia no caminho de fallback (ex.: sessão ausente).
       let clienteAudioRegistrado = false
       try {
-        const configAudio = obterConfigEvolution()
-        if (!configAudio) throw new Error("Provider de WhatsApp não configurado")
-        const downloadUrl = `${configAudio.baseUrl}/chat/getBase64FromMediaMessage/${configAudio.instanceName}`
-        const downloadRes = await fetch(downloadUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', apikey: configAudio.apiKey },
-          body: JSON.stringify({ message: data.message }),
-        })
-        if (downloadRes.ok) {
-          const downloadData = await downloadRes.json()
-          const base64 = downloadData.base64 || ''
-          const mimeType = downloadData.mimetype || 'audio/ogg'
+        const baixado = await baixarMidiaWhatsapp(obterConfigEvolution(), data, (motivo) =>
+          log("aviso", "Áudio do cliente não baixou", motivo))
+        if (baixado) {
+          const { base64, mimetype: mimeType } = baixado
           if (base64) {
-            const transcricao = await transcreverAudio(base64, mimeType)
+            const transcricao = await transcreverAudio(base64, mimeType, avisarFalhaTranscricao)
             if (transcricao) {
               // Registra a entrada do cliente (só o texto já transcrito, nunca
               // o áudio/base64 original) antes de qualquer resposta do bot,

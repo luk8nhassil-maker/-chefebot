@@ -14,6 +14,8 @@ type ResultadoAnalise = {
   dataHoraPagamento: string | null;
   motivo: string | null;
   mensagem: string;
+  /** Por que o serviço de leitura falhou (http_401, http_429, resposta_invalida...). */
+  falha?: string;
 };
 
 function ehObjeto(valor: unknown): valor is Record<string, unknown> {
@@ -91,12 +93,13 @@ Se não conseguir ler: {"valor": null, "chave": null, "beneficiario": null, "e2e
 
     const response = await client.messages.create({
       model: "claude-haiku-4-5-20251001",
-      max_tokens: 260,
+      max_tokens: 600,
       messages: [{ role: "user", content }],
     });
 
     const texto = response.content[0].type === "text" ? response.content[0].text : "";
-    const clean = texto.replace(/```json|```/g, "").trim();
+    // Só o JSON: a resposta pode vir com um comentário em volta.
+    const clean = texto.match(/\{[\s\S]*\}/)?.[0] ?? "";
     const resultadoBruto: unknown = JSON.parse(clean);
     const resultado = ehObjeto(resultadoBruto) ? resultadoBruto : {};
 
@@ -130,7 +133,8 @@ Se não conseguir ler: {"valor": null, "chave": null, "beneficiario": null, "e2e
         ? `Pix de R$ ${valor} confirmado! ✅`
         : mensagemInvalido,
     };
-  } catch {
+  } catch (err) {
+    const status = (err as { status?: unknown } | null)?.status;
     return {
       valido: false,
       valorEncontrado: null,
@@ -143,6 +147,9 @@ Se não conseguir ler: {"valor": null, "chave": null, "beneficiario": null, "e2e
       dataHoraPagamento: null,
       motivo: "erro_leitura",
       mensagem: "Não consegui ler o comprovante.",
+      falha: typeof status === "number" ? `http_${status}`
+        : err instanceof SyntaxError ? "resposta_invalida"
+        : err instanceof Error ? err.name : "erro_desconhecido",
     };
   }
 }
