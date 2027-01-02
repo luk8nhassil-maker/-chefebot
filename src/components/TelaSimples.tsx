@@ -88,6 +88,14 @@ export function Atualizar({ em, carregando, aoClicar }: { em: number | null; car
   </div>
 }
 
+/** Igual ao Atualizar, para páginas montadas no servidor: o link recarrega os dados. */
+export function AtualizarLink({ em, href }: { em: number | null; href: string }) {
+  return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '0 0 18px' }}>
+    <span style={{ fontSize: 13, color: muted }}>{em ? `Atualizado às ${hora(em)}` : ''}</span>
+    <a href={href} style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Atualizar</a>
+  </div>
+}
+
 export function Detalhes({ nome = 'Ver mais detalhes', children }: { nome?: string; children: ReactNode }) {
   return <details style={{ ...panel, padding: '4px 18px' }}>
     <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '12px 0' }}>{nome}</summary>

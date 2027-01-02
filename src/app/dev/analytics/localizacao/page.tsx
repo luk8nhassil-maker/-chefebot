@@ -1,99 +1,88 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { AtualizarLink, Barras, Bloco, botao, Detalhes, Faixa, lista, muted, Numeros, Painel, TelaSimples, texto } from '@/components/TelaSimples';
 import { verifyToken } from '@/lib/auth';
 import { analyticsLocalizacaoAtivo } from '@/lib/localizacaoCheckoutToken';
-import { consultarTentativas,medicaoTentativasAtiva } from "@/lib/localizacaoTentativasStore.server";
 import { lerLocalizacaoCheckout } from '@/lib/localizacaoCheckoutStore';
+import { consultarTentativas, medicaoTentativasAtiva } from '@/lib/localizacaoTentativasStore.server';
+import { resumirContagemAntiga, resumirTentativas } from '@/lib/resumoLocalizacao';
 
-import { UsersRound, Radio, MapPin, CreditCard, CircleX, Clock3, LocateFixed, MapPinOff, CircleHelp } from 'lucide-react';
-import { BarrasNeon, IndicadoresNeon, PizzaNeon, neon } from '../../_painel/CardsNeon';
-import GraficoLinha from '../../_painel/GraficoLinha';
+const PERIODOS = [{ dias: 1, nome: 'Hoje' }, { dias: 7, nome: '7 dias' }, { dias: 30, nome: '30 dias' }] as const;
+const forte = { color: 'var(--foreground)' };
+const br = (n: number) => n.toLocaleString('pt-BR');
 
-export default async function AnalyticsLocalizacao({searchParams}:{searchParams:Promise<{periodo?:string; tema?:string}>}) {
-  const token=(await cookies()).get('auth-token')?.value;
-  const auth=token?await verifyToken(token):null;
-  if(!auth || auth.role!=='dev') redirect('/login');
-  const params=await searchParams;
-  const dias=params.periodo==='1'?1:params.periodo==='30'?30:7;
-  const ativo=analyticsLocalizacaoAtivo(),detalhadaAtiva=medicaoTentativasAtiva();
-  const [consulta,medicao]=await Promise.all([lerLocalizacaoCheckout(Math.min(dias,7)).catch(()=>null),detalhadaAtiva?consultarTentativas(dias).catch(()=>null):Promise.resolve(null)]);
-  const d=consulta?.totals;
-  const series=consulta?.series??[];
-  const v=medicao?.total;
-  const n=(k:string)=>v?.[k]??0;
-  const pct=(a:number,b:number)=>b?new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:0}).format(a/b):"—";
-  const motivos:Record<string,string>={gps_negado:"Permissão negada",gps_impreciso:"GPS impreciso",gps_tempo:"Tempo esgotado",gps_indisponivel:"GPS indisponível",gps_erro:"Outra falha",gps_sem_area:"Ponto fora da área",gps_divisa:"Ponto em divisa",mapa_rejeitado:"Pino não validado"};
-  const aparelhos:Record<string,string>={chrome_ios:"Chrome no iPhone/iPad",safari_ios:"Safari no iPhone/iPad",outro_ios:"Outro no iPhone/iPad",chrome_android:"Chrome no Android",outro_android:"Outro no Android",outro:"Computador ou outro"};
-  const falhas=Object.entries(v??{}).flatMap(([chave,total])=>{const [grupo,motivo,tentativa]=chave.split(':');return grupo==='evento'&&motivos[motivo]?[{chave,motivo:motivos[motivo],tentativa:Number(tentativa),total}]:[]}).sort((a,b)=>a.tentativa-b.tentativa||b.total-a.total);
-  return <main className="detail" data-theme={params.tema==='claro'?'light':'dark'}>
-    <header><div><h1>Analytics de localização</h1><p>Horário do Maranhão</p></div>
-      <a href={`?periodo=${dias}&tema=${params.tema==='claro'?'escuro':'claro'}`}>{params.tema==='claro'?'Ver tema escuro':'Ver tema claro'}</a></header>
-    <div className="neon-overview">
-    <p role="status">{detalhadaAtiva?'Medição por tentativa ativa':'Medição por tentativa desativada'} · <a href="/dev/analytics/mapa-colaborativo">Ver mapa colaborativo de Alto Alegre</a></p>
-    <nav className="periodo periodo-externo" aria-label="Período">
-      <a href={`?periodo=1&tema=${params.tema==='claro'?'claro':'escuro'}`} aria-current={dias===1?'page':undefined}>Hoje</a>
-      <a href={`?periodo=7&tema=${params.tema==='claro'?'claro':'escuro'}`} aria-current={dias===7?'page':undefined}>Últimos 7 dias</a>
-      <a href={`?periodo=30&tema=${params.tema==='claro'?'claro':'escuro'}`} aria-current={dias===30?'page':undefined}>30 dias</a>
+export default async function AnalyticsLocalizacao({ searchParams }: { searchParams: Promise<{ periodo?: string }> }) {
+  const token = (await cookies()).get('auth-token')?.value;
+  const auth = token ? await verifyToken(token) : null;
+  if (!auth || auth.role !== 'dev') redirect('/login');
+  const { periodo } = await searchParams;
+  const dias = periodo === '1' ? 1 : periodo === '30' ? 30 : 7;
+  const diasAntiga = Math.min(dias, 7);
+  const ativa = medicaoTentativasAtiva(), antigaAtiva = analyticsLocalizacaoAtivo();
+  const [antiga, medicao] = await Promise.all([
+    lerLocalizacaoCheckout(diasAntiga).catch(() => null),
+    ativa ? consultarTentativas(dias).catch(() => null) : null,
+  ]);
+  const r = medicao && resumirTentativas(medicao);
+  const a = antiga && resumirContagemAntiga(antiga);
+
+  return <TelaSimples nome="Analytics de localização" pergunta="Na hora do pedido, os clientes conseguem marcar o lugar da entrega?">
+    <nav aria-label="Período" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+      {PERIODOS.map(p => <a key={p.dias} href={`?periodo=${p.dias}`} aria-current={dias === p.dias ? 'page' : undefined}
+        style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', ...(dias === p.dias && { background: 'var(--foreground)', color: 'var(--surface)' }) }}>{p.nome}</a>)}
     </nav>
-    <section className={neon.painel} aria-label="Medição por clique">
-      <h2>Como o cliente confirmou a localização</h2>
-      {!v&&<p role="status">{detalhadaAtiva?'Não foi possível consultar as tentativas.':'A medição por tentativa está desativada.'}</p>}
-      {v&&<>
-        {!n('sessoes')&&<p>Ainda não há sessões registradas neste período.</p>}
-        <IndicadoresNeon indicadores={[
-          {titulo:'GPS no 1º clique',numero:n('gps1'),detalhe:pct(n('gps1'),n('cliques:1'))+' dos primeiros cliques',icone:<Radio/>},
-          {titulo:'GPS no 2º clique',numero:n('gps2'),detalhe:pct(n('gps2'),n('cliques:2'))+' dos segundos cliques',icone:<Radio/>},
-          {titulo:'GPS no 3º clique ou depois',numero:n('gps3'),detalhe:'Primeiro ponto validado',icone:<MapPin/>},
-          {titulo:'Confirmaram arrastando',numero:n('mapa_com_arrasto'),detalhe:pct(n('mapa_com_arrasto'),n('mapa_arrastado'))+' das sessões com arrasto',icone:<MapPin/>}
-        ]}/>
-        <p><b>{n('sessoes')}</b> sessões na localização · <b>{n('gps_usaram')}</b> tentaram GPS · <b>{n('evento:avancou:0')}</b> avançaram ao pagamento.</p>
-        <p><b>{n('mapa_aberto')}</b> abriram o mapa · <b>{n('mapa_arrastado')}</b> arrastaram · <b>{n('mapa_enviado')}</b> tentaram confirmar · <b>{n('mapa_sem_arrasto')}</b> confirmaram sem arrastar.</p>
-        <p><b>{medicao?.semConfirmacao??0}</b> sem confirmação após 30 min · <b>{medicao?.andamento??0}</b> em andamento · {n('gps_tempos')?('GPS validado em '+(n('gps_ms')/n('gps_tempos')/1000).toFixed(1).replace('.',',')+' s em média'): 'Sem tempo de GPS medido'}.</p>
-        <details><summary>Falhas por tentativa</summary>{falhas.length?<ul>{falhas.map(f=><li key={f.chave}>{f.tentativa}ª · {f.motivo}: <b>{f.total}</b></li>)}</ul>:<p>Sem falhas registradas.</p>}</details>
-        <details><summary>Navegador e aparelho</summary><ul>{Object.entries(aparelhos).filter(([k])=>n('aparelho:'+k)>0).map(([k,nome])=><li key={k}>{nome}: {n('validaram:'+k)} de {n('aparelho:'+k)} sessões confirmaram</li>)}</ul></details>
-        <small>Contagem por sessão, não por pessoa. Só o primeiro ponto validado entra no grupo de sucesso. Casa salva, retirada e salão ficam de fora. Sem nome, telefone, endereço, bairro ou coordenadas na medição.</small>
+    {r
+      ? <Faixa rotulo="Resumo da localização" nivel="neutro" titulo={r.titulo} acao={r.frase}>
+          {r.visitas > 0 && <div style={{ padding: '8px 16px', background: 'var(--surface)' }}><Numeros linhas={r.situacao} /></div>}
+        </Faixa>
+      : <Faixa rotulo="Resumo da localização" nivel="atencao" titulo={ativa ? 'Não consegui abrir os números' : 'A contagem está desligada'}
+          acao={ativa ? 'Tente de novo daqui a pouco.' : 'O sistema não está contando as visitas agora.'} />}
+    <AtualizarLink em={r ? new Date().getTime() : null} href={`?periodo=${dias}`} />
+
+    {r && r.visitas > 0 && <>
+      {r.gps && <Painel nome="O GPS acerta de primeira?">
+        <Numeros linhas={r.gps.linhas} />
+        {r.gps.segundos && <p style={{ ...texto, marginTop: 6 }}>Quando dá certo, leva em média <strong style={forte}>{r.gps.segundos} segundos</strong>.</p>}
+      </Painel>}
+      <Painel nome="Por que não deu certo">
+        {r.falhas.length > 0 ? <>
+          <p style={{ ...texto, marginBottom: 6 }}>Cada linha conta as vezes que aconteceu. O mesmo cliente pode aparecer em mais de uma, e pode ter conseguido depois.</p>
+          <Numeros linhas={r.falhas} />
+        </> : <p style={texto}>Nenhum problema guardado neste período.</p>}
+      </Painel>
+    </>}
+
+    <Detalhes>
+      <Bloco nome="O que esta tela mostra">
+        <p style={texto}>Conta visitas, não pessoas: quem volta outro dia conta de novo. Não entram retirada, salão e quem usou a casa já salva. Nada aqui guarda nome, telefone, endereço ou o lugar do cliente. Os dias seguem o horário do Maranhão.</p>
+      </Bloco>
+      {r && r.visitas > 0 && <>
+        <Bloco nome="Quem usou o mapa"><Numeros linhas={r.mapa} /></Bloco>
+        {r.celulares.length > 0 && <Bloco nome="Por aparelho">
+          <ul style={lista}>{r.celulares.map(c => <li key={c.nome} style={{ padding: '6px 0', fontSize: 14, lineHeight: 1.45 }}>
+            <strong>{c.nome}</strong><span style={{ display: 'block', color: muted }}>{br(c.marcaram)} de {br(c.visitas)} {c.visitas === 1 ? 'visita marcou' : 'visitas marcaram'} o lugar</span>
+          </li>)}</ul>
+        </Bloco>}
       </>}
-    </section>
-    <details><summary>Ver indicadores anteriores {ativo?'':'(coleta anterior desativada)'}</summary>
-    {!d&&<p role="status">Não foi possível carregar os dados. Tente novamente.</p>}
-    {d?.abriram===0&&<p role="status">Nenhuma visita registrada neste período.</p>}
-    <IndicadoresNeon indicadores={[
-      {titulo:'Visitas',numero:d?.abriram,detalhe:'Etapa do endereço',icone:<UsersRound/>},
-      {titulo:'Tentaram usar o GPS',numero:d?.tentaram,detalhe:'Uso da localização',icone:<Radio/>},
-      {titulo:'Sugestões mostradas',numero:d?.sugestaoExibida,detalhe:'Endereço sugerido',icone:<MapPin/>},
-      {titulo:'Chegaram ao pagamento',numero:d?.pagamento,detalhe:'Etapa de pagamento',icone:<CreditCard/>}
-    ]}/>
-    <div className="neon-grid">
-      <section className={neon.painel}><h2>Resultado do endereço</h2>
-        <PizzaNeon centro={String(d?.abriram??'—')} legenda="Visitas" fatias={[
-          {nome:'Confirmaram a sugestão',numero:d?.gpsConfirmadoExclusivo??null},
-          {nome:'Digitaram o endereço',numero:d?.manualExclusivo??null},
-          {nome:'Sem confirmação registrada',numero:d?.semConfirmar??null}
-        ]}/>
-        <small>Cada visita entra em um único resultado.</small>
-      </section>
-      <section className={neon.painel}><h2>Onde travou</h2>
-        <BarrasNeon base={d?.tentaram??null} itens={[
-          {nome:'Permissão negada',numero:d?.negaramPermissao??null,icone:<CircleX/>},
-          {nome:'Erro ou demora no GPS',numero:d?.falhaGps??null,icone:<Clock3/>},
-          {nome:'GPS impreciso',numero:d?.impreciso??null,icone:<LocateFixed/>},
-          {nome:'Sem sugestão de endereço',numero:d?.semSugestao??null,icone:<MapPinOff/>},
-          {nome:'Sem resposta registrada',numero:d?.aguardandoGps??null,icone:<CircleHelp/>}
-        ]}/>
-        <small>Percentual de quem tentou usar o GPS. Uma visita pode ter mais de um motivo.</small>
-      </section>
-    </div>
-    {series.length>0&&d&&d.abriram>0&&<section className="chart-detail"><h2>GPS ao longo dos dias</h2>
-      <GraficoLinha titulo="GPS ao longo dos dias" amostras={series.map(x=>({rotulo:x.dia.slice(8)+'/'+x.dia.slice(5,7)}))}
-        series={[{titulo:'Tentaram usar o GPS',valores:series.map(x=>x.tentaram)},{titulo:'Localização encontrada',valores:series.map(x=>x.gpsEncontrado)}]}/>
-      <details><summary>Ver números por dia</summary><ul>{series.map(x=><li key={x.dia}>{x.dia}: {x.tentaram} tentaram, {x.gpsEncontrado} encontraram.</li>)}</ul></details>
-    </section>}
-    {d&&(      <section><h2>O que aconteceu depois</h2>
-        <ul><li>{d.recuperaramNoManual} seguiram digitando depois de uma falha ou falta de sugestão.</li><li>{d.alterouSugestao} confirmaram um endereço diferente após aplicar uma sugestão.</li><li>GPS útil: {d.gpsAte3s} visitas em até 3 segundos e {d.gpsAcima3s} acima de 3 segundos. Conta a faixa mais rápida quando houve mais de uma tentativa.</li></ul>
-        <small>Não guarda rua, bairro, nome, telefone, coordenadas ou identificação do pedido. Métricas disponíveis por até 30 dias.</small>
-      </section>
-)}
-    </details>
-    </div>
-  </main>
+      <Bloco nome="Ruas que os clientes sugeriram">
+        <p style={texto}><a href="/dev/analytics/mapa-colaborativo" style={{ color: 'var(--info-text)', fontWeight: 700 }}>Abrir o mapa colaborativo</a></p>
+      </Bloco>
+    </Detalhes>
+
+    <div style={{ marginTop: 12 }}><Detalhes nome="Ver a contagem antiga">
+      <p style={{ ...texto, padding: '0 0 14px' }}>
+        {antigaAtiva ? '' : 'Esta contagem está desligada. '}Conta de outro jeito, por isso os números não batem com os de cima. Aqui entra também quem digita o endereço.{dias > 7 ? ' Mostra só os últimos 7 dias.' : ''}
+      </p>
+      {!a && <p role="alert" style={{ ...texto, paddingBottom: 14, color: 'var(--danger-text)' }}>Não consegui abrir estes números. Tente de novo daqui a pouco.</p>}
+      {a?.visitas === 0 && <p style={{ ...texto, paddingBottom: 14 }}>Nenhuma visita neste período.</p>}
+      {a && a.visitas > 0 && <>
+        <Bloco nome="Até onde chegaram"><Numeros linhas={a.caminho} /></Bloco>
+        <Bloco nome="Como informaram o endereço"><Numeros linhas={a.resultado} /></Bloco>
+        <Bloco nome="Onde o GPS travou"><Numeros linhas={a.travou} /></Bloco>
+        <Bloco nome="O que aconteceu depois"><Numeros linhas={a.depois} /></Bloco>
+        {a.dias.length > 1 && <Bloco nome="Tentaram usar o GPS, por dia"><Barras linhas={a.dias.map(d => ({ nome: d.nome, valor: d.tentaram }))} /></Bloco>}
+        {a.dias.length > 1 && <Bloco nome="O GPS achou o lugar, por dia"><Barras linhas={a.dias.map(d => ({ nome: d.nome, valor: d.acharam }))} /></Bloco>}
+      </>}
+    </Detalhes></div>
+  </TelaSimples>;
 }

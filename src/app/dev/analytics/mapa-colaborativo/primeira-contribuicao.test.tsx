@@ -14,19 +14,18 @@ describe('mapa colaborativo no Dev',()=>{
     const chave=chaveContribuicao({bairro:'Bairro Fictício',x:87,y:85},'Rua Inventada');
     ler.mockResolvedValue(resumirMapa(new Map([[chave,1]]),new Set(),new Set()));
     const html=renderToStaticMarkup(await MapaColaborativoDev({searchParams:Promise.resolve({})}));
-    expect(html).toContain('1 contribuição na região aproximada');
+    expect(html).toContain('Ainda poucas sugestões: 1 sugestão nesta região');
     expect(html).toContain('stroke-dasharray="6 4"');
-    expect(html).toContain('color:var(--dev-text, #E1F2FA)');
-    expect(html).toContain('Um bloco pode atravessar mais de um bairro');
-    expect(html).toContain('Nenhum trecho tem sugestões suficientes');
+    expect(html).toContain('Uma região do mapa pode pegar mais de um bairro');
+    expect(html).toContain('Chegaram sugestões, mas ainda são poucas');
     expect(html).not.toContain('Rua Inventada');
-    expect(html).not.toContain('Confirmar nome');
+    expect(html).not.toContain('<form');
   });
 
   it('não desenha região alguma quando ainda não chegou contribuição',async()=>{
     ler.mockResolvedValue(resumirMapa(new Map(),new Set(),new Set()));
     const html=renderToStaticMarkup(await MapaColaborativoDev({searchParams:Promise.resolve({})}));
-    expect(html).toContain('Nenhuma contribuição recebida');
+    expect(html).toContain('Nenhuma sugestão nos últimos 30 dias');
     expect(html).not.toContain('stroke-dasharray="6 4"');
   });
 });

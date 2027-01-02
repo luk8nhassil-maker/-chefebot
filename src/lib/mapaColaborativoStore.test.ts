@@ -35,6 +35,14 @@ describe('leitura do indicador contribuições no mapa',()=>{
     expect(dados).toMatchObject({recebidos:2,totalGrupos:0,areas:[]});
   });
 
+  it('respeita confirmados e ignorados quando o Redis devolve a chave já aberta em lista',async()=>{
+    const outra=JSON.stringify(['Centro',300,300,'Rua Ignorada']);
+    lerHash.mockResolvedValueOnce({[rua]:3,[outra]:3});
+    lerChaves.mockResolvedValueOnce([JSON.parse(rua)]).mockResolvedValueOnce([JSON.parse(outra)]);
+    const dados=await lerColaboracoes(agora);
+    expect(dados.itens.map(i=>[i.rua,i.aprovado])).toEqual([['Rua de Exemplo',true]]);
+  });
+
   it('não confunde a contagem recebida com trechos ignorados ou aprovados em outro período',async()=>{
     const anterior=JSON.stringify(['Tucum',140,150,'Rua Anterior']);
     lerHash.mockResolvedValueOnce({[rua]:3});

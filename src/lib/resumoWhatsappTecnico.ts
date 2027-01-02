@@ -8,7 +8,7 @@ export type EstadoTeste =
   | "acknowledgement_sent" | "acknowledgement_failed" | "roundtrip_ok" | "expired";
 
 export type Teste = {
-  token: string; phoneMascarado: string; state: EstadoTeste; createdAt: number; expiresAt: number;
+  revision?: number; token: string; phoneMascarado: string; state: EstadoTeste; createdAt: number; expiresAt: number;
   outboundAt?: number; outboundLatencyMs?: number; outboundAttempts?: number; outboundHttpStatus?: number;
   outboundMessageIdMasked?: string; outboundError?: string; inboundAt?: number;
   ackAttempts?: number; ackHttpStatus?: number; ackMessageIdMasked?: string; ackError?: string;
@@ -90,6 +90,23 @@ const MOTIVOS: Record<string, string> = {
 export const motivoFalha = (codigo: unknown) =>
   (typeof codigo === "string" && MOTIVOS[codigo]) || "O WhatsApp não confirmou o envio.";
 
+/** Ainda pode mudar sozinho? Quem decide o vencimento é o servidor (`expired`). */
+export const testeEmAberto = (t: Teste | null) =>
+  !!t && ["created", "outbound_sent", "inbound_received", "acknowledgement_sent"].includes(t.state);
+
+/** Uma leitura atrasada nunca faz o teste voltar um passo. */
+export function testeMaisNovo(atual: Teste | null, lido: Teste | null): Teste | null {
+  if (!atual || !lido) return lido;
+  if (atual.token !== lido.token) return lido.createdAt >= atual.createdAt ? lido : atual;
+  return (lido.revision ?? 0) >= (atual.revision ?? 0) ? lido : atual;
+}
+
+/** De quanto em quanto tempo olhar o teste: rápido no começo, calmo depois, e para. */
+export function proximaConsulta(esperandoMs: number): number | null {
+  if (esperandoMs < 2 * 60_000) return 3_000;
+  return esperandoMs < 15 * 60_000 ? 10_000 : null;
+}
+
 /** O que aconteceu no último teste, e o que falta fazer. */
 export function resumirTeste(t: Teste, agora: number): { nivel: Nivel; titulo: string; acao: string | null; passos: ItemSinal[] } {
   const espera = t.state === "created" || t.state === "outbound_sent";
@@ -110,8 +127,8 @@ export function resumirTeste(t: Teste, agora: number): { nivel: Nivel; titulo: s
   if (falhouEnvio) return { nivel: "problema", titulo: "A mensagem de teste não saiu", acao: "Não repita o teste. Avise o suporte.", passos };
   if (falhouFim) return { nivel: "problema", titulo: "O robô recebeu, mas não conseguiu confirmar", acao: "Não repita o teste. Avise o suporte.", passos };
   if (venceu) return { nivel: "atencao", titulo: respondeu ? "O teste não terminou a tempo" : "O teste venceu sem resposta", acao: "Faça outro teste quando estiver com o celular na mão.", passos };
-  if (respondeu) return { nivel: "atencao", titulo: "Quase lá: o robô está confirmando", acao: "Espere um minuto e toque em Atualizar.", passos };
-  return { nivel: "atencao", titulo: t.state === "created" ? "O teste está sendo enviado" : "Falta responder no celular", acao: t.state === "created" ? "Espere um minuto e toque em Atualizar." : `Responda só com o código ${t.token} e toque em Atualizar.`, passos };
+  if (respondeu) return { nivel: "atencao", titulo: "Quase lá: o robô está confirmando", acao: "Espere um pouco. Esta tela muda sozinha.", passos };
+  return { nivel: "atencao", titulo: t.state === "created" ? "O teste está sendo enviado" : "Falta responder no celular", acao: t.state === "created" ? "Espere um pouco. Esta tela muda sozinha." : `Responda só com o código ${t.token}. Esta tela muda sozinha quando a resposta chegar.`, passos };
 }
 
 /** Resposta do botão de teste. O servidor fala técnico; aqui vira frase. */

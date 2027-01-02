@@ -9,7 +9,8 @@ import { maskPhone } from "@/lib/sanitizeLog";
 
 // Canário permanente de baixo custo (Etapa G): teste real ponta-a-ponta do
 // WhatsApp, disparado só sob demanda por um admin/dev autenticado — nunca
-// por polling/cron. POST inicia um novo teste; GET devolve diagnóstico
+// por polling/cron. POST inicia um novo teste; GET ?so=teste lê só o registro
+// do teste (a tela acompanha por aqui enquanto espera a resposta); GET devolve diagnóstico
 // completo (config, connectionState real, webhook configurado, sinais de
 // saúde e o último/atual teste de canário) para o painel /dev/whatsapp.
 
@@ -92,6 +93,11 @@ export async function GET(req: NextRequest) {
   const auth = await checkAuth(req);
   if (auth.status === 401) return NextResponse.json({ error: "Nao autorizado" }, { status: 401 });
   if (auth.status === 403) return NextResponse.json({ error: "Sem permissao" }, { status: 403 });
+
+  // Acompanhamento do teste: no máximo duas leituras no Redis, sem Evolution.
+  if (req.nextUrl.searchParams.get("so") === "teste") {
+    return NextResponse.json({ canary: await lerCanarioAtual() }, { headers: { "Cache-Control": "no-store" } });
+  }
 
   const config = obterConfigEvolution();
   const destino = obterTelefoneCanario();
