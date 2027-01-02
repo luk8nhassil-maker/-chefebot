@@ -116,6 +116,8 @@
 .bilhete-aberto-itens li{padding:11px 0;font-size:14px;overflow-wrap:anywhere}
 .bilhete-aberto-itens li+li{border-top:1px solid var(--border)}
 .bilhete-aberto-pagamento{margin:0;padding:0 var(--bilhete-espaco) 10px;font-size:13px;color:var(--text-secondary)}
+.bilhete-aberto-pagamento strong{margin-left:8px;padding:3px 9px;border-radius:999px;background:var(--attention-soft);color:var(--attention-soft-foreground);font-size:12px;white-space:nowrap}
+.bilhete-aberto-pagamento strong:is([data-situacao=pago],[data-situacao=pix_pago]){background:var(--success-soft);color:var(--success-soft-foreground)}
 .bilhete-aberto-rodape{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:12px var(--bilhete-espaco) 15px;border-top:1px dashed var(--border);background:var(--surface)}
 .bilhete-aberto-total{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--text-secondary);font-size:14px}
 .bilhete-aberto-total strong{color:var(--text-primary);font-size:19px;white-space:nowrap}

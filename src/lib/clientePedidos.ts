@@ -3,6 +3,10 @@
 // decide autenticação (isso é `clienteAuth.ts`/`clientes.ts`); este arquivo só
 // sabe filtrar/ordenar/sanitizar/buscar a partir de dados já carregados.
 
+import { avaliarPagamentoTotalPedido } from "./pagamentoTotalPedido";
+import { classificarPagamentoPixPublico, type StatusPedidoPublico } from "./pedidoStatusPublico";
+import type { PixMetadata } from "./pix";
+
 // ==================== Tipos ====================
 
 // Formato mínimo do pedido como vem do Redis (chave "pedidos") — só os campos
@@ -29,6 +33,20 @@ export type PedidoClienteFonte = {
   endereco?: string;
   /** Saiu pelo endereço, sem motoboy acionado pelo link/pino. */
   saidaSemPino?: true;
+  pixConfirmado?: boolean;
+  pix?: PixMetadata;
+  dinheiroRecebidoEm?: string;
+  cartaoRecebidoEm?: string;
+  salaoPagamentoConfirmadoEm?: string;
+};
+
+/** O que o cliente precisa saber do pagamento; sem valor, token ou chave. */
+export type SituacaoPagamentoCliente = "aguardando" | "em_conferencia" | "pix_pago" | "pago";
+export const TEXTO_SITUACAO_PAGAMENTO: Record<SituacaoPagamentoCliente, string> = {
+  aguardando: "Aguardando pagamento",
+  em_conferencia: "Pagamento em conferência",
+  pix_pago: "Pix pago",
+  pago: "Pago",
 };
 
 // Resumo público retornado pela API — nunca inclui telefone, clienteId,
@@ -46,6 +64,7 @@ export type PedidoClienteResumo = {
   itensOficiais?: ItemBilheteOficial[];
   pagamento?: string;
   bairro?: string;
+  situacaoPagamento?: SituacaoPagamentoCliente;
   isArchived?: boolean;
   rotaAoVivo?: true;
   rotaIniciada?: true;
@@ -170,7 +189,26 @@ function itensOficiaisParaBilhete(p: PedidoClienteFonte): ItemBilheteOficial[] |
   return resultado;
 }
 
+// Mesma regra do painel e do acompanhamento: nunca chama de pago o que não foi
+// confirmado. Dinheiro/cartão ainda não recebidos ficam sem aviso (paga ao receber).
+function situacaoPagamentoCliente(p: PedidoClienteFonte): SituacaoPagamentoCliente | undefined {
+  if (p.status === "cancelado") return undefined;
+  const total = avaliarPagamentoTotalPedido(p);
+  if (total.pago_total) return "pago";
+  if (!total.metodos.pix) return undefined;
+  const pix = classificarPagamentoPixPublico({ ...p, total: p.total ?? 0, status: p.status as StatusPedidoPublico });
+  if (pix === "pago") return "pix_pago";
+  return pix === "aguardando_pix" ? "aguardando" : "em_conferencia";
+}
+
+// Pix pendente num pedido novo: "Pedido recebido" faria o cliente achar que já pagou.
+export function faltaPagamento(p: PedidoClienteResumo): boolean {
+  return p.status === "novo" && !p.isArchived &&
+    (p.situacaoPagamento === "aguardando" || p.situacaoPagamento === "em_conferencia");
+}
+
 export function paraResumoPublico(p: PedidoClienteFonte): PedidoClienteResumo {
+  const situacaoPagamento = situacaoPagamentoCliente(p);
   const itensOficiais = itensOficiaisParaBilhete(p);
   return {
     id: p.id,
@@ -184,6 +222,7 @@ export function paraResumoPublico(p: PedidoClienteFonte): PedidoClienteResumo {
     itens: Array.isArray(p.itens) ? p.itens : [],
     ...(itensOficiais ? { itensOficiais } : {}),
     ...(p.pagamento ? { pagamento: p.pagamento } : {}),
+    ...(situacaoPagamento ? { situacaoPagamento } : {}),
     ...(p.bairro ? { bairro: p.bairro } : {}),
     ...(p.isArchived ? { isArchived: true } : {}),
   };

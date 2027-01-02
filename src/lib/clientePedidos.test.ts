@@ -4,6 +4,7 @@ import {
   filtrarPedidosDoCliente,
   timestampOrdenacaoPedido,
   ordenarPedidosMaisNovoPrimeiro,
+  faltaPagamento,
   paraResumoPublico,
   statusVisualPedido,
   tipoEntregaLabel,
@@ -356,5 +357,21 @@ describe("destinoNextPermitido — retorno seguro do login (nunca open redirect)
     expect(destinoNextPermitido("/cliente/pedidos/")).toBeNull();
     expect(destinoNextPermitido("/cliente/pedidos?x=1")).toBeNull();
     expect(destinoNextPermitido("/cliente/pedidosXYZ")).toBeNull();
+  });
+});
+
+describe("situação do pagamento no bilhete", () => {
+  const base = { id: "p1", status: "novo", total: 22 };
+  test.each([
+    [{ pagamento: "Pix" }, "aguardando", true],
+    [{ pagamento: "Pix", pixConfirmado: true }, "pago", false],
+    [{ pagamento: "Pix (R$ 10,00) + Dinheiro (R$ 12,00)", pixConfirmado: true }, "pix_pago", false],
+    [{ pagamento: "Dinheiro" }, undefined, false],
+    [{ pagamento: "Dinheiro", dinheiroRecebidoEm: "2027-01-02T12:00:00Z" }, "pago", false],
+    [{ pagamento: "Pix", status: "cancelado" }, undefined, false],
+  ])("%o", (extra, situacao, falta) => {
+    const resumo = paraResumoPublico({ ...base, ...extra });
+    expect(resumo.situacaoPagamento).toBe(situacao);
+    expect(faltaPagamento(resumo)).toBe(falta);
   });
 });

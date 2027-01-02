@@ -16,6 +16,7 @@ import { bilhetesPreviaFicticia, previaFicticiaLocalNaUrlAtual } from '@/lib/pre
 import { installBehaviorPageExitTracking, trackBehavior } from '@/lib/behaviorClient'
 import {
   filtrarPedidosPorBusca,
+  faltaPagamento,
   statusVisualPedido,
   type PedidoClienteResumo,
 } from '@/lib/clientePedidos'
@@ -35,7 +36,7 @@ const cores = {
 
 function CardPedido({ p, abrir, primeiraDobra }: { p: PedidoClienteResumo; abrir: () => void; primeiraDobra: boolean }) {
   const aoVivo = pedidoComRotaAoVivo(p)
-  const cor = statusVisualPedido(p.status, p.tipoEntrega).cor
+  const cor = faltaPagamento(p) ? 'atencao' : statusVisualPedido(p.status, p.tipoEntrega).cor
   const titulo = p.itensOficiais?.[0]?.nome || p.itens?.[0] || 'Bilhete do pedido'
   const detalhe = [
     p.itensOficiais?.[0]?.detalhe,
