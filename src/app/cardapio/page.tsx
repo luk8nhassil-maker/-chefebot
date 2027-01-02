@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { linhaAceitaContador, mesmaLinhaContavel, produtoAceitaContador } from "./contadorSacola";
+import { COR_CANCELADO } from "@/lib/corCancelado";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin, House, Check } from "lucide-react";
 import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
@@ -1481,6 +1482,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   // checkout volta a pedir o WhatsApp manualmente.
   useEffect(() => {
     let restauracaoTimer: ReturnType<typeof setTimeout> | null = null;
+    let codigoTimer: ReturnType<typeof setTimeout> | null = null;
+    const limparTimers = () => {
+      if (restauracaoTimer) clearTimeout(restauracaoTimer);
+      if (codigoTimer) clearTimeout(codigoTimer);
+    };
     async function ativarVinculo(token: string) {
       try {
         const r = await fetch(`/api/cardapio-whatsapp-session?t=${encodeURIComponent(token)}`, { cache: "no-store" });
@@ -1498,14 +1504,17 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       const params = new URLSearchParams(window.location.search);
       const codigoIrmao = params.get("c");
       if (codigoIrmao) {
-        setCodigoCardapio(codigoIrmao);
+        codigoTimer = setTimeout(() => setCodigoCardapio(codigoIrmao), 0);
         try { sessionStorage.setItem("cf_codigo_cardapio", codigoIrmao); } catch {}
         fetch(`/api/cardapio-whatsapp-session?c=${encodeURIComponent(codigoIrmao)}`, { cache: "no-store" }).catch(() => {});
         params.delete("c");
         const qsCodigo = params.toString();
         window.history.replaceState({}, "", window.location.pathname + (qsCodigo ? `?${qsCodigo}` : ""));
       } else {
-        try { setCodigoCardapio(sessionStorage.getItem("cf_codigo_cardapio")); } catch {}
+        try {
+          const codigoSalvo = sessionStorage.getItem("cf_codigo_cardapio");
+          if (codigoSalvo) codigoTimer = setTimeout(() => setCodigoCardapio(codigoSalvo), 0);
+        } catch {}
       }
       const t = params.get("t");
       if (t) {
@@ -1514,7 +1523,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         const qs = params.toString();
         window.history.replaceState({}, "", window.location.pathname + (qs ? `?${qs}` : ""));
         ativarVinculo(t);
-        return;
+        return limparTimers;
       }
       const salvo = sessionStorage.getItem("cf_wa_token");
       const salvoFinal = sessionStorage.getItem("cf_wa_final");
@@ -1525,7 +1534,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         }, 0);
       }
     } catch {}
-    return () => { if (restauracaoTimer) clearTimeout(restauracaoTimer); };
+    return limparTimers;
   }, []);
 
   useEffect(() => {
@@ -4234,7 +4243,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       <>
                         <div className="pedido-pill">Pedido #{pedidoConfirmado.numero}</div>
                         {statusPedidoConfirmado !== "novo" && (
-                          <p style={{ color: "var(--brand-text)", fontSize: 13, fontWeight: 800, margin: "-10px 0 4px" }}>{STATUS_PEDIDO_LABEL[statusPedidoConfirmado]}</p>
+                          <p style={{ color: statusPedidoConfirmado === "cancelado" ? COR_CANCELADO.texto : "var(--brand-text)", fontSize: 13, fontWeight: 800, margin: "-10px 0 4px" }}>{STATUS_PEDIDO_LABEL[statusPedidoConfirmado]}</p>
                         )}
                         <div className="ticket-card">
                           <div className="ticket-stub">
