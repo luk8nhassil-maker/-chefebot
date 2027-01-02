@@ -1,3 +1,4 @@
+import { MINUTOS_PROCESSADOR_RECENTE } from "./recuperacaoFilaWhatsapp";
 import { redis } from "./redis";
 import { INBOX_GRADUAL_SUPPORTED } from "./whatsappInboxRollout";
 import { checkRedisHealth } from "./healthChecks";
@@ -117,7 +118,7 @@ export async function lerMonitorWhatsapp() {
     oldestWaitingMs,
   };
   const workerAt = nonNegative(counters?.lastWorkerOkAt);
-  const workerRecentlyConfirmed = workerAt === null ? null : Date.now() - workerAt <= 15 * 60_000;
+  const workerRecentlyConfirmed = workerAt === null ? null : Date.now() - workerAt <= MINUTOS_PROCESSADOR_RECENTE * 60_000;
   const modeRaw = process.env.WHATSAPP_OUTBOX_ROLLOUT?.trim();
   const mode = modeRaw === "all" || modeRaw === "off" || modeRaw === "canary" ? modeRaw : "canary";
   const stage = getStage();
@@ -148,8 +149,8 @@ export async function lerMonitorWhatsapp() {
     limits: {
       actualServiceUsage: null,
       actualServiceCost: null,
-      qstashRecoveryScheduleCallsPerDayIfActive: 288,
-      note: "288/dia é apenas a previsão de 1 execução a cada 5 min. Não comprova agenda ativa, faturamento nem quota.",
+      qstashRecoveryScheduleCallsPerDayIfActive: 96,
+      note: "96/dia é apenas a previsão de 1 execução a cada 15 min. Não comprova agenda ativa, faturamento nem quota.",
     },
     glossary: {
       accepted: "Aceita por HTTP 2xx pela Evolution; não equivale a entregue no aparelho.",

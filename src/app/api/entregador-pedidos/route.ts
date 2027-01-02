@@ -4,7 +4,7 @@ import { redis } from "@/lib/redis";
 import { aceitaConfirmarDestino, chaveDestinoConfirmado, lerDestinoConfirmado, marcaEndereco, type PedidoDestinoFonte } from "@/lib/destinoEntrega.server";
 import { chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { CHAVE_MUTEX_PEDIDOS, CHAVE_REVISAO_PEDIDOS, adquirirMutexPedidos, liberarMutexPedidos } from "@/lib/pedidosConcorrencia";
-import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
+import { autenticarEntregador, pedidoIdValido, renovarSessaoEntregador } from "@/lib/entregadorAuth";
 import { avisarClienteDaRota, avisarClienteSaidaSemPino } from "@/lib/avisoInicioRota.server";
 import { adquirirMutexEdicao, chaveMutexEdicaoPedido, liberarMutexEdicao } from "@/lib/pedidoEdicao";
 import { pixPendenteParaAceite } from "@/lib/pedidoAcaoAtendente";
@@ -468,7 +468,9 @@ export async function GET(req: NextRequest) {
     const headers = new Headers({ "Cache-Control": "private, no-store" });
     if (habilitada) headers.set("X-Chefe-Cozinha-Reserva", "1");
     if (resultados.some(r => r.rotaSemPino)) headers.set("X-Chefe-Rota-Sem-Pino", "1");
-    return NextResponse.json(resultados.flatMap(r => r.pedido ? [r.pedido] : []), { headers });
+    const res = NextResponse.json(resultados.flatMap(r => r.pedido ? [r.pedido] : []), { headers });
+    await renovarSessaoEntregador(res, auth);
+    return res;
   } catch {
     return NextResponse.json({ ok: false, error: "Não foi possível carregar os pedidos" }, { status: 503 });
   }

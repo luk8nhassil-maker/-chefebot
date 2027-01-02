@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { authMock } = vi.hoisted(() => ({ authMock: vi.fn() }));
-vi.mock("@/lib/entregadorAuth", () => ({ autenticarEntregador: authMock }));
+const { authMock, renovarMock } = vi.hoisted(() => ({ authMock: vi.fn(), renovarMock: vi.fn() }));
+vi.mock("@/lib/entregadorAuth", () => ({ autenticarEntregador: authMock, renovarSessaoEntregador: renovarMock }));
 
 import { GET } from "./route";
 
@@ -21,5 +21,6 @@ describe("GET /api/entregador/auth/me", () => {
     });
     const data = await (await GET(new NextRequest("https://x.test/api/entregador/auth/me"))).json();
     expect(data).toEqual({ ok: true, entregador: { id: "ent-1", nome: "Rafael" } });
+    expect(renovarMock).toHaveBeenCalledTimes(1);
   });
 });

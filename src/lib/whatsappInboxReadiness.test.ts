@@ -52,7 +52,7 @@ describe("monitor técnico da inbox sem alegar capacidade falsa", () => {
     expect(result.recuperacaoConfigurada).toBe(false);
   });
   test("worker antigo não prova recuperação atual", () => {
-    const result = avaliarSaudeInbox({ ...normal, lastWorkerAt: NOW - 16 * 60_000 }, "ok", true, NOW);
+    const result = avaliarSaudeInbox({ ...normal, lastWorkerAt: NOW - 36 * 60_000 }, "ok", true, NOW);
     expect(result.status).toBe("observando");
     expect(result.recuperacaoConfigurada).toBe(false);
   });
@@ -63,9 +63,11 @@ describe("monitor técnico da inbox sem alegar capacidade falsa", () => {
 
 describe("conferência real da recuperação QStash", () => {
   const destino = "https://chefedapizza.com.br/api/interno/whatsapp-inbox/processar";
-  const esperado = { destination: destino, cron: "*/5 * * * *", isPaused: false };
+  const esperado = { destination: destino, cron: "*/15 * * * *", isPaused: false };
   test("aceita agenda correta com URL calculada", () => {
     expect(agendaRecuperacaoCorreta(esperado, destino)).toBe(true);
+    // Agenda antiga vale até a primeira mensagem depois da publicação.
+    expect(agendaRecuperacaoCorreta({ ...esperado, cron: "*/5 * * * *" }, destino)).toBe(true);
   });
   test("nega destino incorreto, cron diferente e agenda pausada", () => {
     expect(agendaRecuperacaoCorreta({ ...esperado, destination: destino + "-outro" }, destino)).toBe(false);

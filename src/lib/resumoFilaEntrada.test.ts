@@ -19,7 +19,7 @@ describe("resumirFilaEntrada", () => {
   });
   it.each<[string, Muda, string, string]>([
     ["esperando com conferência recente", { queue: { pending: 1, queuedTotal: 8 } }, "atencao", "Tem 1 mensagem esperando"],
-    ["parada sem conferência", { queue: { pending: 2, queuedTotal: 9, lastWorkerAt: agora - 20 * min } }, "problema", "Tem 2 mensagens paradas sem o robô ler"],
+    ["parada sem conferência", { queue: { pending: 2, queuedTotal: 9, lastWorkerAt: agora - 40 * min } }, "problema", "Tem 2 mensagens paradas sem o robô ler"],
     ["resultado incerto", { queue: { ambiguousTotal: 1 } }, "problema", "O sistema ficou em dúvida sobre 1 mensagem"],
     ["conta que não fecha", { queue: { doneTotal: 5 } }, "problema", "A conta das mensagens não fecha"],
     ["agenda ausente", { agendaRecuperacao: "ausente" }, "problema", "A conferência automática não está certa"],

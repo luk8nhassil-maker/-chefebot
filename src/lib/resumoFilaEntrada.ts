@@ -1,3 +1,4 @@
+import { MINUTOS_PROCESSADOR_RECENTE } from "./recuperacaoFilaWhatsapp";
 import type { InboxQueueHealth, InboxScheduleHealth } from "./whatsappInboxReadiness";
 import type { ResumoTrafego } from "./whatsappTrafficPeak";
 import type { ItemSinal, Nivel } from "./sinalWhatsapp";
@@ -17,8 +18,8 @@ export type DadosFilaEntrada = {
 type Linha = ItemSinal & { titulo?: string; acao?: string };
 
 const MINUTO = 60_000;
-/** Mesmo limite de avaliarSaudeInbox: três rodadas de 5 min perdidas. */
-const CONFERENCIA_PARADA_MS = 15 * MINUTO;
+/** Mesmo limite de avaliarSaudeInbox: duas rodadas da agenda mais folga. */
+const CONFERENCIA_PARADA_MS = MINUTOS_PROCESSADOR_RECENTE * MINUTO;
 const SUPORTE = "Avise o suporte.";
 const plural = (n: number, um: string, varios: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? um : varios}`;
 
@@ -58,7 +59,7 @@ export function resumirFilaEntrada(d: DadosFilaEntrada): { nivel: Nivel; titulo:
       ? { nome, nivel: "atencao", texto: conferida === null ? "Ainda não aconteceu" : `Parada: a última foi ${haQuanto(d.checkedAt - conferida)}`, titulo: "A conferência automática está atrasada", acao: "Espere alguns minutos. Se continuar assim, avise o suporte." }
       : agenda !== "ok"
         ? { nome, nivel: "atencao", texto: `A última foi ${haQuanto(d.checkedAt - conferida)}, mas não deu para conferir a programação`, titulo: "Não consegui conferir tudo", acao: "Espere alguns minutos. Se continuar assim, avise o suporte." }
-        : { nome, nivel: "ok", texto: `A última foi ${haQuanto(d.checkedAt - conferida)}. O sistema confere a cada 5 minutos` };
+        : { nome, nivel: "ok", texto: `A última foi ${haQuanto(d.checkedAt - conferida)}. O sistema confere a cada 15 minutos` };
 
   const quem: Linha = !d.active
     ? { nome: "Quem passa pela fila", nivel: "problema", texto: "Ninguém: a fila está desligada", titulo: "A fila está desligada", acao: SUPORTE }

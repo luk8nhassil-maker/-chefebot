@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { SignJWT } from "jose";
 
@@ -34,6 +34,7 @@ import {
   hashTicketAcesso,
   montarLinkAcessoEntregador,
   pedidoIdValido,
+  renovarSessaoEntregador,
   verificarTokenEntregador,
 } from "./entregadorAuth";
 import { createToken } from "./auth";
@@ -223,5 +224,37 @@ describe("pedidoIdValido", () => {
     expect(pedidoIdValido("a".repeat(129))).toBe(false);
     expect(pedidoIdValido(123)).toBe(false);
     expect(pedidoIdValido(null)).toBe(false);
+  });
+});
+
+describe("renovação da sessão em uso", () => {
+  const comIdade = (horas: number) => ({
+    entregador,
+    sessao: {
+      entregadorId: entregador.id, nome: entregador.nome, tipo: "entregador" as const,
+      issuedAt: Math.floor(Date.now() / 1000) - horas * 3600, expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    },
+  });
+
+  it("não troca o cookie no primeiro dia e dá mais 7 dias depois dele", async () => {
+    const cedo = NextResponse.json({});
+    await renovarSessaoEntregador(cedo, comIdade(23));
+    expect(cedo.cookies.get(ENTREGADOR_COOKIE)).toBeUndefined();
+
+    const tarde = NextResponse.json({});
+    await renovarSessaoEntregador(tarde, comIdade(25));
+    const cookie = tarde.cookies.get(ENTREGADOR_COOKIE);
+    expect(cookie).toMatchObject({ httpOnly: true, path: "/", maxAge: 7 * 24 * 60 * 60 });
+    const nova = await verificarTokenEntregador(cookie!.value);
+    expect(nova?.entregadorId).toBe(entregador.id);
+    expect(nova!.expiresAt - Date.now() / 1000).toBeGreaterThan(6.9 * 24 * 3600);
+  });
+
+  it("cadastro desativado continua sem acesso, mesmo com sessão renovada", async () => {
+    const res = NextResponse.json({});
+    await renovarSessaoEntregador(res, comIdade(25));
+    store.set("entregadores", [{ ...entregador, ativo: false }]);
+    const req = new NextRequest("https://x.test/", { headers: { cookie: `${ENTREGADOR_COOKIE}=${res.cookies.get(ENTREGADOR_COOKIE)!.value}` } });
+    expect(await autenticarEntregador(req)).toBeNull();
   });
 });

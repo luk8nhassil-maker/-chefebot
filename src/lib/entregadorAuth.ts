@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
-import type { NextRequest } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 import { redis } from "./redis";
 import type { EntregadorCadastro } from "@/types/entregador";
 
 export const ENTREGADOR_COOKIE = "entregador-token";
 export const ENTREGADOR_TICKET_TTL_SEGUNDOS = 24 * 60 * 60;
 export const ENTREGADOR_SESSAO_TTL_SEGUNDOS = 7 * 24 * 60 * 60;
+export const ENTREGADOR_RENOVAR_APOS_SEGUNDOS = 24 * 60 * 60;
 export const ENTREGADOR_APP_BASE_URL = "https://chefedapizza.com.br";
 
 const ENTREGADOR_ISSUER = "chefebot:entregador-auth";
@@ -235,6 +236,23 @@ export function cookieEntregadorOptions(maxAge = ENTREGADOR_SESSAO_TTL_SEGUNDOS)
     maxAge,
     expires: new Date(Date.now() + Math.max(0, maxAge) * 1000),
   };
+}
+
+/**
+ * Sessão em uso não vence no meio da rota: com mais de um dia de idade, ganha
+ * outros 7 dias. Só quem já passou por `autenticarEntregador` chega aqui, e
+ * ali o cadastro ativo é conferido a cada chamada, então desativar continua
+ * cortando o acesso na hora. Falhar em renovar nunca derruba a resposta.
+ */
+export async function renovarSessaoEntregador(
+  res: NextResponse,
+  auth: { sessao: EntregadorSessao; entregador: EntregadorCadastro },
+): Promise<void> {
+  const idade = Math.floor(Date.now() / 1000) - auth.sessao.issuedAt;
+  if (idade < ENTREGADOR_RENOVAR_APOS_SEGUNDOS) return;
+  try {
+    res.cookies.set(ENTREGADOR_COOKIE, await criarTokenEntregador(auth.entregador), cookieEntregadorOptions());
+  } catch { /* A sessão atual segue valendo até o próprio prazo. */ }
 }
 
 export function hashIdentificadorRateLimit(value: string): string {

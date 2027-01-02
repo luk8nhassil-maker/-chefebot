@@ -3,6 +3,8 @@
  * entregue no aparelho nem um canário bem-sucedido com capacidade irrestrita.
  * Função pura: nenhuma escrita, efeito comercial ou consulta a provedores.
  */
+import { cronRecuperacaoAceito, MINUTOS_PROCESSADOR_RECENTE } from "./recuperacaoFilaWhatsapp";
+
 export type InboxQueueHealth = {
   pending: number;
   inFlight: number;
@@ -25,7 +27,7 @@ export function agendaRecuperacaoCorreta(
 ): boolean {
   return urlEsperada.startsWith("https://")
     && agenda.destination === urlEsperada
-    && agenda.cron === "*/5 * * * *"
+    && cronRecuperacaoAceito(agenda.cron)
     && agenda.isPaused !== true;
 }
 
@@ -45,7 +47,7 @@ export function avaliarSaudeInbox(
   const motivos: string[] = [];
   const workerRecente = queue.lastWorkerAt > 0
     && queue.lastWorkerAt <= now
-    && now - queue.lastWorkerAt <= 15 * 60 * 1000;
+    && now - queue.lastWorkerAt <= MINUTOS_PROCESSADOR_RECENTE * 60 * 1000;
   const anomalias = queue.ambiguousTotal > 0 || queue.unresolved > 0;
   // INVARIANTE: todo evento aceito está concluído ou ainda é pendente.
   // Sem isso, o painel poderia marcar "saudável" mesmo com jobs perdidos.
@@ -64,7 +66,7 @@ export function avaliarSaudeInbox(
     motivos.push("Há mensagens de resultado incerto: precisam de reconciliação individual, nunca reenvio cego.");
   if (!contadoresConsistentes)
     motivos.push("Contadores da fila divergentes: verificar jobs individualmente, sem reenviar em massa.");
-  if (!workerRecente) motivos.push("Não há execução recente confirmada do processador (últimos 15 minutos).");
+  if (!workerRecente) motivos.push(`Não há execução recente confirmada do processador (últimos ${MINUTOS_PROCESSADOR_RECENTE} minutos).`);
   if (schedule !== "ok")
     motivos.push(schedule === "ausente" ? "Agenda de recuperação não encontrada no QStash."
       : schedule === "incorreta" ? "Agenda de recuperação diferente da esperada."

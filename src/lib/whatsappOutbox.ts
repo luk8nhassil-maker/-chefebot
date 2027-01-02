@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { Client } from "@upstash/qstash";
+import { CRON_RECUPERACAO_FILA_WHATSAPP } from "./recuperacaoFilaWhatsapp";
 import { redis } from "./redis";
 
 // Outbox durável de WhatsApp. A Evolution não aceita chave de idempotência no
@@ -637,7 +638,6 @@ export async function reivindicarHistoricoMensagemHumana(jobId: string): Promise
 let qstash: Client | null | undefined;
 let recoveryScheduleDestination: string | null = null;
 const QSTASH_RECOVERY_SCHEDULE_ID = "chefebot-whatsapp-outbox-recovery-v1";
-const QSTASH_RECOVERY_CRON = "*/5 * * * *";
 
 function baseQstashConfigurada(): string | null {
   const raw = process.env.QSTASH_URL?.trim();
@@ -699,7 +699,7 @@ async function assegurarRecuperacaoPeriodicaWhatsapp(client: Client, destination
   try {
     await client.schedules.create({
       destination,
-      cron: QSTASH_RECOVERY_CRON,
+      cron: CRON_RECUPERACAO_FILA_WHATSAPP,
       scheduleId: QSTASH_RECOVERY_SCHEDULE_ID,
       body: "{}",
       headers: { "Content-Type": "application/json" },

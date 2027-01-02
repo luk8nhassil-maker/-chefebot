@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { autenticarEntregador } from "@/lib/entregadorAuth";
+import { autenticarEntregador, renovarSessaoEntregador } from "@/lib/entregadorAuth";
 
 export async function GET(req: NextRequest) {
   try {
@@ -7,10 +7,12 @@ export async function GET(req: NextRequest) {
     if (!auth) {
       return NextResponse.json({ ok: false, error: "Não autenticado" }, { status: 401 });
     }
-    return NextResponse.json({
+    const res = NextResponse.json({
       ok: true,
       entregador: { id: auth.entregador.id, nome: auth.entregador.nome },
     });
+    await renovarSessaoEntregador(res, auth);
+    return res;
   } catch {
     return NextResponse.json({ ok: false, error: "Não foi possível validar a sessão" }, { status: 503 });
   }

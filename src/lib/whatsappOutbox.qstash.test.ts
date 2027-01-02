@@ -37,7 +37,7 @@ describe("agendarDrenoWhatsapp", () => {
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
       destination: "https://preview.example.test/api/interno/whatsapp-outbox/processar",
-      cron: "*/5 * * * *",
+      cron: "*/15 * * * *",
       scheduleId: "chefebot-whatsapp-outbox-recovery-v1",
     }));
     expect(mocks.publishJSON).toHaveBeenCalledTimes(2);
