@@ -17,6 +17,7 @@ it("resume pagamentos e conta o que sobrou como cancelado", () => {
   expect(r.titulo).toBe("162 de 170 Pix foram pagos");
   expect(r.frase).toBe("1 cliente ainda está no prazo para pagar.");
   expect(r.situacao.map((s) => s.valor)).toEqual([162, 1, 4, 3]);
+  expect(r.situacao.filter((s) => s.perda).map((s) => s.nome)).toEqual(["Cancelados"]);
 });
 it("quem confirmou vem do maior para o menor, sem contar duas vezes a conferência", () => {
   expect(resumirPix(painel()).origem.map((o) => [o.nome, o.valor])).toEqual([["Na hora, sozinho", 110], ["Na mão, pela equipe", 52]]);
@@ -25,6 +26,7 @@ it("sem Pix e sem tempos não inventa número", () => {
   const r = resumirPix(painel({ resumo: { encontrados: 0, confirmados: 0, pendentes: 0, expirados: 0, taxaConfirmacao: null }, latencia: { amostras: 0, mediaMs: null, p50Ms: null, p95Ms: null, p99Ms: null, faixas: { ate5s: 0, de5a10s: 0, de10a30s: 0, de30sa2min: 0, acimaDe2min: 0 } } }));
   expect(r.titulo).toBe("Nenhum Pix na lista de pedidos");
   expect(r.tempo).toBeNull();
+  expect(r.situacao.some((s) => s.perda)).toBe(false);
 });
 it("duração em palavras", () => {
   expect([300, 1000, 41_000, 95_000, 600_000, 3_660_000].map(duracao)).toEqual(["menos de 1 segundo", "1 segundo", "41 segundos", "1 minuto e 35 segundos", "10 minutos", "1 hora e 1 minuto"]);

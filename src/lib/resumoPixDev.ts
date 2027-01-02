@@ -18,7 +18,7 @@ export function duracao(ms: number): string {
   return plural(h, "hora", "horas") + (min % 60 ? ` e ${plural(min % 60, "minuto", "minutos")}` : "");
 }
 
-type Numero = { nome: string; valor: number; texto: string };
+type Numero = { nome: string; valor: number; texto: string; perda?: boolean };
 
 const ORIGEM: Record<string, { nome: string; texto: string }> = {
   webhook: { nome: "Na hora, sozinho", texto: "O Mercado Pago avisou o sistema" },
@@ -41,7 +41,7 @@ export function resumirPix(d: PainelPixDashboard) {
     { nome: "Pagos", valor: r.confirmados, texto: "O dinheiro foi confirmado" },
     { nome: "Esperando pagar", valor: r.pendentes, texto: "O cliente ainda está no prazo de 45 minutos" },
     { nome: "Passaram do prazo", valor: r.expirados, texto: "O cliente não pagou em 45 minutos" },
-    { nome: "Cancelados", valor: cancelados, texto: "O pedido foi cancelado sem pagar" },
+    { nome: "Cancelados", valor: cancelados, texto: "O pedido foi cancelado sem pagar", perda: cancelados > 0 },
   ];
   const origem: Numero[] = Object.entries(d.origem)
     .filter(([k, v]) => k !== "identificadasPeloSentinelaUltimos30Dias" && v > 0)
