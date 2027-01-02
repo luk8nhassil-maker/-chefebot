@@ -927,7 +927,7 @@ describe("Editar só pagamento no Preparando (Lucas, 2027-01-01)", () => {
     const data = await json(res);
     expect(data.pixPendente).toBe(true);
     expect(data.total).toBe(15);
-    const pedidos = store.get("pedidos") as Array<Record<string, any>>;
+    const pedidos = store.get("pedidos") as Array<Record<string, unknown>>;
     expect(pedidos[0].status).toBe("em_preparo");
     expect(pedidos[0].total).toBe(15);
     expect(pedidos[0].itens).toEqual(["1x Refrigerante 2L"]);
@@ -947,10 +947,10 @@ describe("Editar só pagamento no Preparando (Lucas, 2027-01-01)", () => {
       pagamento: "Dinheiro", troco: "Sem troco",
     }), paramsFor(PEDIDO_ID));
     expect(res.status).toBe(200);
-    const pedidos = store.get("pedidos") as Array<Record<string, any>>;
+    const pedidos = store.get("pedidos") as Array<Record<string, unknown>>;
     expect(pedidos[0].pagamento).toBe("Dinheiro");
     expect(pedidos[0].pix).toBeUndefined();
-    expect(pedidos[0].pixSubstituido?.length).toBe(1);
+    expect((pedidos[0].pixSubstituido as unknown[] | undefined)?.length).toBe(1);
   });
 
   it("Misto só salva se fechar com o total do servidor; troco insuficiente recusa", async () => {

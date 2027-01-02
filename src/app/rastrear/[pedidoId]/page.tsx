@@ -396,6 +396,8 @@ export default function RastrearPage({ params }: PageProps) {
       // encolhe). Item de nome único, sem sabores/adicionais/opções,
       // não tem setinha. Repetir continua só no entregue.
       const detalheExemplo = 'Metade Calabresa: calabresa, mussarela, cebola e orégano\nMetade Frango com catupiry: frango desfiado, catupiry, mussarela e orégano\nBorda recheada de catupiry\nAdicional: bacon crocante\nMassa bem assada'
+      // Prévia fictícia local: montar o exemplo de uma vez.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setPedidoStatus({ numero: 9999, status: statusPrevia, editado: new URLSearchParams(window.location.search).get('editado') === '1', pagamentoEditado: new URLSearchParams(window.location.search).get('pagamentoEditado') === '1', tipoEntrega: 'delivery', itens: ['1x Pizza grande', '1x Coca-Cola 2 litros'], total: 105, ...(statusPrevia === 'entregue' ? { pagamento: { metodos: { pix: true, dinheiro: false, cartao: false }, misto: false, pix_pago: true, dinheiro_recebido: false, cartao_recebido: false, pago_total: true, ver_pedido: true } } : {}), ...(pedidoId === 'exemplo-ficticio-saiu-sem-motoboy' || pedidoId === 'exemplo-ficticio-saiu-sem-mapa' ? { semMotoboyEscolhido: true } : {}), itensCard: [{ qty: 1, name: 'Pizza grande', detail: detalheExemplo }, { qty: 1, name: 'Coca-Cola 2 litros' }], ...(statusPrevia === 'entregue' ? { itensRepetir: [{ kind: 'pizza' as const, name: 'Pizza grande', detail: detalheExemplo, price: 90, qty: 1 }, { kind: 'simple' as const, name: 'Coca-Cola 2 litros', detail: '', price: 15, qty: 1 }] } : {}) })
       // Saiu vira a tela do motoboy (Lucas, 2027-01-01): na prévia, a
       // motinha e o destino são fictícios, dentro do recorte local da

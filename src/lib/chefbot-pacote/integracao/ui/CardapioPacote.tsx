@@ -32,7 +32,7 @@ export function TrabalheConoscoCardapio({ lugar = "topo" }: { lugar?: "topo" | "
       .catch(() => {})
       .finally(() => setCarregado(true));
     // Link do WhatsApp (cardapio#trabalhe-conosco) abre o formulário direto.
-    if (window.location.hash === "#trabalhe-conosco") setAberto(true);
+    if (window.location.hash === "#trabalhe-conosco") queueMicrotask(() => setAberto(true));
   }, []);
   // Decisão de Lucas (2027-01-01): sem vaga real o botão SOME do topo
   // (cardápio limpo pra pedir) e sobra só um convite discreto no rodapé

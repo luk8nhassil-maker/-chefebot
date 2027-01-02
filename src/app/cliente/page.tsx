@@ -834,7 +834,7 @@ export default function ClientePage() {
   const [editandoFotoPerfil, setEditandoFotoPerfil] = useState(false)
 
   useEffect(() => {
-    setVeioDosBilhetes(nextPermitidoAtual() === '/cliente/pedidos')
+    queueMicrotask(() => setVeioDosBilhetes(nextPermitidoAtual() === '/cliente/pedidos'))
     trackBehavior('app_open', { source: 'cliente', screen: 'cliente' })
     return installBehaviorPageExitTracking('cliente')
   }, [])

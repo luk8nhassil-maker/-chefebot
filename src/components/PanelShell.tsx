@@ -82,7 +82,7 @@ export default function PanelShell({
     queueMicrotask(() => { setMostrarNotaFiscal(admin); setPodeVerGestao(podeGestao) })
   }, [pathname])
 
-  useEffect(() => { setMaisAberto(false) }, [pathname])
+  useEffect(() => { queueMicrotask(() => setMaisAberto(false)) }, [pathname])
   useEffect(() => {
     if (!maisAberto) return
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMaisAberto(false) }

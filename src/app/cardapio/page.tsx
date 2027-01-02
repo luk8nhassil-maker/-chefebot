@@ -1386,6 +1386,8 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       exemplo = new URLSearchParams(window.location.search).get("pixExemplo") || "";
     } catch { return; }
     if (!["1", "pixpago", "dinheiro", "cartao", "cartaopago", "misto", "mistopago", "mistototal"].includes(exemplo)) return;
+    // Prévia fictícia só de desenvolvimento: montar o exemplo de uma vez.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setNome("Cliente Exemplo");
     setPayment(exemplo === "dinheiro" ? "Dinheiro" : exemplo === "cartao" || exemplo === "cartaopago" ? "Cartao" : exemplo === "misto" || exemplo === "mistopago" || exemplo === "mistototal" ? "Pix (R$ 55,00) + Dinheiro (R$ 50,00)" : "Pix");
     // Prévia de pagamento todo confirmado já nasce com o painel

@@ -119,7 +119,7 @@ export default function HorarioFuncionamentoForm({ salvo, previaFicticia = false
     border: "1px solid var(--border)",
     color: ativa ? "var(--primary-foreground)" : "var(--foreground)",
   });
-  const hoje = diaLocal(Date.now());
+  const [hoje] = useState(() => diaLocal(Date.now()));
   const semanaAgora = semanaValida(dias);
   const marcados = dias.filter(d => !d.fechado);
   const editavel = marcados[0] ?? { abre: "18:00", fecha: "23:00", fechado: true, vinteQuatro: false };
