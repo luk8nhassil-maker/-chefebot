@@ -22,12 +22,12 @@ export const gruposDev=[
     {nome:'Pesquisa de preferência',href:'/dev/pesquisa-preferencia',descricao:'Clientes que estão comprando menos. Não envia mensagem'},
   ]},
   {nome:'Sistema',itens:[
-    {nome:'IA / MCP',href:'/dev/mcp',descricao:'O robô está entendendo os clientes? Tela técnica'},
-    {nome:'Redis',href:'/dev/redis-status',descricao:'A memória do sistema, onde ficam os pedidos. Tela técnica'},
+    {nome:'IA do robô (MCP)',href:'/dev/mcp',descricao:'O que o robô fez com as mensagens dos clientes'},
+    {nome:'Memória do sistema (Redis)',href:'/dev/redis-status',descricao:'Onde ficam os pedidos. Está funcionando?'},
     {nome:'Erros do sistema',href:'#erros-dev',descricao:'O que deu errado nos últimos 7 dias'},
-    {nome:'O que o robô aprendeu',href:'#diagnostico-dev',descricao:'Ver e corrigir o que ele entende de cada frase'},
-    {nome:'Acessos de teste',href:'#acessos-dev',descricao:'Logins criados para outras pizzarias'},
-    {nome:'Apagar pedidos e conversas',href:'#reset-dev',descricao:'Limpa tudo e não tem volta. Pede senha'},
+    {nome:'O que o robô aprendeu',href:'#diagnostico-dev',descricao:'Frases que o robô antigo guardou, para corrigir'},
+    {nome:'Acessos de teste',href:'#acessos-dev',descricao:'Desligado por enquanto. Veja o motivo'},
+    {nome:'Apagar pedidos e conversas',href:'#reset-dev',descricao:'Não tem volta. Pede senha'},
   ]},
 ] as const;
 

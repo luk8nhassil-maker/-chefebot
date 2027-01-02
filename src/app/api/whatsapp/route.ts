@@ -66,9 +66,15 @@ import { ehComprovantePixTexto, ehPedidoChavePixTexto } from "@/lib/chefbot-paco
 import { aplicarAtendenteRespondeuPacote } from "@/lib/chefbot-pacote/integracao/hooks";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
 import { lerRoboNovoAtivo } from "@/lib/roboNovo";
+import { contarDecisao } from "@/lib/decisoesRobo";
 import { classificarFromMe, marcarMensagemDoCliente } from "@/lib/mensagemAutomaticaLoja";
 
 export const maxDuration = 30;
+
+/** Estatística roda depois de responder: não atrasa nem derruba o atendimento. */
+function depoisDaResposta(tarefa: () => Promise<void>) {
+  try { after(tarefa); } catch { /* fora de uma requisição: só não conta */ }
+}
 
 type Pedido = {
   premioRankingId?: string;
@@ -1521,9 +1527,15 @@ export async function POST(req: NextRequest) {
         data,
       );
       console.log("[pacote-chefbot] tratado:", pacote.tratado, "motivo:", pacote.motivo);
+      depoisDaResposta(() => contarDecisao(redis, pacote.motivo));
       if (pacote.tratado) return NextResponse.json({ ok: true });
     } catch (err) {
       console.error("[pacote-chefbot] erro:", err instanceof Error ? err.name : "erro_desconhecido");
+      const tipoErroRobo = err instanceof Error ? err.name : "erro_desconhecido";
+      depoisDaResposta(async () => {
+        await contarDecisao(redis, "erro");
+        await log("erro", "Robô novo travou ao responder", tipoErroRobo);
+      });
       // Falha do pacote NÃO reativa aprovação automática de Pix nem
       // fura gate: mídia/comprovante/chave e bloqueado/atendente (e
       // sensível Pix com bot pausado) silenciam aqui; o resto segue o

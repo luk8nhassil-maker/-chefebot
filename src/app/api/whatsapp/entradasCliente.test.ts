@@ -83,7 +83,7 @@ function indiceDoAutor(autor: string): number {
 beforeEach(() => {
   store.clear(); store.set("robo_novo_ativo", true);
   // Loja aberta o dia todo: pacote não transcreve/responde com loja fechada.
-  store.set("config:pizzaria", { nomePizzaria: "Chefe da Pizza", horaAbertura: 1, minutoAbertura: 0, horaFechamento: 23, minutoFechamento: 59, chavePix: "", nomeTitularPix: "", limitePico: 0 });
+  store.set("config:pizzaria", { nomePizzaria: "Chefe da Pizza", horaAbertura: 0, minutoAbertura: 0, horaFechamento: 23, minutoFechamento: 59, chavePix: "", nomeTitularPix: "", limitePico: 0 });
   vi.clearAllMocks();
   vi.stubEnv("EVOLUTION_API_URL", "https://evolution.exemplo.com");
   vi.stubEnv("EVOLUTION_API_KEY", "chave-teste");

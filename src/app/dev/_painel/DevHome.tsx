@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { LogOut, Search } from 'lucide-react'
-import { Atualizar, border, botao, Detalhes, Faixa, lista, muted, Painel, TelaSimples, texto, type NivelTela } from '@/components/TelaSimples'
+import { Atualizar, border, botao, Faixa, lista, muted, Painel, TelaSimples, texto, type NivelTela } from '@/components/TelaSimples'
 import { Abre } from '@/components/TelaAqui'
 import MapaSugestoes from '@/components/dev/MapaSugestoes'
 import { resumirCentral, type SinalGeral, type SnapshotMonitor } from '@/lib/resumoCentralWhatsapp'
@@ -13,12 +13,14 @@ import { areaErros, areaLoja, areaPedidos, areaPlano, areaVeredito, resumirLoja,
 import type { DadosPanorama } from './carregarPanorama'
 import Aprendizado from './Aprendizado'
 import ErrosDoSistema from './ErrosDoSistema'
-import { ClientesAcesso, NovoClienteDevForm, ResetOperacional } from './Manutencao'
+import { AcessosDeTeste, ResetOperacional } from './Manutencao'
 import { PedidosAqui, PlanoAqui } from './ResumosAqui'
 import TelaServidor, { type Montar } from './TelaServidor'
 import MonitorWhatsappClient from '../whatsapp/monitoramento/MonitorWhatsappClient'
 import FilaWhatsapp from '../whatsapp-inbox/page'
 import Pix from '../pix/page'
+import IaDoRobo from '../mcp/page'
+import Memoria from '../redis-status/page'
 import { buscarFerramentasDev, navegacaoDev } from './devModulos'
 
 const INTERVALO_MS = 5 * 60_000
@@ -62,7 +64,6 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
   const [em, setEm] = useState<number | null>(null)
   const [carregando, setCarregando] = useState(true)
   const [busca, setBusca] = useState('')
-  const [senhasCriadas, setSenhasCriadas] = useState<Record<string, string>>({})
 
   const lerLogs = useCallback(async (signal: AbortSignal) => {
     const l = await ler<LogSistema[]>('/api/logs', signal, (v: unknown) => Array.isArray(v) ? v as LogSistema[] : null)
@@ -125,7 +126,7 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
   const loja = resumirLoja(areas)
   const cheia = (href: string, texto = 'Abrir em tela cheia') => ({ href, texto })
   const abre: Record<string, { conteudo: ReactNode; tela?: { href: string; texto: string } }> = {
-    '#pedidos-dev': { conteudo: <PedidosAqui saude={conferido.saude} />, tela: cheia('/dev/redis-status', 'Ver os números técnicos') },
+    '#pedidos-dev': { conteudo: <PedidosAqui saude={conferido.saude} />, tela: cheia('/dev/redis-status', 'Ver a memória do sistema') },
     '#whatsapp-dev': { conteudo: <MonitorWhatsappClient />, tela: cheia('/dev/whatsapp/monitoramento') },
     '#fila-dev': { conteudo: <FilaWhatsapp />, tela: cheia('/dev/whatsapp-inbox') },
     '#plano-dev': { conteudo: <PlanoAqui />, tela: cheia('/dev/assinatura-bloqueio', 'Ir para travar ou destravar') },
@@ -168,6 +169,14 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
       <div style={{ marginTop: mapa.desenho ? 12 : 0 }}><LinhaNumero {...nomesDeRua} borda={!!mapa.desenho} /></div>
     </Painel>
 
+    <Painel nome="Sistema">
+      <Parte id="robo-dev" nome="IA do robô" frase="O que ele fez com as mensagens dos clientes" tela={cheia('/dev/mcp')}><IaDoRobo /></Parte>
+      <Parte id="memoria-dev" nome="Memória do sistema" frase="Onde ficam os pedidos. Está funcionando?" tela={cheia('/dev/redis-status')}><Memoria /></Parte>
+      <Parte id="diagnostico-dev" nome="O que o robô aprendeu" frase="Frases guardadas, para corrigir"><Aprendizado /></Parte>
+      <Parte id="acessos-dev" nome="Acessos de teste" frase="Desligado por enquanto. Veja o motivo"><AcessosDeTeste /></Parte>
+      <Parte id="reset-dev" nome="Apagar pedidos e conversas" frase="Não tem volta. Pede senha"><ResetOperacional /></Parte>
+    </Painel>
+
     <Painel nome="Todas as telas">
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '0 12px', margin: '8px 0', border, borderRadius: 12, background: 'var(--background)', color: muted }}>
         <Search size={17} aria-hidden="true" style={{ flexShrink: 0 }} />
@@ -182,21 +191,17 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
           </details>)}
     </Painel>
 
-    <Detalhes id="diagnostico-dev" nome="O que o robô aprendeu"><Aprendizado /></Detalhes>
-    <Detalhes id="acessos-dev" nome="Acessos de teste">
-      <p role="note" style={{ margin: '4px 0 12px', padding: '10px 14px', borderRadius: 12, background: 'var(--attention-surface)', color: 'var(--attention-text)', fontSize: 14, fontWeight: 700, lineHeight: 1.45 }}>
-        Ainda não funciona: a tela de login não aceita os acessos criados aqui. Não mande para ninguém por enquanto.
-      </p>
-      <ClientesAcesso senhasCriadas={senhasCriadas} />
-      <NovoClienteDevForm onCriado={(usuario, senha) => setSenhasCriadas(prev => ({ ...prev, [usuario]: senha }))} />
-    </Detalhes>
-    <Detalhes id="reset-dev" nome="Apagar pedidos e conversas"><ResetOperacional /></Detalhes>
-
     <button type="button" style={{ ...botao, display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 8, cursor: 'pointer' }}
       onClick={() => { void fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login')) }}>
       <LogOut size={16} aria-hidden="true" /> Sair da conta
     </button>
   </TelaSimples>
+}
+
+function Parte({ id, nome, frase, tela, children }: { id: string; nome: string; frase: string; tela?: { href: string; texto: string }; children: ReactNode }) {
+  return <div style={{ borderTop: id === 'robo-dev' ? 'none' : border }}>
+    <Abre id={id} tela={tela} linha={<Resumo nome={nome} texto={frase} />}>{children}</Abre>
+  </div>
 }
 
 function LinhaNumero({ id, nome, valor, texto: frase, conteudo, tela, borda }: { id: string; nome: string; valor: string; texto: string; conteudo: ReactNode; tela: { href: string; texto: string }; borda: boolean }) {
