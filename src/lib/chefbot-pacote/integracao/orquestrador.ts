@@ -279,6 +279,9 @@ function viaSequenciaLink(
   return aplicarAcoesLink(r, ctx, resultado.acoes);
 }
 
+/** Áudio de quem já tem pedido: a equipe ouve, e o aviso já foi para o painel. */
+const MENSAGEM_AUDIO_COM_PEDIDO = "Recebi seu áudio 🙏 Nossa equipe vai ouvir e te responde por aqui.";
+
 const RE_MAPA =
   /\b(entrega|entregam|entregar|bairro|cep|taxa|frete|endereco|endereço|localizacao|localização|quanto tempo|tempo de entrega|demora pra entregar)\b/i;
 const RE_TEMPO_ENTREGA = /\b(quanto tempo|tempo de entrega|demora pra entregar|prazo de entrega)\b/i;
@@ -638,9 +641,12 @@ export async function decidirPacote(
     if (decisao.acao === "responder_status" || decisao.acao === "quieto_status") {
       r.audioUltimoStatusEmMs = ctx.agoraMs;
       if (decisao.acao === "responder_status") {
-        const seq = viaSequenciaLink(ctx, { tipo: "texto", texto: "status do pedido" }, "audio-status");
-        r.mensagens = seq.mensagens;
-        r.sessao = seq.sessao;
+        // Mesma resposta de quem escreve "cadê meu pedido?". Quando não há
+        // tempo a informar (já saiu, agendado), só confirma que chegou.
+        const status = await decidirPacote({ tipo: "texto", texto: "cadê meu pedido?" }, ctx, portas);
+        const daDemora = status.motivo.startsWith("demora-");
+        r.mensagens = daDemora && status.mensagens.length ? status.mensagens : [MENSAGEM_AUDIO_COM_PEDIDO];
+        if (daDemora) r.avisos = [...r.avisos, ...status.avisos];
       }
       return r;
     }
