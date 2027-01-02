@@ -6,7 +6,7 @@ import type { ResultadoLocalizacaoServidor } from '@/lib/localizacaoTentativas';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { toleranciaPontoEntrega } from '@/lib/toleranciaPontoEntrega';
 import { getMENUDinamico } from '@/lib/menu.server';
-import { inferAddress } from '@/lib/delivery-local-fixtures/geo.mjs';
+import { inferirPontoEntrega } from '@/lib/bairroNaDivisa';
 import mapa from '@/lib/delivery-local-fixtures/mapa-teste.json';
 import { quadraColaborativa } from '@/lib/mapaColaborativo';
 import { criarComprovanteMapa,mapaColaborativoAtivo } from '@/lib/mapaColaborativoToken';
@@ -51,12 +51,12 @@ export async function POST(req:NextRequest) {
     }
     const p=lerPonto(raw);
     const precisao = toleranciaPontoEntrega({ origem: raw?.origem, precisao: raw?.accuracy }, 35);
-    if(!p||precisao===null){registrar(manual?'mapa_rejeitado':'gps_sem_area');return reply({status:'manual'});}
+    if(!p||precisao===null){registrar(manual?'mapa_rejeitado':'gps_sem_area');return reply({status:'manual',motivo:'fora'});}
     const publicado=await lerMapaEntregaPublicado();
     const menu=await getMENUDinamico({mapaEntrega:publicado});
     const distritos=new Set(menu.neighborhoods.filter(x=>Number.isFinite(x.fee)&&x.fee>=0).map(x=>x.name));
-    const found=inferAddress({...p,accuracy:precisao},mapa,publicado.areas,(name:string)=>distritos.has(name));
-    if(!found||found.edge||!('zone' in found)||!found.zone||!found.district||!distritos.has(found.district)){registrar(manual?'mapa_rejeitado':found?.edge?'gps_divisa':'gps_sem_area');return reply({status:'manual'});}
+    const found=inferirPontoEntrega({...p,accuracy:precisao},mapa,publicado.areas,(name:string)=>distritos.has(name),raw?.origem);
+    if(!found||found.edge||!found.zone||!found.district||!distritos.has(found.district)){registrar(manual?'mapa_rejeitado':found?.edge?'gps_divisa':'gps_sem_area');return reply({status:'manual',motivo:found?.edge?'divisa':'fora'});}
     const exigeGps=gpsCheckoutObrigatorio();
     const gps=exigeGps?emitirGpsCheckout({lat:p.lat,lng:p.lon},found.district,Date.now(),raw?.origem==="mapa"?"mapa":"gps"):null;
     if(exigeGps&&!gps)return reply({status:"manual"},503);

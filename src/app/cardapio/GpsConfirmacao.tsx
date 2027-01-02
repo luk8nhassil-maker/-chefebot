@@ -12,7 +12,7 @@ export function GpsConfirmacao({estado, buscando, tentativa, repeticoes, avisoRe
   const aviso=useRef<HTMLParagraphElement>(null);
   const acaoMapa=useRef<HTMLButtonElement>(null);
   const confirmado=estado==="confirmado";
-  const soMapa=Boolean(marcarMapa)&&!confirmado;
+  const soMapa=Boolean(marcarMapa)&&repeticoes>=3&&!confirmado;
   const mapaDisponivel=soMapa&&!buscando;
   useLayoutEffect(()=>{
     if(mapaDisponivel&&!confirmado)acaoMapa.current?.focus({preventScroll:true});
@@ -74,7 +74,9 @@ export function GpsConfirmacao({estado, buscando, tentativa, repeticoes, avisoRe
       </div></div>
       <div className="gps-story__decisao" inert={confirmado} aria-hidden={confirmado||undefined}>
         {soMapa ? <button ref={acaoMapa} type="button" className="gps-story__acao" onClick={marcarMapa} disabled={buscando}>Marcar no mapa</button> : <>
-        <h2 id="gps-story-titulo" ref={titulo} tabIndex={-1} aria-label="Para continuar, permita a localização"><span className="gps-story__titulo-principal">Para continuar</span><span className="gps-story__titulo-acao">permita a localização</span></h2>
+        <h2 id="gps-story-titulo" ref={titulo} tabIndex={-1} aria-label="Onde vamos entregar? Marque no mapa ou permita a localização"><span className="gps-story__titulo-principal">Onde entregar?</span><span className="gps-story__titulo-acao">marque no mapa</span></h2>
+        {marcarMapa&&<button type="button" className="gps-story__acao" onClick={marcarMapa} disabled={buscando||confirmado}>Marcar no mapa</button>}
+        <p className="gps-story__ou">Ou permita a localização:</p>
         {(estado==="repetir"||confirmado&&avisoRepetido)&&<p ref={aviso} className="gps-story__reaviso" role={buscando||confirmado?undefined:"alert"}>{chromeIos ? "O Chrome ainda não enviou sua localização. Confira a permissão e tente de novo." : "Ainda bloqueada. Nos ajustes do site, escolha Permitir."}</p>}
         <ol className="gps-story__passos">
           {chromeIos ? <>
@@ -87,10 +89,10 @@ export function GpsConfirmacao({estado, buscando, tentativa, repeticoes, avisoRe
             <li>Volte e toque em <strong>Já liberei</strong>.</li>
           </>}
         </ol>
-          <button type="button" className="gps-story__acao" onClick={tentar} disabled={buscando||confirmado}>
+          <button type="button" className={marcarMapa?"gps-story__voltar":"gps-story__acao"} onClick={tentar} disabled={buscando||confirmado}>
             {confirmado ? (avisoRepetido?"Tentar de novo":"Já liberei") : buscando?"Buscando localização…":estado==="repetir"?"Tentar de novo":"Já liberei"}
           </button>
-          <button type="button" className="gps-story__voltar" onClick={voltar} disabled={confirmado}>Voltar ao mapa</button>
+          {!marcarMapa&&<button type="button" className="gps-story__voltar" onClick={voltar} disabled={confirmado}>Voltar ao mapa</button>}
         </>}
       </div>
       {confirmado&&<div className="gps-story__sucesso" ref={sucesso} tabIndex={-1} role="status">

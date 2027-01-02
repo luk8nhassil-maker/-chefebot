@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { resumirLocalizacaoCheckout } from "./localizacaoCheckoutMetricas";
-import { resumirContagemAntiga, resumirTentativas } from "./resumoLocalizacao";
+import { resumirContagemAntiga, resumirEvolucao, resumirTentativas } from "./resumoLocalizacao";
 
 const medicao = (total: Record<string, number>, andamento = 1, semConfirmacao = 2) => ({ total, andamento, semConfirmacao });
 const cheia = medicao({
@@ -33,4 +33,20 @@ it("na contagem antiga os três resultados somam as visitas", () => {
   const a = resumirContagemAntiga({ totals, series: [{ dia: "2027-01-01", ...totals }] });
   expect(a.resultado.map((x) => x.valor)).toEqual([5, 3, 4]);
   expect(a.dias).toEqual([{ nome: "01/01", tentaram: 5, acharam: 5 }]);
+});
+
+describe("evolução entre semanas", () => {
+  const sem = (validaram: number, sessoes: number, extra = {}) =>
+    ({ total: { validaram, sessoes, ...extra }, andamento: 0, semConfirmacao: sessoes - validaram }) as never;
+  it("diz se melhorou, piorou ou ficou igual", () => {
+    expect(resumirEvolucao(sem(90, 100), sem(80, 100)).titulo).toContain("Melhorou");
+    expect(resumirEvolucao(sem(70, 100), sem(80, 100)).titulo).toContain("Piorou");
+    expect(resumirEvolucao(sem(81, 100), sem(80, 100)).titulo).toContain("quase igual");
+    expect(resumirEvolucao(sem(9, 10), sem(80, 100)).titulo).toContain("poucas visitas");
+  });
+  it("aponta a maior trava do primeiro toque", () => {
+    const r = resumirEvolucao(sem(90, 100, { "evento:gps_negado:1": 8, "evento:gps_tempo:1": 3 }), sem(80, 100));
+    expect(r.trava).toContain("Não deixou usar a localização (8 vezes)");
+    expect(r.linhas.map(l => l.valor)).toEqual([90, 80]);
+  });
 });

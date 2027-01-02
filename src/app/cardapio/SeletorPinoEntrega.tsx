@@ -13,6 +13,7 @@ const ESCALA = 25700;
 const LARGURA = 420;
 const ALTURA = 580;
 const ZOOM_MAX = 12;
+const ZOOM_CASA = 4;
 function limitarZoom(valor: number) { return Math.min(ZOOM_MAX, Math.max(0.025, valor)); }
 const ORIGEM_SATELITE = "/mapa-alto-alegre-satelite-cbers4a-20260829.webp";
 const CREDITO_SATELITE = "https://data.inpe.br/bdc/stac/v1/collections/CB4A-WPM-PCA-FUSED-1/items/CBERS4A_WPM_PCA_RGB321_20260829_205_118";
@@ -44,7 +45,8 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
   onVoltar: () => void;
   onDigitar?: () => void;
 }) {
-  const [zoom, setZoom] = useState(1);
+  // Com um ponto conhecido, abre perto o bastante para achar a casa.
+  const [zoom, setZoom] = useState(() => inicial ? (inicialAproximado ? 2 : ZOOM_CASA) : 1);
   const [proporcao, setProporcao] = useState(LARGURA / ALTURA);
   const [centro, setCentro] = useState(() => paraCentro(inicial));
   const [escolheu, setEscolheu] = useState(Boolean(inicial) && !inicialAproximado);
@@ -188,6 +190,7 @@ export default function SeletorPinoEntrega({ inicial, inicialAproximado = false,
     ponteiros.current.clear();
     setArrastando(false);
     setCentro(alvo);
+    setZoom(z => Math.max(z, ponto.aproximado ? 2 : ZOOM_CASA));
     setEscolheu(!ponto.aproximado);
     setGpsAviso(ponto.aproximado ? "Localização aproximada. Mova o mapa até o endereço da entrega." : "Mapa centralizado. Confira o ponto antes de confirmar.");
   }

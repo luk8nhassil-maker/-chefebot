@@ -1,6 +1,6 @@
 import { lerPontoConfirmado } from "@/lib/destinoEntrega.server";
 import { toleranciaPontoEntrega } from "@/lib/toleranciaPontoEntrega";
-import { inferAddress } from "@/lib/delivery-local-fixtures/geo.mjs";
+import { inferirPontoEntrega } from "@/lib/bairroNaDivisa";
 import mapa from "@/lib/delivery-local-fixtures/mapa-teste.json";
 
 import { pontoNoRecorte } from "@/lib/trajetoEntrega";
@@ -21,8 +21,8 @@ export function validarPinoAntesDoPix(entrada: unknown, bairro: string, areas: t
   if (!normalizado) return null;
   const precisao = toleranciaPontoEntrega(entrada, 35);
   if (precisao === null) return null;
-  const achado = inferAddress({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao },
-    mapa, areas, (nome: string) => bairroCanonico(nome) === normalizado);
+  const achado = inferirPontoEntrega({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao },
+    mapa, areas, (nome: string) => bairroCanonico(nome) === normalizado, (entrada as { origem?: unknown }).origem);
   if (achado?.zone === true && !achado.edge) {
     return bairroCanonico(achado.district ?? "") === normalizado ? ponto : null;
   }

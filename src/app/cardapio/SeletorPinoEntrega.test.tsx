@@ -29,8 +29,8 @@ it("desloca o mapa, não o pino, e confirma as coordenadas do novo centro", () =
   expect(document.querySelector(".checkout-pino-tela__pin")).toBe(pin);
   fireEvent.click(screen.getByRole("button", { name: "Usar este ponto" }));
   expect(onUsar).toHaveBeenCalledTimes(1);
-  expect(onUsar.mock.calls[0][0].lng).toBeCloseTo(-44.451 - 40/25700, 7);
-  expect(onUsar.mock.calls[0][0].lat).toBeCloseTo(-4.211 + 30/25700, 7);
+  expect(onUsar.mock.calls[0][0].lng).toBeCloseTo(-44.451 - 40/25700/4, 7);
+  expect(onUsar.mock.calls[0][0].lat).toBeCloseTo(-4.211 + 30/25700/4, 7);
 });
 
 it("não deixa um toque acidental confirmar o centro padrão; permite confirmar pelo teclado", () => {
@@ -123,11 +123,11 @@ it("a pinça aumenta o zoom sem virar arrasto ao levantar um dedo", () => {
   toque("pointerdown", 2, 250);
   toque("pointermove", 1, 130);
   toque("pointermove", 2, 290);
-  expect(mapa).toHaveAttribute("viewBox", "92 240 210 290");
+  expect(mapa).toHaveAttribute("viewBox", "170.75 348.75 52.5 72.5");
   toque("pointerup", 1, 130);
   toque("pointermove", 2, 390);
   toque("pointerup", 2, 390);
-  expect(mapa).toHaveAttribute("viewBox", "92 240 210 290");
+  expect(mapa).toHaveAttribute("viewBox", "170.75 348.75 52.5 72.5");
   fireEvent.click(screen.getByRole("button", {name:"Usar este ponto"}));
   expect(onUsar).toHaveBeenCalledWith({lat:-4.211,lng:-44.451});
 });
@@ -142,7 +142,7 @@ it("só libera a confirmação de um ponto aproximado depois de ajuste manual", 
   fireEvent.keyDown(screen.getByLabelText("Mapa ajustável"),{key:"ArrowRight"});
   expect(botao).toBeEnabled();
   fireEvent.click(botao);
-  expect(onUsar.mock.calls[0][0].lng).toBeCloseTo(-44.451 + 14/25700,8);
+  expect(onUsar.mock.calls[0][0].lng).toBeCloseTo(-44.451 + 14/25700/2,8);
 });
 
 it("oferece o endereço digitado sem enviar as coordenadas rejeitadas", () => {

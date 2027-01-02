@@ -20,7 +20,7 @@ it('só abre para dev', async () => {
 })
 it('respeita o período e avisa que a contagem antiga vai só até 7 dias', async () => {
   const html = await abrir('30')
-  expect(m.consultar).toHaveBeenCalledWith(30); expect(m.antiga).toHaveBeenCalledWith(7)
+  expect(m.consultar).toHaveBeenCalledWith(30); expect(m.consultar).toHaveBeenCalledTimes(3); expect(m.antiga).toHaveBeenCalledWith(7)
   expect(html).toContain('1 de 2 visitas marcaram o lugar da entrega')
   expect(html).toContain('Mostra só os últimos 7 dias.')
   expect(html).toContain('Não consegui abrir estes números')

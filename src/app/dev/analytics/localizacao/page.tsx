@@ -5,7 +5,7 @@ import { verifyToken } from '@/lib/auth';
 import { analyticsLocalizacaoAtivo } from '@/lib/localizacaoCheckoutToken';
 import { lerLocalizacaoCheckout } from '@/lib/localizacaoCheckoutStore';
 import { consultarTentativas, medicaoTentativasAtiva } from '@/lib/localizacaoTentativasStore.server';
-import { resumirContagemAntiga, resumirTentativas } from '@/lib/resumoLocalizacao';
+import { resumirContagemAntiga, resumirEvolucao, resumirTentativas } from '@/lib/resumoLocalizacao';
 
 const PERIODOS = [{ dias: 1, nome: 'Hoje' }, { dias: 7, nome: '7 dias' }, { dias: 30, nome: '30 dias' }] as const;
 const forte = { color: 'var(--foreground)' };
@@ -19,11 +19,16 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
   const dias = periodo === '1' ? 1 : periodo === '30' ? 30 : 7;
   const diasAntiga = Math.min(dias, 7);
   const ativa = medicaoTentativasAtiva(), antigaAtiva = analyticsLocalizacaoAtivo();
-  const [antiga, medicao] = await Promise.all([
+  const agora = new Date().getTime();
+  const [antiga, medicao, semana, anterior] = await Promise.all([
     lerLocalizacaoCheckout(diasAntiga).catch(() => null),
     ativa ? consultarTentativas(dias).catch(() => null) : null,
+    ativa && dias !== 7 ? consultarTentativas(7).catch(() => null) : null,
+    ativa ? consultarTentativas(7, agora - 7 * 86400000).catch(() => null) : null,
   ]);
   const r = medicao && resumirTentativas(medicao);
+  const base = dias === 7 ? medicao : semana;
+  const ev = base && anterior && resumirEvolucao(base, anterior);
   const a = antiga && resumirContagemAntiga(antiga);
 
   return <TelaSimples nome="Analytics de localização" pergunta="Na hora do pedido, os clientes conseguem marcar o lugar da entrega?">
@@ -37,7 +42,13 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
         </Faixa>
       : <Faixa rotulo="Resumo da localização" nivel="atencao" titulo={ativa ? 'Não consegui abrir os números' : 'A contagem está desligada'}
           acao={ativa ? 'Tente de novo daqui a pouco.' : 'O sistema não está contando as visitas agora.'} />}
-    <AtualizarLink em={r ? new Date().getTime() : null} href={`?periodo=${dias}`} />
+    <AtualizarLink em={r ? agora : null} href={`?periodo=${dias}`} />
+
+    {ev && <Painel nome="Está melhorando?">
+      <p style={{ ...texto, marginBottom: 6 }}><strong style={forte}>{ev.titulo}</strong></p>
+      <Numeros linhas={ev.linhas} />
+      {ev.trava && <p style={{ ...texto, marginTop: 6 }}>{ev.trava}</p>}
+    </Painel>}
 
     {r && r.visitas > 0 && <>
       {r.gps && <Painel nome="O GPS acerta de primeira?">
