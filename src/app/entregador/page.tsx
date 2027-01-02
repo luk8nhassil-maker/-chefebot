@@ -11,6 +11,7 @@ import type { PedidoEntregador } from '@/types/entregador'
 import CozinhaEntregas, {type BilheteCozinha,type LinhaCozinha} from './CozinhaEntregas'
 import ResumoCorridas, {MenuInferiorEntregas} from './ResumoCorridas'
 import listaStyle from './ProximasEntregas.module.css'
+import EntregaSalva from './EntregaSalva'
 import { amostrarTrajeto, estadoPendente, guardarPedidoEmRota, guardarRotaOffline, lerRotaOffline, limparRotaOffline } from './rotaOffline'
 
 function ordenarPorProximidade<T extends { destino?: { lat: number; lng: number } | null }>(fila: T[], gps: GeolocationPosition | null) {
@@ -28,7 +29,7 @@ function carregarMapaAntecipadamente() {
   void import('@/components/MapaNavegacaoEntregador').catch(() => {})
 }
 
-type EstadoAcesso = 'verificando' | 'trocando' | 'autenticado' | 'legado' | 'sem_sessao'
+type EstadoAcesso = 'verificando' | 'trocando' | 'autenticado' | 'legado' | 'sem_sessao' | 'sem_conexao'
 type EntregadorMinimo = { id: string; nome: string }
 type EstadoGps = 'aguardando' | 'enviando' | 'confirmado' | 'instavel' | 'offline' | 'pausado' | 'sem_gps'
 const TEXTO_GPS: Record<EstadoGps, string> = {
@@ -65,6 +66,7 @@ export default function EntregadorPage() {
   const entregadorIdLegado = entregadorIdLegadoRef.current
   const [pedidos, setPedidos] = useState<PedidoEntregador[]>([])
   const [loading, setLoading] = useState(false)
+  const [tentativaAcesso, setTentativaAcesso] = useState(0)
   const [cozinhaHabilitada,setCozinhaHabilitada] = useState(false)
   const [abaEntregas,setAbaEntregas] = useState<'pedidos'|'resumo'>('pedidos')
   const [cozinhaBilhetes,setCozinhaBilhetes] = useState<LinhaCozinha[]>([])
@@ -207,7 +209,6 @@ export default function EntregadorPage() {
       })
       if (controller.signal.aborted) return
       if (res.status === 401) {
-        limparRotaOffline()
         setBaixaPendente(false)
         liberarRastreamento()
         setEntregador(null)
@@ -251,7 +252,6 @@ export default function EntregadorPage() {
       const res = await fetch('/api/entregador-pedidos', { cache: 'no-store', signal: controller.signal })
       if (!respostaAtual() || controller.signal.aborted || acaoRef.current) return
       if (res.status === 401) {
-        limparRotaOffline()
         setBaixaPendente(false)
         liberarRastreamento()
         setEntregador(null)
@@ -400,17 +400,21 @@ export default function EntregadorPage() {
         const res = await fetch('/api/entregador/auth/me', { cache: 'no-store', signal: AbortSignal.timeout(MS_ENVIO) })
         const data = await res.json().catch(() => null)
         if (!ativo) return
-        if (res.status === 401) limparRotaOffline()
         if (res.ok && data?.entregador) {
           if (lerRotaOffline()?.dono !== data.entregador.id) limparRotaOffline()
           setEntregador(data.entregador)
           setEstado('autenticado')
           if (idLegado) router.replace('/entregador')
+          setErro('')
           await buscarPedidos(true)
           return
         }
+        if (res.status !== 401) throw new Error('sessão não verificada')
       } catch {
-        if (ativo) setErro('Não consegui verificar sua sessão. Atualize a página para tentar de novo.')
+        // Sinal fraco ou servidor fora não é sessão vencida: só um 401 pede
+        // link novo. A tela tenta de novo sozinha e mostra a entrega salva.
+        if (ativo) setEstado('sem_conexao')
+        return
       }
 
       if (acessoQueryInseguro && ativo) {
@@ -421,7 +425,20 @@ export default function EntregadorPage() {
 
     void iniciar()
     return () => { ativo = false }
-  }, [buscarPedidos, router])
+  }, [buscarPedidos, router, tentativaAcesso])
+
+  useEffect(() => {
+    if (estado !== 'sem_conexao') return
+    const tentar = () => { if (ABA_VISIVEL() && COM_INTERNET()) setTentativaAcesso(n => n + 1) }
+    const intervalo = setInterval(tentar, MS_LISTA)
+    window.addEventListener('online', tentar)
+    document.addEventListener('visibilitychange', tentar)
+    return () => {
+      clearInterval(intervalo)
+      window.removeEventListener('online', tentar)
+      document.removeEventListener('visibilitychange', tentar)
+    }
+  }, [estado])
 
   useEffect(() => () => {
     sessaoGpsRef.current = null
@@ -497,7 +514,6 @@ export default function EntregadorPage() {
     })
     const data = await res.json().catch(() => null)
     if (res.status === 401) {
-      limparRotaOffline()
       setBaixaPendente(false)
       liberarRastreamento()
       setEstado('sem_sessao')
@@ -699,7 +715,6 @@ export default function EntregadorPage() {
               ultimoEnvio.current = Date.now()
               setEstadoGps('confirmado')
             } else if (res.status === 401) {
-              limparRotaOffline()
               setBaixaPendente(false)
               liberarRastreamento()
               setEstado('sem_sessao')
@@ -900,11 +915,24 @@ export default function EntregadorPage() {
               {reenviando ? 'Solicitando…' : 'Enviar novo acesso'}
             </button>
           </>
+        ) : estado === 'sem_conexao' ? (
+          <>
+            <p role="status" style={{ color: 'var(--foreground-secondary)', fontSize: '14px', maxWidth: '360px', lineHeight: 1.5, textAlign: 'center' }}>
+              Sinal fraco. Ainda não consegui abrir suas entregas e vou continuar tentando. Você não precisa de um link novo.
+            </p>
+            <button
+              onClick={() => setTentativaAcesso(n => n + 1)}
+              style={{ width: '100%', maxWidth: '320px', marginTop: '20px', padding: '14px', borderRadius: '12px', background: 'var(--primary)', color: 'var(--primary-foreground)', fontSize: '16px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+            >
+              Tentar agora
+            </button>
+          </>
         ) : (
           <p style={{ color: 'var(--foreground-secondary)', fontSize: '14px', maxWidth: '360px', lineHeight: 1.5, textAlign: 'center' }}>
             Solicite à pizzaria um novo link seguro para acessar suas entregas.
           </p>
         )}
+        {!trocando && <EntregaSalva semSessao={estado !== 'sem_conexao'} />}
         {erro && <div role="alert" style={{ marginTop: '18px', color: 'var(--danger)', fontSize: '14px', textAlign: 'center' }}>{erro}</div>}
         {mensagemReenvio && <div style={{ marginTop: '18px', color: 'var(--success-text)', fontSize: '14px', textAlign: 'center', maxWidth: '360px' }}>{mensagemReenvio}</div>}
       </div>
@@ -929,6 +957,7 @@ export default function EntregadorPage() {
         {erro && <div role="alert" style={{ background: 'var(--danger-soft)', border: '1px solid var(--danger)', borderRadius: '10px', padding: '12px 16px', marginBottom: '16px', color: 'var(--danger)', fontSize: '14px' }}>{erro}</div>}
         {inicioEntrega && <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>{textoInicio}</span>}
         {erroLista && <p role="status">{erroLista}</p>}
+        {erroLista && pedidos.length === 0 && <EntregaSalva />}
         {baixaPendente && <p role="status">Entrega aguardando confirmação na loja. O envio será retomado com internet.</p>}
         {avisoRastreio && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{avisoRastreio}</div>}
         {rotaSemPino && <div role="status" style={{ background: 'var(--attention-surface)', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', color: 'var(--attention-text)', fontSize: '13px' }}>{TEXTO_PIN}</div>}

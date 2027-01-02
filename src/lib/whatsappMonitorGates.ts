@@ -27,8 +27,8 @@ export function avaliarGatesWhatsApp(e: MonitorEvidence): GateResult[] {
     { text: "Ao menos um lease recuperado com evidência", ok: m.recovered === null ? null : m.recovered > 0 },
     { text: "Nenhuma inconsistência pendente de intervenção", ok: m.unresolved === 0 },
     { text: "Nenhum resultado ambíguo aguardando conciliação", ok: m.ambiguous === 0 },
-    { text: "Worker executou callback assinado nos últimos 15 minutos", ok: e.workerRecentlyConfirmed },
-    { text: "Agenda periódica de 5 minutos comprovada (pendente de integração de leitura do QStash)", ok: null },
+    { text: "Worker executou callback assinado nos últimos 35 minutos", ok: e.workerRecentlyConfirmed },
+    { text: "Agenda periódica de 15 minutos comprovada (pendente de integração de leitura do QStash)", ok: null },
   ];
   const step3 = [
     { text: "Mecanismo gradual por lista explícita implementado (não autoriza ativação)", ok: e.inboxGradualSupported === true },

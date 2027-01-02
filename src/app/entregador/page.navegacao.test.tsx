@@ -475,3 +475,62 @@ it('guarda a baixa sem rede e reabre para enviar só depois de conferir a versã
  expect(rede.mock.calls.filter(([,opts])=>opts?.method==='POST')).toHaveLength(1)
  expect(window.localStorage.getItem('chefe_entrega_ativa_v1')).toBeNull()
 })
+
+const ROTA_SALVA=(pendente=false)=>({dono:'motoboy',pedidoId:'a',numero:12,endereco:'Rua das Flores, 10',limite:Date.now()+60*60_000,versao:'12345678-1234-1234-1234-123456789abc',semPino:true,pendente})
+const CHAVE_ROTA='chefe_entrega_ativa_v1'
+
+it('sinal fraco ao reabrir mostra a entrega salva, não pede link novo e volta sozinho',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ vi.stubGlobal('navigator',{onLine:true})
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ window.localStorage.setItem(CHAVE_ROTA,JSON.stringify(ROTA_SALVA()))
+ let resposta=():Response=>{throw new TypeError('rede')}
+ vi.stubGlobal('fetch',vi.fn(async(path:string)=>path.endsWith('/me')?resposta():Response.json([{...corrida('a','Cliente de teste'),status:'em_rota',saidaSemPinoId:ROTA_SALVA().versao,entregadorId:'motoboy'}])))
+ render(<Page/>)
+ expect(await screen.findByText(/Rua das Flores, 10/)).toBeInTheDocument()
+ expect(screen.getByText('Entrega #12')).toBeInTheDocument()
+ expect(screen.queryByText(/Solicite à pizzaria/)).toBeNull()
+ resposta=()=>Response.json({ok:false},{status:503})
+ fireEvent.click(screen.getByRole('button',{name:'Tentar agora'}))
+ await act(async()=>{})
+ expect(screen.getByText('Entrega #12')).toBeInTheDocument()
+ resposta=sessao
+ act(()=>{window.dispatchEvent(new Event('online'))})
+ expect(await screen.findByRole('button',{name:'Confirmar entrega'})).toBeInTheDocument()
+})
+
+it('acesso vencido no meio da rota guarda endereço e confirmação, e envia após entrar de novo',async()=>{
+ window.history.replaceState(null,'','/entregador')
+ vi.stubGlobal('navigator',{onLine:true})
+ vi.spyOn(document,'visibilityState','get').mockReturnValue('visible')
+ window.localStorage.setItem(CHAVE_ROTA,JSON.stringify(ROTA_SALVA(true)))
+ let logado=false, dono='motoboy'
+ const pedido={...corrida('a','Cliente de teste'),status:'em_rota',saidaSemPinoId:ROTA_SALVA().versao,entregadorId:'motoboy'}
+ const rede=vi.fn(async(path:string,opts?:RequestInit)=>{
+  if(path.endsWith('/trocar-acesso')){logado=true;return Response.json({entregador:{id:dono,nome:'Teste'}})}
+  if(!logado)return Response.json({},{status:401})
+  if(opts?.method==='POST')return Response.json({ok:true,pedido:{...pedido,status:'entregue'}})
+  return Response.json(dono==='motoboy'?[pedido]:[])
+ })
+ vi.stubGlobal('fetch',rede)
+ const tela=render(<Page/>)
+ expect(await screen.findByText(/a loja ainda não recebeu a confirmação/)).toBeInTheDocument()
+ expect(screen.getByText(/Rua das Flores, 10/)).toBeInTheDocument()
+ expect(screen.getByText(/Solicite à pizzaria/)).toBeInTheDocument()
+ tela.unmount()
+ const salvo=window.localStorage.getItem(CHAVE_ROTA)!
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ const segunda=render(<Page/>)
+ expect(await screen.findByText('Entrega confirmada na loja.')).toBeInTheDocument()
+ expect(rede.mock.calls.filter(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST')).toHaveLength(1)
+ segunda.unmount()
+ // Outro entregador no mesmo celular nunca herda nem envia a entrega salva.
+ rede.mockClear()
+ window.localStorage.setItem(CHAVE_ROTA,salvo)
+ dono='outro';logado=false
+ window.history.replaceState(null,'','/entregador#acesso=teste-ficticio')
+ render(<Page/>)
+ expect(await screen.findByText('Nenhum pedido atribuído.')).toBeInTheDocument()
+ expect(window.localStorage.getItem(CHAVE_ROTA)).toBeNull()
+ expect(rede.mock.calls.filter(([p,o])=>p==='/api/entregador-pedidos'&&o?.method==='POST')).toHaveLength(0)
+})

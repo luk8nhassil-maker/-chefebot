@@ -4,6 +4,7 @@ import { Client } from "@upstash/qstash";
 import { redis } from "./redis";
 import { configuracaoRolloutInboxWhatsapp } from "./whatsappInboxRollout";
 import { webhookEvolutionProtegido } from "./evolutionWebhookAuth";
+import { CRON_RECUPERACAO_FILA_WHATSAPP } from "./recuperacaoFilaWhatsapp";
 
 /**
  * Inbox durável para o evento messages.upsert.
@@ -17,7 +18,6 @@ const LIMIT = 1_000;
 const CONCURRENCY = 4;
 const BUDGET_MS = 15_000;
 const QSTASH_SCHEDULE_ID = "chefebot-whatsapp-inbox-recovery-v1";
-const QSTASH_CRON = "*/5 * * * *";
 const K_CONVERSAS = PREFIX + "conversations";
 const K_SEQUENCIA = PREFIX + "sequence";
 const K_PENDING = PREFIX + "pending-count";
@@ -352,7 +352,7 @@ export async function agendarInboxWhatsapp(continuacao = false): Promise<boolean
   try {
     if (scheduleUrl !== url) {
       await client.schedules.create({
-        destination: url, cron: QSTASH_CRON, scheduleId: QSTASH_SCHEDULE_ID,
+        destination: url, cron: CRON_RECUPERACAO_FILA_WHATSAPP, scheduleId: QSTASH_SCHEDULE_ID,
         body: "{}", headers: { "Content-Type": "application/json" }, retries: 1,
         flowControl: { key: "chefebot-whatsapp-inbox", parallelism: 1 },
         redact: { body: true },
