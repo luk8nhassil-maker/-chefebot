@@ -87,7 +87,7 @@ describe.skipIf(!enabled)("outbox + canário com Redis real isolado e Evolution 
     expect((await redis.hgetall<{ delivered: number }>("whatsapp:outbox:monitor:metrics"))?.delivered).toBeGreaterThanOrEqual(1);
     const snapshot = await lerMonitorWhatsapp();
     expect(snapshot.health.redis).toBe("ok");
-    expect(snapshot.diagnostics).toEqual({ acceptedCounter: "available", canaryOutbox: "delivered" });
+    expect(snapshot.diagnostics).toEqual({ acceptedCounter: "available", canaryOutbox: "delivered", historyRead: true });
     expect(snapshot.metrics?.accepted).toBeGreaterThanOrEqual(1);
     expect(snapshot.canary.state).toBe("roundtrip_ok");
     expect(snapshot.stages[0].passed).toBe(false); // Evolution/agenda reais não verificados
