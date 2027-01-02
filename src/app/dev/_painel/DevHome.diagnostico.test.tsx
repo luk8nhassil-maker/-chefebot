@@ -32,7 +32,8 @@ const BOAS: Record<string, unknown> = {
     queue: { pending: 0, inFlight: 0, queuedTotal: 5, doneTotal: 5, ambiguousTotal: 0, unresolved: 0, lastWorkerAt: agora },
   },
   '/api/dev/assinatura-bloqueio': { ok: true, bloqueioManual: { blocked: false } },
-  '/api/logs': antigo, '/api/padroes': [padrao], '/api/funcionarios': [],
+  '/api/logs': antigo, '/api/padroes': [padrao], '/api/funcionarios': [], '/api/dev/reset': { senhaCadastrada: true, pedidos: 1234 },
+  '/api/dev/robo': { dias: [], ligado: true, geradoEm: 1 },
 }
 type Resposta = (init?: RequestInit) => Response
 const fake = vi.fn<typeof fetch>()
@@ -172,7 +173,7 @@ describe('Partes fechadas da página', () => {
   it('uma falha no aprendizado não derruba os erros e só repete a leitura que falhou', async () => {
     let n = 0
     servidor({ '/api/padroes': () => ++n === 1 ? json({}, 503) : json([padrao]) }); render(<DevHome montar={montar} dados={dados} />)
-    abrirLinha('erros-dev')
+    abrirLinha('erros-dev'); abrirLinha('diagnostico-dev')
     expect(await parte('erros-dev').findByText('O robô travou ao ler uma mensagem do WhatsApp')).toBeTruthy()
     expect(parte('erros-dev').getByText('10/12 às 00h01')).toBeTruthy()
     fireEvent.click(await parte('diagnostico-dev').findByRole('button', { name: 'Tentar de novo' }))
@@ -183,6 +184,7 @@ describe('Partes fechadas da página', () => {
     let n = 0
     servidor({ '/api/padroes': init => init?.method !== 'PATCH' ? json([padrao]) : ++n === 1 ? json({}, 503) : json({ ok: true, padrao: { ...padrao, interpretado: 'sem cebola mesmo' } }) })
     render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('diagnostico-dev')
     const p = parte('diagnostico-dev')
     fireEvent.click(await p.findByRole('button', { name: 'Corrigir sem cebola' }))
     fireEvent.change(p.getByLabelText('O robô deve entender'), { target: { value: 'sem cebola mesmo' } })
@@ -206,14 +208,36 @@ describe('Partes fechadas da página', () => {
     expect(await p.findByText('Nada anotado.')).toBeTruthy()
     await waitFor(() => expect(apagou()).toBe(1))
   })
-  it('apagar pedidos exige senha e a frase exata', () => {
+  it('junta erros repetidos numa linha e separa o que não é problema', async () => {
+    const info = { nivel: 'info', mensagem: 'WhatsApp connection.update: connected', detalhe: '', data: '2026-12-10T05:00:00Z' }
+    servidor({ '/api/logs': () => json([info, { ...antigo[0], data: '2026-12-10T04:01:00Z' }, antigo[0]]) }); render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('erros-dev')
+    expect(await parte('erros-dev').findByText('2 vezes. A última em 10/12 às 01h01')).toBeTruthy()
+    expect(parte('erros-dev').getByText('O WhatsApp conectou').closest('details')!.textContent).toContain('sem problema')
+  })
+  it('sistema: abre a IA do robô ali mesmo, e acessos de teste não cria login', async () => {
     servidor(); render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('robo-dev'); abrirLinha('acessos-dev')
+    expect(await parte('robo-dev').findByText('Nenhuma mensagem contada ainda')).toBeTruthy()
+    expect(await parte('acessos-dev').findByText('Nenhum acesso de teste foi criado.')).toBeTruthy()
+    expect(parte('acessos-dev').getAllByRole('button').map(b => b.textContent)).toEqual(['Fechar'])
+  })
+  it('sem a senha no servidor, apagar fica travado e explicado', async () => {
+    servidor({ '/api/dev/reset': () => json({ senhaCadastrada: false, pedidos: 3 }) }); render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('reset-dev')
+    expect(await parte('reset-dev').findByText(/ainda não foi cadastrada no servidor/)).toBeTruthy()
+    expect(parte('reset-dev').queryByLabelText('Senha para apagar')).toBeNull()
+  })
+  it('apagar pedidos exige senha e a frase exata', async () => {
+    servidor(); render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('reset-dev')
     const p = parte('reset-dev')
+    expect(await p.findByText('1.234 pedidos')).toBeTruthy()
     const botao = p.getByRole('button', { name: 'Apagar pedidos e conversas' })
     fireEvent.change(p.getByLabelText('Senha para apagar'), { target: { value: 'x' } })
     expect(botao).toHaveProperty('disabled', true)
     fireEvent.change(p.getByLabelText(/Para confirmar/), { target: { value: 'RESETAR CHEFEBOT' } })
     expect(botao).toHaveProperty('disabled', false)
-    expect(fake.mock.calls.some(([u]) => u === '/api/dev/reset')).toBe(false)
+    expect(fake.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(false)
   })
 })

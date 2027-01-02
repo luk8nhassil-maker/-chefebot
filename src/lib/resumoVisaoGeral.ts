@@ -81,6 +81,7 @@ export function resumirLoja(areas: Area[]): { nivel: Nivel | "neutro"; titulo: s
 
 const COMPROVANTE = "Um comprovante de Pix";
 const FRASES: Array<[string, string]> = [
+  ["Robô novo travou ao responder", "O robô travou ao responder um cliente"],
   ["Erro no webhook WhatsApp", "O robô travou ao ler uma mensagem do WhatsApp"],
   ["Erro ao processar comprovante", `${COMPROVANTE} deu erro na leitura`],
   ["Erro ao baixar comprovante", `${COMPROVANTE} não abriu`],
@@ -104,4 +105,23 @@ const FRASES: Array<[string, string]> = [
 /** Frase comum para o registro; `null` quando o sistema não conhece a mensagem. */
 export function traduzirLog(mensagem: string): string | null {
   return FRASES.find(([inicio]) => mensagem.startsWith(inicio))?.[1] ?? null;
+}
+
+export type LogJunto = { nivel: LogSistema["nivel"]; frase: string; vezes: number; ultima: string; suporte: string };
+
+/** Junta anotações iguais numa linha só, da mais nova para a mais antiga. */
+export function juntarLogs(logs: LogSistema[]): LogJunto[] {
+  const juntos = new Map<string, LogJunto>();
+  for (const l of logs) {
+    const traduzida = traduzirLog(l.mensagem);
+    const frase = traduzida ?? l.mensagem;
+    const chave = `${l.nivel}|${frase}`;
+    const ja = juntos.get(chave);
+    if (!ja) juntos.set(chave, { nivel: l.nivel, frase, vezes: 1, ultima: l.data, suporte: [traduzida && l.mensagem, l.detalhe].filter(Boolean).join(" · ") });
+    else {
+      ja.vezes++;
+      if (Date.parse(l.data) > Date.parse(ja.ultima)) ja.ultima = l.data;
+    }
+  }
+  return [...juntos.values()].sort((a, b) => Date.parse(b.ultima) - Date.parse(a.ultima));
 }

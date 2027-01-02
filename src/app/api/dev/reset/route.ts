@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
 import { verifyToken } from '@/lib/auth'
+import { autenticarRequisicao, exigirRole } from '@/lib/apiAuth'
 
 const FRASE_CONFIRMACAO = 'RESETAR CHEFEBOT'
 
@@ -61,7 +62,11 @@ export async function POST(req: NextRequest) {
   })
 }
 
-// GET não permitido
-export async function GET() {
-  return NextResponse.json({ error: 'Método não permitido' }, { status: 405 })
+// GET só conta: diz se dá para apagar e quantos pedidos seriam apagados.
+export async function GET(req: NextRequest) {
+  const headers = { 'Cache-Control': 'private, no-store' }
+  const negado = exigirRole(await autenticarRequisicao(req), ['dev'])
+  if (negado) return negado
+  const pedidos = await redis.get<unknown>('pedidos').then(v => Array.isArray(v) ? v.length : v == null ? 0 : null, () => null)
+  return NextResponse.json({ senhaCadastrada: !!process.env.DEV_RESET_PASSWORD, pedidos }, { headers })
 }

@@ -51,7 +51,8 @@ export default function Aprendizado() {
   return <div style={{ paddingBottom: 14 }}>
     <p style={{ ...texto, marginBottom: 10 }}>{padroes.length
       ? `${padroes.length.toLocaleString('pt-BR')} ${padroes.length === 1 ? 'frase aprendida' : 'frases aprendidas'}. Se o robô entendeu errado, toque em Corrigir.`
-      : 'O robô ainda não aprendeu nenhuma frase.'}</p>
+      : 'Nenhuma frase guardada.'}</p>
+    <p style={{ ...texto, marginBottom: 10 }}>Só o robô antigo guarda frases aqui, quando está ligado. O robô de hoje responde por regras prontas e não aprende sozinho. Para ver o que ele faz com as mensagens, abra a <a href="/dev/mcp" style={{ color: 'var(--info-text)', fontWeight: 700 }}>IA do robô</a>.</p>
     {mensagem && <p role="status" style={{ ...texto, fontWeight: 700, color: 'var(--foreground)', marginBottom: 8 }}>{mensagem}</p>}
     {padroes.length > 0 && <input type="search" aria-label="Buscar frase" placeholder="Buscar frase" value={busca} onChange={e => setBusca(e.target.value)} style={campo} />}
     <ul style={lista}>
