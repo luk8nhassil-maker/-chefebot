@@ -40,6 +40,7 @@ import {
 import { estadoVistoDoPedido, pixPendenteParaAceite, PROXIMA_ETAPA_ATENDIMENTO, type PedidoEstadoVisto } from "@/lib/pedidoAcaoAtendente"
 import { mapearFamiliasVisiveis, selecionarPedidosPainel, selecionarProximaAcaoFamilia } from "@/lib/pedidoComandaPainel"
 import { iniciarPollingVisivel } from "@/lib/pollingVisivel"
+import { INTERVALO_LENTO_MS, ritmoPainel } from "@/lib/ritmoPainel"
 import { ESCALONAMENTO_TTL_MS, ehApenasPedidoDeAtendimento } from "@/lib/escalonamento"
 import { chaveExpedienteOperacional } from "@/lib/expedienteOperacional"
 import { calcularMediaPreparoMinutos, contarPedidosOperacionais, contarPizzasVendidas } from "@/lib/pedidosMetricas"
@@ -867,6 +868,9 @@ export default function PedidosPage() {
       virouExpediente
 
     if (!precisaCargaCompleta) return
+    if (revisaoPedidosRef.current !== null && revisaoAtual !== null && revisaoAtual !== revisaoPedidosRef.current) {
+      ritmoPainel.registrarAtividade()
+    }
 
     // Guardamos exatamente a revisão lida ANTES da carga pesada. Se uma nova
     // escrita acontecer durante o GET completo, a próxima sonda de 3s verá
@@ -929,7 +933,11 @@ export default function PedidosPage() {
     ativarWakeLock();
     const handleVisibility = () => { if (document.visibilityState === "visible") ativarWakeLock(); };
     document.addEventListener("visibilitychange", handleVisibility);
-    const pararPollingPedidos = iniciarPollingVisivel({ executar: carregarPedidos, intervaloMs: 3000, pausarOculto: false })
+    const pararPollingPedidos = iniciarPollingVisivel({ executar: carregarPedidos, intervaloMs: 3000, pausarOculto: false,
+      // Loja fechada e sem movimento: 30s. Antes da 1ª carga ou após erro, segue em 3s.
+      intervaloLentoMs: INTERVALO_LENTO_MS,
+      emRitmoLento: () => revisaoPedidosRef.current !== null && ritmoPainel.emRitmoLento(),
+    })
     const tick = setInterval(() => setNow(agoraEmMs()), 1000)
     return () => { if (wakeLock) wakeLock.release(); document.removeEventListener("visibilitychange", handleVisibility); window.removeEventListener("beforeinstallprompt", handleInstall); pararPollingPedidos(); clearInterval(tick); if (piscarRef.current) clearInterval(piscarRef.current); if (somRepetidoRef.current) clearInterval(somRepetidoRef.current); document.title = tituloOriginal }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- polling/marca idempotente: função recriada a cada render não deve reiniciar o efeito

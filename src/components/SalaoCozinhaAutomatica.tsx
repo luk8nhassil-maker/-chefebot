@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import { ritmoPainel } from "@/lib/ritmoPainel";
 import {
   ehPedidoSalaoParaInicioAutomatico,
   payloadInicioAutomaticoSalao,
@@ -144,7 +145,8 @@ export default function SalaoCozinhaAutomatica({ enabled }: { enabled: boolean }
     const aoMudarVisibilidade = () => { if (!document.hidden) void ciclo(); };
 
     void ciclo();
-    const intervalo = window.setInterval(() => { void ciclo(); }, INTERVALO_VERIFICACAO_MS);
+    const deveConsultar = ritmoPainel.criarFiltro();
+    const intervalo = window.setInterval(() => { if (deveConsultar()) void ciclo(); }, INTERVALO_VERIFICACAO_MS);
     window.addEventListener("focus", aoFocar);
     document.addEventListener("visibilitychange", aoMudarVisibilidade);
 

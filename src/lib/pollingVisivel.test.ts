@@ -54,6 +54,25 @@ describe("iniciarPollingVisivel", () => {
     parar();
   });
 
+  test("no ritmo lento espera mais e volta à cadência normal sem reiniciar", async () => {
+    const doc = new DocumentoFake();
+    let lento = true;
+    const executar = vi.fn(async () => {});
+    const parar = iniciarPollingVisivel({
+      executar, intervaloMs: 3000, intervaloLentoMs: 30000, emRitmoLento: () => lento,
+      pausarOculto: false, ambiente: { documento: doc },
+    });
+
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(executar).toHaveBeenCalledTimes(1);
+    lento = false;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(executar).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(executar).toHaveBeenCalledTimes(3);
+    parar();
+  });
+
   test("aba oculta zera tráfego secundário e voltar ao foreground atualiza imediatamente", async () => {
     const doc = new DocumentoFake();
     const executar = vi.fn(async () => {});
