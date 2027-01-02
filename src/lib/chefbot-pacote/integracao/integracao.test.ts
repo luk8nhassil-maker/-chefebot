@@ -54,6 +54,36 @@ const portas: PortasPacote = {
   transcrever: async () => ({ texto: "quero pedir uma pizza", confianca: 0.95, modelo: "base" }),
 };
 
+describe("frases ensinadas pela loja", () => {
+  const dizer = (texto: string, parcial: Partial<ContextoPacote> = {}) => decidirPacote({ tipo: "texto", texto }, ctx(parcial), portas);
+  const comPedido = { pedidos: [{ id: "p1", telefone: PHONE, status: "em_preparo", criadoEm: new Date(AGORA - 10 * 60_000).toISOString() }] };
+
+  it("sem ensino manda o cardápio e separa a frase limpa", async () => {
+    const r = await dizer("Oi, Cadê o motoboy?? por favor");
+    expect(r).toMatchObject({ motivo: "sequencia-link", fraseNova: "cade o motoboy" });
+    expect((await dizer("quero uma pizza grande")).fraseNova).toBeUndefined();
+  });
+  it.each([
+    ["horario", /endereco-horario$/], ["entrega", /mapa-responder$/], ["atendente", /urgente-pedir-atendente$/],
+    ["desistencia", /desistencia-certeza$/], ["demora", /reclamacao$/], ["cardapio", /^sequencia-link$/],
+  ] as const)("ensinada como %s usa a resposta que já existe", async (ensino, motivo) => {
+    const r = await dizer("qual e a boa ai", { ensinos: { "qual e a boa ai": ensino } });
+    expect(r.motivo).toMatch(motivo);
+    expect(r.mensagens).toHaveLength(1);
+    expect(r.fraseNova).toBe("qual e a boa ai");
+  });
+  it("com pedido, 'demora' responde o tempo", async () => {
+    const r = await dizer("qual e a boa ai", { ...comPedido, ensinos: { "qual e a boa ai": "demora" } });
+    expect(r.motivo).toMatch(/^ensinado:demora-/);
+  });
+  it("nunca passa na frente de cancelar, atendente no comando ou pedido em montagem", async () => {
+    const ensinos = { "quero cancelar meu pedido": "horario", "cade o motoboy": "horario" } as const;
+    expect((await dizer("quero cancelar meu pedido", { ensinos })).motivo).toMatch(/^urgente-/);
+    expect((await dizer("cade o motoboy", { ensinos, atendenteAssumiu: true })).mensagens).toEqual([]);
+    expect((await dizer("cade o motoboy", { ensinos, sessaoBotNoMeioDoPedido: true })).tratado).toBe(false);
+  });
+});
+
 describe("orquestrador — ordem de prioridade", () => {
   it.each([
     ["em_preparo", "cozinha"],

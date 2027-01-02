@@ -17,6 +17,7 @@
 // Nada aqui publica/deploya: só usa as portas que a rota injeta
 // (enviar/registrar/baixar/transcrever/IA/mapa) e o Redis já existente.
 
+import type { Ensino } from "../../treinoRobo";
 import { createHash } from "crypto";
 import {
   decidirPacote,
@@ -129,6 +130,8 @@ export interface DependenciasPacote {
     pedido: PedidoPixEsperado,
   ): Promise<LeituraPaga>;
   fonteMapa: FonteMapaEntrega;
+  /** Frases que a loja ensinou pela tela. Falhou = robô segue sem elas. */
+  lerEnsinos?(): Promise<Record<string, Ensino>>;
   /**
    * Nascimento do pedido em `aguardando_pix` sem pedido salvo ainda
    * (sessão do bot legado). Só é chamada sem nenhum gate
@@ -438,7 +441,7 @@ export async function processarEntradaPacote(
   phone: string,
   mensagemId: string,
   dataBruto: unknown,
-): Promise<{ tratado: boolean; motivo: string }> {
+): Promise<{ tratado: boolean; motivo: string; fraseNova?: string }> {
   const redis = deps.redis;
   const agoraMs = (deps.agora ?? Date.now)();
   let entrada = normalizarEntradaEvolution(dataBruto);
@@ -750,6 +753,7 @@ export async function processarEntradaPacote(
     frasesAprendidasCerteza: await frasesAprendidasCerteza(
       armazenamentoVocabularioRedis(redis),
     ).catch(() => []),
+    ensinos: await deps.lerEnsinos?.().catch(() => ({})),
     candidatoMapaPendente: candidato,
     perguntasDemoraAnteriores: demoraAnteriores,
     vagasAbertas: vagasAbertas(vagas).length,
@@ -856,7 +860,7 @@ export async function processarEntradaPacote(
   if (resultado.chaveFechadoParaGuardar && mensagens.length && enviados === 0) {
     await redis.del(CHAVES.fechadoAvisado(phone)).catch(() => null);
   }
-  return { tratado: true, motivo: resultado.motivo };
+  return { tratado: true, motivo: resultado.motivo, ...(resultado.fraseNova ? { fraseNova: resultado.fraseNova } : {}) };
 }
 
 async function processarMidiaPacote(

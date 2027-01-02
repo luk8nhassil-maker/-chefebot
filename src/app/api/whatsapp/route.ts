@@ -14,6 +14,7 @@ import { resumirCasoParaAprendizado, registrarCasoPendente, consumirCasoPendente
 import { log } from "@/lib/logger";
 import { analisarComprovantePix } from "@/lib/analisarComprovante";
 import { transcreverAudio } from "@/lib/transcribeAudio";
+import { anotarFrase, lerEnsinos } from "@/lib/treinoRobo";
 import { baixarMidiaWhatsapp } from "@/lib/baixarMidiaWhatsapp";
 import { gerarIdPedidoUnico, proximoNumeroPedido } from "@/lib/numeracao";
 import { salvarStatusConexao, StatusConexao } from "@/lib/conexaoWhatsapp";
@@ -1507,6 +1508,7 @@ export async function POST(req: NextRequest) {
               await salvarPedido(sessaoPix, phoneDestino, config);
             }
           },
+          lerEnsinos: () => lerEnsinos(redis),
           fonteMapa: {
             lerMapaPublicado: () => lerMapaEntregaPublicado(),
             lerCatalogoVigente: async () =>
@@ -1518,7 +1520,10 @@ export async function POST(req: NextRequest) {
         data,
       );
       console.log("[pacote-chefbot] tratado:", pacote.tratado, "motivo:", pacote.motivo);
-      depoisDaResposta(() => contarDecisao(redis, pacote.motivo));
+      depoisDaResposta(async () => {
+        await contarDecisao(redis, pacote.motivo);
+        if (pacote.fraseNova) await anotarFrase(redis, pacote.fraseNova);
+      });
       if (pacote.tratado) return NextResponse.json({ ok: true });
     } catch (err) {
       console.error("[pacote-chefbot] erro:", err instanceof Error ? err.name : "erro_desconhecido");

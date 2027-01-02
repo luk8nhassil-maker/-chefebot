@@ -12,6 +12,7 @@ import type { PainelPixDashboard } from '@/lib/pixDashboardMetricas'
 import { areaErros, areaLoja, areaPedidos, areaPlano, areaVeredito, resumirLoja, type Leitura, type LogSistema } from '@/lib/resumoVisaoGeral'
 import type { DadosPanorama } from './carregarPanorama'
 import Aprendizado from './Aprendizado'
+import EnsinarRobo from './EnsinarRobo'
 import ErrosDoSistema from './ErrosDoSistema'
 import { AcessosDeTeste, ResetOperacional } from './Manutencao'
 import { PedidosAqui, PlanoAqui } from './ResumosAqui'
@@ -172,7 +173,10 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
     <Painel nome="Sistema">
       <Parte id="robo-dev" nome="IA do robô" frase="O que ele fez com as mensagens dos clientes" tela={cheia('/dev/mcp')}><IaDoRobo /></Parte>
       <Parte id="memoria-dev" nome="Memória do sistema" frase="Onde ficam os pedidos. Está funcionando?" tela={cheia('/dev/redis-status')}><Memoria /></Parte>
-      <Parte id="diagnostico-dev" nome="O que o robô aprendeu" frase="Frases guardadas, para corrigir"><Aprendizado /></Parte>
+      <Parte id="diagnostico-dev" nome="O que o robô aprendeu" frase="Ensine as frases que ele não conhece">
+        <EnsinarRobo />
+        <div style={{ borderTop: border }}><Abre id="robo-antigo-dev" linha={<Resumo nome="Frases do robô antigo" texto="A lista de antes continua aqui" />}><Aprendizado /></Abre></div>
+      </Parte>
       <Parte id="acessos-dev" nome="Acessos de teste" frase="Desligado por enquanto. Veja o motivo"><AcessosDeTeste /></Parte>
       <Parte id="reset-dev" nome="Apagar pedidos e conversas" frase="Não tem volta. Pede senha"><ResetOperacional /></Parte>
     </Painel>

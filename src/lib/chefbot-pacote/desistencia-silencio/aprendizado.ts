@@ -121,6 +121,11 @@ const NOMES_PROPRIOS = conjunto([
   "gael", "ravi", "noah", "elias", "isaac", "benjamin",
 ]);
 
+/** Alguma palavra é nome próprio conhecido ou marca de endereço/identidade? */
+export function temNomeOuEndereco(texto: string): boolean {
+  return normalizar(texto ?? "").split(" ").some((p) => NOMES_PROPRIOS.has(p) || MARCADORES_IDENTIDADE.has(p));
+}
+
 // Núcleo de desistência/adiamento: prefixo desconhecido antes dele
 // ("maria silva fica pra depois", "xuxa menezes não vai rolar") é nome ou
 // contexto, não frase — sai. Prefixo só de abertura segura fica.
