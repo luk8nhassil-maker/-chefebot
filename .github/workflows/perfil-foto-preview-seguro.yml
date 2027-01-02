@@ -69,7 +69,7 @@ jobs:
           cat /tmp/cliente-preview-next.log || true
           exit 1
 
-      - name: Validar Ranking fechado e missão única da foto
+      - name: Validar cliente sem pontos nem ranking e entrada dos bilhetes
         run: node scripts/e2e-perfil-foto-preview.mjs
 
       - name: Publicar evidências visuais

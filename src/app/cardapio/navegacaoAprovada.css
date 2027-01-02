@@ -1,7 +1,7 @@
 /* Minami reference: compact floating capsule with a stable selection circle.
    Use the Chefe surface, text and primary tokens already used by ClientBottomNav. */
 body:has(.wrap-cliente-visual) nav.cbn-nav{
-  width:min(calc(100% - 16px),192px);
+  width:min(calc(100% - 16px),166px);
   padding:0 0 calc(env(safe-area-inset-bottom) + 14px);
 }
 body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner{
@@ -80,15 +80,10 @@ body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item.active .cbn-icon-circle{
   42%{transform:translateY(-3px) rotate(-4deg)}
   73%{transform:translateY(.5px) rotate(2deg)}
 }
-@keyframes pilot-icon-points{
-  0%,100%{transform:scale(1)}
-  45%{transform:scale(1.13)}
-  78%{transform:scale(.98)}
-}
 
 
 body:has(.wrap-cliente-visual) .pix-pendente-bar {bottom:calc(81px + env(safe-area-inset-bottom));}
-body:has(.wrap-cliente-visual) nav.cbn-nav{min-width:min(calc(100vw - 16px), 192px)}
+body:has(.wrap-cliente-visual) nav.cbn-nav{min-width:min(calc(100vw - 16px), 166px)}
 body .wrap-cliente-visual > main > .screen.active:not(.pilot-border-screen){animation:chefe-cliente-visible 130ms ease-out;}
 @keyframes chefe-cliente-visible{from{opacity:.91}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){body .wrap-cliente-visual > main > .screen.active{animation:none}}

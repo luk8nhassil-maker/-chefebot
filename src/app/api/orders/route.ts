@@ -49,7 +49,6 @@ import { classificarFalhaDatastore } from '@/lib/datastoreDiagnostico'
 import { lerComRetry } from '@/lib/datastoreRetry'
 import { chaveExpedienteOperacional, chaveExpedienteDoPedido } from '@/lib/expedienteOperacional'
 import { registrarContatoPesquisaConfirmado } from '@/lib/pesquisaPreferenciaContatosRedis'
-import { confirmarConviteRankingWhatsapp, prepararConviteRankingWhatsapp } from '@/lib/rankingConviteWhatsapp'
 
 type Status = 'novo' | 'em_preparo' | 'saiu_entrega' | 'entregue' | 'cancelado'
 type Pedido = PedidoComEdicao & {
@@ -285,49 +284,6 @@ async function notificarCliente(telefone: string, status: Status, nomeCliente: s
   } catch (err) {
     console.error('[ChefeBot] Erro ao notificar cliente:', err)
     return { ok: false, motivo: 'erro_inesperado' }
-  }
-}
-
-/** Convite contextual do Ranking enviado SOMENTE depois que a mensagem
- * operacional "pedido foi para a cozinha" foi confirmada pelo provider.
- * O motor central decide elegibilidade, frequência, opt-out e copy factual. */
-async function notificarConviteRankingComMotor(pedido: Pedido): Promise<{ ok: boolean; motivo?: string } | null> {
-  const digitos = String(pedido.telefone || '').replace(/\D/g, '')
-  if (digitos.length < 10) return null
-
-  try {
-    // O aviso de cozinha é transacional; o convite não é. Com o robô
-    // pausado, não reserva exposição nem envia comunicação promocional.
-    if (await redis.get<boolean>('bot_ativo').catch(() => false) === false) return null
-    const preparado = await prepararConviteRankingWhatsapp({
-      telefone: sanitizePhone(pedido.telefone),
-      triggerEventId: `cozinha:${pedido.id}`,
-    })
-    if (preparado.status !== 'pronto') return null
-
-    const resultado = await enviarTextoWhatsApp(sanitizePhone(pedido.telefone), preparado.mensagem)
-    if (!resultado.ok) {
-      console.error('[ChefeBot] Convite do Ranking não enviado.', { pedidoId: pedido.id, motivo: resultado.motivo })
-      return { ok: false, motivo: resultado.motivo }
-    }
-
-    try {
-      await confirmarConviteRankingWhatsapp({ exposureId: preparado.exposureId })
-    } catch (err) {
-      // A exposição já foi reservada antes do provider; falha aqui não permite
-      // duplicar o convite no mesmo evento, então só registramos para auditoria.
-      console.error('[ChefeBot] Convite do Ranking enviado, mas confirmação local falhou.', {
-        pedidoId: pedido.id,
-        erro: err instanceof Error ? err.message : 'erro_inesperado',
-      })
-    }
-    return { ok: true }
-  } catch (err) {
-    console.error('[ChefeBot] Motor de convite do Ranking falhou fechado.', {
-      pedidoId: pedido.id,
-      erro: err instanceof Error ? err.message : 'erro_inesperado',
-    })
-    return null
   }
 }
 
@@ -849,17 +805,6 @@ export async function PATCH(req: NextRequest) {
     )
     if (notificacao && !notificacao.ok) {
       avisosOperacionais.push('Status atualizado, mas a mensagem ao cliente não foi enviada. Tente novamente pelo WhatsApp.')
-    }
-
-    // O convite só vem DEPOIS da confirmação da mensagem de cozinha. Assim o
-    // cliente recebe primeiro a informação operacional e, em seguida, uma
-    // chamada curta do Ranking. Se a mensagem de status falhar, não enviamos
-    // marketing isolado.
-    if (status === 'em_preparo' && statusAnterior === 'novo' && notificacao?.ok) {
-      const convite = await notificarConviteRankingComMotor(pedidoAtual)
-      if (convite && !convite.ok) {
-        avisosOperacionais.push('Pedido enviado à cozinha, mas o convite do Ranking não foi enviado ao cliente.')
-      }
     }
   }
 

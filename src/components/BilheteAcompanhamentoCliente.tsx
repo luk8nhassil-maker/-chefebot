@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { X } from 'lucide-react'
 import { IlustracaoBilhete, PagamentoBilhete } from './BilheteIconesCliente'
 import { moedaBilhete } from '@/lib/bilhetesApresentacao'
-import { statusVisualPedido, type PedidoClienteResumo } from '@/lib/clientePedidos'
+import { faltaPagamento, statusVisualPedido, TEXTO_SITUACAO_PAGAMENTO, type PedidoClienteResumo } from '@/lib/clientePedidos'
 
 export function pedidoComRotaAoVivo(p: PedidoClienteResumo) {
   return p.rotaAoVivo === true && p.tipoEntrega === 'delivery' && p.status === 'saiu_entrega' && !p.isArchived
@@ -13,6 +13,7 @@ export function pedidoComRotaAoVivo(p: PedidoClienteResumo) {
 
 export function statusAcompanhamentoBilhete(p: PedidoClienteResumo) {
   if (pedidoComRotaAoVivo(p)) return 'Saiu para entrega'
+  if (faltaPagamento(p)) return TEXTO_SITUACAO_PAGAMENTO[p.situacaoPagamento!]
   // Saiu sem motoboy acionado/sem pino (Lucas, 2027-01-01): a caminho
   // e o mapa abre com a rota até a casa — nunca "Aguardando
   // entregador" para sempre.
@@ -69,7 +70,7 @@ export default function BilheteAcompanhamentoCliente({ pedido, fechar }: { pedid
           <li className="bilhete-aberto-produto" key={i}><IlustracaoBilhete nome={item} tamanho={34} imediata /><span>{item}</span></li>
         ))}
       </ul>
-      {pedido.pagamento && <p className="bilhete-aberto-pagamento">{pedido.pagamento}</p>}
+      {pedido.pagamento && <p className="bilhete-aberto-pagamento">{pedido.pagamento}{pedido.situacaoPagamento && <strong data-situacao={pedido.situacaoPagamento}>{TEXTO_SITUACAO_PAGAMENTO[pedido.situacaoPagamento]}</strong>}</p>}
       </div>
       <footer className="bilhete-aberto-rodape" aria-label="Total e acompanhamento">
         <div className="bilhete-aberto-total"><span>Total</span><span className="bilhete-aberto-valor"><strong>{moedaBilhete.format(pedido.total)}</strong><PagamentoBilhete texto={pedido.pagamento} /></span></div>

@@ -6,34 +6,23 @@ import ClientBottomNav from "./ClientBottomNav";
 // árvore real com react-dom/server (não precisa de DOM) e verifica o HTML
 // gerado — cobre exatamente os requisitos do menu inferior unificado.
 
-describe("ClientBottomNav — quatro opções fixas do menu inferior do cliente", () => {
-  test("mostra exatamente Início, Sacola, Pedido e Pontos — nunca 'Perfil'", () => {
-    const html = renderToStaticMarkup(<ClientBottomNav active="pontos" />);
+describe("ClientBottomNav — três opções fixas do menu inferior do cliente", () => {
+  test("mostra exatamente Início, Sacola e Pedido — sem Pontos, Fidelidade ou Perfil", () => {
+    const html = renderToStaticMarkup(<ClientBottomNav active={null} />);
     expect(html).toContain(">Início<");
     expect(html).toContain(">Sacola<");
     expect(html).toContain(">Pedido<");
-    expect(html).toContain(">Pontos<");
-    expect(html).not.toContain("Perfil");
-  });
-
-  test("aba Pontos sempre aponta para /cliente", () => {
-    const html = renderToStaticMarkup(<ClientBottomNav active="pontos" />);
-    expect(html).toContain('href="/cliente"');
+    expect(html.match(/class="cbn-label"/g)).toHaveLength(3);
+    expect(html).not.toMatch(/Pontos|Fidelidade|Perfil/);
   });
 
   test("aba Pedido sempre aponta para /cliente/pedidos, independente de haver pedido recente", () => {
-    const html = renderToStaticMarkup(<ClientBottomNav active="pontos" />);
+    const html = renderToStaticMarkup(<ClientBottomNav active={null} />);
     expect(html).toContain('href="/cliente/pedidos"');
   });
 });
 
 describe("ClientBottomNav — estado ativo por aba", () => {
-  test("active='pontos' marca só a aba Pontos", () => {
-    const html = renderToStaticMarkup(<ClientBottomNav active="pontos" />);
-    const pontosLink = html.match(/<a[^>]*href="\/cliente"[^>]*>/)?.[0] ?? "";
-    expect(pontosLink).toContain("active");
-  });
-
   test("active='pedido' marca a aba Pedido (link estático /cliente/pedidos)", () => {
     const html = renderToStaticMarkup(<ClientBottomNav active="pedido" />);
     const pedidoLink = html.match(/<a[^>]*href="\/cliente\/pedidos"[^>]*>/)?.[0] ?? "";
@@ -142,7 +131,7 @@ describe("ClientBottomNav — Início/Sacola internos (cardápio) viram <button>
   });
 
   test("sem onInicioClick/onSacolaClick, viram links para /pedido (padrão)", () => {
-    const html = renderToStaticMarkup(<ClientBottomNav active="pontos" />);
+    const html = renderToStaticMarkup(<ClientBottomNav active={null} />);
     const links = html.match(/href="\/pedido"/g) ?? [];
     expect(links.length).toBe(2); // Início e Sacola
   });

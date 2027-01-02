@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Home, ShoppingCart, Receipt, Star, User } from "lucide-react";
+import { Home, ShoppingCart, Receipt } from "lucide-react";
 import type { ClientBottomNavTab } from "@/lib/pedidoAtivoCliente";
 
 // Altura real renderizada do .cbn-nav (medida via getBoundingClientRect em
@@ -23,9 +23,6 @@ type ClientBottomNavProps = {
   sacolaHref?: string;
   onSacolaClick?: () => void;
   onPedidoClick?: () => void;
-  onPontosClick?: () => void;
-  loyaltyLabel?: "Pontos" | "Fidelidade";
-  loyaltyIcon?: "user" | "star";
   compactMobile?: boolean;
   /** Indicador discreto (ponto, sem número) na aba Pedido — true só quando
    * o backend confirma um Pix pendente (ver usePixPendente). Nunca decide
@@ -47,6 +44,9 @@ type ClientBottomNavProps = {
 // que precisam sair da página). Pedido é sempre um link estático para
 // /cliente/pedidos — nunca desabilitada, nunca depende de haver um "pedido
 // recente" no localStorage (a própria listagem cobre o estado vazio).
+//
+// Só três abas (Brito, 2027-01-02): a loja não mostra mais "Pontos" aqui. A
+// tela /cliente continua existindo, com active={null}.
 export default function ClientBottomNav({
   active,
   cartCount = 0,
@@ -55,9 +55,6 @@ export default function ClientBottomNav({
   sacolaHref = "/pedido",
   onSacolaClick,
   onPedidoClick,
-  onPontosClick,
-  loyaltyLabel = "Pontos",
-  loyaltyIcon = "user",
   compactMobile = false,
   pixPendente = false,
   bilheteEmAndamento = false,
@@ -128,14 +125,6 @@ export default function ClientBottomNav({
               </span>
             </span>
             <span className="cbn-label">Pedido</span>
-          </Link>}
-
-          {onPontosClick ? <button type="button" className={`cbn-item ${active === "pontos" ? "active" : ""}`} onClick={onPontosClick}>
-            <span className="cbn-icon-circle"><span className="cbn-icon">{loyaltyIcon === "star" ? <Star size={20} aria-hidden="true" /> : <User size={20} aria-hidden="true" />}</span></span>
-            <span className="cbn-label">{loyaltyLabel}</span>
-          </button> : <Link prefetch className={`cbn-item ${active === "pontos" ? "active" : ""}`} href="/cliente">
-            <span className="cbn-icon-circle"><span className="cbn-icon">{loyaltyIcon === "star" ? <Star size={20} aria-hidden="true" /> : <User size={20} aria-hidden="true" />}</span></span>
-            <span className="cbn-label">{loyaltyLabel}</span>
           </Link>}
         </div>
       </nav>

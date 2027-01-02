@@ -38,10 +38,10 @@ describe("instrumentação comportamental — cobertura essencial", () => {
     expect(cardapio).toContain("behaviorSessionId: getBehaviorSessionId() || undefined");
   });
 
-  test("área do cliente diferencia fidelidade e ranking", () => {
+  test("área do cliente registra a abertura; fidelidade e ranking saíram da tela", () => {
     expect(cliente).toContain("trackBehavior('app_open'");
-    expect(cliente).toContain("trackBehavior('fidelity_open'");
-    expect(cliente).toContain("trackBehavior('ranking_open'");
+    expect(cliente).not.toContain("trackBehavior('fidelity_open'");
+    expect(cliente).not.toContain("trackBehavior('ranking_open'");
   });
 
   test("histórico e rastreamento são classificados separadamente de intenção de compra", () => {
