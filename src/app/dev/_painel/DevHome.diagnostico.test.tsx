@@ -33,6 +33,7 @@ const BOAS: Record<string, unknown> = {
   },
   '/api/dev/assinatura-bloqueio': { ok: true, bloqueioManual: { blocked: false } },
   '/api/logs': antigo, '/api/padroes': [padrao], '/api/funcionarios': [], '/api/dev/reset': { senhaCadastrada: true, pedidos: 1234 },
+  '/api/dev/treino': { frases: [] },
   '/api/dev/robo': { dias: [], ligado: true, geradoEm: 1 },
 }
 type Resposta = (init?: RequestInit) => Response
@@ -173,7 +174,7 @@ describe('Partes fechadas da página', () => {
   it('uma falha no aprendizado não derruba os erros e só repete a leitura que falhou', async () => {
     let n = 0
     servidor({ '/api/padroes': () => ++n === 1 ? json({}, 503) : json([padrao]) }); render(<DevHome montar={montar} dados={dados} />)
-    abrirLinha('erros-dev'); abrirLinha('diagnostico-dev')
+    abrirLinha('erros-dev'); abrirLinha('diagnostico-dev'); abrirLinha('robo-antigo-dev')
     expect(await parte('erros-dev').findByText('O robô travou ao ler uma mensagem do WhatsApp')).toBeTruthy()
     expect(parte('erros-dev').getByText('10/12 às 00h01')).toBeTruthy()
     fireEvent.click(await parte('diagnostico-dev').findByRole('button', { name: 'Tentar de novo' }))
@@ -184,8 +185,8 @@ describe('Partes fechadas da página', () => {
     let n = 0
     servidor({ '/api/padroes': init => init?.method !== 'PATCH' ? json([padrao]) : ++n === 1 ? json({}, 503) : json({ ok: true, padrao: { ...padrao, interpretado: 'sem cebola mesmo' } }) })
     render(<DevHome montar={montar} dados={dados} />)
-    abrirLinha('diagnostico-dev')
-    const p = parte('diagnostico-dev')
+    abrirLinha('diagnostico-dev'); abrirLinha('robo-antigo-dev')
+    const p = parte('robo-antigo-dev')
     fireEvent.click(await p.findByRole('button', { name: 'Corrigir sem cebola' }))
     fireEvent.change(p.getByLabelText('O robô deve entender'), { target: { value: 'sem cebola mesmo' } })
     fireEvent.click(p.getByRole('button', { name: 'Salvar' }))
@@ -194,6 +195,25 @@ describe('Partes fechadas da página', () => {
     fireEvent.click(p.getByRole('button', { name: 'Salvar' }))
     expect(await p.findByText('Salvo!')).toBeTruthy()
     expect(p.getByText('sem cebola mesmo')).toBeTruthy()
+  })
+  it('ensina uma frase: só diz Pronto quando o servidor confirma, e dá para apagar', async () => {
+    let n = 0
+    const frases = [{ frase: 'cade o motoboy', vezes: 3, ensino: null }]
+    servidor({ '/api/dev/treino': init => init?.method !== 'POST' ? json({ frases }) : ++n === 1 ? json({}, 503) : json({ ok: true }) })
+    render(<DevHome montar={montar} dados={dados} />)
+    abrirLinha('diagnostico-dev')
+    const p = parte('diagnostico-dev')
+    expect(await p.findByText('Apareceu 3 vezes')).toBeTruthy()
+    fireEvent.click(p.getByRole('button', { name: 'Ensinar cade o motoboy' }))
+    fireEvent.click(p.getByRole('button', { name: 'Saber do pedido que já fez' }))
+    expect(await p.findByText(/Não consegui confirmar que salvou/)).toBeTruthy()
+    fireEvent.click(p.getByRole('button', { name: 'Saber do pedido que já fez' }))
+    expect(await p.findByText(/^Pronto!/)).toBeTruthy()
+    expect(p.getByText('O que você já ensinou (1)')).toBeTruthy()
+    expect(JSON.parse(String(fake.mock.calls.filter(([, i]) => i?.method === 'POST').at(-1)![1]!.body))).toEqual({ frase: 'cade o motoboy', ensino: 'demora' })
+    fireEvent.click(p.getByRole('button', { name: 'Mudar cade o motoboy' }))
+    fireEvent.click(p.getByRole('button', { name: 'Apagar o que ensinei' }))
+    expect(await p.findByText(/voltou para a lista/)).toBeTruthy()
   })
   it('limpa a lista de erros somente com confirmação', async () => {
     servidor({ '/api/logs': init => init?.method === 'DELETE' ? json({ ok: true }) : json(antigo) }); render(<DevHome montar={montar} dados={dados} />)

@@ -27,6 +27,7 @@
 // Fora do pacote (não entra aqui): botão/lista interativa, número
 // errado, fornecedor, alergia, troco/cartão, repetir último pedido.
 
+import { PERGUNTA_PRONTA, limparFraseTreino, type Ensino } from "../../treinoRobo";
 import {
   decidirResposta,
   emitirCodigo,
@@ -126,6 +127,8 @@ export interface ContextoPacote {
   temItensSacola: boolean;
   chaveAvisoFechadoGuardada: string | null;
   frasesAprendidasCerteza?: readonly string[];
+  /** O que a loja ensinou pela tela: frase limpa → o que a pessoa queria. */
+  ensinos?: Readonly<Record<string, Ensino>>;
   candidatoMapaPendente?: string | null;
   perguntasDemoraAnteriores?: number;
   vagasAbertas?: number;
@@ -171,6 +174,8 @@ export interface ResultadoPacote {
   contouInsistencia: boolean;
   /** Por que a sequência do link ficou quieta (só para log, sem dado do cliente). */
   motivoSilencio?: string;
+  /** Frase limpa que nenhuma regra reconheceu: vai para a tela de ensinar. */
+  fraseNova?: string;
 }
 
 function base(ctx: ContextoPacote): ResultadoPacote {
@@ -577,6 +582,18 @@ export async function decidirPacote(
       return { ...r0, tratado: false, motivo: "sessao-bot-legado", silencio };
     }
 
+    // Nenhuma regra reconheceu. Se a loja já ensinou esta frase, responde
+    // como se a pessoa tivesse feito a pergunta pronta do assunto (sem
+    // ensinos na volta, para nunca girar em círculo).
+    const fraseNova = entrada.tipo === "texto" ? limparFraseTreino(t) : null;
+    const pergunta = fraseNova && ctx.ensinos && Object.hasOwn(ctx.ensinos, fraseNova)
+      ? PERGUNTA_PRONTA[ctx.ensinos[fraseNova]]
+      : null;
+    if (fraseNova && pergunta) {
+      const ensinado = await decidirPacote({ tipo: "texto", texto: pergunta }, { ...ctx, ensinos: undefined }, portas);
+      return { ...ensinado, motivo: `ensinado:${ensinado.motivo}`, fraseNova };
+    }
+
     // Sequência de 9 + loop 6–9 (picadas já juntadas pela rota).
     const r = viaSequenciaLink(
       ctx,
@@ -590,6 +607,7 @@ export async function decidirPacote(
     );
     r.silencio = silencio;
     r.chaveFechadoParaGuardar = r0.chaveFechadoParaGuardar;
+    if (fraseNova) r.fraseNova = fraseNova;
     return r;
   }
 

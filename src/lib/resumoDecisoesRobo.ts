@@ -51,9 +51,9 @@ const FRASES: Array<[RegExp, GrupoRobo, string]> = [
   [/^desistencia-/, "respondeu", "Disse que não ia pedir agora"],
 ];
 
-/** Áudio que virou texto conta pelo que a pessoa disse. */
+/** Áudio que virou texto e frase ensinada contam pelo que a pessoa quis. */
 export function traduzirMotivo(motivo: string): { grupo: GrupoRobo; frase: string } {
-  const m = motivo.replace(/^audio-transcrito:/, "");
+  const m = motivo.replace(/^(audio-transcrito:|ensinado:)+/, "");
   const achou = FRASES.find(([r]) => r.test(m));
   return achou ? { grupo: achou[1], frase: achou[2] } : { grupo: "outros", frase: "Outro assunto" };
 }
