@@ -1,10 +1,7 @@
-import type { Metadata } from "next";
-import CampeoesClient from "./CampeoesClient";
-import "./campeoes.css";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Campeões · Ranking do Chefe", robots: { index: false, follow: false } };
-
-export default function CampeoesPage() {
-  // Navegação não lê nem serializa qualquer resultado, nem em prefetch.
-  return <CampeoesClient />;
+// Pontos, presentes e ranking saíram das telas do cliente (Brito, 2027-01-02).
+// Quem ainda tem o endereço antigo salvo cai nos próprios bilhetes.
+export default function PaginaEncerrada() {
+  redirect("/cliente/pedidos");
 }

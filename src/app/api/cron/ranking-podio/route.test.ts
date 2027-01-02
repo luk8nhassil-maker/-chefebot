@@ -84,23 +84,10 @@ describe("GET /api/cron/ranking-podio", () => {
     expect(h.processar).not.toHaveBeenCalled();
   });
 
-  test("produção oficial + 18h executa exatamente uma avaliação", async () => {
+  test("produção oficial + 18h não manda mais o aviso do pódio ao cliente", async () => {
     const res = await GET(req("Bearer cron-seguro"));
-    const body = await res.json();
 
-    expect(res.status).toBe(200);
-    expect(body.enviados).toBe(2);
-    expect(h.processar).toHaveBeenCalledTimes(1);
-    expect(h.processar).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "default" }));
-  });
-
-  test("erro interno falha fechado sem expor detalhes", async () => {
-    h.processar.mockRejectedValueOnce(new Error("segredo interno"));
-    const res = await GET(req("Bearer cron-seguro"));
-    const body = await res.json();
-
-    expect(res.status).toBe(500);
-    expect(body).toEqual({ ok: false, error: "falha_processamento_podio" });
-    expect(JSON.stringify(body)).not.toContain("segredo interno");
+    expect(await res.json()).toMatchObject({ ok: true, skipped: true, motivo: "ranking_encerrado_para_cliente" });
+    expect(h.processar).not.toHaveBeenCalled();
   });
 });

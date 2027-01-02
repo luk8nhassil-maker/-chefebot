@@ -66,12 +66,6 @@ import { norm } from "@/lib/pedidoAppItens";
 import { atualizarItensRepetidos } from "@/lib/repetirPedido";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useDialogA11y } from "@/components/useDialogA11y";
-import RankingInviteModal from "@/components/RankingInviteModal";
-import {
-  RANKING_CONVITE_ADIADO_SESSION_KEY,
-  deveMostrarConviteRankingPosPedido,
-  type RankingProspeccaoStatusPagamento,
-} from "@/lib/rankingProspeccao";
 import { getBehaviorSessionId, installBehaviorPageExitTracking, trackBehavior } from "@/lib/behaviorClient";
 
 
@@ -1374,8 +1368,6 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [observacao, setObservacao] = useState("");
   const [toast, setToast] = useState("");
   const [pedidoConfirmado, setPedidoConfirmado] = useState<PedidoConfirmadoCliente | null>(null);
-  const [conviteRankingPedido, setConviteRankingPedido] = useState(false);
-  const conviteRankingPagamentoAvaliadoRef = useRef<string | null>(null);
   const [statusPedidoConfirmado, setStatusPedidoConfirmado] = useState<PedidoConfirmadoStatus>("novo");
   const [statusPixCliente, setStatusPixCliente] = useState<PagamentoPixClienteStatus>("aguardando_pix");
   // Prévias fictícias da tela final (?pixExemplo=1|pixpago|dinheiro|cartao|cartaopago|misto|mistopago|mistototal), mistototal = misto total pago (Pix + dinheiro), cartaopago = cartão confirmado/pago,
@@ -1421,29 +1413,6 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   const [erroTroco, setErroTroco] = useState("");
   const [trocoOpcao, setTrocoOpcao] = useState<"nao" | "sim" | null>(null);
 
-  const avaliarConviteRankingPosPedido = useCallback(async (pagamentoStatus: RankingProspeccaoStatusPagamento) => {
-    let adiouNestaSessao = false;
-    try { adiouNestaSessao = sessionStorage.getItem(RANKING_CONVITE_ADIADO_SESSION_KEY) === "1"; } catch {}
-
-    let participaCampanha: boolean | null = null;
-    try {
-      const res = await fetch("/api/cliente/privacidade/ranking", { cache: "no-store" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.rankingDesligado === true) return;
-        participaCampanha = typeof data?.participaCampanha === "boolean" ? data.participaCampanha : null;
-      }
-    } catch {}
-
-    if (deveMostrarConviteRankingPosPedido({ pedidoConcluido: true, participaCampanha, adiouNestaSessao, pagamentoStatus })) {
-      setConviteRankingPedido(true);
-    }
-  }, []);
-
-  const adiarConviteRankingNestaSessao = useCallback(() => {
-    try { sessionStorage.setItem(RANKING_CONVITE_ADIADO_SESSION_KEY, "1"); } catch {}
-    setConviteRankingPedido(false);
-  }, []);
   // Pagamento misto Pix + Dinheiro: rascunho dos dois campos do modal antes de
   // confirmar. Reaproveita troco/trocoOpcao acima para a parte em dinheiro.
   const [mistoPixInput, setMistoPixInput] = useState("");
@@ -1774,14 +1743,6 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       clearInterval(interval);
     };
   }, [pedidoConfirmado?.id, pedidoConfirmado?.statusToken]);
-
-  useEffect(() => {
-    if (screen !== "sc-done" || !pedidoConfirmado?.id || pedidoConfirmado.id === "exemplo-ficticio" || (statusPixCliente !== "pago" && statusPixCliente !== "pago_total")) return;
-    const pedidoId = String(pedidoConfirmado.id);
-    if (conviteRankingPagamentoAvaliadoRef.current === pedidoId) return;
-    conviteRankingPagamentoAvaliadoRef.current = pedidoId;
-    void avaliarConviteRankingPosPedido("pago");
-  }, [screen, pedidoConfirmado?.id, statusPixCliente, avaliarConviteRankingPosPedido]);
 
   function showToast(m: string) { setToast(m); if (toastTimer.current) clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(""), 1700); }
 
@@ -3441,7 +3402,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         setBairroGpsConfirmado(false);
       }
       const pedidoConfirmadoFoiPix = !premioSemCobranca && !!payment?.toLowerCase().includes("pix");
-      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (pedidoConfirmadoFoiPix && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } const pagamentoRanking: RankingProspeccaoStatusPagamento = pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"; setConviteRankingPedido(false); go("sc-done"); if (!salvouPino) showToast("Pedido registrado. Não conseguimos salvar o ponto; confira no acompanhamento.") ; if (pagamentoRanking === "nao_pix") void avaliarConviteRankingPosPedido(pagamentoRanking); } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
+      if (data.ok) { tentativaCheckout.current = null; try { sessionStorage.removeItem(CHAVE_TENTATIVA); } catch {} analyticsVisita.current = null; gpsSugestaoAplicada.current = null; trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "success" }); try { localStorage.setItem("cf_nome", nome.trim()); if (telefone.trim()) localStorage.setItem("cf_tel", telefone.trim()); } catch {} try { sessionStorage.removeItem("cf_draft"); } catch {} if (itemRecompensaJornada) limparReferenciaRecompensa(localStorage); try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); try { const resumo = { id: String(data.pedidoId), numero: typeof data.numero === "number" ? data.numero : undefined, ts: agoraEmMs(), statusToken: typeof data.statusToken === "string" ? data.statusToken : undefined }; localStorage.setItem("cf_ultimo_pedido", JSON.stringify(resumo)); } catch {} setStatusPedidoConfirmado("novo"); setStatusPixCliente(pedidoConfirmadoFoiPix ? "aguardando_pix" : "nao_pix"); setPedidoConfirmado({ id: data.pedidoId, numero: data.numero, total: data.total, ...(typeof data.statusToken === "string" ? { statusToken: data.statusToken } : {}), ...(data.pix ? { pix: data.pix } : {}) }); if (pedidoConfirmadoFoiPix && typeof data.statusToken === "string") { salvarReferenciaPixPendente(localStorage, { pedidoId: String(data.pedidoId), statusToken: data.statusToken, numero: typeof data.numero === "number" ? data.numero : undefined }); } go("sc-done"); if (!salvouPino) showToast("Pedido registrado. Não conseguimos salvar o ponto; confira no acompanhamento.") ; } else { trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: r.status >= 500 ? "service_unavailable" : "request_rejected" }); if (resgatePontos && typeof data.error === "string" && /resgate/i.test(data.error)) { try { sessionStorage.removeItem("cf_resgate_pontos"); } catch {} setResgatePontos(null); } showToast(typeof data.error === "string" ? data.error : "Erro ao enviar. Tente de novo."); }
     } catch (error) {
       if (iniciouEnvio || error instanceof TentativaPendente) setEnvioCheckoutIncerto(true);
       trackBehavior("action_result", { source: "checkout", screen: "sc-pay", target: "checkout", action: "checkout_submit", outcome: "failure", failureCode: "network_error" });
@@ -3450,7 +3411,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         : "Não foi possível preparar o pedido. Tente de novo.");
     } finally { envioEmCurso.current = false; setSending(false); }
   }
-  function resetAll(voltando = false) { setAgendadoParaISO(null); setAgendamentoAberto(false); gpsRepeticoes.current=0; setGpsRecuperacao(null); setGpsFalhou(false); setOferecerPinoManual(false); conviteRankingPagamentoAvaliadoRef.current = null; medicaoTentativas().limpar(); setNomeMinhaCasa(null); if(gpsEstrito){setCasaEntrega(null);setUltimoEhCasa(false)} setCasaEscolha(null); setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start", voltando); }
+  function resetAll(voltando = false) { setAgendadoParaISO(null); setAgendamentoAberto(false); gpsRepeticoes.current=0; setGpsRecuperacao(null); setGpsFalhou(false); setOferecerPinoManual(false); medicaoTentativas().limpar(); setNomeMinhaCasa(null); if(gpsEstrito){setCasaEntrega(null);setUltimoEhCasa(false)} setCasaEscolha(null); setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start", voltando); }
 
   const stepMap: Record<string, number> = { "sc-start": 0, "sc-build": 0, "sc-border": 0, "sc-addons": 0, "sc-list": 0, "sc-novidades": 0, "sc-suco-leite": 0, "sc-macarronada-size": 0, "sc-macarronada-addon": 0, "sc-promo": 0, "sc-cart": 1, "sc-delivery": 2, "sc-pay": 3, "sc-done": 3 };
   const stepIdx = stepMap[screen] ?? 0;
@@ -4440,12 +4401,6 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                 )}
               </div>
             </section>
-          )}
-          {screen === "sc-done" && conviteRankingPedido && (
-            <RankingInviteModal
-              onParticipar={() => { window.location.href = `/cliente?fromOrder=1&pedido=${encodeURIComponent(pedidoConfirmado?.id ?? "")}` }}
-              onDepois={adiarConviteRankingNestaSessao}
-            />
           )}
           {!enderecoIsolado && <div style={{ padding: "4px 0 0", textAlign: "center", fontSize: 11, color: "var(--text-secondary)", display: "flex", flexDirection: "column", alignItems: "center" }}>
             {screen === "sc-start" && <div style={{ marginTop: 24 }}><TrabalheConoscoCardapio lugar="rodape" /></div>}

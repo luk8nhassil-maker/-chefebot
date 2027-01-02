@@ -1480,32 +1480,12 @@ describe("Ingredientes + busca no cardápio do cliente (sabores/produtos)", () =
 });
 
 
-describe("/cardapio — prospeccao de ranking sem competir com pedido/pagamento", () => {
-  test("pedido concluido continua indo imediatamente para sc-done", () => {
+describe("/cardapio — sem pontos nem ranking depois do pedido (Brito, 2027-01-02)", () => {
+  test("pedido concluído vai para sc-done e não convida para o ranking", () => {
     expect(fonte).toContain('go("sc-done")');
-    expect(fonte).toContain("avaliarConviteRankingPosPedido");
-  });
-
-  test("Pix pendente nao oferece ranking; convite so e avaliado quando pagamento vira pago", () => {
-    expect(fonte).not.toContain("Quer que essa compra conte para sua fidelidade?");
-    expect(fonte).toContain('statusPixCliente !== "pago"');
-    expect(fonte).toContain('void avaliarConviteRankingPosPedido("pago")');
-  });
-
-  test("Talvez depois suprime novas abordagens somente na sessao atual", () => {
-    expect(fonte).toContain("RANKING_CONVITE_ADIADO_SESSION_KEY");
-    expect(fonte).toContain("adiarConviteRankingNestaSessao");
-    expect(fonte).not.toContain("localStorage.setItem(RANKING_CONVITE_ADIADO_SESSION_KEY");
-  });
-
-  test("cardapio nunca grava consentimento do ranking; apenas encaminha para /cliente", () => {
-    const inicio = fonte.indexOf("const avaliarConviteRankingPosPedido");
-    const fim = fonte.indexOf("const adiarConviteRankingNestaSessao", inicio);
-    const bloco = fonte.slice(inicio, fim);
-    expect(fonte).toContain('window.location.href = `/cliente?fromOrder=1&pedido=${encodeURIComponent(pedidoConfirmado?.id ?? "")}`');
-    expect(bloco).toContain('fetch("/api/cliente/privacidade/ranking"');
-    expect(bloco).not.toContain("PATCH");
-    expect(bloco).not.toContain("DELETE");
+    expect(fonte).not.toContain("RankingInviteModal");
+    expect(fonte).not.toContain("conviteRanking");
+    expect(fonte).not.toContain("/cliente?fromOrder");
   });
 });
 
@@ -1726,7 +1706,7 @@ describe("Botão voltar reaproveitado", () => {
     expect(pinoCss).toContain("width: 40px; height: 40px");
   });
 
-  test("auditoria completa: bebida, bilhetes, acompanhar, jornada, campeões e privacidade no mesmo formato", () => {
+  test("auditoria completa: bebida, bilhetes, acompanhar e privacidade no mesmo formato", () => {
     const ler = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf-8");
     const seta = '<ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" />';
     // Escolha de bebida usa o mesmo .top-back, com a mesma seta fina.
@@ -1745,12 +1725,7 @@ describe("Botão voltar reaproveitado", () => {
     const rastrearCss = ler("../rastrear/[pedidoId]/acompanharAprovado.css");
     expect(rastrearCss).toContain("width:40px;height:40px");
     expect(rastrearCss).not.toContain("min-width:44px");
-    // Jornada, Campeões e Privacidade: nada de seta solta ou link de texto.
-    const jornada = ler("../cliente/jornada/page.tsx");
-    expect(jornada).toContain(seta);
-    expect(jornada).not.toContain("ArrowLeft");
-    expect(ler("../cliente/ranking/campeoes/CampeoesClient.tsx")).toContain(seta);
-    expect(ler("../cliente/ranking/campeoes/campeoes.css")).toContain("width:40px; height:40px");
+    // Jornada e Campeões saíram das telas do cliente (Brito, 2027-01-02).
     expect(ler("../privacidade/page.tsx")).toContain(seta);
   });
 
@@ -1882,7 +1857,6 @@ describe("Botão voltar reaproveitado", () => {
     expect(fontePixCard).toContain('Pix e dinheiro pagos.');
     expect(fontePixCard).toContain('pagoTotal ? <> — <span className="pix-pago-status">pago</span></>');  
     expect(fonte).toContain('pedidoId === "exemplo-ficticio"');
-    expect(fonte).toContain('pedidoConfirmado.id === "exemplo-ficticio"');
     expect(fontePixCard).toContain('"Pagamento confirmado"');
     expect(fontePixCard).toContain('"Valor pago"');
     expect(fontePixCard).toContain('const temCanhoto = !pago');

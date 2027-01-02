@@ -11,7 +11,7 @@ import ClientBottomNav from '@/components/ClientBottomNav'
 import BilheteAcompanhamentoCliente, { PontoAoVivoBilhete, pedidoComRotaAoVivo, statusAcompanhamentoBilhete } from '@/components/BilheteAcompanhamentoCliente'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
-import { fetchCliente } from '@/lib/clienteSessaoFront'
+import { fetchCliente, limparSessaoFallback } from '@/lib/clienteSessaoFront'
 import { bilhetesPreviaFicticia, previaFicticiaLocalNaUrlAtual } from '@/lib/previaFicticiaLocal'
 import { installBehaviorPageExitTracking, trackBehavior } from '@/lib/behaviorClient'
 import {
@@ -166,6 +166,13 @@ export default function ClientePedidosPage() {
     window.location.href = '/pedido'
   }
 
+  // O perfil saiu junto com os pontos; sair da conta passou a morar aqui.
+  async function sair() {
+    try { await fetchCliente('/api/cliente/logout', { method: 'POST' }) } catch {}
+    limparSessaoFallback()
+    window.location.href = '/pedido'
+  }
+
   function tentarNovamente() {
     setTela('carregando')
     carregar()
@@ -305,6 +312,12 @@ export default function ClientePedidosPage() {
               {filtrados.length} {filtrados.length === 1 ? 'pedido encontrado' : 'pedidos encontrados'}
             </p>
           </>
+        )}
+
+        {tela === 'ok' && !previaFicticia && (
+          <button type="button" onClick={sair} style={{ alignSelf: 'center', minHeight: 44, padding: '0 16px', background: 'none', border: 'none', color: cores.textoSecundario, fontSize: 13, fontFamily: 'Archivo, sans-serif', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer' }}>
+            Sair da conta
+          </button>
         )}
       </main>
 

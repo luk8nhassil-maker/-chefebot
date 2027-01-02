@@ -34,11 +34,11 @@ export default function PremiosPage() {
   }
   return <main className="ranking3-wallet" style={{ width: '100%', maxWidth: 540, padding: 24, margin: '0 auto' }}>
     <style>{`.ranking3-wallet h1{font-size:26px;font-weight:800;margin:20px 0 12px}.ranking3-wallet h2{font-size:20px;font-weight:750;margin:0 0 12px}.ranking3-wallet p{line-height:1.5;margin:12px 0}.ranking3-wallet button{min-height:44px;width:100%;padding:12px 16px;border-radius:12px;background:var(--brand,#ffcd00);color:#1f2937;font-weight:800;margin-top:12px}.ranking3-wallet button:disabled{opacity:.5}.ranking3-wallet a{display:inline-block;min-height:44px;padding:10px 0}`}</style>
-    <a href="/cliente">← Minha área</a><h1>Meus prêmios</h1>
+    <a href="/cliente/pedidos">← Meus bilhetes</a><h1>Minha pizza grátis</h1>
     <p>Pizza Família grátis. Seu prêmio não vence. Escolha até dois sabores e finalize no site. Extras são opcionais e pagos normalmente.</p>
-    {login ? <a href="/cliente?next=%2Fcliente%2Fpremios">Entrar para ver meus prêmios</a> : erro ? <p role="alert">{erro}</p> : premios === null ? <p role="status">Carregando…</p> : !premios.length ? <p>Você ainda não tem prêmio nesta carteira. Seus prêmios anteriores continuam na área original.</p> : premios.map((premio) => <article key={premio.id} style={{ border: '1px solid #888', borderRadius: 16, padding: 18, marginTop: 18 }}>
+    {login ? <a href="/cliente?next=%2Fcliente%2Fpremios">Entrar para ver minha pizza</a> : erro ? <p role="alert">{erro}</p> : premios === null ? <p role="status">Carregando…</p> : !premios.length ? <p>Você não tem pizza grátis para usar agora.</p> : premios.map((premio) => <article key={premio.id} style={{ border: '1px solid #888', borderRadius: 16, padding: 18, marginTop: 18 }}>
       <h2>🎁 Pizza Família</h2>
-      <p>Temporada {premio.temporadaId} · {premio.estado === 'associado' ? 'Pedido associado — não faça outro resgate' : premio.estado.replaceAll('_', ' ')}</p>
+      <p>{premio.estado === 'associado' ? 'Pedido associado — não faça outro resgate' : premio.estado === 'disponivel' ? 'Disponível' : premio.estado.replaceAll('_', ' ')}</p>
       {premio.estado === 'disponivel' && (premio.sabores.length ? <>
         <fieldset><legend>Escolha um ou dois sabores</legend>{premio.sabores.map((sabor) => {
           const ids = escolhas[premio.id] ?? []

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { processarPodioWhatsapp18h, ehHorarioDisparoPodioWhatsapp } from "@/lib/rankingPodioWhatsapp";
+import { ehHorarioDisparoPodioWhatsapp } from "@/lib/rankingPodioWhatsapp";
 import { VERCEL_PROJECT_CHEFEBOT_OFICIAL } from "@/lib/vercelProjeto";
 import { processarAvisosRanking3 } from "@/lib/ranking3/notifications";
 import { ranking3, ranking3Ativo } from "@/lib/ranking3/server";
@@ -38,20 +38,9 @@ export async function GET(req: Request) {
       const recuperacao = await ranking3().recuperar(agoraMs, obterElegibilidadeRankingNoCorte, 1);
       return NextResponse.json({ recuperacao, ...await processarAvisosRanking3(agoraMs) });
     }
-    const resultado = await processarPodioWhatsapp18h({ tenantId: "default", agoraMs });
-    // Contadores sem destinatário, texto ou credencial: permitem auditar a
-    // execução mesmo quando a plataforma não retém o corpo da resposta.
-    console.info("[ranking-podio-whatsapp] resultado", {
-      horaUtc: new Date(agoraMs).toISOString(),
-      participantesTop3: resultado.participantesTop3,
-      tentativasEnvio: resultado.tentativasEnvio,
-      requisicoesProvider: resultado.requisicoesProvider,
-      enviados: resultado.enviados,
-      suprimidos: resultado.suprimidos,
-      falhas: resultado.falhas,
-      motivos: resultado.motivos,
-    });
-    return NextResponse.json(resultado);
+    // O aviso diário do Pódio acabou junto com o ranking nas telas do cliente
+    // (Brito, 2027-01-02). Só os avisos de pizza já ganha continuam acima.
+    return NextResponse.json({ ok: true, skipped: true, motivo: "ranking_encerrado_para_cliente" });
   } catch (err) {
     console.error("[ranking-podio-whatsapp] cron falhou fechado", {
       erro: err instanceof Error ? err.name : "erro_inesperado",
