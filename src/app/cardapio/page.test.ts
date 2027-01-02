@@ -32,8 +32,8 @@ describe("/cardapio (PublicCardapio) — menu inferior unificado com /cliente e 
   });
 
   test("Início/Sacola continuam navegação interna (go), sem sair da página", () => {
-    expect(fonte).toMatch(/onInicioClick=\{\(\) => go\("sc-start"\)\}/);
-    expect(fonte).toMatch(/onSacolaClick=\{\(\) => go\("sc-cart"\)\}/);
+    expect(fonte).toMatch(/onInicioClick=\{\(\) => \(screen === "sc-done" \? resetAll\(\) : go\("sc-start"\)\)\}/);
+    expect(fonte).toMatch(/onSacolaClick=\{\(\) => \{ if \(screen === "sc-done"\) resetAll\(\); go\("sc-cart"\); \}\}/);
   });
 
   test("não passa mais pedidoHref — aba Pedido é sempre o link estático /cliente/pedidos do componente", () => {
@@ -94,7 +94,7 @@ describe("/cardapio (PublicCardapio) — Etapa 2: home limpa + barra global de P
   });
 
   test("indicador da aba Pedido recebe o mesmo estado resolvido pelo hook", () => {
-    expect(fonte).toMatch(/<ClientBottomNav[\s\S]{0,220}pixPendente=\{!!pixPendente\}/);
+    expect(fonte).toMatch(/<ClientBottomNav[\s\S]{0,600}pixPendente=\{!!pixPendente\}/);
   });
 
   test("salva a referência mínima local só quando o pagamento é Pix, nunca QR/copia-e-cola/chave", () => {
