@@ -122,7 +122,7 @@ export function resumirCentral(s: SnapshotMonitor, sinal: SinalGeral | null, ago
 
 export type DetalhesCentral = {
   desde: string | null;
-  contagem: Array<{ nome: string; valor: number; texto: string }>;
+  contagem: Array<{ nome: string; valor: number; texto: string; perda?: boolean }>;
   servicos: Array<ItemSinal & { tecnico: string; estado: string }>;
   uso: string;
   falhas: Array<{ quando: number; texto: string; codigo: string }>;
@@ -139,7 +139,7 @@ export function detalharCentral(s: SnapshotMonitor): DetalhesCentral {
     const canceladas = m.queued - m.accepted - falhas - incertas - esperando;
     contagem.push({ nome: "Enviadas", valor: m.accepted, texto: "Saíram da loja para o WhatsApp." });
     contagem.push({ nome: "Não saíram", valor: falhas, texto: "Deram erro. O cliente não recebeu." });
-    if (canceladas > 0) contagem.push({ nome: "Canceladas", valor: canceladas, texto: "Testes ou avisos que o sistema desistiu de mandar." });
+    if (canceladas > 0) contagem.push({ nome: "Canceladas", valor: canceladas, texto: "Testes ou avisos que o sistema desistiu de mandar.", perda: true });
     if (incertas > 0) contagem.push({ nome: "Sem confirmação", valor: incertas, texto: "Não dá para saber se saíram." });
     if (esperando > 0) contagem.push({ nome: "Esperando", valor: esperando, texto: "Ainda não saíram." });
   }

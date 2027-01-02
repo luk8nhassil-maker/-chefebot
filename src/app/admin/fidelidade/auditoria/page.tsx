@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import PanelShell from '@/components/PanelShell'
+import { COR_CANCELADO } from '@/lib/corCancelado'
 import type { ContaRepetida } from '@/lib/contasRepetidas.server'
 import type { AuditoriaCliente, OrigemAuditoria } from '@/lib/ranking3/auditoriaCliente'
 
@@ -25,6 +26,7 @@ const sinal = (tipo: string, pontos: number) => ['estornado', 'resgatado'].inclu
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 16, marginBottom: 16 }
 const titulo = { fontSize: 14, fontWeight: 800, margin: '0 0 12px' }
 const celula = { padding: '8px 10px', textAlign: 'left' as const, borderBottom: '1px solid var(--border)', fontSize: 13, whiteSpace: 'nowrap' as const }
+const celulaCancelada = { ...celula, color: COR_CANCELADO.texto, background: COR_CANCELADO.fundo }
 const fraco = { color: 'var(--foreground-muted)', fontSize: 13 }
 
 function Conta({ conta }: { conta: AuditoriaCliente }) {
@@ -81,7 +83,7 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
         {conta.presentes.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhuma pizza usada.</p> : (
           <div className="aud-rolagem"><table><thead><tr>{['Usou em', 'Pontos', 'Situação', 'Pedido'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
             <tbody>{conta.presentes.map((p) => <tr key={p.id}>
-              <td style={celula}>{dataHora(p.quando)}</td><td style={celula}>{p.pontos}</td><td style={celula}>{p.devolvido ? 'Cancelado, pontos devolvidos' : 'Usado'}</td><td style={celula}>{p.pedidoId ?? '-'}</td>
+              <td style={celula}>{dataHora(p.quando)}</td><td style={celula}>{p.pontos}</td><td style={p.devolvido ? celulaCancelada : celula}>{p.devolvido ? 'Cancelado, pontos devolvidos' : 'Usado'}</td><td style={celula}>{p.pedidoId ?? '-'}</td>
             </tr>)}</tbody></table></div>
         )}
       </section>
@@ -111,7 +113,7 @@ function Conta({ conta }: { conta: AuditoriaCliente }) {
         {conta.movimentos.length === 0 ? <p style={{ ...fraco, margin: 0 }}>Nenhum movimento.</p> : (
           <div className="aud-rolagem"><table><thead><tr>{['Quando', 'Movimento', 'Pontos', 'De onde veio', 'Vale para', 'Valor da compra', 'Pedido feito por', 'Pedido', 'Motivo'].map((t) => <th key={t} style={celula}>{t}</th>)}</tr></thead>
             <tbody>{conta.movimentos.map((m) => <tr key={m.id}>
-              <td style={celula}>{dataHora(m.quando)}</td><td style={celula}>{TIPOS[m.tipo] ?? m.tipo}</td><td style={{ ...celula, fontWeight: 800 }}>{sinal(m.tipo, m.pontos)}</td>
+              <td style={celula}>{dataHora(m.quando)}</td><td style={m.tipo === 'cancelado' ? celulaCancelada : celula}>{TIPOS[m.tipo] ?? m.tipo}</td><td style={{ ...celula, fontWeight: 800 }}>{sinal(m.tipo, m.pontos)}</td>
               <td style={celula}>{ORIGENS[m.origem]}{m.indicadoFinal && `, final ${m.indicadoFinal}`}</td><td style={celula}>{m.valePara ? VALE[m.valePara] : '-'}</td>
               <td style={celula}>{m.valorCents === null ? '-' : reais(m.valorCents)}</td><td style={celula}>{m.canal ? CANAIS[m.canal] ?? m.canal : '-'}</td><td style={celula}>{m.pedidoId ?? '-'}</td><td style={celula}>{m.motivo}</td>
             </tr>)}</tbody></table></div>

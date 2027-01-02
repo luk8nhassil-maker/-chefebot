@@ -1,8 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Atualizar, Bloco, botao, dataHora, Detalhes, Faixa, lista, muted, Painel, SemDados, TelaSimples, texto } from '@/components/TelaSimples'
-import { explicarDuvida, explicarRecusaTeste, resumirTecnico, resumirTeste, type DadosTecnico } from '@/lib/resumoWhatsappTecnico'
+import { explicarDuvida, explicarRecusaTeste, proximaConsulta, resumirTecnico, resumirTeste, testeEmAberto, testeMaisNovo, type DadosTecnico, type Teste } from '@/lib/resumoWhatsappTecnico'
 
 const forte = { color: 'var(--foreground)' }
 
@@ -33,24 +33,67 @@ export default function WhatsappDiagPage() {
   const [erro, setErro] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
 
-  const buscar = () => {
+  const [semAcompanhar, setSemAcompanhar] = useState(false)
+  const [visto, setVisto] = useState<{ teste: Teste | null; em: number }>({ teste: null, em: 0 })
+  const receberTeste = useCallback((t: Teste | null) => setVisto(v => ({ teste: testeMaisNovo(v.teste, t), em: Date.now() })), [])
+
+  const buscar = useCallback(() => {
     fetch('/api/dev/whatsapp/canary', { cache: 'no-store' })
       .then((r) => {
         if (!r.ok) throw new Error('O sistema não respondeu.')
         return r.json()
       })
-      .then((dados: DadosTecnico) => { setLido({ dados, em: Date.now() }); setErro(null) })
+      .then((dados: DadosTecnico) => { setLido({ dados, em: Date.now() }); receberTeste(dados.canary); setErro(null) })
       .catch((e) => setErro(e instanceof Error && !(e instanceof TypeError) ? e.message : 'Confira a internet deste aparelho.'))
       .finally(() => setCarregando(false))
-  }
+  }, [receberTeste])
 
   useEffect(() => {
     const role = getUserRole()
     if (role !== 'dev' && role !== 'admin') { router.push('/login'); return }
-    // Sem polling automático: só carrega ao abrir a página. Depois disso,
-    // só pelo botão Atualizar.
+    // O diagnóstico completo só carrega ao abrir e no botão Atualizar.
     buscar()
-  }, [router])
+  }, [router, buscar])
+
+  // Com teste em aberto, acompanha só o registro do teste e para quando ele
+  // termina. Aba escondida não consulta; ao voltar, confere na hora.
+  const teste = visto.teste
+  const esperandoToken = testeEmAberto(teste) ? teste!.token : null
+  useEffect(() => {
+    if (!esperandoToken) return
+    const inicio = Date.now()
+    let vivo = true, lendo = false, falhas = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const agendar = () => {
+      clearTimeout(timer)
+      const espera = proximaConsulta(Date.now() - inicio)
+      if (!vivo || document.hidden) return
+      if (espera === null) setSemAcompanhar(true)
+      else timer = setTimeout(olhar, espera)
+    }
+    const olhar = async () => {
+      if (!vivo || lendo || document.hidden) return
+      lendo = true
+      try {
+        const r = await fetch('/api/dev/whatsapp/canary?so=teste', { cache: 'no-store' })
+        if (!r.ok) throw new Error('sem resposta')
+        const { canary } = await r.json() as { canary: Teste | null }
+        if (!vivo) return
+        falhas = 0
+        setSemAcompanhar(false)
+        receberTeste(canary)
+      } catch {
+        if (vivo && ++falhas >= 3) setSemAcompanhar(true)
+      } finally {
+        lendo = false
+        agendar()
+      }
+    }
+    const aoTrocarAba = () => { if (document.hidden) clearTimeout(timer); else void olhar() }
+    document.addEventListener('visibilitychange', aoTrocarAba)
+    agendar()
+    return () => { vivo = false; clearTimeout(timer); document.removeEventListener('visibilitychange', aoTrocarAba) }
+  }, [esperandoToken, receberTeste])
 
   const executarTeste = () => {
     setEnviando(true)
@@ -60,6 +103,7 @@ export default function WhatsappDiagPage() {
         const body = await r.json().catch(() => ({}))
         // O resultado de um teste feito aparece no quadro "Último teste".
         if (!r.ok) setAviso(explicarRecusaTeste(r.status, body?.retryAfterSeconds))
+        else if (body?.canary) { setSemAcompanhar(false); receberTeste(body.canary) }
       })
       .catch(() => setAviso('Não sei se o teste foi feito. Toque em Atualizar antes de tentar de novo.'))
       .finally(() => {
@@ -72,8 +116,7 @@ export default function WhatsappDiagPage() {
   const resumo = dados && resumirTecnico(dados)
   // Falhou a atualização: o último resultado bom não pode continuar verde.
   const faixa = resumo && (erro && resumo.nivel !== 'problema' ? { nivel: 'atencao' as const, titulo: 'Não consegui atualizar', acao: erro } : resumo)
-  const teste = dados?.canary ?? null
-  const resultado = teste && lido ? resumirTeste(teste, lido.em) : null
+  const resultado = teste ? resumirTeste(teste, visto.em) : null
   const parado = enviando || !dados?.canaryPhoneConfigured
   const duvidas = dados?.quarantine?.items ?? []
 
@@ -88,7 +131,7 @@ export default function WhatsappDiagPage() {
           <li>Pegue o celular de teste ({dados.canaryPhoneMascarado}).</li>
           <li>Toque no botão. O robô manda um código para esse celular.</li>
           <li>Responda só com o código.</li>
-          <li>Volte aqui e toque em Atualizar.</li>
+          <li>Volte aqui: a tela mostra sozinha quando a resposta chegar.</li>
         </ol> : <p style={{ ...texto, marginBottom: 14 }}>Falta cadastrar o número do celular de teste. Peça ao suporte.</p>}
         <button type="button" onClick={executarTeste} disabled={parado}
           style={{ ...botao, width: '100%', minHeight: 50, border: 'none', background: parado ? 'var(--disabled-background)' : 'var(--primary)', color: parado ? 'var(--disabled-foreground)' : 'var(--primary-foreground)', fontSize: 16, cursor: parado ? 'not-allowed' : 'pointer' }}>
@@ -101,6 +144,7 @@ export default function WhatsappDiagPage() {
       {teste && resultado && <>
         <h2 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 8px' }}>Último teste, {dataHora(teste.createdAt)}</h2>
         <Faixa rotulo="Último teste" nivel={resultado.nivel} titulo={resultado.titulo} acao={resultado.acao} itens={resultado.passos} />
+        {semAcompanhar && esperandoToken && <p role="status" style={{ ...texto, margin: '0 0 14px', fontWeight: 700, color: 'var(--attention-text)' }}>Não estou conseguindo acompanhar. Toque em Atualizar para ver o resultado.</p>}
       </>}
 
       <Detalhes>

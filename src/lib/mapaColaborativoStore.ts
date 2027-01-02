@@ -21,6 +21,9 @@ export async function registrarContribuicao(zona:ZonaColaborativa&{id:string;ini
   const browser=createHmac('sha256',process.env.AUTH_SECRET!).update('mapa:browser:'+colaborador).digest('hex');
   return redis.eval(script,[prefix+dia+':visitas',prefix+dia+':nomes',prefix+'browser:'+browser],[hash,chaveContribuicao(zona,rua),LIMITE_CONTRIBUICOES_DIA]);
 }
+// As chaves são JSON, e o cliente do Redis já as devolve abertas em lista no
+// HKEYS. Sem voltar para texto, nada que foi confirmado ou ignorado valia.
+const chaveDoRedis=(valor:unknown)=>typeof valor==='string'?valor:JSON.stringify(valor);
 export async function lerColaboracoes(agora=new Date()){
   const dias=Array.from({length:30},(_,i)=>diaLocalizacaoCheckout(new Date(agora.getTime()-i*86400000)));
   const [grupos,aprovados,ignorados]=await Promise.all([
@@ -42,7 +45,7 @@ export async function lerColaboracoes(agora=new Date()){
       totais.set(k,(totais.get(k)??0)+n);
     }
   }
-  return resumirMapa(totais,new Set(aprovados??[]),new Set(ignorados??[]));
+  return resumirMapa(totais,new Set((aprovados??[]).map(chaveDoRedis)),new Set((ignorados??[]).map(chaveDoRedis)));
 }
 export async function revisarContribuicao(id:string,acao:'confirmar'|'ignorar'){
   if(!/^[a-f0-9]{64}$/.test(id))return false;

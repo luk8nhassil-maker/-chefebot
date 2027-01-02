@@ -1,8 +1,8 @@
 export const gruposDev=[
   {nome:'Localização',itens:[
-    {nome:'Mapa colaborativo',href:'/dev/analytics/mapa-colaborativo',descricao:'Sugestões de ruas, regiões e revisão'},
-    {nome:'Analytics de localização',href:'/dev/analytics/localizacao',descricao:'GPS, endereço manual e avanço ao pagamento'},
-    {nome:'Jornada dos usuários',href:'/dev/monitoramento-usuarios',descricao:'Diagnóstico da jornada no checkout'},
+    {nome:'Mapa colaborativo',href:'/dev/analytics/mapa-colaborativo',descricao:'Nomes de rua que os clientes sugeriram, para conferir'},
+    {nome:'Analytics de localização',href:'/dev/analytics/localizacao',descricao:'Os clientes conseguem marcar o lugar da entrega?'},
+    {nome:'Jornada dos usuários',href:'/dev/monitoramento-usuarios',descricao:'O que um cliente fez no site e onde parou'},
   ]},
   {nome:'Operação',itens:[
     {nome:'Central WhatsApp',href:'/dev/whatsapp/monitoramento',descricao:'Está tudo bem? Fila, falhas e conexão'},

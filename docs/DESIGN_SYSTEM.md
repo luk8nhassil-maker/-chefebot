@@ -72,6 +72,10 @@ Dark: success `#22C55E`, danger `#EF4444`, info `#60A5FA`, attention `#A78BFA`.
 > **Pendente/aguardando/atenção usa roxo (`--attention`), nunca amarelo/amber/laranja** —
 > o amarelo agora é exclusivamente marca/ação principal.
 
+> **"Cancelado" como informação** (contagem, selo, aba, situação) usa vermelho suave:
+> `COR_CANCELADO` de `src/lib/corCancelado.ts`, nunca `--danger` sólido. Contagem zero fica
+> na cor normal. Botões que cancelam e erros continuam com `--danger`.
+
 ### Neutros / utilitários
 
 | Token | Light | Dark |

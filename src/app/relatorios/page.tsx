@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { COR_CANCELADO } from '@/lib/corCancelado'
 
 const FONT = "'Archivo', sans-serif"
 const BG = 'var(--background)'
@@ -100,11 +101,11 @@ export default function RelatoriosPage() {
           {[
             { label: 'Total de pedidos', value: pedidos.length, color: TEXT },
             { label: 'Entregues', value: entregues.length, color: 'var(--success)' },
-            { label: 'Cancelados', value: cancelados.length, color: 'var(--danger)' },
+            { label: 'Cancelados', value: cancelados.length, color: cancelados.length ? COR_CANCELADO.texto : TEXT, suave: cancelados.length > 0 },
             { label: 'Taxa de conclusão', value: `${taxaConclusao}%`, color: 'var(--info)' },
-          ].map(({ label, value, color }) => (
-            <div key={label} style={{ background: CARD, border: BORDER, borderRadius: 14, padding: 14 }}>
-              <p style={{ color: TEXT2, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, margin: '0 0 6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</p>
+          ].map(({ label, value, color, suave }) => (
+            <div key={label} style={{ background: suave ? COR_CANCELADO.fundo : CARD, border: suave ? `1px solid ${COR_CANCELADO.borda}` : BORDER, borderRadius: 14, padding: 14 }}>
+              <p style={{ color: suave ? color : TEXT2, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.5, margin: '0 0 6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</p>
               <p style={{ color, fontSize: 28, fontWeight: 800, margin: 0, letterSpacing: -0.5 }}>{value}</p>
             </div>
           ))}

@@ -244,3 +244,22 @@ describe("POST — evidências sanitizadas do provider", () => {
     expect(JSON.stringify(data)).not.toContain("nao-expor");
   });
 });
+
+describe("GET ?so=teste — acompanhamento leve", () => {
+  const leve = (token?: string) => GET(new NextRequest("http://localhost/api/dev/whatsapp/canary?so=teste", { headers: token ? { cookie: `auth-token=${token}` } : {} }));
+
+  test("lê só o registro do teste, sem chamar a Evolution nem a fila", async () => {
+    const canary = { token: "CBTEST-AAAA", state: "outbound_sent", createdAt: Date.now(), expiresAt: Date.now() + 60_000, revision: 1, transitions: [] };
+    store.set("whatsapp:canary:active", canary);
+    redisMock.get.mockClear();
+    const res = await leve("token-dev");
+    expect(await res.json()).toEqual({ canary });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(redisMock.get).toHaveBeenCalledTimes(1);
+  });
+
+  test("mantém a mesma trava de acesso", async () => {
+    expect((await leve()).status).toBe(401);
+    expect((await leve("token-atendente")).status).toBe(403);
+  });
+});

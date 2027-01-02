@@ -3,6 +3,7 @@
 import { leituraComPrazo } from "./leituraComPrazo"
 import { useEffect, useState } from "react"
 import { SeloPremio } from "./SeloPremio"
+import { COR_CANCELADO } from "@/lib/corCancelado"
 import { LIMITE_BUSCA_PEDIDOS, consultaPedidoValida, type ResultadoBuscaPedido } from "@/lib/buscaPedidosPainel"
 
 const statusLegivel: Record<string, string> = {
@@ -91,7 +92,7 @@ export function BuscaHistoricoPedidos({ busca, abrirPedido, abertoId }: {
             <strong>#{p.numero ?? p.id}</strong>
             <strong>{p.cliente || "Pedido"}</strong>
             {p.premio && <SeloPremio premio={p.premio} />}
-            <span className="po-busca__situacao">{[statusLegivel[p.status], p.arquivado && "Arquivado"].filter(Boolean).join(" · ")}</span>
+            <span className="po-busca__situacao" style={p.status === "cancelado" ? { color: COR_CANCELADO.texto, background: COR_CANCELADO.fundo, borderRadius: 6, padding: "2px 6px", fontWeight: 700 } : undefined}>{[statusLegivel[p.status], p.arquivado && "Arquivado"].filter(Boolean).join(" · ")}</span>
             <span className="po-busca__abrir">Ver pedido</span>
           </span>
           {(p.bairro || quando) && <span className="po-busca__local">{[p.bairro, quando].filter(Boolean).join(" · ")}</span>}

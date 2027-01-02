@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { explicarDuvida, explicarRecusaTeste, motivoFalha, resumirTecnico, resumirTeste, type DadosTecnico, type Teste } from "./resumoWhatsappTecnico";
+import { explicarDuvida, explicarRecusaTeste, motivoFalha, proximaConsulta, testeEmAberto, testeMaisNovo, resumirTecnico, resumirTeste, type DadosTecnico, type Teste } from "./resumoWhatsappTecnico";
 
 const agora = 1_800_000_000_000;
 const dados = (muda: Partial<DadosTecnico> = {}): DadosTecnico => ({
@@ -63,4 +63,13 @@ it("frases do botão dizem se algo foi enviado, sem termo técnico", () => {
 it("dúvida guarda todas as marcações no código do suporte", () => {
   const i = { hasJob: true, state: "ambiguous", leaseRecovery: true, linkedToLastCanary: false, sameAuthorizedPhone: false, exactCanaryText: false, canaryDedupe: false, withinLastTestWindow: false, olderThan20Min: true };
   expect(explicarDuvida(i)).toEqual({ texto: "Foi para outro número, pode ser de cliente, há mais de 20 minutos", codigo: "ambiguous SSNNNNNS" });
+});
+
+it("acompanha só enquanto o teste pode mudar, e nunca volta um passo", () => {
+  const t = (state: Teste["state"], revision: number, token = "CBTEST-AAAA", createdAt = 1): Teste => ({ token, phoneMascarado: "", state, createdAt, expiresAt: 2, revision });
+  expect((["created", "outbound_sent", "inbound_received", "acknowledgement_sent", "outbound_failed", "acknowledgement_failed", "roundtrip_ok", "expired"] as const).filter((s) => testeEmAberto(t(s, 1)))).toHaveLength(4);
+  expect(testeEmAberto(null)).toBe(false);
+  expect(testeMaisNovo(t("roundtrip_ok", 4), t("outbound_sent", 1))?.state).toBe("roundtrip_ok");
+  expect(testeMaisNovo(t("roundtrip_ok", 4), t("created", 0, "CBTEST-BBBB", 9))?.token).toBe("CBTEST-BBBB");
+  expect([0, 119_000, 120_000, 15 * 60_000].map(proximaConsulta)).toEqual([3000, 3000, 10_000, null]);
 });
