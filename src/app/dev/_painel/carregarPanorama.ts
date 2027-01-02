@@ -36,6 +36,7 @@ export async function carregarPanorama() {
     mapa: {
       ativo: mapaAtivo, recebidos: mapa?.recebidos ?? null,
       emRevisao: mapa ? sugestoes.filter(s=>!s.aprovado).length : null,
+      desenho: mapa ? {areas:mapa.areas,areasEmColeta:mapa.areasEmColeta} : null,
       cobertura: mapa && areas ? coberturaContribuicoes(areas,sugestoes) : null,
     },
     gps: { ativo: gpsAtivo, visitas: gps ? gps.total.sessoes ?? 0 : null, marcaram: gps ? gps.total.validaram ?? 0 : null },

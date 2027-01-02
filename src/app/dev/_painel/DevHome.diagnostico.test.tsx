@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => { const r = { push: vi.fn(), refresh }; return 
 
 const dados: DadosPanorama = {
   horario: { inicio: 0, fim: 1440 },
-  mapa: { ativo: true, recebidos: 12, emRevisao: 3, cobertura: { total: 9, cobertos: 4, faltam: 5, percentual: 44 } },
+  mapa: { ativo: true, recebidos: 12, emRevisao: 3, desenho: { areas: [{ x: 45, y: 63, total: 7, aprovado: true, pendentes: 1, confirmados: 1 }], areasEmColeta: [] }, cobertura: { total: 9, cobertos: 4, faltam: 5, percentual: 44 } },
   gps: { ativo: true, visitas: 228, marcaram: 183 },
 }
 const padrao = { original: 'sem cebola', interpretado: 'retirar cebola', vezes: 4, criadoEm: '2026-12-10T00:00:00Z' }
@@ -81,6 +81,14 @@ describe('Números da loja', () => {
     expect(linha('Nomes de rua')).toContain('Nada para conferir0 sugestões')
     rerender(<DevHome dados={{ ...dados, gps: { ativo: false, visitas: null, marcaram: null } }} />)
     expect(linha('Lugar da entrega')).toContain('A contagem está desligada')
+  })
+  it('mostra o mapa com as regiões, e some se a leitura falhar', () => {
+    servidor(); const { rerender } = render(<DevHome dados={dados} />)
+    const mapa = within(screen.getByRole('region', { name: 'Mapa dos nomes de rua' }))
+    expect(mapa.getByText('Confirmado e para conferir: 7 sugestões, 1 nome confirmado, 1 para conferir')).toBeTruthy()
+    expect(mapa.getByRole('link', { name: 'Abrir o mapa' }).getAttribute('href')).toBe('/dev/analytics/mapa-colaborativo')
+    rerender(<DevHome dados={{ ...dados, mapa: { ...dados.mapa, desenho: null } }} />)
+    expect(screen.queryByRole('region', { name: 'Mapa dos nomes de rua' })).toBeNull()
   })
   it('a busca acha as telas', () => {
     servidor(); render(<DevHome dados={dados} />)

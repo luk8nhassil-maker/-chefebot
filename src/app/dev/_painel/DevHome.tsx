@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { LogOut, Search } from 'lucide-react'
 import { Atualizar, border, botao, Detalhes, Faixa, lista, muted, Painel, TelaSimples, texto, type NivelTela } from '@/components/TelaSimples'
+import MapaSugestoes from '@/components/dev/MapaSugestoes'
 import { resumirCentral, type SinalGeral, type SnapshotMonitor } from '@/lib/resumoCentralWhatsapp'
 import { resumirFilaEntrada, type DadosFilaEntrada } from '@/lib/resumoFilaEntrada'
 import { resumirPix } from '@/lib/resumoPixDev'
@@ -144,6 +145,11 @@ export default function DevHome({ dados, preview = false }: { dados: DadosPanora
     <Painel nome="Números da loja">
       <Atalhos itens={numeros.map(n => ({ nome: n.nome, href: n.href, destaque: n.valor, texto: n.texto }))} />
     </Painel>
+
+    {mapa.desenho && <Painel nome="Mapa dos nomes de rua">
+      <MapaSugestoes {...mapa.desenho} />
+      <a href="/dev/analytics/mapa-colaborativo" style={{ ...botao, display: 'inline-flex', alignItems: 'center', marginTop: 12, textDecoration: 'none' }}>Abrir o mapa</a>
+    </Painel>}
 
     <Painel nome="Todas as telas">
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '0 12px', margin: '8px 0', border, borderRadius: 12, background: 'var(--background)', color: muted }}>
