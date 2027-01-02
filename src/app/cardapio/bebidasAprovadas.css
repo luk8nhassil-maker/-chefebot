@@ -115,9 +115,9 @@ body .wrap .pilot-drink-screen .pilot-drink-purchasable {
 .pilot-drink-price {
   flex: none;
   margin-inline-start: auto;
-  color: var(--foreground, currentColor);
-  font-size: .875rem;
-  font-weight: 750;
+  color: var(--brand-text);
+  font-size: 14px;
+  font-weight: 700;
   white-space: nowrap;
 }
 .pilot-drink-purchasable > .qty-pill { flex: none; align-self: center; margin-inline-end: 8px; }

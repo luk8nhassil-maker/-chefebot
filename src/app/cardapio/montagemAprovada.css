@@ -58,9 +58,6 @@ body .wrap .pilot-category-screen .opt.sel {
   border-color: var(--brand);
   background: var(--brand-soft);
 }
-body .wrap .pilot-category-screen .opt-title { font-size: 14px; font-weight: 760; }
-body .wrap .pilot-category-screen .opt-price { font-size: 13px; font-weight: 750; }
-body .wrap .pilot-category-screen .opt-desc { margin-top: 4px; font-size: 12px; }
 body .wrap .pilot-category-screen.list-screen .opt > .opt-emoji,
 body .wrap .pilot-category-screen .size-grid .opt > .opt-emoji { display: none; }
 body .wrap .pilot-category-screen .size-choice {
@@ -231,11 +228,9 @@ body .flavor-modal .pilot-flavor-family .flavor-opt {
 }
 body .flavor-modal .pilot-flavor-family .flavor-opt + .flavor-opt { border-block-start-color: var(--line); }
 body .flavor-modal .pilot-flavor-family .flavor-opt.sel { border-radius: 12px; border-color: var(--brand); }
-body .flavor-modal .pilot-flavor-family .flavor-opt .opt-title { font-weight: 690; }
-body .flavor-modal .pilot-flavor-family .flavor-opt-price { font-weight: 650; }
 body .flavor-modal .pilot-flavor-family .opt-check { width: 19px; height: 19px; flex: 0 0 19px; }
 body .flavor-modal .pilot-flavor-family .opt-desc-ingredients {
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.35;
 }
 
@@ -364,7 +359,8 @@ body .wrap .pilot-border-screen { padding-block-end:calc(132px + env(safe-area-i
 body .wrap .pilot-pizza-dock{--pilot-dock-offset:10px}
 body .wrap .pilot-pizza-dock .pilot-dock-action{margin:0}
 /* A família visual vem do cardápio: ilustração pequena, nome primeiro,
-   detalhes juntos do nome e preço alinhado à direita. */
+   detalhes juntos do nome e preço alinhado à direita.
+   Hierarquia dos cards: nome 650, descrição 400 suave, preço 700 em destaque. */
 body .wrap .pilot-category-screen { --pilot-choice-gap: 10px; }
 body .wrap .pilot-category-screen .screen-head { margin-block: 20px 19px; }
 body .wrap .pilot-category-screen .opt,
@@ -379,21 +375,22 @@ body .wrap .pilot-category-screen .opt-title,
 body .flavor-modal .flavor-opt .opt-title {
   font-size: 14.5px;
   line-height: 1.27;
-  font-weight: 740;
+  font-weight: 650;
   color: var(--text-primary);
 }
 body .wrap .pilot-category-screen .opt-desc,
 body .flavor-modal .flavor-opt .opt-desc {
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 400;
   line-height: 1.4;
   margin-block-start: 3px;
   color: var(--text-secondary);
 }
 body .wrap .pilot-category-screen .opt-price,
 body .flavor-modal .flavor-opt-price {
-  font-size: 13px;
-  font-weight: 720;
-  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--brand-text);
   white-space: nowrap;
   text-align: end;
   font-variant-numeric: tabular-nums;
