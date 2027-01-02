@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-const { mapaAtivo, gpsAtivo, lerMapa, lerGPS, lerAreas } = vi.hoisted(() => ({
-  mapaAtivo:vi.fn(), gpsAtivo:vi.fn(), lerMapa:vi.fn(), lerGPS:vi.fn(), lerAreas:vi.fn(),
+const { mapaAtivo, gpsAtivo, lerMapa, lerGPS, lerAreas, lerConfig } = vi.hoisted(() => ({
+  mapaAtivo:vi.fn(), gpsAtivo:vi.fn(), lerMapa:vi.fn(), lerGPS:vi.fn(), lerAreas:vi.fn(), lerConfig:vi.fn(),
 }))
 vi.mock('@/lib/mapaColaborativoToken', () => ({mapaColaborativoAtivo:mapaAtivo}))
 vi.mock('@/lib/mapaColaborativoStore', () => ({lerColaboracoes:lerMapa}))
-vi.mock('@/lib/localizacaoCheckoutToken', () => ({analyticsLocalizacaoAtivo:gpsAtivo}))
-vi.mock('@/lib/localizacaoCheckoutStore', () => ({lerLocalizacaoCheckout:lerGPS}))
+vi.mock('@/lib/localizacaoTentativasStore.server', () => ({medicaoTentativasAtiva:gpsAtivo,consultarTentativas:lerGPS}))
+vi.mock('@/lib/redis', () => ({redis:{get:lerConfig}}))
 vi.mock('@/lib/editorAreasMapaPublicacao.server', () => ({lerAreasPublicadasMapa:lerAreas}))
 
 import { carregarPanorama } from './carregarPanorama'
@@ -21,25 +21,26 @@ describe('Fontes reais do Dev', () => {
     expect(lerMapa).not.toHaveBeenCalled()
     expect(lerGPS).not.toHaveBeenCalled()
     expect(lerAreas).not.toHaveBeenCalled()
-    expect(dados).toMatchObject({atualizadoEm:null,erro:false,mapa:{recebidos:null,marcas:[]},gps:{visitas:null,serie:[]}})
+    expect(dados).toMatchObject({mapa:{ativo:false,recebidos:null,emRevisao:null},gps:{ativo:false,visitas:null,marcaram:null}})
   })
   it('mantém o resumo do GPS quando o mapa falha; zero válido permanece zero', async () => {
     mapaAtivo.mockReturnValue(true); gpsAtivo.mockReturnValue(true)
     lerAreas.mockResolvedValue([])
     lerMapa.mockRejectedValue(new Error('rede indisponível'))
-    lerGPS.mockResolvedValue({ totals:{abriram:9,tentaram:5,gpsConfirmadoExclusivo:0},series:[
-      {dia:'2026-12-08',abriram:1,tentaram:0,gpsConfirmadoExclusivo:0},
-      {dia:'2026-12-09',abriram:0,tentaram:0,gpsConfirmadoExclusivo:0},
-      {dia:'2026-12-10',abriram:8,tentaram:5,gpsConfirmadoExclusivo:0},
-    ] })
+    lerGPS.mockResolvedValue({ total:{sessoes:9} })
     const dados = await carregarPanorama()
-    expect(lerGPS).toHaveBeenCalledWith(7,expect.any(Date))
-    expect(dados).toMatchObject({erro:true,mapa:{disponivel:false},gps:{visitas:9,tentaram:5,confirmaram:0}})
-    for(const chave of ['visitas','tentaram','confirmaram'] as const){
-      expect(dados.gps.serie.reduce((s,d)=>s+d[chave],0)).toBe(dados.gps[chave]);
-    }
+    expect(lerGPS).toHaveBeenCalledWith(7,expect.any(Number))
+    expect(dados).toMatchObject({mapa:{ativo:true,recebidos:null,emRevisao:null},gps:{visitas:9,marcaram:0}})
   })
-  it('calcula cobertura só em bairros publicados e envia apenas regiões aproximadas', async () => {
+  it('lê o horário da loja, usa o padrão se nunca foi salvo e não inventa se a leitura falhar', async () => {
+    lerConfig.mockResolvedValueOnce({horaAbertura:17,minutoAbertura:30,horaFechamento:0})
+    expect((await carregarPanorama()).horario).toEqual({inicio:1050,fim:1440})
+    lerConfig.mockResolvedValueOnce(null)
+    expect((await carregarPanorama()).horario).toEqual({inicio:1080,fim:1380})
+    lerConfig.mockRejectedValueOnce(new Error('sem rede'))
+    expect((await carregarPanorama()).horario).toBeNull()
+  })
+  it('calcula cobertura só em bairros publicados e não envia nomes de rua', async () => {
     mapaAtivo.mockReturnValue(true)
     const p=centroCelulaColab(44,60)
     const quadra = (d:number) => [{lat:p.lat-.001+d,lon:p.lon-.001},{lat:p.lat-.001+d,lon:p.lon+.001},{lat:p.lat+.001+d,lon:p.lon+.001},{lat:p.lat+.001+d,lon:p.lon-.001}]
@@ -51,15 +52,14 @@ describe('Fontes reais do Dev', () => {
         {bairro:'Residencial Ville',x:44,y:61,aprovado:true,rua:'Outra sugestão',origens:[]}],
     })
     const dados = await carregarPanorama()
-    expect(dados.mapa).toMatchObject({recebidos:27,emRevisao:1,confirmados:1,cobertura:{total:3,cobertos:1,faltam:2,percentual:33}})
-    expect(dados.mapa.marcas).toEqual([{x:expect.any(Number),y:expect.any(Number),total:6,pendentes:1,confirmados:1}])
+    expect(dados.mapa).toMatchObject({recebidos:27,emRevisao:1,cobertura:{total:3,cobertos:1,faltam:2,percentual:33}})
     expect(JSON.stringify(dados)).not.toContain('Não deve')
   })
   it('mantém contribuições se a lista de contornos falha e não inventa porcentagem', async () => {
     mapaAtivo.mockReturnValue(true)
     lerAreas.mockRejectedValue(new Error('sem rede'))
     lerMapa.mockResolvedValue({recebidos:0,totalGrupos:0,confirmados:0,areas:[],porBairro:[]})
-    expect(await carregarPanorama()).toMatchObject({erro:true,mapa:{recebidos:0,cobertura:null}})
+    expect(await carregarPanorama()).toMatchObject({mapa:{recebidos:0,cobertura:null}})
   })
   it('na virada do dia usa o mesmo horário para as duas janelas, e GPS lento não esconde contribuições', async () => {
     vi.useFakeTimers()
@@ -73,8 +73,8 @@ describe('Fontes reais do Dev', () => {
     const leitura=carregarPanorama()
     await vi.advanceTimersByTimeAsync(4000)
     expect(lerMapa).toHaveBeenCalledWith(antes)
-    expect(lerGPS).toHaveBeenCalledWith(7,antes)
-    expect(await leitura).toMatchObject({erro:true,mapa:{recebidos:8},gps:{visitas:null,tentaram:null,confirmaram:null}})
+    expect(lerGPS).toHaveBeenCalledWith(7,antes.getTime())
+    expect(await leitura).toMatchObject({mapa:{recebidos:8},gps:{visitas:null,marcaram:null}})
     rejeitar(new Error('Falha atrasada do GPS'))
   })
 })

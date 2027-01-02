@@ -1,12 +1,14 @@
-import { analyticsLocalizacaoAtivo } from '@/lib/localizacaoCheckoutToken'
-import { lerLocalizacaoCheckout } from '@/lib/localizacaoCheckoutStore'
-import { celulaNoMapa } from '@/lib/mapaColaborativo'
+import { consultarTentativas, medicaoTentativasAtiva } from '@/lib/localizacaoTentativasStore.server'
 import { mapaColaborativoAtivo } from '@/lib/mapaColaborativoToken'
 import { lerColaboracoes } from '@/lib/mapaColaborativoStore'
 import { lerAreasPublicadasMapa } from '@/lib/editorAreasMapaPublicacao.server'
+import { lerHorario, type HorarioSalvo } from '@/lib/horarioFuncionamento'
+import { redis } from '@/lib/redis'
 import { coberturaContribuicoes } from './coberturaContribuicoes'
 
 const PRAZO_LEITURA_MS = 4000
+// Mesmo padrão do cardápio quando a loja nunca salvou o horário.
+const HORARIO_PADRAO: HorarioSalvo = { horaAbertura: 18, horaFechamento: 23 }
 
 async function lerSemTravar<T>(ler:()=>Promise<T>):Promise<T|null>{
   let timer:ReturnType<typeof setTimeout>|undefined
@@ -17,36 +19,27 @@ async function lerSemTravar<T>(ler:()=>Promise<T>):Promise<T|null>{
   finally{if(timer!==undefined)clearTimeout(timer)}
 }
 
+/** Números da Visão geral. `null` = não deu para ler; nunca vira zero. */
 export async function carregarPanorama() {
   const mapaAtivo = mapaColaborativoAtivo()
-  const gpsAtivo = analyticsLocalizacaoAtivo()
+  const gpsAtivo = medicaoTentativasAtiva()
   const agora = new Date()
-  const [mapa, gps, areas] = await Promise.all([
+  const [mapa, gps, areas, config] = await Promise.all([
     mapaAtivo ? lerSemTravar(()=>lerColaboracoes(agora)) : null,
-    gpsAtivo ? lerSemTravar(()=>lerLocalizacaoCheckout(7,agora)) : null,
+    gpsAtivo ? lerSemTravar(()=>consultarTentativas(7,agora.getTime())) : null,
     mapaAtivo ? lerSemTravar(lerAreasPublicadasMapa) : null,
+    lerSemTravar(async()=>({valor:await redis.get<HorarioSalvo>('config:pizzaria')})),
   ])
   const sugestoes=mapa?.itens??[]
-  const confirmadas=sugestoes.filter(s=>s.aprovado).length
   return {
-    atualizadoEm: mapa || gps ? new Date().toISOString() : null,
-    erro: (mapaAtivo && (!mapa || !areas)) || (gpsAtivo && !gps),
+    horario: config && lerHorario(config.valor ?? HORARIO_PADRAO),
     mapa: {
-      ativo: mapaAtivo, disponivel: Boolean(mapa), recebidos: mapa?.recebidos ?? null,
-      emRevisao: mapa ? sugestoes.length-confirmadas : null,
-      confirmados: mapa ? confirmadas : null,
+      ativo: mapaAtivo, recebidos: mapa?.recebidos ?? null,
+      emRevisao: mapa ? sugestoes.filter(s=>!s.aprovado).length : null,
+      desenho: mapa ? {areas:mapa.areas,areasEmColeta:mapa.areasEmColeta} : null,
       cobertura: mapa && areas ? coberturaContribuicoes(areas,sugestoes) : null,
-      marcas: mapa?.areas.map(({x, y, total, pendentes, confirmados}) => {
-        const celula = celulaNoMapa(x, y)
-        return {x: celula.x + celula.step / 2, y: celula.y + celula.step / 2, total, pendentes, confirmados}
-      }) ?? [],
     },
-    gps: {
-      ativo: gpsAtivo, visitas: gps?.totals.abriram ?? null, tentaram: gps?.totals.tentaram ?? null,
-      confirmaram: gps?.totals.gpsConfirmadoExclusivo ?? null,
-      serie: gps?.series.map(({dia, abriram, tentaram, gpsConfirmadoExclusivo}) =>
-        ({dia, visitas:abriram, tentaram, confirmaram: gpsConfirmadoExclusivo})) ?? [],
-    },
+    gps: { ativo: gpsAtivo, visitas: gps ? gps.total.sessoes ?? 0 : null, marcaram: gps ? gps.total.validaram ?? 0 : null },
   }
 }
 export type DadosPanorama = Awaited<ReturnType<typeof carregarPanorama>>

@@ -14,7 +14,7 @@
 .detail{--dev-bg:#04202E;--dev-card:#0A3C55;--dev-line:#ffffff14;--dev-text:#E1F2FA;--dev-muted:#98D5EE}
 /* Permanent Dev navigation on desktop; left-side drawer on phones. */
 .dev-pilot-frame{display:grid;grid-template-columns:230px minmax(0,1fr);align-items:start;min-height:100dvh;background:#04202E}
-.dev-pilot-content{min-width:0}.preview-home .preview-home-shell{display:block}.preview-home .old-pilot-nav{display:none}
+.dev-pilot-content{min-width:0}
 .dev-pilot-rail{position:sticky;top:0;height:100dvh;overflow:auto;overscroll-behavior:contain;padding:11px 10px 9px;border-right:1px solid #ffffff18;background:#04202E;z-index:22;scrollbar-width:thin}
 .rail-brand{display:flex;align-items:center;gap:9px;padding:7px 8px 13px;color:#E1F2FA}.rail-brand>svg{color:#98D5EE}.rail-brand button{display:none}
 .dev-pilot-rail h2{display:flex;align-items:center;gap:6px;margin:12px 7px 4px;font-size:11px;letter-spacing:.035em;color:#98D5EE}

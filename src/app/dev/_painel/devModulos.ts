@@ -14,30 +14,34 @@ export const gruposDev=[
     {nome:'Painel administrativo',href:'/admin',descricao:'Pedidos, vendas, cardápio e configurações da loja'},
   ]},
   {nome:'Crescimento',itens:[
-    {nome:'Radar de vendas',href:'/dev/radar-vendas',descricao:'Indicações e conversões pagas'},
-    {nome:'Ranking de prospecção',href:'/dev/ranking-prospeccao',descricao:'Acompanhar a prospecção'},
-    {nome:'Ranking de retenção',href:'/dev/ranking-retencao',descricao:'Acompanhar a retenção'},
-    {nome:'Ranking 3',href:'/dev/ranking3',descricao:'Painel operacional do Ranking 3'},
-    {nome:'Ranking 3 · prévia',href:'/dev/ranking3-preview',descricao:'Área de avaliação do Ranking 3'},
-    {nome:'Pesquisa de preferência',href:'/dev/pesquisa-preferencia',descricao:'Consultar preferências'},
+    {nome:'Radar de vendas',href:'/dev/radar-vendas',descricao:'Pizzarias indicadas e quais viraram clientes pagantes'},
+    {nome:'Ranking de prospecção',href:'/dev/ranking-prospeccao',descricao:'Exemplo com dados inventados'},
+    {nome:'Ranking de retenção',href:'/dev/ranking-retencao',descricao:'Exemplo com dados inventados'},
+    {nome:'Ranking 3',href:'/dev/ranking3',descricao:'Conferir o ranking dos clientes. Tela técnica'},
+    {nome:'Ranking 3 · prévia',href:'/dev/ranking3-preview',descricao:'Exemplo com dados inventados'},
+    {nome:'Pesquisa de preferência',href:'/dev/pesquisa-preferencia',descricao:'Clientes que estão comprando menos. Não envia mensagem'},
   ]},
   {nome:'Sistema',itens:[
-    {nome:'IA / MCP',href:'/dev/mcp',descricao:'Ferramentas para a inteligência do sistema'},
-    {nome:'Redis',href:'/dev/redis-status',descricao:'Verificar a saúde do armazenamento'},
-    {nome:'Padrões e logs',href:'#diagnostico-dev',descricao:'Editar padrões e consultar últimos eventos'},
-    {nome:'Acessos de teste',href:'#acessos-dev',descricao:'Ver e liberar acessos de teste'},
-    {nome:'Reset operacional',href:'#reset-dev',descricao:'Área reservada de manutenção'},
+    {nome:'IA / MCP',href:'/dev/mcp',descricao:'O robô está entendendo os clientes? Tela técnica'},
+    {nome:'Redis',href:'/dev/redis-status',descricao:'A memória do sistema, onde ficam os pedidos. Tela técnica'},
+    {nome:'Erros do sistema',href:'#erros-dev',descricao:'O que deu errado nos últimos 7 dias'},
+    {nome:'O que o robô aprendeu',href:'#diagnostico-dev',descricao:'Ver e corrigir o que ele entende de cada frase'},
+    {nome:'Acessos de teste',href:'#acessos-dev',descricao:'Logins criados para outras pizzarias'},
+    {nome:'Apagar pedidos e conversas',href:'#reset-dev',descricao:'Limpa tudo e não tem volta. Pede senha'},
   ]},
 ] as const;
 
+// Estas páginas só abrem no ambiente de teste: na loja dariam "não encontrada".
+const SO_NA_PREVIA=new Set<string>(['/dev/ranking3-preview','/dev/ranking-prospeccao','/dev/ranking-retencao']);
+
 const integracoesDev={nome:'Integrações',itens:[
-  {nome:'MiroFish',href:'/dev/integracoes/mirofish',descricao:'Estado da integração de simulação'},
-  {nome:'Custos de infraestrutura',href:'/dev/custos',descricao:'Consultar cobranças e estimativas'},
-  {nome:'OpenCost',href:'/dev/integracoes/opencost',descricao:'Estado da integração de estimativas'},
+  {nome:'MiroFish',href:'/dev/integracoes/mirofish',descricao:'Simulação de cenários. Ainda não está ligado'},
+  {nome:'Custos de infraestrutura',href:'/dev/custos',descricao:'Quanto custa manter o sistema no ar'},
+  {nome:'OpenCost',href:'/dev/integracoes/opencost',descricao:'Estimativa de gastos. Ainda não está ligado'},
 ]} as const;
 
 export function gruposDisponiveisDev(preview=false){
-  return gruposDev.map(g=>({nome:g.nome,itens:g.itens.filter(m=>preview||m.href!=='/dev/ranking3-preview')}));
+  return gruposDev.map(g=>({nome:g.nome,itens:g.itens.filter(m=>preview||!SO_NA_PREVIA.has(m.href))}));
 }
 
 export function navegacaoDev(preview=false){

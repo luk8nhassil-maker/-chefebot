@@ -46,7 +46,7 @@ export default function DevFrame({children,preview=false}:{children: ReactNode;p
       <nav className="dev-breadcrumb" aria-label="Você está em"><ol><li><a href={HOME}>Dev</a></li>{grupo&&<li>{grupo}</li>}<li aria-current="page">{titulo}</li></ol></nav>
     </div><span className="demo-badge"><b>Loja real</b></span></header>
 
-    <div className={view===HOME?'preview-home':undefined}>{children}</div>
+    {children}
     </div>
   </div>
 }
