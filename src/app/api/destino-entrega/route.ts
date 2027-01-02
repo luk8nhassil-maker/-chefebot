@@ -5,7 +5,7 @@ import { CLIENTE_COOKIE, lerSessaoCliente } from "@/lib/clienteAuth";
 import { buscarClientePorId } from "@/lib/clientes";
 import { pedidoPertenceAoCliente } from "@/lib/clientePedidos";
 import { redis } from "@/lib/redis";
-import { inferAddress } from "@/lib/delivery-local-fixtures/geo.mjs";
+import { inferirPontoEntrega } from "@/lib/bairroNaDivisa";
 import mapa from "@/lib/delivery-local-fixtures/mapa-teste.json";
 import { pedidoIdValido } from "@/lib/entregadorAuth";
 import { compararAcessosGps } from "@/lib/acessoGpsPedido.server";
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
     if (precisao === null) return resposta({ ok: false }, 422);
     const { areas } = await lerMapaEntregaPublicado();
     const nomesEquivalentes = new Set([bairro, ...areas.filter(a => normalizar(a.chave) === bairro).map(a => normalizar(a.bairro))]);
-    const area = inferAddress({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao }, mapa, areas, (name: string) => nomesEquivalentes.has(normalizar(name)));
+    const area = inferirPontoEntrega({ lat: ponto.lat, lon: ponto.lng, accuracy: precisao }, mapa, areas, (name: string) => nomesEquivalentes.has(normalizar(name)), (corpo as { origem?: unknown }).origem);
     if (!bairro || !area || area.edge || !nomesEquivalentes.has(normalizar(area.district ?? ""))) {
       return resposta({ ok: false, erro: "Não consegui confirmar o ponto no bairro do pedido. Seu endereço digitado continua valendo." }, 422);
     }

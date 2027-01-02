@@ -40,7 +40,7 @@ it("só pede acesso no toque e entrega o ponto preciso sem enviar o formulário"
   fireEvent.click(carregando);
   expect(getCurrentPosition).toHaveBeenCalledOnce();
   const [ok, , opcoes] = getCurrentPosition.mock.calls[0];
-  expect(opcoes).toEqual({ enableHighAccuracy: true, timeout: 9000, maximumAge: 0 });
+  expect(opcoes).toEqual({ enableHighAccuracy: true, timeout: 8500, maximumAge: 0 });
   act(() => ok(posicao(35)));
   expect(onPonto).toHaveBeenCalledExactlyOnceWith({ lat: -4.21, lng: -44.45 });
   expect(onBuscando.mock.calls).toEqual([[true], [false]]);

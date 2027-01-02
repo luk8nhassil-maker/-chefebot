@@ -18,8 +18,8 @@ const MOTIVO: Record<string, { nome: string; texto: string }> = {
   gps_indisponivel: { nome: "O GPS não funcionou", texto: "Localização desligada ou sem sinal" },
   gps_erro: { nome: "Outro problema no GPS", texto: "O sistema não soube dizer qual" },
   gps_sem_area: { nome: "Fora dos bairros atendidos", texto: "O ponto não caiu em nenhum bairro do mapa da loja" },
-  gps_divisa: { nome: "Na divisa entre bairros", texto: "O sistema não teve certeza de qual é o bairro" },
-  mapa_rejeitado: { nome: "Ponto do mapa não aceito", texto: "O cliente marcou no mapa, mas o sistema não aceitou o lugar" },
+  gps_divisa: { nome: "Na divisa entre bairros", texto: "Perto demais da linha para o GPS saber o lado. O mapa abre para o cliente conferir" },
+  mapa_rejeitado: { nome: "Ponto do mapa não aceito", texto: "O cliente marcou no mapa um lugar fora dos bairros atendidos" },
 };
 const CELULAR: Record<string, string> = {
   chrome_android: "Android, no Chrome",
@@ -82,6 +82,27 @@ export function resumirTentativas(m: Medicao) {
       .map(([k, nome]) => ({ nome, visitas: n(`aparelho:${k}`), marcaram: n(`validaram:${k}`) }))
       .filter((c) => c.visitas > 0)
       .sort((a, b) => b.visitas - a.visitas),
+  };
+}
+
+/** Compara duas semanas. Na semana passada não há mais visita em andamento. */
+export function resumirEvolucao(agora: Medicao, antes: Medicao) {
+  const taxa = (validaram: number, visitas: number) => ({ visitas, em100: visitas ? Math.round((validaram / visitas) * 100) : 0 });
+  const ok = agora.total.validaram ?? 0;
+  const a = taxa(ok, ok + agora.semConfirmacao), b = taxa(antes.total.validaram ?? 0, antes.total.sessoes ?? 0);
+  const trava = Object.entries(MOTIVO)
+    .map(([k, v]) => ({ nome: v.nome, valor: agora.total[`evento:${k}:1`] ?? 0 }))
+    .sort((x, y) => y.valor - x.valor)[0];
+  const MINIMO = 20; // abaixo disso, uma só visita muda demais a conta
+  const dif = a.em100 - b.em100;
+  return {
+    titulo: a.visitas < MINIMO || b.visitas < MINIMO ? "Ainda há poucas visitas para comparar."
+      : Math.abs(dif) < 3 ? "Está quase igual à semana anterior." : dif > 0 ? "Melhorou em relação à semana anterior." : "Piorou em relação à semana anterior.",
+    linhas: [
+      { nome: "Últimos 7 dias", valor: a.em100, texto: `De cada 100 visitas, marcaram o lugar. Foram ${plural(a.visitas, "visita", "visitas")}` },
+      { nome: "7 dias antes", valor: b.em100, texto: `De cada 100 visitas, marcaram o lugar. Foram ${plural(b.visitas, "visita", "visitas")}` },
+    ].slice(0, b.visitas ? 2 : 1) as Numero[],
+    trava: trava.valor > 0 ? `O que mais atrapalhou no 1º toque: ${trava.nome} (${plural(trava.valor, "vez", "vezes")}).` : null,
   };
 }
 
