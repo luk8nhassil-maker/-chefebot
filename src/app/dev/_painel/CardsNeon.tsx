@@ -6,15 +6,6 @@ const valor = (n: number | null | undefined) => n == null ? '—' : fmt.format(n
 type Cor = 'ciano' | 'azul' | 'violeta' | 'neutro' | 'verde' | 'ambar' | 'vermelho'
 type Fatia = { nome: string; numero: number | null; cor?: Cor }
 
-export function IndicadoresNeon({ indicadores }: { indicadores: { titulo: string; numero?: number | null; detalhe: string; icone: ReactNode }[] }) {
-  return <section className={styles.indicadores} aria-label="Indicadores">
-    {indicadores.map(i => <article className={styles.indicador} key={i.titulo}>
-      <span className={styles.icone} aria-hidden="true">{i.icone}</span>
-      <h2>{i.titulo}</h2><strong>{valor(i.numero)}</strong><small>{i.detalhe}</small>
-    </article>)}
-  </section>
-}
-
 export function PizzaNeon({ fatias, centro, legenda, compacta = false, ocultarLegenda = false }: {
   fatias: Fatia[]; centro: string; legenda: string; compacta?: boolean; ocultarLegenda?:boolean
 }) {

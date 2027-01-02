@@ -19,6 +19,8 @@ describe('Atalhos de Ferramentas',()=>{
   it('confere se cada destino da loja existe, sem chamar serviços nem ações internas',()=>{
     const home=readFileSync('src/app/dev/_painel/DevHome.tsx','utf8')
     for(const group of navegacaoDev())for(const {href} of group.itens){
+      // Página que só existe na prévia dá "não encontrada" na loja.
+      if(!href.startsWith('#'))expect(readFileSync(`src/app${href}/page.tsx`,'utf8'),href).not.toMatch(/VERCEL_ENV.*notFound\(\)/)
       expect(href.startsWith('#')?home.includes(`id="${href.slice(1)}"`):existsSync(`src/app${href}/page.tsx`),href).toBe(true)
     }
   })

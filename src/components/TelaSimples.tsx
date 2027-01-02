@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Info } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CheckCircle2, ChevronRight, Clock, Info } from 'lucide-react'
 import type { Nivel } from '@/lib/sinalWhatsapp'
 import { COR_CANCELADO } from '@/lib/corCancelado'
 
@@ -8,7 +8,8 @@ import { COR_CANCELADO } from '@/lib/corCancelado'
 
 /** `neutro` é informação sem veredito: nem verde, nem alerta. */
 export type NivelTela = Nivel | 'neutro'
-export type Item = { nome: string; nivel: NivelTela; texto: string }
+/** Com `href`, a linha inteira leva para a tela daquele assunto. */
+export type Item = { nome: string; nivel: NivelTela; texto: string; href?: string }
 
 const COR: Record<NivelTela, string> = { ok: 'success', atencao: 'attention', problema: 'danger', neutro: 'info' }
 const ICONE = { ok: CheckCircle2, atencao: Clock, problema: AlertTriangle, neutro: Info }
@@ -26,13 +27,13 @@ const FUSO = 'America/Fortaleza'
 export const hora = (v: number) => new Date(v).toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' }).replace(':', 'h')
 export const dataHora = (v: number) => `${new Date(v).toLocaleDateString('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit' })} às ${hora(v)}`
 
-export function TelaSimples({ nome, pergunta, children }: { nome: string; pergunta: string; children: ReactNode }) {
+export function TelaSimples({ nome, pergunta, inicio = false, children }: { nome: string; pergunta: string; inicio?: boolean; children: ReactNode }) {
   return <div style={{ minHeight: '100vh', background: 'var(--background)', color: 'var(--foreground)', fontFamily: "'Archivo', sans-serif" }}>
     <main style={{ maxWidth: 760, margin: '0 auto', padding: '28px 18px 64px' }}>
-      <a href="/dev" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: muted, textDecoration: 'none', fontSize: 13 }}>
+      {!inicio && <a href="/dev" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: muted, textDecoration: 'none', fontSize: 13 }}>
         <ArrowLeft size={15} aria-hidden="true" /> Área Dev
-      </a>
-      <h1 style={{ fontSize: 20, fontWeight: 700, margin: '18px 0 4px' }}>{nome}</h1>
+      </a>}
+      <h1 style={{ fontSize: 20, fontWeight: 700, margin: inicio ? '0 0 4px' : '18px 0 4px' }}>{nome}</h1>
       <p style={{ color: muted, fontSize: 13, margin: '0 0 18px', lineHeight: 1.5 }}>{pergunta}</p>
       {children}
     </main>
@@ -46,8 +47,8 @@ export function SemDados({ erro }: { erro: string | null }) {
     : <p style={{ ...panel, margin: '0 0 14px' }}>Carregando…</p>
 }
 
-export function Faixa({ rotulo, nivel, titulo: frase, acao, itens = [], children }: {
-  rotulo: string; nivel: NivelTela; titulo: string; acao?: string | null; itens?: Item[]; children?: ReactNode
+export function Faixa({ rotulo, nivel, titulo: frase, acao, link, itens = [], children }: {
+  rotulo: string; nivel: NivelTela; titulo: string; acao?: string | null; link?: { href: string; texto: string } | null; itens?: Item[]; children?: ReactNode
 }) {
   const cor = COR[nivel]
   const Icone = ICONE[nivel]
@@ -58,6 +59,7 @@ export function Faixa({ rotulo, nivel, titulo: frase, acao, itens = [], children
       <div style={{ minWidth: 0 }}>
         <strong style={{ display: 'block', fontSize: 19, lineHeight: 1.35, color: `var(--${cor}-text)` }}>{frase}</strong>
         {acao && <p style={{ margin: '6px 0 0', fontSize: 15, fontWeight: 700, lineHeight: 1.4 }}>{acao}</p>}
+        {link && <a href={link.href} style={{ ...botao, display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 12, textDecoration: 'none' }}>{link.texto} <ChevronRight size={16} aria-hidden="true" /></a>}
       </div>
     </div>
     {itens.length > 0 && <div style={{ padding: '4px 16px', background: 'var(--surface)' }}><Itens itens={itens} /></div>}
@@ -69,12 +71,18 @@ export function Itens({ itens }: { itens: Item[] }) {
   return <ul style={lista}>
     {itens.map((i, n) => {
       const Icone = ICONE[i.nivel]
-      return <li key={i.nome} style={{ display: 'flex', gap: 10, padding: '12px 0', borderTop: n ? border : 'none', fontSize: 15, lineHeight: 1.45 }}>
+      const linha: CSSProperties = { display: 'flex', gap: 10, padding: '12px 0', fontSize: 15, lineHeight: 1.45 }
+      const conteudo = <>
         <Icone size={19} role="img" aria-label={NOME[i.nivel]} style={{ flexShrink: 0, marginTop: 1, color: `var(--${COR[i.nivel]}-text)` }} />
         <span style={{ minWidth: 0 }}>
           <strong style={{ display: 'block' }}>{i.nome}</strong>
           <span style={{ color: muted, fontSize: 14 }}>{i.texto}</span>
         </span>
+      </>
+      return <li key={i.nome} style={{ borderTop: n ? border : 'none' }}>
+        {i.href
+          ? <a href={i.href} style={{ ...linha, color: 'inherit', textDecoration: 'none' }}>{conteudo}<ChevronRight size={18} aria-hidden="true" style={{ flexShrink: 0, alignSelf: 'center', marginLeft: 'auto', color: muted }} /></a>
+          : <div style={linha}>{conteudo}</div>}
       </li>
     })}
   </ul>
@@ -97,8 +105,8 @@ export function AtualizarLink({ em, href }: { em: number | null; href: string })
   </div>
 }
 
-export function Detalhes({ nome = 'Ver mais detalhes', children }: { nome?: string; children: ReactNode }) {
-  return <details style={{ ...panel, padding: '4px 18px' }}>
+export function Detalhes({ nome = 'Ver mais detalhes', id, children }: { nome?: string; id?: string; children: ReactNode }) {
+  return <details id={id} style={{ ...panel, padding: '4px 18px', ...(id && { marginBottom: 12, scrollMarginTop: 90 }) }}>
     <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '12px 0' }}>{nome}</summary>
     {children}
   </details>
