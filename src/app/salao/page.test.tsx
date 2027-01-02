@@ -607,7 +607,7 @@ describe("/salao — catálogo e sacola do piloto no fluxo oficial", () => {
     const user = userEvent.setup();
     render(<SalaoPage />);
     await user.click(await screen.findByRole("button", { name: "Bebidas" }));
-    expect(await screen.findByRole("heading", { name: "Bebidas geladas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Escolha sua bebida" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Jesus/ }));
     expect(screen.getByText("Esgotado")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Adicionar Jesus 1L/ })).not.toBeInTheDocument();

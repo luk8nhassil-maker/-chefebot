@@ -335,7 +335,7 @@ it.each([true,false])("casa salva: escolha %s muda o botão da sacola e preserva
  const convite=await screen.findByRole("dialog",{name:"Usar este endereço?"});
  expect(convite).toHaveTextContent("S/N");
  expect(convite).toHaveTextContent("Portão azul");
- fireEvent.click(screen.getByRole("button",{name:aceita?"Usar este endereço":"Trocar"}));
+ fireEvent.click(screen.getByRole("button",{name:aceita?"Sim":"Não"}));
  fireEvent.click(await screen.findByRole("button",{name:/sacola/i}));
  fireEvent.click(await screen.findByRole("button",{name:aceita?"Ir para o pagamento":"Ir para entrega"}));
  if(aceita){
