@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
+import { FiltroPeriodo } from '@/components/TelaSimples'
+import { mesCurto } from '@/lib/periodo'
 import { buscarExtratoFinanceiro, dataFinanceira, mesFinanceiro, rotuloMesFinanceiro, somarValoresFinanceiros, type ExtratoFinanceiro, type PeriodoFinanceiro } from '@/lib/extratoFinanceiro'
 
 type Transacao = {
@@ -30,7 +32,6 @@ const CATEGORIAS = [
 
 const FONT   = "'Archivo', sans-serif"
 const BG     = 'var(--background)'
-const CARD   = 'var(--surface)'
 const TEXT   = 'var(--foreground)'
 const TEXT2  = 'var(--foreground-secondary)'
 const DIM    = 'var(--foreground-muted)'
@@ -124,6 +125,10 @@ export default function FinanceiroPage() {
   const lucro = faturamento - totalCustos
   const fatHoje = somarValoresFinanceiros(pedidos.filter(p => p.data === dataHoje), p => p.total)
 
+  const meses = Object.entries(extrato?.vendasPorMes ?? {}).reverse()
+    .map(([mes, vendas]) => ({ mes, vendas, gastos: somarValoresFinanceiros(custos.filter(c => c.mes === mes), c => c.valor) }))
+    .filter(m => m.vendas > 0 || m.gastos > 0)
+
   // ── Extrato unificado ────────────────────────────────────────────────────────
   const transacoes: Transacao[] = [
     ...pedidos.map(p => ({
@@ -196,7 +201,7 @@ export default function FinanceiroPage() {
           <button onClick={() => router.push('/admin')} style={{ background: 'rgba(var(--overlay-rgb), 0.05)', border: '1px solid rgba(var(--overlay-rgb), 0.08)', color: DIM, borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 14, minHeight: 44, fontFamily: FONT, fontWeight: 700, flexShrink: 0 }}>←</button>
           <div style={{ textAlign: 'center', flex: 1, margin: '0 12px', minWidth: 0 }}>
             <p style={{ color: TEXT, fontSize: 14, fontWeight: 800, margin: 0 }}>Financeiro</p>
-            <p style={{ color: DIM, fontSize: 10, margin: 0, textTransform: 'uppercase', letterSpacing: '0.7px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rotuloMesFinanceiro(mesConsulta)}</p>
+            <p style={{ color: DIM, fontSize: 10, margin: 0, textTransform: 'uppercase', letterSpacing: '0.7px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{periodo === 'ano' ? 'Últimos 12 meses' : rotuloMesFinanceiro(mesConsulta)}</p>
           </div>
           <button onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login'))} style={{ background: 'rgba(var(--overlay-rgb), 0.05)', border: '1px solid rgba(var(--overlay-rgb), 0.08)', color: DIM, borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 12, minHeight: 44, fontFamily: FONT, flexShrink: 0 }}>Sair</button>
         </div>
@@ -212,13 +217,7 @@ export default function FinanceiroPage() {
               setPeriodo('mes')
             }} />
         </label>
-        {([['hoje', '1D'], ['semana', '1S'], ['mes', '1M']] as [PeriodoFinanceiro, string][]).map(([p, label]) => (
-          <button key={p} type="button" aria-pressed={periodo === p} disabled={salvando}
-            onClick={() => setPeriodo(p)}
-            style={{ margin: '8px 4px 0 0', padding: '9px 14px', borderRadius: 9, border: 0, background: periodo === p ? ACCENT : CARD, color: TEXT }}>
-            {label}
-          </button>
-        ))}
+        <div style={{ marginTop: 10 }}><FiltroPeriodo atual={periodo} aoEscolher={setPeriodo} desligado={salvando} /></div>
         {!resultado && <p role="status" style={{ color: TEXT2 }}>Carregando extrato…</p>}
         {resultado && !extrato && <p role="alert" style={{ color: TEXT2 }}>Não foi possível carregar o extrato. <button onClick={() => setTentativa(atual => atual + 1)}>Tentar novamente</button></p>}
       </div>
@@ -230,7 +229,7 @@ export default function FinanceiroPage() {
         <div style={{ position: 'absolute', top: '-10px', left: '50%', transform: 'translateX(-50%)', width: 220, height: 110, borderRadius: '50%', background: 'color-mix(in srgb, var(--primary) 18%, transparent)', filter: 'blur(55px)', pointerEvents: 'none' }} />
 
         <p style={{ color: TEXT2, fontSize: 13, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '2px', margin: '0 0 14px', position: 'relative' }}>
-          {periodo === 'hoje' ? 'Faturamento de Hoje' : periodo === 'semana' ? 'Faturamento da Semana' : 'Faturamento do Mês'}
+          {periodo === 'hoje' ? 'Faturamento de Hoje' : periodo === 'semana' ? 'Faturamento dos últimos 7 dias' : periodo === 'ano' ? 'Faturamento dos últimos 12 meses' : 'Faturamento do Mês'}
         </p>
 
         <p style={{ color: ACCENT, fontSize: 52, fontWeight: 900, letterSpacing: '-2px', lineHeight: 1, margin: '0 0 16px', fontVariantNumeric: 'tabular-nums', position: 'relative' }}>
@@ -244,13 +243,13 @@ export default function FinanceiroPage() {
         )}
 
         {/* 3 mini cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginTop: 28, position: 'relative' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 28, position: 'relative' }}>
           {[
             { label: 'Fat.',   valor: faturamento, cor: ACCENT },
             { label: 'Custos', valor: totalCustos,  cor: RED },
             { label: 'Lucro',  valor: lucro,        cor: lucro >= 0 ? GREEN : RED },
           ].map(m => (
-            <div key={m.label} style={{ background: 'rgba(var(--overlay-rgb), 0.05)', border: '1px solid rgba(var(--overlay-rgb), 0.08)', borderRadius: 16, padding: '12px 10px', textAlign: 'center' }}>
+            <div key={m.label} style={{ background: 'rgba(var(--overlay-rgb), 0.05)', border: '1px solid rgba(var(--overlay-rgb), 0.08)', borderRadius: 16, padding: '12px 4px', textAlign: 'center' }}>
               <p style={{ color: DIM, fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.8px', margin: '0 0 6px' }}>{m.label}</p>
               <p style={{ color: m.cor, fontSize: 13, fontWeight: 900, margin: 0, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.3px' }}>R${fmt(m.valor)}</p>
             </div>
@@ -260,6 +259,19 @@ export default function FinanceiroPage() {
 
       <div style={{ maxWidth: 375, margin: '0 auto', padding: '0 20px' }}>
 
+        {extrato.vendasPorMes ? <section aria-label="Mês a mês">
+          <p style={{ color: TEXT, fontSize: 16, fontWeight: 800, margin: '0 0 8px' }}>Mês a mês</p>
+          {meses.length === 0 && <p style={{ color: TEXT2, fontSize: 14 }}>Nenhuma venda ou custo neste período.</p>}
+          {meses.map(({ mes, vendas, gastos }) => (
+            <div key={mes} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '12px 0', borderTop: '1px solid var(--border)', color: TEXT, fontSize: 14 }}>
+              <span>{mesCurto(mes)}</span>
+              <span style={{ textAlign: 'right' }}>
+                <strong style={{ display: 'block' }}>Vendas R$ {fmt(vendas)}</strong>
+                {gastos > 0 && <span style={{ color: TEXT2, fontSize: 13 }}>Custos R$ {fmt(gastos)}</span>}
+              </span>
+            </div>
+          ))}
+        </section> : <>
         {/* ── Transações ────────────────────────────────────────────────────── */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
           <p style={{ color: TEXT, fontSize: 16, fontWeight: 800, margin: 0, letterSpacing: '-0.3px' }}>Transações</p>
@@ -310,6 +322,7 @@ export default function FinanceiroPage() {
             ))}
           </div>
         )}
+        </>}
       </div>
 
       </>}

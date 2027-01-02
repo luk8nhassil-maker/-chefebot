@@ -1,9 +1,11 @@
+import { chaveOperacionalPedidoDashboard, inicioPeriodoPedidos, type PedidoDashboardTemporal } from './adminDashboardPedidos'
+import type { Periodo } from './periodo'
 import { premioDoPedido, type PedidoComPremio, type PremioDoPedido } from './premioDoPedido'
 
 export const LIMITE_BUSCA_PEDIDOS = 20
 export const MAX_CONSULTA_PEDIDOS = 80
 
-export type PedidoFonteBusca = PedidoComPremio & {
+export type PedidoFonteBusca = PedidoComPremio & PedidoDashboardTemporal & {
   id?: string
   numero?: number | string
   cliente?: string
@@ -58,7 +60,8 @@ function resumir(p: PedidoFonteBusca, id: string): ResultadoBuscaPedido {
   }
 }
 
-export function buscarPedidosPainel(pedidos: readonly PedidoFonteBusca[], consulta: string, deslocamento: number) {
+export function buscarPedidosPainel(pedidos: readonly PedidoFonteBusca[], consulta: string, deslocamento: number, periodo: Periodo | null = null, agora = Date.now()) {
+  const inicio = periodo && inicioPeriodoPedidos(periodo, agora)
   const termo = consulta.trim()
   const explicito = termo.startsWith('#')
   const numero = /^#?\s*\d+$/.test(termo) ? termo.replace(/[#\s]/g, '') : null
@@ -68,7 +71,7 @@ export function buscarPedidosPainel(pedidos: readonly PedidoFonteBusca[], consul
   const resultados: ResultadoBuscaPedido[] = []
   let encontrados = 0
   // O array oficial é gravado na ordem de inserção. Percorra o histórico
-  // inteiro, sem cortar por data/status; cada página só devolve 20 resumos.
+  // inteiro; só corta por data se a pessoa escolheu um período. Cada página só devolve 20 resumos.
   for (let i = pedidos.length - 1; i >= 0; i--) {
     const p = pedidos[i]
     if (typeof p?.id !== 'string' || !p.id || vistos.has(p.id)) continue
@@ -81,6 +84,10 @@ export function buscarPedidosPainel(pedidos: readonly PedidoFonteBusca[], consul
       valor => typeof valor === 'string' && palavras.every(palavra => normalizar(valor).includes(palavra))
     )
     if (!porNumero && !porTelefone && !porTexto) continue
+    if (inicio) {
+      const dia = chaveOperacionalPedidoDashboard(p, agora)
+      if (!dia || dia < inicio) continue
+    }
     if (encontrados++ < deslocamento) continue
     if (resultados.length === LIMITE_BUSCA_PEDIDOS) return { resultados, proximo: deslocamento + resultados.length }
     resultados.push(resumir(p, p.id))

@@ -98,17 +98,20 @@ export function AtualizarLink({ em, href }: { em: number | null; href: string })
  * Botões de período, iguais em todas as telas. Com `href` viram links, para
  * páginas montadas no servidor.
  */
-export function FiltroPeriodo({ atual, opcoes = TODOS_PERIODOS, aoEscolher, href }: {
-  atual: Periodo; opcoes?: readonly Periodo[]; aoEscolher?: (p: Periodo) => void; href?: (p: Periodo) => string
+export function FiltroPeriodo({ atual, opcoes = TODOS_PERIODOS, aoEscolher, aoVerTudo, href, desligado }: {
+  atual: Periodo | null; opcoes?: readonly Periodo[]; aoEscolher?: (p: Periodo) => void
+  /** Nas buscas: mostra também "Tudo" (atual = null), que procura em qualquer data. */
+  aoVerTudo?: () => void; href?: (p: Periodo) => string; desligado?: boolean
 }) {
-  const estilo = (p: Periodo): CSSProperties => ({
+  const estilo = (p: Periodo | null): CSSProperties => ({
     ...botao, flex: '1 1 auto', padding: '0 5px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', cursor: 'pointer',
     ...(p === atual && { background: 'var(--foreground)', color: 'var(--surface)' }),
   })
   return <div role="group" aria-label="Período" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxWidth: 440, marginBottom: 14 }}>
+    {aoVerTudo && <button type="button" aria-pressed={atual === null} disabled={desligado} onClick={aoVerTudo} style={estilo(null)}>Tudo</button>}
     {opcoes.map(p => href
       ? <LinkAqui key={p} href={href(p)} aria-current={p === atual ? 'page' : undefined} style={estilo(p)}>{PERIODOS[p].nome}</LinkAqui>
-      : <button key={p} type="button" aria-pressed={p === atual} onClick={() => aoEscolher?.(p)} style={estilo(p)}>{PERIODOS[p].nome}</button>)}
+      : <button key={p} type="button" aria-pressed={p === atual} disabled={desligado} onClick={() => aoEscolher?.(p)} style={estilo(p)}>{PERIODOS[p].nome}</button>)}
   </div>
 }
 

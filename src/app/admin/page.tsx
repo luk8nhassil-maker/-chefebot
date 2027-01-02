@@ -6,7 +6,8 @@ import TourGuiado from '@/components/TourGuiado'
 import PanelShell from '@/components/PanelShell'
 import HorarioFuncionamentoForm from '@/components/HorarioFuncionamentoForm'
 import { interpretarRespostaReset } from '@/lib/whatsappResetResposta'
-import { filtrarPedidosPorPeriodoDashboard } from '@/lib/adminDashboardPedidos'
+import { PERIODOS } from '@/lib/periodo'
+import { filtrarPedidosPorPeriodoDashboard, type PeriodoDashboard } from '@/lib/adminDashboardPedidos'
 import { consultarAdmin, registro, temArrays } from './carregamento'
 import { LayoutDashboard, Pizza, Settings, Wallet, Wrench, DollarSign, TrendingUp, AlertTriangle, Camera, RefreshCw, Calendar, Star, Banknote, BarChart3, ChevronRight, FileText } from 'lucide-react'
 import { Barras, Bloco, Detalhes, lista, texto } from '@/components/TelaSimples'
@@ -39,7 +40,7 @@ type Entregador = { id: string; nome: string; telefone: string; ativo: boolean }
 type Aba = 'dashboard' | 'cardapio' | 'config' | 'financeiro' | 'dev'
 type AbaDeDados = 'cardapio' | 'config' | 'financeiro'
 type EstadoConsulta = 'aguardando' | 'carregando' | 'pronto' | 'erro'
-type Periodo = 'ontem' | 'hoje' | 'semana' | 'personalizado'
+type Periodo = PeriodoDashboard
 type MercadoPagoConfig = {
   provider: 'mercadopago'
   enabled: boolean
@@ -96,7 +97,7 @@ const sectionTitle = { color: 'var(--foreground)', fontSize: 15, fontWeight: 700
 
 const tituloBloco = { fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--foreground)' }
 const rotuloCampo = { display: 'grid', gap: 4, color: 'var(--foreground-secondary)', fontSize: 13 }
-const NOME_PERIODO: Record<Periodo, string> = { ontem: 'de ontem', hoje: 'de hoje', semana: 'dos últimos 7 dias', personalizado: 'das datas escolhidas' }
+const NOME_PERIODO: Record<Periodo, string> = { ontem: 'de ontem', hoje: 'de hoje', semana: 'dos últimos 7 dias', mes: 'dos últimos 30 dias', ano: 'dos últimos 12 meses', personalizado: 'das datas escolhidas' }
 const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 const diaMes = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`
 
@@ -850,10 +851,10 @@ export default function AdminPage() {
 
             <section aria-label="Vendas" style={{ ...card, marginBottom: 16 }}>
               <h2 style={tituloBloco}>Vendas {NOME_PERIODO[periodo]}</h2>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, margin: '8px 0 6px' }}>
-                {(['ontem', 'hoje', 'semana'] as const).map(p => (
-                  <button key={p} type="button" aria-pressed={periodo === p} onClick={() => { setPeriodo(p); setShowPeriodo(false) }} style={btn(periodo === p)}>
-                    {p === 'ontem' ? 'Ontem' : p === 'hoje' ? 'Hoje' : '7 dias'}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0 6px' }}>
+                {(['hoje', 'ontem', 'semana', 'mes', 'ano'] as const).map(p => (
+                  <button key={p} type="button" aria-pressed={periodo === p} onClick={() => { setPeriodo(p); setShowPeriodo(false) }} style={{ ...btn(periodo === p), flex: '1 1 auto' }}>
+                    {p === 'ontem' ? 'Ontem' : PERIODOS[p].nome}
                   </button>
                 ))}
               </div>

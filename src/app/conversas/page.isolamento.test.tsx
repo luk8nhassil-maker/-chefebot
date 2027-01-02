@@ -132,3 +132,19 @@ describe("Conversas: histórico paginado", () => {
     expect(ler).toHaveBeenCalledTimes(2)
   })
 })
+
+it("filtro de período vale pela última mensagem e Tudo mostra todas de novo", async () => {
+  const conversa = (phone: string, nome: string, dias: number) => ({ phone, nome, status: "finalizado", ultimaMensagem: "Oi", mensagensCount: 1, ultimaTs: Date.now() - dias * 864e5 })
+  vi.stubGlobal("fetch", vi.fn(async (entrada: string) => JSONResponse(entrada === "/api/conversas/recentes"
+    ? [conversa(ANA, "Ana Fictícia", 0), conversa(BRUNO, "Bruno Fictício", 20)] : [])))
+  render(<ConversasPage />)
+  expect((await screen.findAllByText("Bruno Fictício")).length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole("button", { name: "Semana" }))
+  expect(screen.queryByText("Bruno Fictício")).toBeNull()
+  expect(screen.getAllByText("Ana Fictícia").length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole("button", { name: "Mês" }))
+  expect(screen.getAllByText("Bruno Fictício").length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole("button", { name: "Semana" }))
+  fireEvent.click(screen.getByRole("button", { name: "Tudo" }))
+  expect(screen.getAllByText("Bruno Fictício").length).toBeGreaterThan(0)
+})

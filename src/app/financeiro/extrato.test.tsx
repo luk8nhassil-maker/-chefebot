@@ -35,6 +35,18 @@ describe('extrato mensal nas telas', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/financeiro?mes=2026-10&extrato=mes', expect.any(Object))
   })
 
+  it('no Ano mostra o total de cada mês, só dos meses com movimento', async () => {
+    vi.setSystemTime(new Date('2026-11-29T15:00:00Z'))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('extrato=ano')
+      ? { ...extrato, pedidos: [], vendasPorMes: { '2026-09': 0, '2026-10': 80, '2026-11': 0 } }
+      : { ...extrato, pedidos: [], custos: [], faturamento: 0 })))
+    render(<FinanceiroPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Ano' }))
+    const lista = await screen.findByRole('region', { name: 'Mês a mês' })
+    expect(lista.textContent).toBe('Mês a mêsout/26Vendas R$ 80,00Custos R$ 25,00')
+    expect(screen.getByText('Faturamento dos últimos 12 meses')).toBeVisible()
+  })
+
   it('o Contador lê a mesma consulta e fica sem ação de fechamento se ela falhar', async () => {
     vi.setSystemTime(new Date('2026-10-29T15:00:00Z'))
     const fetchMock = vi.fn()

@@ -368,7 +368,8 @@ it.each([false, true])("resgate abre a etapa certa sem finalizar o pedido (com i
       expect(await screen.findByText("Pepsi Lata")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Usar minha localização" })).not.toBeInTheDocument();
     } else expect(await screen.findByText(/Como prefere receber/i)).toBeVisible();
-    expect(window.location.search).not.toContain("resgatar-premio");
+    // O endereço é limpo num efeito, que pode vir logo depois da tela aparecer.
+    await waitFor(() => expect(window.location.search).not.toContain("resgatar-premio"));
     expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
   } finally { window.history.replaceState({}, "", initial); }
 });

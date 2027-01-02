@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
 import { autenticarRequisicao, exigirRole } from '@/lib/apiAuth'
-import { chaveOperacionalPedidoDashboard, type PedidoDashboardTemporal } from '@/lib/adminDashboardPedidos'
+import { chaveOperacionalPedidoDashboard, inicioPeriodoPedidos, type PedidoDashboardTemporal } from '@/lib/adminDashboardPedidos'
 import { chaveExpedienteOperacional } from '@/lib/expedienteOperacional'
+import { lerPeriodo, type Periodo } from '@/lib/periodo'
 import { dataFinanceira, mesFinanceiro, somarValoresFinanceiros, type CustoFinanceiro as Custo, type StatusMesFinanceiro as MesStatus } from '@/lib/extratoFinanceiro'
 
 type PedidoFinanceiro = PedidoDashboardTemporal & {
@@ -33,14 +34,20 @@ async function lerCustos(mes: string) {
   return custos ?? []
 }
 
-async function lerExtrato(mes: string, periodo: string, agora: number) {
+function mesesEntre(inicio: string, fim: string) {
+  const meses: string[] = []
+  for (let [ano, mes] = inicio.split('-').map(Number); ; mes === 12 ? (ano++, mes = 1) : mes++) {
+    const chave = `${ano}-${String(mes).padStart(2, '0')}`
+    if (chave > fim.slice(0, 7)) return meses
+    meses.push(chave)
+  }
+}
+
+async function lerExtrato(mes: string, periodo: Periodo, agora: number) {
   const hoje = chaveExpedienteOperacional(agora)
-  const inicio = periodo === 'semana'
-    ? new Date(Date.parse(`${hoje}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10)
-    : hoje
-  const mesInicio = inicio.slice(0, 7)
-  const mesFim = hoje.slice(0, 7)
-  const meses = periodo === 'mes' ? [mes] : [...new Set([mesInicio, mesFim])]
+  // "Mês" aqui é o mês do calendário, escolhido na tela; os outros contam até hoje.
+  const inicio = inicioPeriodoPedidos(periodo, agora)
+  const meses = periodo === 'mes' ? [mes] : mesesEntre(inicio, hoje)
   const [listasCustos, status, historico] = await Promise.all([
     Promise.all(meses.map(lerCustos)),
     redis.get<MesStatus>(`mes_status:${mes}`),
@@ -63,7 +70,11 @@ async function lerExtrato(mes: string, periodo: string, agora: number) {
     if (pedido.total == null || pedido.total === '' || !Number.isFinite(total)) throw new Error('total_pedido_invalido')
     return [{ id: pedido.id, cliente: pedido.cliente ?? '', total, horario: pedido.horario ?? '', data: dataBR(chave) }]
   })
-  return { custos, pedidos, status: status ?? { fechado: false }, faturamento: somarValoresFinanceiros(pedidos, pedido => pedido.total) }
+  const extrato = { custos, pedidos, status: status ?? { fechado: false }, faturamento: somarValoresFinanceiros(pedidos, pedido => pedido.total) }
+  if (periodo !== 'ano') return extrato
+  // Um ano de pedidos é grande demais para a lista: vai só o total de cada mês.
+  const vendasPorMes = Object.fromEntries(meses.map(m => [m, somarValoresFinanceiros(pedidos.filter(p => dataISO(p.data)!.startsWith(m)), p => p.total)]))
+  return { ...extrato, pedidos: [], vendasPorMes }
 }
 
 // GET: lido por /financeiro (financeiro) e /contador (contador), além de /admin.
@@ -80,8 +91,9 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const agora = Date.now()
   const mes = searchParams.get('mes') ?? mesFinanceiro(agora)
-  const periodo = searchParams.get('extrato')
-  if (!MES_VALIDO.test(mes) || (periodo !== null && !['hoje', 'semana', 'mes'].includes(periodo))) {
+  const pedido = searchParams.get('extrato')
+  const periodo = lerPeriodo(pedido, null)
+  if (!MES_VALIDO.test(mes) || (pedido !== null && periodo === null)) {
     return NextResponse.json({ ok: false, error: 'Período inválido.' }, { status: 400, ...SEM_CACHE })
   }
   try {
