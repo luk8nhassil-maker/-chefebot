@@ -1,4 +1,4 @@
-import { estaAbertoEm, lerHorario, type HorarioSalvo } from '@/lib/horarioFuncionamento'
+import { estaAbertoConfig, horarioHojeConfig, horarioParaSalvar, type ConfigHorario as ConfigSemana, type HorarioSalvo } from '@/lib/horarioFuncionamento'
 import { idsBebidasLegadasLiberadas, idsEsgotadosParaCardapio } from '@/lib/estoque'
 import { NextRequest, NextResponse } from 'next/server'
 import { redis } from '@/lib/redis'
@@ -23,15 +23,9 @@ export const dynamic = 'force-dynamic'
 
 const ROLES_PERMITIDAS = ['admin', 'atendente', 'dev']
 
-type ConfigHorario = HorarioSalvo & { modoEconomicoCliente?: boolean; diasExpedienteCliente?: number[] }
+type ConfigHorario = HorarioSalvo & ConfigSemana & { modoEconomicoCliente?: boolean; diasExpedienteCliente?: number[] }
 
 const HORARIO_PADRAO: ConfigHorario = { horaAbertura: 18, horaFechamento: 23 }
-
-// Mesma regra usada pelo bot do WhatsApp e pela criação de pedido.
-function estaAbertoAgora(config: ConfigHorario): boolean {
-  const horario = lerHorario(config)
-  return horario !== null && estaAbertoEm(horario, Date.now())
-}
 
 // ---------------------------------------------------------------------------
 // Validação estrutural do payload de POST /api/cardapio
@@ -245,12 +239,19 @@ export async function GET(req?: NextRequest) {
     const esgotadosMetadata = await obterEsgotadosMetadataEfetiva()
     const config = (await redis.get<ConfigHorario>('config:pizzaria')) || HORARIO_PADRAO
     const economiaCliente = agendaEconomicaCliente(config, Date.now())
+    // Faixa de HOJE quando abre; em dia fechado fica a salva, com aberto=false.
+    const hoje = horarioHojeConfig(config, Date.now())
+    const faixa = hoje ? horarioParaSalvar(hoje) : config
     const horario = {
-      horaAbertura: config.horaAbertura,
-      horaFechamento: config.horaFechamento,
-      minutoAbertura: config.minutoAbertura ?? 0,
-      minutoFechamento: config.minutoFechamento ?? 0,
-      aberto: estaAbertoAgora(config),
+      horaAbertura: faixa.horaAbertura,
+      horaFechamento: faixa.horaFechamento,
+      minutoAbertura: faixa.minutoAbertura ?? 0,
+      minutoFechamento: faixa.minutoFechamento ?? 0,
+      // Mesma regra usada pelo bot do WhatsApp e pela criação de pedido.
+      aberto: estaAbertoConfig(config, Date.now()),
+      // O calendário de agendamento precisa saber o horário de cada dia.
+      ...(config.horariosSemana !== undefined && { horariosSemana: config.horariosSemana }),
+      ...(config.diasDiferentes !== undefined && { diasDiferentes: config.diasDiferentes }),
       ...(economiaCliente && { economiaCliente }),
     }
     // O catálogo exclusivo do Salão só é entregue quando DUAS condições são

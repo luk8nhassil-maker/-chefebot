@@ -220,3 +220,26 @@ describe("GET /api/localizacao", () => {
     expect((await leitura({ "x-chefe-pedido": "token-pedido-correto" })).status).toBe(404);
   });
 });
+
+describe("GET /api/localizacao — saiu sem motoboy", () => {
+  const pedido = { id: "ped-1", status: "saiu_entrega", tipoEntrega: "delivery", statusToken: "token-certo", endereco: "Rua Teste, 10", bairro: "Centro" };
+  const abrir = (token = "token-certo") => GET(new NextRequest("https://x.test/api/localizacao?pedidoId=ped-1", { headers: { "x-chefe-pedido": token } }));
+  const ponto = { enderecoLat: -4.2105, enderecoLng: -44.452 };
+
+  it("mostra a rota da pizzaria até a casa confirmada, marcada como sem motoboy", async () => {
+    store.set("pedidos", [pedido]); store.set("config:pizzaria", ponto);
+    await gravarDestinoConfirmado(pedido, { lat: -4.2025, lng: -44.4435 });
+    const res = await abrir();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ lat: -4.2105, lng: -44.452, destino: { lat: -4.2025, lng: -44.4435 }, rotaSemMotoboy: true });
+    expect((await abrir("token-errado")).status).toBe(404);
+  });
+
+  it("sem ponto da pizzaria ou sem casa confirmada não inventa rota", async () => {
+    store.set("pedidos", [pedido]); store.set("config:pizzaria", ponto);
+    expect((await abrir()).status).toBe(404);
+    await gravarDestinoConfirmado(pedido, { lat: -4.2025, lng: -44.4435 });
+    store.set("config:pizzaria", {});
+    expect((await abrir()).status).toBe(404);
+  });
+});

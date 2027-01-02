@@ -989,3 +989,30 @@ describe("Editar só pagamento no Preparando (Lucas, 2027-01-01)", () => {
     expect(res2.status).toBe(409);
   });
 });
+
+describe("edição nunca passa por cima de dinheiro que já entrou", () => {
+  it("Preparando com dinheiro já recebido, ou conta do Salão, não abre troca de pagamento", async () => {
+    for (const extra of [{ dinheiroRecebidoEm: "2027-01-02T12:00:00Z" }, { pagamento: "Comanda em aberto" }]) {
+      seedPedido({ status: "em_preparo", ...extra });
+      const res = await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID));
+      expect(res.status).toBe(409);
+    }
+  });
+
+  it("Pix confirmado no meio do salvar é preservado", async () => {
+    seedPedido({ status: "em_preparo", pagamento: "Pix", pix: { status: "pendente", valorEsperado: 15 } });
+    const inicio = await json(await iniciar(req({ statusToken: TOKEN, somentePagamento: true }), paramsFor(PEDIDO_ID)));
+    // O aviso do banco chega depois da primeira leitura e antes da gravação.
+    redisMock.get.mockImplementation(async (key: string) => {
+      if (key === "config:pizzaria") {
+        const [p] = store.get("pedidos") as Record<string, unknown>[];
+        store.set("pedidos", [{ ...p, pixConfirmado: true }]);
+      }
+      return store.get(key) ?? null;
+    });
+    const res = await salvar(req({ statusToken: TOKEN, editSessionId: inicio.editSessionId, somentePagamento: true, pagamento: "Dinheiro", troco: "Sem troco" }), paramsFor(PEDIDO_ID));
+    redisMock.get.mockImplementation(async (key: string) => store.get(key) ?? null);
+    expect(res.status).toBe(409);
+    expect((store.get("pedidos") as Record<string, unknown>[])[0]).toMatchObject({ pagamento: "Pix", pixConfirmado: true });
+  });
+});

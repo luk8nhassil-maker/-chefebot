@@ -234,7 +234,7 @@ describe("botão Salvar Configurações essencial (Lucas, 2027-01-02)", () => {
   test("presente, limpo sólido e salvando como hoje", () => {
     expect(fonte).toContain("'Salvar Configurações'");
     expect(fonte).toContain("onClick={salvar}");
-    const salvar = fonte.slice(fonte.indexOf("const salvar = async"), fonte.indexOf("const salvar = async") + 700);
+    const salvar = fonte.slice(fonte.indexOf("const salvar = async"), fonte.indexOf("const salvar = async") + 900);
     expect(salvar).toContain("fetch('/api/configuracoes', { method: 'POST'");
     expect(salvar).toContain("Configurações salvas ✓");
     const botao = fonte.slice(fonte.indexOf("Botão essencial de hoje"), fonte.indexOf("Botão essencial de hoje") + 1200);

@@ -629,7 +629,7 @@ export default function AdminPage() {
     try {
       const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         // O horário tem botão próprio: este salvamento nunca o regrava.
-        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, limitePico }) })
+        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, horariosSemana: undefined, diasDiferentes: undefined, enderecoLat: undefined, enderecoLng: undefined, limitePico }) })
       if (res.ok) msg('Configurações salvas!')
       else msg('Erro ao salvar.')
     } catch { msg('Erro ao salvar.') }

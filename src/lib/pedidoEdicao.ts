@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "crypto";
 import { redis } from "@/lib/redis";
+import { avaliarPagamentoTotalPedido } from "@/lib/pagamentoTotalPedido";
 import type { PixMetadata } from "@/lib/pix";
 
 // Edição de pedido pelo cliente antes da aceitação da loja (ver AGENTS.md).
@@ -60,6 +61,11 @@ export type PedidoComEdicao = {
   pixSubstituido?: PixSubstituido[];
   pixConfirmado?: boolean;
   pix?: PixMetadata;
+  pagamento?: string;
+  tipoEntrega?: string;
+  dinheiroRecebidoEm?: string;
+  cartaoRecebidoEm?: string;
+  salaoPagamentoConfirmadoEm?: string;
 };
 
 export function chaveMutexEdicaoPedido(pedidoId: string): string {
@@ -119,7 +125,11 @@ export function pedidoEmPreparo(pedido: PedidoComEdicao): boolean {
 }
 
 export function pagamentoJaConfirmado(pedido: PedidoComEdicao): boolean {
-  return pedido.pixConfirmado === true || pedido.pix?.status === "confirmado";
+  if (pedido.pixConfirmado === true || pedido.pix?.status === "confirmado") return true;
+  // Dinheiro/cartão que a atendente já marcou como recebido também é dinheiro
+  // que entrou: trocar a forma depois cobraria o cliente duas vezes.
+  const { dinheiro_recebido, cartao_recebido, pago_total } = avaliarPagamentoTotalPedido(pedido);
+  return dinheiro_recebido || cartao_recebido || pago_total;
 }
 
 /** Lock de edição ativo (dentro da janela dos 5 minutos), fonte da verdade = horário do servidor. */

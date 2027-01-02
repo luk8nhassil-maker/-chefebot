@@ -1,5 +1,5 @@
 import "server-only";
-import { estaAbertoEm, lerHorario, minutoLocal, type HorarioSalvo } from "@/lib/horarioFuncionamento";
+import { estaAbertoConfig, minutoLocal, type ConfigHorario } from "@/lib/horarioFuncionamento";
 import { redis } from "../redis";
 import { ranking3, ranking3Ativo } from "./server";
 import { avisoDevido, copyPremio, FUSO, QUINZE_DIAS, type Premio } from "./domain";
@@ -57,8 +57,7 @@ function telefoneDestinoValido(valor: string | null | undefined): string | null 
 }
 async function horarioPermitido(agora: number) {
   // Sem configuração operacional comprovada, não inventa fechamento às 23h.
-  const horario = lerHorario(await redis.get<HorarioSalvo>("config:pizzaria"));
-  return horario !== null && minutoLocal(agora) >= 18 * 60 && estaAbertoEm(horario, agora);
+  return minutoLocal(agora) >= 18 * 60 && estaAbertoConfig(await redis.get<ConfigHorario>("config:pizzaria"), agora);
 }
 async function destinatarioPermitido(premio: Premio, phone: string, agora: number) {
   if (!telefoneDestinoValido(phone)) return false;

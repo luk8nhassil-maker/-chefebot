@@ -329,3 +329,13 @@ describe("furos fechados: atendente não grava identidade/limite e PATCH de hor�
     expect((await resAdmin.json()).config.chavePix).toBe(CONFIG_MOCK.chavePix);
   });
 });
+
+test("horário único com semana salva muda os dias que abrem e mantém o fechado", async () => {
+  const H = { horaAbertura: 18, minutoAbertura: 0, horaFechamento: 23, minutoFechamento: 0 };
+  vi.mocked(redis.get).mockResolvedValueOnce({ ...CONFIG_MOCK, horariosSemana: [null, H, H, H, H, H, H] });
+  const res = await PATCH(requestComBody("PATCH", "token-admin", { horaAbertura: 17, horaFechamento: 22 }));
+  expect(res.status).toBe(200);
+  const gravado = vi.mocked(redis.set).mock.calls.at(-1)![1] as { horariosSemana: unknown[] };
+  expect(gravado.horariosSemana[0]).toBeNull();
+  expect(gravado.horariosSemana[1]).toMatchObject({ horaAbertura: 17, horaFechamento: 22 });
+});

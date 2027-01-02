@@ -423,7 +423,7 @@ export default function ConfiguracoesPage() {
     try {
       const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         // O horário tem botão próprio: este salvamento nunca o regrava.
-        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, horariosSemana: undefined }) })
+        body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, horariosSemana: undefined, diasDiferentes: undefined, enderecoLat: undefined, enderecoLng: undefined }) })
       if (res.ok) showMsg('Configurações salvas ✓')
       else showMsg('Não salvou. Tente de novo.')
     } catch { showMsg('Não salvou. Tente de novo.') }

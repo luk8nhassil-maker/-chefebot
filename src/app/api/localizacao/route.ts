@@ -6,6 +6,7 @@ import { buscarClientePorId } from "@/lib/clientes";
 import { pedidoPertenceAoCliente, type PedidoClienteFonte } from "@/lib/clientePedidos";
 import { compararAcessosGps, validarAcessoGpsPedido, chaveRotaGpsAtiva, type RotaGpsAtiva } from "@/lib/acessoGpsPedido.server";
 import { coordenadaValida, gpsPodeSerExibido, rotaCorresponde } from "@/lib/rotaGpsVisivel.server";
+import { pontoSalvoDaConfig } from "@/app/configuracoes/pontoPizzaria";
 import { autenticarEntregador, pedidoIdValido } from "@/lib/entregadorAuth";
 import type {
   LocalizacaoEntregador,
@@ -95,13 +96,27 @@ export async function POST(req: NextRequest) {
 const semCache = { "Cache-Control": "private, no-store" };
 const mapaIndisponivel = () => NextResponse.json({ ok: false, error: "Localização indisponível" }, { status: 404, headers: semCache });
 
-async function podeVerRota(req: NextRequest, pedido: PedidoMain, entregadorId: string): Promise<boolean> {
-  if (validarAcessoGpsPedido(req.headers.get("x-chefe-rota"), pedido.id, entregadorId) ||
+async function podeVerRota(req: NextRequest, pedido: PedidoMain, entregadorId?: string): Promise<boolean> {
+  if ((entregadorId && validarAcessoGpsPedido(req.headers.get("x-chefe-rota"), pedido.id, entregadorId)) ||
       compararAcessosGps(pedido.statusToken || pedido.acompanhamentoToken, req.headers.get("x-chefe-pedido"))) return true;
   const sessao = await lerSessaoCliente(req);
   if (!sessao) return false;
   const cliente = await buscarClientePorId(sessao.clienteId);
   return !!cliente && pedidoPertenceAoCliente(pedido, cliente.clienteId, cliente.telefone);
+}
+
+// "Sair sem enviar link": não há motoboy nem GPS. Mostra só a rota entre dois
+// pontos reais — pizzaria (salva no painel) e casa (confirmada pelo cliente).
+// Falta um deles: indisponível, nunca um ponto inventado.
+async function rotaAteACasa(pedido: PedidoMain) {
+  const [destino, config] = await Promise.all([
+    lerDestinoConfirmado(pedido).catch(() => null),
+    redis.get<{ enderecoLat?: unknown; enderecoLng?: unknown }>("config:pizzaria"),
+  ]);
+  const pizzaria = config && pontoSalvoDaConfig(config);
+  if (!destino || !pizzaria) return mapaIndisponivel();
+  const publica: LocalizacaoPublica = { pedidoId: pedido.id, ...pizzaria, timestamp: Date.now(), destino, rotaSemMotoboy: true };
+  return NextResponse.json(publica, { headers: semCache });
 }
 
 export async function GET(req: NextRequest) {
@@ -114,7 +129,8 @@ export async function GET(req: NextRequest) {
     const pedidos = await redis.get<PedidoMain[]>("pedidos");
     const pedido = pedidos?.find(p => p.id === pedidoId);
     const entregadorId = pedido?.entregador?.id;
-    if (!pedido || !entregadorId || !emEntrega(pedido) || !await podeVerRota(req, pedido, entregadorId)) return mapaIndisponivel();
+    if (!pedido || !emEntrega(pedido) || !await podeVerRota(req, pedido, entregadorId)) return mapaIndisponivel();
+    if (!entregadorId) return await rotaAteACasa(pedido);
 
     const [fila, ativa, localizacao, ponto] = await Promise.all([
       redis.get<PedidoEntregador[]>(`entregador:pedidos:${entregadorId}`),

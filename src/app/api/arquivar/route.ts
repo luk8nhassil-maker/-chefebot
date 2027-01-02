@@ -3,6 +3,7 @@ import { verifyToken } from '@/lib/auth'
 import { redis } from '@/lib/redis'
 import { mutarPedidos } from '@/lib/pedidosConcorrencia'
 import { sanitizarPedidoPixResposta } from '@/lib/pix'
+import { lockEdicaoAtivo, type EditStatus } from '@/lib/pedidoEdicao'
 
 type PedidoArquivavel = {
   id: string
@@ -10,6 +11,8 @@ type PedidoArquivavel = {
   pagamento?: string
   pixConfirmado?: boolean
   escalonado?: boolean
+  editStatus?: EditStatus
+  editExpiresAt?: string
   isArchived?: boolean
   archivedAt?: string
   archivedBy?: string
@@ -49,9 +52,11 @@ export async function POST(req: NextRequest) {
   // snapshot fresco, dentro do lock — nenhuma chamada externa acontece
   // nesta seção crítica.
   if (id) {
-    const resultado = await mutarPedidos<PedidoArquivavel, 'nao_encontrado' | 'ok'>((pedidosFrescos) => {
+    const resultado = await mutarPedidos<PedidoArquivavel, 'nao_encontrado' | 'editando' | 'ok'>((pedidosFrescos) => {
       const found = pedidosFrescos.find(p => p.id === id)
       if (!found) return { persistir: false, resultado: 'nao_encontrado' }
+      // Cliente editando: arquivar agora apagaria a edição no meio do caminho.
+      if (!found.isArchived && lockEdicaoAtivo(found)) return { persistir: false, resultado: 'editando' }
       const updated = pedidosFrescos.map(p =>
         p.id === id && !p.isArchived
           ? { ...p, isArchived: true, archivedAt: agora, archivedBy: 'manual' as const, archivedReason: 'manual' }
@@ -60,22 +65,31 @@ export async function POST(req: NextRequest) {
       return { persistir: true, pedidos: updated, resultado: 'ok' }
     })
     if (resultado === 'nao_encontrado') return NextResponse.json({ error: 'Pedido nao encontrado' }, { status: 404 })
+    if (resultado === 'editando') {
+      return NextResponse.json({
+        error: 'O cliente está editando este pedido. Aguarde ele concluir ou o tempo de edição expirar.',
+        code: 'cliente_editando',
+      }, { status: 409 })
+    }
     return NextResponse.json({ ok: true, arquivados: 1 })
   }
 
   if (todos) {
-    const count = await mutarPedidos<PedidoArquivavel, number>((pedidosFrescos) => {
+    const { count, mantidosEditando } = await mutarPedidos<PedidoArquivavel, { count: number; mantidosEditando: number }>((pedidosFrescos) => {
       let count = 0
+      let mantidosEditando = 0
       const updated = pedidosFrescos.map(p => {
         if (ehArquivavel(p)) {
+          // Pedido em edição do cliente fica na fila até ele terminar.
+          if (lockEdicaoAtivo(p)) { mantidosEditando++; return p }
           count++
           return { ...p, isArchived: true, archivedAt: agora, archivedBy: 'system' as const, archivedReason: 'fim_expediente' }
         }
         return p
       })
-      return { persistir: true, pedidos: updated, resultado: count }
+      return { persistir: true, pedidos: updated, resultado: { count, mantidosEditando } }
     })
-    return NextResponse.json({ ok: true, arquivados: count })
+    return NextResponse.json({ ok: true, arquivados: count, mantidosEditando })
   }
 
   return NextResponse.json({ error: 'Parametros invalidos' }, { status: 400 })

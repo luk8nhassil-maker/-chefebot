@@ -10,6 +10,7 @@ import { FormularioTrabalheConosco } from "../../emprego/componentes";
 import type { Vaga } from "../../emprego/modelo";
 import { CalendarioAgendamento } from "../../agendamento/AgendamentoPicker";
 import { rotuloDataHora, type ConfigAgendamento } from "../../agendamento";
+import { horarioNaData, lerSemana, type ConfigHorario } from "../../../horarioFuncionamento";
 
 function IconeMaleta({ tamanho = 17 }: { tamanho?: number }) {
   return (
@@ -202,8 +203,7 @@ export function TrabalheConoscoCardapio({ lugar = "topo" }: { lugar?: "topo" | "
 export function AgendamentoCheckout({
   onEscolher,
   valor = null,
-  horaAbertura,
-  horaFechamento,
+  horario,
   abertoInicial = false,
   resumoAbaixo = true,
   onFechar,
@@ -211,8 +211,8 @@ export function AgendamentoCheckout({
 }: {
   onEscolher: (agendadoParaISO: string | null) => void;
   valor?: string | null;
-  horaAbertura?: number;
-  horaFechamento?: number;
+  /** Horário do cardápio: semana e dias diferentes, quando a loja salvou. */
+  horario?: ConfigHorario;
   abertoInicial?: boolean;
   /** Na tela "Como prefere receber?" o resumo já vai na opção: nada abaixo. */
   resumoAbaixo?: boolean;
@@ -230,11 +230,12 @@ export function AgendamentoCheckout({
   const [isoConfirmado, setIsoConfirmado] = useState<string | null>(null);
   // Sem horário do cardápio, vale o real da pizzaria (Lucas,
   // 2027-01-01): abre às 18h, período único da noite.
-  const inicio = Number.isFinite(horaAbertura) ? (horaAbertura as number) : 18;
-  const fimBruto = Number.isFinite(horaFechamento) ? (horaFechamento as number) : 23;
-  const fim = fimBruto <= inicio ? fimBruto + 24 : fimBruto;
+  const horarioLoja: ConfigHorario = lerSemana(horario) ? horario! : { horaAbertura: 18, horaFechamento: 23 };
   const config: ConfigAgendamento = {
-    horarioDaLoja: () => ({ inicioMin: inicio * 60, fimMin: fim * 60 }),
+    horarioDaLoja: (diaISO) => {
+      const dia = horarioNaData(horarioLoja, diaISO);
+      return dia ? { inicioMin: dia.inicio, fimMin: dia.fim } : null;
+    },
     // Mesmo horizonte do modal aprovado e do servidor: mês seguinte inteiro.
     horizonteMaxDias: 62,
   };

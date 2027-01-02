@@ -34,8 +34,8 @@ describe("Está tudo bem na loja?", () => {
     expect(areaErros([log("erro", 2)], agora)).toMatchObject({ nivel: "atencao", texto: "1 erro nas últimas 24 horas", href: "#erros-dev" });
   });
   it("loja fechada é informação, não problema", () => {
-    expect(areaLoja({ inicio: 1080, fim: 1380 }, agora)).toMatchObject({ nivel: "neutro", texto: "Fechada agora. Abre às 18h" });
-    expect(areaLoja({ inicio: 1080, fim: 1440 }, agora).texto).toBe("Aberta agora. Fecha às 24h");
+    expect(areaLoja({ horaAbertura: 18, horaFechamento: 23 }, agora)).toMatchObject({ nivel: "neutro", texto: "Fechada agora. Abre amanhã às 18h" });
+    expect(areaLoja({ horaAbertura: 18, horaFechamento: 24 }, agora).texto).toBe("Aberta agora. Fecha às 24h");
     expect(areaLoja(null, agora).texto).toBe("Não deu para ler o horário");
   });
 });

@@ -3,6 +3,7 @@ import { verifyToken, validateCredentials } from '@/lib/auth'
 import { redis } from '@/lib/redis'
 import { mutarPedidos } from '@/lib/pedidosConcorrencia'
 import { confirmarPixMetadata, type PixMetadata } from '@/lib/pix'
+import { lockEdicaoAtivo, type EditStatus } from '@/lib/pedidoEdicao'
 import { registrarAuditoriaPixManual } from '@/lib/pixAuditoria'
 import { encerrarSentinela } from '@/lib/pixSentinela'
 import { incrementarContadorPix } from '@/lib/pixMetricas'
@@ -18,6 +19,8 @@ type Pedido = {
   pagamento?: string
   pixConfirmado?: boolean
   pix?: PixMetadata
+  editStatus?: EditStatus
+  editExpiresAt?: string
 }
 
 async function getPedidos(): Promise<Pedido[]> {
@@ -50,9 +53,19 @@ function respostaJaConfirmado(pedido: Pedido) {
   )
 }
 
+// Durante a edição o valor e a forma ainda podem mudar: confirmar agora
+// marcaria como pago um Pix que o cliente está trocando.
+function respostaEditando() {
+  return NextResponse.json(
+    { error: 'O cliente está editando este pedido. Aguarde ele concluir ou o tempo de edição expirar.', code: 'cliente_editando' },
+    { status: 409 }
+  )
+}
+
 type ResultadoConfirmacaoManual =
   | { tipo: 'nao_encontrado' }
   | { tipo: 'cancelado' }
+  | { tipo: 'editando' }
   | { tipo: 'ja_confirmado'; pedido: Pedido }
   | { tipo: 'confirmado'; statusAnterior: string; valorConfirmado: number; pixConfirmadoMeta: PixMetadata; pedido: Pedido }
 
@@ -72,6 +85,7 @@ async function confirmarPixManualAtomico(
     const pedido = pedidosFrescos[index]
     if (pedido.status === 'cancelado') return { persistir: false, resultado: { tipo: 'cancelado' } }
     if (pixJaConfirmado(pedido)) return { persistir: false, resultado: { tipo: 'ja_confirmado', pedido } }
+    if (lockEdicaoAtivo(pedido)) return { persistir: false, resultado: { tipo: 'editando' } }
 
     const statusAnterior = pedido.pix?.status ?? 'pendente'
     const confirmadoEm = new Date().toISOString()
@@ -127,6 +141,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Este pedido foi cancelado e não pode mais ser confirmado.' }, { status: 409 })
   }
   if (pixJaConfirmado(pedido)) return respostaJaConfirmado(pedido)
+  if (lockEdicaoAtivo(pedido)) return respostaEditando()
 
   // Senha verificada no servidor com a mesma lógica usada no login
   // (validateCredentials), sempre contra o username da sessão autenticada —
@@ -149,6 +164,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Este pedido foi cancelado e não pode mais ser confirmado.' }, { status: 409 })
   }
   if (resultado.tipo === 'ja_confirmado') return respostaJaConfirmado(resultado.pedido)
+  if (resultado.tipo === 'editando') return respostaEditando()
 
   const { statusAnterior, valorConfirmado, pixConfirmadoMeta, pedido: pedidoConfirmado } = resultado
   const confirmadoEm = pixConfirmadoMeta.confirmadoEm ?? new Date().toISOString()

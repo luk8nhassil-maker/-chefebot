@@ -74,6 +74,16 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(config);
 }
 
+// Tela que só conhece um horário (ex.: configuração inicial): com a semana já
+// salva, ele vale para os dias que abrem; dia fechado continua fechado.
+function horarioUnico(existing: ConfigPizzaria | null, horario: NonNullable<ReturnType<typeof lerHorario>>) {
+  const semana = existing?.horariosSemana === undefined ? null : lerSemana(existing);
+  return {
+    ...horarioParaSalvar(horario),
+    ...(semana && { horariosSemana: semanaParaSalvar(semana.map(dia => dia && horario)) }),
+  };
+}
+
 export async function POST(req: NextRequest) {
   const auth = await checkAuth(req);
   if (!auth) return NextResponse.json({ error: "Nao autorizado" }, { status: 401 });
@@ -120,7 +130,7 @@ export async function POST(req: NextRequest) {
     nomePizzaria: podeEditarPix ? (body.nomePizzaria || CONFIG_PADRAO.nomePizzaria) : (existing?.nomePizzaria ?? CONFIG_PADRAO.nomePizzaria),
     horaAbertura: existing?.horaAbertura ?? CONFIG_PADRAO.horaAbertura,
     horaFechamento: existing?.horaFechamento ?? CONFIG_PADRAO.horaFechamento,
-    ...(novoHorario && horarioParaSalvar(novoHorario)),
+    ...(novoHorario && horarioUnico(existing, novoHorario)),
     ...(novaSemana && { horariosSemana: semanaParaSalvar(novaSemana) }),
     ...(novosDiferentes && { diasDiferentes: diasDiferentesParaSalvar(novosDiferentes) }),
     ...(body.modoEconomicoCliente !== undefined && { modoEconomicoCliente: body.modoEconomicoCliente }),
@@ -206,7 +216,7 @@ export async function PATCH(req: NextRequest) {
   if (!horario) {
     return NextResponse.json({ error: ERRO_HORARIO }, { status: 400 });
   }
-  const config: ConfigPizzaria = { ...existing, ...horarioParaSalvar(horario) };
+  const config: ConfigPizzaria = { ...existing, ...horarioUnico(existing, horario) };
   await redis.set("config:pizzaria", config);
   return respostaConfig(auth, config);
 }

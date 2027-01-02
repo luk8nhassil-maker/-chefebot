@@ -12,7 +12,7 @@ vi.mock('next/navigation', () => { const r = { push: vi.fn(), refresh }; return 
 const montar = { localizacao: vi.fn(), mapa: vi.fn() }
 
 const dados: DadosPanorama = {
-  horario: { inicio: 0, fim: 1440 },
+  horario: { horaAbertura: 0, horaFechamento: 24 },
   mapa: { ativo: true, recebidos: 12, emRevisao: 3, desenho: { areas: [{ x: 45, y: 63, total: 7, aprovado: true, pendentes: 1, confirmados: 1 }], areasEmColeta: [] }, cobertura: { total: 9, cobertos: 4, faltam: 5, percentual: 44 } },
   gps: { ativo: true, visitas: 228, marcaram: 183 },
 }
