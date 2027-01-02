@@ -921,7 +921,7 @@ export default function PedidosPage() {
       } catch {}
     };
     inscreverPush();
-    try { screen.orientation && (screen.orientation as ScreenOrientationCompat).lock?.("portrait").catch(() => {}) } catch {}
+    try { if (screen.orientation) (screen.orientation as ScreenOrientationCompat).lock?.("portrait").catch(() => {}) } catch {}
     const handleInstall = (event: Event) => { const e = event as BeforeInstallPromptEvent; e.preventDefault(); setInstallPrompt(e); const jaInstalou = window.matchMedia("(display-mode: standalone)").matches; if (!jaInstalou) setShowInstallBanner(true); };
     window.addEventListener("beforeinstallprompt", handleInstall);
     let wakeLock: WakeLockSentinelCompat | null = null;
@@ -932,6 +932,7 @@ export default function PedidosPage() {
     const pararPollingPedidos = iniciarPollingVisivel({ executar: carregarPedidos, intervaloMs: 3000, pausarOculto: false })
     const tick = setInterval(() => setNow(agoraEmMs()), 1000)
     return () => { if (wakeLock) wakeLock.release(); document.removeEventListener("visibilitychange", handleVisibility); window.removeEventListener("beforeinstallprompt", handleInstall); pararPollingPedidos(); clearInterval(tick); if (piscarRef.current) clearInterval(piscarRef.current); if (somRepetidoRef.current) clearInterval(somRepetidoRef.current); document.title = tituloOriginal }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- polling/marca idempotente: função recriada a cada render não deve reiniciar o efeito
   }, [router, previaFicticia])
 
   useEffect(() => {
@@ -954,7 +955,7 @@ export default function PedidosPage() {
       () => { if (atual) setErroArquivados(true) },
     ).finally(() => { if (atual) setCarregandoArquivados(false) })
     return () => { atual = false }
-  }, [filtro, tentativaArquivados])
+  }, [filtro, tentativaArquivados, previaFicticia])
 
   useEffect(() => {
     if (previaFicticia) { queueMicrotask(() => setSessoes([])); return }
@@ -972,7 +973,7 @@ export default function PedidosPage() {
         .catch(() => {})
     }
     return iniciarPollingVisivel({ executar: carregarSessoes, intervaloMs: 3000, pausarOculto: true })
-  }, [filtro])
+  }, [filtro, previaFicticia])
 
   // Hidrata o "visto-até" do localStorage no mount, para que após F5 uma
   // mensagem já aberta não reapareça como nova.
@@ -993,6 +994,7 @@ export default function PedidosPage() {
     if (!sessaoAtiva) return
     const ativa = sessoes.find(s => getPhoneKey(s) === sessaoAtiva)
     if (ativa) queueMicrotask(() => marcarConversaComoVista(ativa))
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- polling/marca idempotente: função recriada a cada render não deve reiniciar o efeito
   }, [sessoes, sessaoAtiva])
 
   useEffect(() => {
@@ -1028,6 +1030,7 @@ export default function PedidosPage() {
   useEffect(() => {
     if (!sessaoAtiva || filtro !== "tempo_real") return
     return iniciarPollingVisivel({ executar: () => carregarHistoricoConversa(sessaoAtiva), intervaloMs: 3000, pausarOculto: true })
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- polling/marca idempotente: função recriada a cada render não deve reiniciar o efeito
   }, [sessaoAtiva, filtro])
 
   useEffect(() => {
