@@ -205,31 +205,8 @@ function isFiltroPedidos(valor: string | null): valor is FiltroPedidos {
   return valor !== null && FILTROS_PEDIDOS.includes(valor as FiltroPedidos)
 }
 
-function lerFiltroInicial(): FiltroPedidos {
-  if (typeof window === "undefined") return "novo"
-  const filtro = new URLSearchParams(window.location.search).get("filtro")
-  return isFiltroPedidos(filtro) ? filtro : "novo"
-}
 
-function lerMuteInicial(): boolean {
-  if (typeof window === "undefined") return false
-  return localStorage.getItem("chefebot-mute") === "true"
-}
 
-function lerConversasVistas(): Record<string, number> {
-  if (typeof window === "undefined") return {}
-  try {
-    const raw = localStorage.getItem("tempoRealSeenConversas")
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
-    return Object.fromEntries(
-      Object.entries(parsed).filter((item): item is [string, number] => typeof item[1] === "number"),
-    )
-  } catch {
-    return {}
-  }
-}
 
 function agoraEmMs(): number {
   return Date.now()
@@ -244,14 +221,6 @@ function Row({ label, value, missing }: { label: string; value: string; missing?
   )
 }
 
-function DetalheDadoRow({ label, value, missing }: { label: string; value: string; missing?: boolean }) {
-  return (
-    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
-      <span style={{ fontSize: 11, fontWeight: 800, color: "var(--foreground-muted)", minWidth: 72, flexShrink: 0 }}>{label}</span>
-      <span style={{ fontSize: 13, fontWeight: 700, color: missing ? "var(--danger)" : "var(--foreground-secondary)" }}>{value || "—"}</span>
-    </div>
-  )
-}
 
 function pedidoEmEdicao(p: Pick<Pedido, "editStatus" | "editExpiresAt">): boolean {
   if (p.editStatus !== "editing") return false
@@ -578,7 +547,7 @@ export default function PedidosPage() {
   const [userName, setUserName] = useState("Kellyne")
   const [atualizando, setAtualizando] = useState<ReadonlySet<string>>(() => new Set())
   const atualizandoRef = useRef(new Set<string>())
-  const [_manuais, setManuais] = useState<Record<string, boolean>>({})
+  const [, setManuais] = useState<Record<string, boolean>>({})
   const [detailId, setDetailId] = useState<string | null>(null)
   const [busca, setBusca] = useState("")
   // A busca global acha também o que já saiu da lista ativa. Esse bilhete é
@@ -1393,15 +1362,6 @@ export default function PedidosPage() {
     setCriandoPedidoCombinado(false)
   }
 
-  const marcarResolvido = async (phone: string, pedidoId: string) => {
-    if (previaFicticia) return // trava interna, sem aviso na tela
-    try {
-      await fetch("/api/resolver", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ phone }) })
-      setManuais(prev => ({ ...prev, [phone]: false }))
-      setPedidos(prev => prev.map(p => p.id === pedidoId ? { ...p, escalonado: false, status: "em_preparo" } : p))
-      pararPiscar()
-    } catch {}
-  }
 
   // `limpeza` acompanha a transição quando ela vem da resolução de uma
   // pendência operacional: o motivo é gravado no mesmo PATCH que muda o

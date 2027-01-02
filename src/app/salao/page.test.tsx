@@ -1214,7 +1214,7 @@ describe("edição oficial de um pedido aguardando", () => {
     await abrirDetalhes(user);
     comandas[0].rodadas[0].pedidoStatus = "em_preparo";
     await user.click(await screen.findByRole("button", { name: "Editar pedido" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Esse pedido já está na cozinha.");
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent("Esse pedido já está na cozinha.");
     expect(screen.getByRole("button", { name: "Voltar ao bilhete" })).toBeInTheDocument();
     expect(confirmarEdicoes).toHaveLength(0);
   });

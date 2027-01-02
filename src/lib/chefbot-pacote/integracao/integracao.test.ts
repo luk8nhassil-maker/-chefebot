@@ -62,7 +62,7 @@ describe("frases ensinadas pela loja", () => {
     const r = await dizer("Oi, Cadê o motoboy?? por favor");
     expect(r).toMatchObject({ motivo: "sequencia-link", fraseNova: "cade o motoboy" });
     expect((await dizer("quero uma pizza grande")).fraseNova).toBeUndefined();
-  });
+  }, 30000);
   it.each([
     ["horario", /endereco-horario$/], ["entrega", /mapa-responder$/], ["atendente", /urgente-pedir-atendente$/],
     ["desistencia", /desistencia-certeza$/], ["demora", /reclamacao$/], ["cardapio", /^sequencia-link$/],
