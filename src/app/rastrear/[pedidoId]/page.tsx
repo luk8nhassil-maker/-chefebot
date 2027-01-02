@@ -376,7 +376,7 @@ export default function RastrearPage({ params }: PageProps) {
         ...item,
         detail: item.detail ?? '',
       }))
-      sessionStorage.setItem('cf_draft', JSON.stringify({ cart, screen: 'sc-cart', delType: pedidoStatus.tipoEntrega }))
+      sessionStorage.setItem('cf_draft', JSON.stringify({ cart, screen: 'sc-cart', delType: pedidoStatus.tipoEntrega, repetido: true }))
       sessionStorage.setItem(CF_OPEN_CART_KEY, '1')
     } catch {}
     window.location.href = '/pedido'
@@ -578,7 +578,11 @@ export default function RastrearPage({ params }: PageProps) {
   // porque ali ele é o caminho principal. WhatsApp fica leve quando já
   // há outro forte na tela (Editar, Repetir, mapa ou o novo do
   // cancelado) e forte quando é a ação principal do momento.
-  const podeEditar = !!statusToken && pedidoStatus?.status === 'novo'
+  // Pagamento que já entrou (Pix, dinheiro ou cartão) o servidor não deixa
+  // trocar: sem isso o botão aparecia e sempre terminava em erro.
+  const pg = pedidoStatus?.pagamento
+  const pagamentoJaEntrou = !!pg && (pg.pix_pago || pg.dinheiro_recebido || pg.cartao_recebido || pg.pago_total)
+  const podeEditar = !!statusToken && pedidoStatus?.status === 'novo' && !pagamentoJaEntrou
   // Preparando (Lucas, 2027-01-01): o botão Editar pedido permanece,
   // mas agora edita só o pagamento — na tela de editar só aparece a
   // opção de pagamento (pagamento=1). No Saiu para entrega não há
@@ -586,7 +590,7 @@ export default function RastrearPage({ params }: PageProps) {
   // só no Preparando (em_preparo) — saiu, não se edita mais nada.
   // Real ligado (Lucas, 2027-01-01): iniciar/salvar aceitam só
   // pagamento em em_preparo, com trava no painel durante a edição.
-  const podeEditarPagamento = !!statusToken && (previaFicticia === 'em_preparo' || pedidoStatus?.status === 'em_preparo')
+  const podeEditarPagamento = !!statusToken && (previaFicticia === 'em_preparo' || pedidoStatus?.status === 'em_preparo') && !pagamentoJaEntrou
   // Selo "Editado" (Lucas, 2027-01-01): depois de salvar a edição, o
   // Recebido mostra que o pedido foi editado — selo pequeno embaixo do
   // status, sem competir com "Pedido recebido". Só no Recebido: quando

@@ -211,6 +211,8 @@ export default function PontoPizzaria({
           minutoAbertura: undefined,
           horaFechamento: undefined,
           minutoFechamento: undefined,
+          horariosSemana: undefined,
+          diasDiferentes: undefined,
           enderecoLat: rascunho.lat,
           enderecoLng: rascunho.lng,
         }),

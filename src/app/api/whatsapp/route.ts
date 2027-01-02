@@ -1,4 +1,4 @@
-﻿import { estaAbertoEm, formatarHora, lerHorario, minutoLocal } from "@/lib/horarioFuncionamento";
+﻿import { descreverProximaAberturaConfig, descreverSemana, estaAbertoConfig, formatarHora, horarioAbertoAgora, horarioHojeConfig, lerHorario, lerSemana, minutoLocal, type ConfigHorario } from "@/lib/horarioFuncionamento";
 import { NextRequest, NextResponse, after } from "next/server";
 import { processMessage, createInitialSession, createReturningSession, montarSaudacaoRetorno, mensagemSaudacaoPadrao, garantirLinkCardapioEmMensagens, LINK_CARDAPIO_DIGITAL, BotSession, ClienteHistorico, setMenuDinamico, setConfigDinamica, setEsgotados, setHorarioFuncionamento, temPixNoPagamento, valorPixEsperado } from "@/lib/bot";
 import { criarOuReutilizarTokenCardapio, anexarTokenAoLinkCardapio } from "@/lib/cardapioToken";
@@ -117,7 +117,7 @@ type Pedido = {
   origem?: "whatsapp";
 };
 
-type ConfigPizzaria = {
+type ConfigPizzaria = ConfigHorario & {
   nomePizzaria: string;
   horaAbertura: number;
   minutoAbertura?: number;
@@ -165,11 +165,18 @@ async function getConfig(): Promise<ConfigPizzaria> {
 }
 
 function estaAberto(config: ConfigPizzaria): boolean {
-  const horario = lerHorario(config);
-  return horario !== null && estaAbertoEm(horario, Date.now());
+  return estaAbertoConfig(config, Date.now());
 }
 
 function mensagemFechado(config: ConfigPizzaria): string {
+  // Horário por dia salvo no painel: nunca dizer "todos os dias" se um
+  // dia fecha, nem "ainda não abrimos hoje" se hoje não abre.
+  const semana = config.horariosSemana === undefined ? null : lerSemana(config);
+  if (semana) {
+    const abre = descreverProximaAberturaConfig(config, Date.now());
+    const sem = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return `Ola! Obrigado por entrar em contato com a *${config.nomePizzaria}*!\n\nEstamos fechados agora.${abre ? ` Abrimos *${sem(abre)}*.` : ""}\n\nNosso horario de funcionamento e:\n*${sem(descreverSemana(semana))}*`;
+  }
   const horario = lerHorario(config) ?? lerHorario(CONFIG_PADRAO)!;
   const faixa = `das ${formatarHora(horario.inicio)} as ${formatarHora(horario.fim)}`;
   if (minutoLocal(Date.now()) >= horario.fim) {
@@ -1408,7 +1415,7 @@ export async function POST(req: NextRequest) {
     // Mesma fonte de horário usada por estaAberto/mensagemFechado (config:pizzaria
     // no Redis) — antes o bot tinha um horário próprio hardcoded ("22h") que nunca
     // acompanhava o horaFechamento real configurado pela pizzaria.
-    const horarioLoja = lerHorario(config);
+    const horarioLoja = horarioAbertoAgora(config, Date.now()) ?? horarioHojeConfig(config, Date.now()) ?? lerHorario(config);
     if (horarioLoja) setHorarioFuncionamento(formatarHora(horarioLoja.fim));
     const esgotadosLista = await obterEsgotadosEfetivos(menuDinamico);
     setEsgotados(esgotadosLista);

@@ -181,7 +181,7 @@ export default function RoboNovoModal({ segundos = ROBO_NOVO_SEGUNDOS }: { segun
                 <b style={{ color: "#374151", fontWeight: 600 }}>Você responde o cliente</b> e{" "}
                 <b style={{ color: "#374151", fontWeight: 600 }}>ele para</b> de mandar mensagem.
               </p>
-              <p style={{ margin: "12px auto 0", fontSize: 13.5, color: "#9ca3af", whiteSpace: "nowrap" }}>
+              <p style={{ margin: "12px auto 0", fontSize: 13.5, color: "#9ca3af" }}>
                 Não gostou? É só pausar. É um teste pra atender mais rápido e leve.
               </p>
               <div aria-label={`O robô começa em ${restam} segundos`} style={{ marginTop: 20 }}>

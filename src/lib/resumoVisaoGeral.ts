@@ -1,5 +1,5 @@
 import type { Nivel } from "./sinalWhatsapp";
-import { estaAbertoEm, formatarHora, type Horario } from "./horarioFuncionamento";
+import { descreverProximaAberturaConfig, formatarHora, horarioAbertoAgora, type ConfigHorario } from "./horarioFuncionamento";
 
 // Junta o veredito de cada tela em "está tudo bem na loja?". Função pura,
 // sem I/O. Regra: o que não deu para conferir nunca fica verde.
@@ -24,11 +24,12 @@ function area<T>(fixo: Pick<Area, "nome" | "href" | "botao">, lido: Leitura<T>, 
   return { ...fixo, ...montar(lido) };
 }
 
-export function areaLoja(horario: Horario | null, agora: number): Area {
+export function areaLoja(horario: ConfigHorario | null, agora: number): Area {
   const nome = "Horário da loja";
   if (!horario) return { nome, nivel: "neutro", texto: "Não deu para ler o horário" };
-  const aberta = estaAbertoEm(horario, agora);
-  return { nome, nivel: "neutro", texto: aberta ? `Aberta agora. Fecha às ${formatarHora(horario.fim)}` : `Fechada agora. Abre às ${formatarHora(horario.inicio)}` };
+  const aberta = horarioAbertoAgora(horario, agora);
+  const abre = descreverProximaAberturaConfig(horario, agora);
+  return { nome, nivel: "neutro", texto: aberta ? `Aberta agora. Fecha às ${formatarHora(aberta.fim)}` : abre ? `Fechada agora. Abre ${abre}` : "Fechada agora" };
 }
 
 export function areaPedidos(saude: Leitura<{ redis: string; orders: string }>): Area {

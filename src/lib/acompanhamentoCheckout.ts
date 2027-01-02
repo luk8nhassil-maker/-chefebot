@@ -2,7 +2,7 @@ import { iniciarPollingVisivel, type OpcoesPollingVisivel } from "./pollingVisiv
 import type { PagamentoPixStatusPublico, StatusPedidoPublico } from "./pedidoStatusPublico";
 
 const etapasValidas: ReadonlySet<unknown> = new Set(["novo", "em_preparo", "saiu_entrega", "entregue", "cancelado"]);
-const pagamentosValidos: ReadonlySet<unknown> = new Set(["aguardando_pix", "pago", "em_revisao", "conferencia_manual", "nao_pix"]);
+const pagamentosValidos: ReadonlySet<unknown> = new Set(["aguardando_pix", "pago", "pago_total", "em_revisao", "conferencia_manual", "nao_pix"]);
 const MAX_TENTATIVAS = 240;
 const TIMEOUT_CONSULTA_MS = 12_000;
 

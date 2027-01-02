@@ -34,9 +34,9 @@ describe('Fontes reais do Dev', () => {
   })
   it('lê o horário da loja, usa o padrão se nunca foi salvo e não inventa se a leitura falhar', async () => {
     lerConfig.mockResolvedValueOnce({horaAbertura:17,minutoAbertura:30,horaFechamento:0})
-    expect((await carregarPanorama()).horario).toEqual({inicio:1050,fim:1440})
+    expect((await carregarPanorama()).horario).toEqual({horaAbertura:17,minutoAbertura:30,horaFechamento:0})
     lerConfig.mockResolvedValueOnce(null)
-    expect((await carregarPanorama()).horario).toEqual({inicio:1080,fim:1380})
+    expect((await carregarPanorama()).horario).toEqual({horaAbertura:18,horaFechamento:23})
     lerConfig.mockRejectedValueOnce(new Error('sem rede'))
     expect((await carregarPanorama()).horario).toBeNull()
   })

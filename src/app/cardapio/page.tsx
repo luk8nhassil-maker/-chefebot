@@ -42,6 +42,7 @@ import { IconeCartao, IconeDinheiro, IconePix } from "./PagamentoIcones";
 import LayoutDebugPanel from "./LayoutDebugPanel";
 import { fetchCliente } from "@/lib/clienteSessaoFront";
 import SeletorPinoEntrega from "./SeletorPinoEntrega";
+import type { ConfigHorario } from "@/lib/horarioFuncionamento";
 import { AgendamentoCheckout, TrabalheConoscoCardapio } from "@/lib/chefbot-pacote/integracao/ui/CardapioPacote";
 import { rotuloDataHora } from "@/lib/chefbot-pacote/agendamento/fuso";
 import { chromeNoIOS, lerRetomadaGps, type RetomadaGps } from "./gpsChromeIos";
@@ -62,6 +63,7 @@ import { todosOsProdutos, type SimpleCatalog } from "@/lib/catalog/simpleProduct
 import { isNewCatalogItemId, isNoveltyPeriodActive, noveltyExpiresAt } from "@/lib/catalog/novelties";
 import { nextFlavorSelection } from "@/lib/pizzaSabores";
 import { norm } from "@/lib/pedidoAppItens";
+import { atualizarItensRepetidos } from "@/lib/repetirPedido";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useDialogA11y } from "@/components/useDialogA11y";
 import RankingInviteModal from "@/components/RankingInviteModal";
@@ -95,7 +97,7 @@ export type MenuType = {
   gerenciaBebidasOficiais?: boolean;
   esgotadosIds?: string[];
   esgotadosMetadata?: EsgMetadata;
-  horario?: { horaAbertura: number; horaFechamento: number; aberto: boolean; economiaCliente?: AgendaEconomicaCliente };
+  horario?: ConfigHorario & { aberto: boolean; economiaCliente?: AgendaEconomicaCliente };
   // Catálogo oficial de pizzas com IDs estáveis (Fase 2) — aditivo, vem de
   // GET /api/cardapio. Usado só para montar `pizzaSelection` no carrinho
   // (ver finalizarPizza); ausência (ex.: resposta antiga em cache) faz o
@@ -1559,6 +1561,12 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         const raw = sessionStorage.getItem("cf_draft");
         if (raw) {
           const d = JSON.parse(raw);
+          if (d.repetido === true && Array.isArray(d.cart)) {
+            // Pedido repetido: preço de hoje, nunca o do pedido antigo.
+            const repetido = atualizarItensRepetidos(d.cart as CartItem[], menu, (item) => cartItemEsgotadoAtual(item, menu));
+            d.cart = repetido.cart;
+            if (repetido.removidos > 0) showToast("Um item do pedido antigo saiu do cardápio e não entrou na sacola.");
+          }
           if (Array.isArray(d.cart) && d.cart.length > 0) {
             setCart(d.cart);
             if (d.delType) setDelType(d.delType);
@@ -1768,7 +1776,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
   }, [pedidoConfirmado?.id, pedidoConfirmado?.statusToken]);
 
   useEffect(() => {
-    if (screen !== "sc-done" || !pedidoConfirmado?.id || pedidoConfirmado.id === "exemplo-ficticio" || statusPixCliente !== "pago") return;
+    if (screen !== "sc-done" || !pedidoConfirmado?.id || pedidoConfirmado.id === "exemplo-ficticio" || (statusPixCliente !== "pago" && statusPixCliente !== "pago_total")) return;
     const pedidoId = String(pedidoConfirmado.id);
     if (conviteRankingPagamentoAvaliadoRef.current === pedidoId) return;
     conviteRankingPagamentoAvaliadoRef.current = pedidoId;
@@ -1839,13 +1847,42 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       if (conteudoRef.current) conteudoRef.current.scrollTop = rolagemPorTela.current[s] ?? 0;
     });
   }
+  const telaTemDadosRef = useRef<(tela: string) => boolean>(() => true);
+  useEffect(() => {
+    telaTemDadosRef.current = (tela) => {
+      switch (tela) {
+        case "sc-cart": case "sc-delivery": return cart.length > 0;
+        case "sc-pay": return cart.length > 0 && !!delType;
+        case "sc-done": return !!pedidoConfirmado;
+        case "sc-border": case "sc-addons": return !!size && !!f1;
+        case "sc-promo": return !!promoSel;
+        case "sc-suco-leite": return !!sucoPendente;
+        case "sc-macarronada-size": return !!macarronadaPendente;
+        case "sc-macarronada-addon": return !!macarronadaPendente && !!macarronadaSizeEscolhido;
+        default: return true;
+      }
+    };
+  });
   useEffect(() => {
     try {
       if (!window.history.state?.chefbotTela) window.history.replaceState({ ...window.history.state, chefbotTela: telaAtualRef.current }, "", window.location.href);
     } catch {}
     const aoVoltar = (e: PopStateEvent) => {
       const destino = (e.state as { chefbotTela?: string } | null)?.chefbotTela;
-      if (destino && destino !== telaAtualRef.current) go(destino, true);
+      if (!destino) return;
+      const marcarInicio = () => { try { window.history.replaceState({ ...window.history.state, chefbotTela: "sc-start" }, "", window.location.href); } catch {} };
+      // Pedido já feito: voltar começa de novo. Nunca reabre o mesmo
+      // carrinho no pagamento (o cliente pediria duas vezes).
+      if (telaAtualRef.current === "sc-done") { resetAll(true); marcarInicio(); return; }
+      if (!telaTemDadosRef.current(destino)) {
+        // A etapa ficou sem o que mostrar (sacola vazia, pizza já montada):
+        // vai ao início; se já está nele, segue voltando no histórico.
+        if (telaAtualRef.current === "sc-start") window.history.back();
+        else { go("sc-start", true); marcarInicio(); }
+        return;
+      }
+      setAgendamentoAberto(false); setPaymentModal(null); setFlavorModalOpen(false);
+      if (destino !== telaAtualRef.current) go(destino, true);
     };
     window.addEventListener("popstate", aoVoltar);
     return () => window.removeEventListener("popstate", aoVoltar);
@@ -3413,7 +3450,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
         : "Não foi possível preparar o pedido. Tente de novo.");
     } finally { envioEmCurso.current = false; setSending(false); }
   }
-  function resetAll() { gpsRepeticoes.current=0; setGpsRecuperacao(null); setGpsFalhou(false); setOferecerPinoManual(false); conviteRankingPagamentoAvaliadoRef.current = null; medicaoTentativas().limpar(); setNomeMinhaCasa(null); if(gpsEstrito){setCasaEntrega(null);setUltimoEhCasa(false)} setCasaEscolha(null); setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start"); }
+  function resetAll(voltando = false) { setAgendadoParaISO(null); setAgendamentoAberto(false); gpsRepeticoes.current=0; setGpsRecuperacao(null); setGpsFalhou(false); setOferecerPinoManual(false); conviteRankingPagamentoAvaliadoRef.current = null; medicaoTentativas().limpar(); setNomeMinhaCasa(null); if(gpsEstrito){setCasaEntrega(null);setUltimoEhCasa(false)} setCasaEscolha(null); setCart([]); resetBuild(); setDelType(null); setEnderecoAberto(false); setBairroIdx(""); setBairroQuery(""); setBairroDropdownOpen(false); setRua(""); setRuaSugestoes([]); setRuaDropdownOpen(false); setNumero(""); setReferencia(""); setPayment(null); setTroco(""); setTrocoOpcao(null); setPaymentModal(null); setMistoPixInput(""); setMistoDinheiroInput(""); setErroMisto(""); setObservacao(""); setErroNome(""); setErroTelefone(""); setErroPagamento(""); setErroEntrega(""); setErroTroco(""); setPedidoConfirmado(null); setConviteRankingPedido(false); setStatusPedidoConfirmado("novo"); setStatusPixCliente("aguardando_pix"); setRestoredDraft(false); setEditandoIdentidade(false); try { sessionStorage.removeItem("cf_draft"); } catch {} go("sc-start", voltando); }
 
   const stepMap: Record<string, number> = { "sc-start": 0, "sc-build": 0, "sc-border": 0, "sc-addons": 0, "sc-list": 0, "sc-novidades": 0, "sc-suco-leite": 0, "sc-macarronada-size": 0, "sc-macarronada-addon": 0, "sc-promo": 0, "sc-cart": 1, "sc-delivery": 2, "sc-pay": 3, "sc-done": 3 };
   const stepIdx = stepMap[screen] ?? 0;
@@ -3958,7 +3995,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               <div className={`opt ${delType === "retirada" ? "sel" : ""}`} onClick={() => escolherReceber("retirada")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("retirada"); } }}><div className="opt-emoji"><Store size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Buscar na loja</div><div className="opt-desc">Sem taxa de entrega</div></div><div className="opt-check" /></div>
               <div className={`opt ${delType === "dine_in" ? "sel" : ""}`} onClick={() => escolherReceber("dine_in")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("dine_in"); } }}><div className="opt-emoji"><UtensilsCrossed size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Consumo no local</div><div className="opt-desc">Comer aqui na pizzaria</div></div><div className="opt-check" /></div>
               <div className={`opt opt-agendar-opcional ${agendadoParaISO ? "com-reserva" : ""}`} onClick={() => setAgendamentoAberto(true)} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setAgendamentoAberto(true); } }} aria-haspopup="dialog" aria-expanded={agendamentoAberto} aria-label={agendadoParaISO ? `Agendado para ${rotuloDataHora(Date.parse(agendadoParaISO))} — toque para trocar ou cancelar` : "Agendar para outro dia — sem agendar, é para hoje"}><div className="opt-emoji"><CalendarClock size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Agendar para outro dia</div><div className="opt-desc">{agendadoParaISO ? `${rotuloDataHora(Date.parse(agendadoParaISO))} · toque para trocar` : "Sem agendar, é para hoje"}</div></div><span className="opt-agendar-seta" aria-hidden="true"><ChevronRight size={19} /></span></div>
-              {agendamentoAberto && <AgendamentoCheckout onEscolher={(iso) => { setAgendadoParaISO(iso); if (iso) setDelType(null); else setAgendamentoAberto(false); }} onFechar={() => setAgendamentoAberto(false)} resumoAbaixo={false} valor={agendadoParaISO} horaAbertura={menu.horario?.horaAbertura} horaFechamento={menu.horario?.horaFechamento} abertoInicial aposConfirmar={(iso) => (<>
+              {agendamentoAberto && <AgendamentoCheckout onEscolher={(iso) => { setAgendadoParaISO(iso); if (iso) setDelType(null); else setAgendamentoAberto(false); }} onFechar={() => setAgendamentoAberto(false)} resumoAbaixo={false} valor={agendadoParaISO} horario={menu.horario} abertoInicial aposConfirmar={(iso) => (<>
                 <h2 style={{ color: "var(--text, #332e29)", fontFamily: "var(--font-ui)", fontSize: 25, lineHeight: 1.12, letterSpacing: "-.03em", margin: "0 44px 5px 0", fontWeight: 650 }}>Como prefere receber?</h2>
                 <p style={{ color: "var(--text-sub, #7d7264)", fontSize: 14.5, lineHeight: 1.4, margin: "0 0 20px" }}>Reserva guardada — {rotuloDataHora(Date.parse(iso))}</p>
                 <div className="opt" onClick={() => escolherReceberNoModal("delivery")} {...optA11yAttrs()} onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceberNoModal("delivery"); } }}><div className="opt-emoji"><Bike size={22} aria-hidden="true" /></div><div className="opt-body"><div className="opt-title">Entrega (delivery)</div><div className="opt-desc">Levamos até você</div></div><div className="opt-check" /></div>
@@ -4153,7 +4190,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
               <div className="screen-head pay-head"><h2>{premioSemCobranca ? "Confirme seu prêmio" : "Pagamento"}</h2></div>
 
 
-              <AgendamentoCheckout onEscolher={setAgendadoParaISO} valor={agendadoParaISO} horaAbertura={menu.horario?.horaAbertura} horaFechamento={menu.horario?.horaFechamento} />
+              <AgendamentoCheckout onEscolher={setAgendadoParaISO} valor={agendadoParaISO} horario={menu.horario} />
               <div ref={pagamentoRef} className="pay-section-card payment-choice">
                 <div className="pay-section-title">{premioSemCobranca ? "Seu prêmio cobre esta pizza — sem cobrança" : "Escolha o pagamento"}</div>
                 {!premioSemCobranca && <div className="payment-grid">
@@ -4397,7 +4434,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                 {/* Pix pendente (puro ou parte do misto): sem novo
                     pedido competindo — foco no pagamento (Lucas). */}
                 {!pixNaoPago && (
-                <button className="btn btn-ghost btn-icon" style={{ marginTop: pedidoConfirmado ? 0 : 22 }} onClick={resetAll}>
+                <button className="btn btn-ghost btn-icon" style={{ marginTop: pedidoConfirmado ? 0 : 22 }} onClick={() => resetAll()}>
                   <Plus size={17} aria-hidden="true" /> Fazer novo pedido
                 </button>
                 )}

@@ -18,8 +18,13 @@
 // fuso America/Sao_Paulo. Aqui só entram as decisões novas.
 
 import {
+  descreverSemana,
   formatarHora,
+  horarioParaSalvar,
+  lerDiasDiferentes,
   lerHorario,
+  lerSemana,
+  type ConfigHorario,
   type Horario,
   type HorarioSalvo,
 } from "../../horarioFuncionamento";
@@ -80,7 +85,8 @@ export type ExcecaoData = {
 };
 
 export type ConfigLoja = {
-  horario?: Partial<HorarioSalvo> | null;
+  /** Config salva da loja: horário único ou por dia + dias diferentes. */
+  horario?: ConfigHorario | null;
   fecharAgora?: FecharAgora | boolean | null;
   excecoes?: ExcecaoData[] | null;
   nomeLoja?: string;
@@ -208,6 +214,16 @@ export function faixaDoHorario(horario: Horario): string {
   return `das ${formatarHora(horario.inicio)} às ${formatarHora(horario.fim)}`;
 }
 
+/** "das 18h às 23h" se todo dia é igual; senão diz os dias ("segunda a sábado, das…"). */
+function faixaNormal(config: ConfigLoja): string | null {
+  const semana = lerSemana(config.horario);
+  const primeiro = semana?.find(Boolean);
+  if (!semana || !primeiro) return null;
+  if (semana.every((d) => d?.inicio === primeiro.inicio && d.fim === primeiro.fim)) return faixaDoHorario(primeiro);
+  const texto = descreverSemana(semana);
+  return texto[0].toLowerCase() + texto.slice(1);
+}
+
 // ------------------------------------------------------------- avaliação
 
 type Turno = {
@@ -219,8 +235,26 @@ type Turno = {
   fimMs: number | null;
 };
 
+/** Horário normal daquele dia da semana; null = dia sem expediente ou config inválida. */
+function horarioDoDia(config: ConfigLoja, data: string): Horario | null {
+  return lerSemana(config.horario)?.[new Date(`${data}T12:00:00Z`).getUTCDay()] ?? null;
+}
+
+/** Exceção que vale na data: a do painel/dia diferente ou o dia da semana marcado como fechado. */
+function excecaoEm(config: ConfigLoja, excecoes: Map<string, ExcecaoData>, data: string): ExcecaoData | undefined {
+  const propria = excecoes.get(data);
+  if (propria) return propria;
+  const semana = lerSemana(config.horario);
+  return semana?.some(Boolean) && !horarioDoDia(config, data) ? { data, tipo: "fechado" } : undefined;
+}
+
 function excecoesValidas(config: ConfigLoja): Map<string, ExcecaoData> {
   const mapa = new Map<string, ExcecaoData>();
+  for (const d of lerDiasDiferentes(config.horario) ?? []) {
+    mapa.set(d.data, d.horario
+      ? { data: d.data, tipo: "horario-especial", horarioEspecial: horarioParaSalvar(d.horario) }
+      : { data: d.data, tipo: "fechado" });
+  }
   for (const e of config.excecoes ?? []) {
     if (e && dataValida(e.data)) mapa.set(e.data, e); // última da data vence
   }
@@ -231,12 +265,13 @@ function excecoesValidas(config: ConfigLoja): Map<string, ExcecaoData> {
 const VARREDURA_DIAS = 62;
 
 function montarTurnos(config: ConfigLoja, hoje: string, ateDias = 14): Turno[] {
-  const base = lerHorario(config.horario);
+  const semana = lerSemana(config.horario);
   const excecoes = excecoesValidas(config);
   const turnos: Turno[] = [];
   for (let i = -1; i <= ateDias; i++) {
     const data = somarDias(hoje, i);
-    const excecao = excecoes.get(data) ?? null;
+    const excecao = excecaoEm(config, excecoes, data) ?? null;
+    const base = horarioDoDia(config, data);
     let horario = base;
     let especialInvalido = false;
     if (excecao?.tipo === "horario-especial") {
@@ -245,7 +280,7 @@ function montarTurnos(config: ConfigLoja, hoje: string, ateDias = 14): Turno[] {
     }
     // Janela do turno: com exceção fechada/inválida usa o horário normal
     // só para saber a que turno o instante pertence (nunca p/ prometer).
-    const janela = horario ?? base;
+    const janela = horario ?? base ?? semana?.find(Boolean) ?? null;
     turnos.push({
       data, excecao, horario, especialInvalido,
       inicioMs: janela ? instanteLocal(data, janela.inicio) : null,
@@ -294,19 +329,20 @@ function inicioFechamentoContinuo(
   const excecoes = excecoesValidas(config);
   const turnoHoje = turnos.find((t) => t.data === hoje);
   let fimSequencia: string | null = null;
-  if (excecaoFecha(excecoes.get(hoje))) fimSequencia = hoje;
-  else if (excecaoFecha(excecoes.get(somarDias(hoje, -1)))
+  const excecaoDe = (data: string) => excecaoEm(config, excecoes, data);
+  if (excecaoFecha(excecaoDe(hoje))) fimSequencia = hoje;
+  else if (excecaoFecha(excecaoDe(somarDias(hoje, -1)))
     && (turnoHoje?.inicioMs == null || agoraMs < turnoHoje.inicioMs)) {
     fimSequencia = somarDias(hoje, -1);
   }
   if (fimSequencia) {
     let comeco = fimSequencia;
-    while (excecaoFecha(excecoes.get(somarDias(comeco, -1)))) comeco = somarDias(comeco, -1);
+    while (excecaoFecha(excecaoDe(somarDias(comeco, -1)))) comeco = somarDias(comeco, -1);
     const diaAnterior = somarDias(comeco, -1);
-    const excecaoAnterior = excecoes.get(diaAnterior);
+    const excecaoAnterior = excecaoDe(diaAnterior);
     const horarioAnterior = excecaoAnterior?.tipo === "horario-especial"
       ? lerHorario(excecaoAnterior.horarioEspecial)
-      : lerHorario(config.horario);
+      : horarioDoDia(config, diaAnterior);
     const inicioSequencia = horarioAnterior
       ? instanteLocal(diaAnterior, horarioAnterior.fim)
       : instanteLocal(comeco, 0);
@@ -500,7 +536,7 @@ export function jaAvisadoNesteFechamento(
 
 export function avaliarLoja(config: ConfigLoja, agoraMs: number): AvaliacaoLoja {
   const { data: hoje, minuto } = partesLocais(agoraMs);
-  const base = lerHorario(config.horario);
+  const base = horarioDoDia(config, hoje);
   const fecharAgora = config.fecharAgora === true
     ? { ativo: true } as FecharAgora
     : (config.fecharAgora || null);
@@ -538,7 +574,7 @@ export function avaliarLoja(config: ConfigLoja, agoraMs: number): AvaliacaoLoja 
       ? faixaDoHorario(turnoAtual.horario)
       : turnoHoje?.especialInvalido && !(turnoAtual && turnoAtual.data !== hoje)
         ? null
-        : base ? faixaDoHorario(base) : null;
+        : faixaNormal(config);
   const aberturaTexto = proximaAbertura ? textoProximaAbertura(hoje, proximaAbertura) : null;
   const aberturaMs = proximaAbertura?.inicioMs ?? null;
   const inicioContinuo = inicioFechamentoContinuo(config, turnos, hoje, agoraMs);

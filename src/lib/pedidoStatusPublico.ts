@@ -1,7 +1,8 @@
+import { avaliarPagamentoTotalPedido } from "./pagamentoTotalPedido";
 import type { PixMetadata, PixStatus } from "./pix";
 
 export type StatusPedidoPublico = "novo" | "em_preparo" | "saiu_entrega" | "entregue" | "cancelado";
-export type PagamentoPixStatusPublico = "aguardando_pix" | "pago" | "em_revisao" | "conferencia_manual" | "nao_pix";
+export type PagamentoPixStatusPublico = "aguardando_pix" | "pago" | "pago_total" | "em_revisao" | "conferencia_manual" | "nao_pix";
 
 export type PedidoStatusPublicoFonte = {
   id: string;
@@ -12,6 +13,9 @@ export type PedidoStatusPublicoFonte = {
   pixConfirmado?: boolean;
   pix?: PixMetadata;
   tipoEntrega?: string;
+  dinheiroRecebidoEm?: string;
+  cartaoRecebidoEm?: string;
+  salaoPagamentoConfirmadoEm?: string;
 };
 
 function pagamentoTemPix(pagamento: string | undefined): boolean {
@@ -35,6 +39,10 @@ export function mensagemPagamentoPixPublico(status: PagamentoPixStatusPublico): 
     pago: {
       titulo: "Pagamento confirmado",
       mensagem: "Seu pagamento foi confirmado e o pedido foi liberado para preparo.",
+    },
+    pago_total: {
+      titulo: "Pagamento confirmado",
+      mensagem: "O pagamento do pedido foi recebido por completo.",
     },
     em_revisao: {
       titulo: "Comprovante em análise",
@@ -66,7 +74,11 @@ export function sanitizarPixStatusPublico(pix: PixMetadata | undefined): {
 }
 
 export function montarStatusPublicoPedido(pedido: PedidoStatusPublicoFonte) {
-  const pagamentoStatus = classificarPagamentoPixPublico(pedido);
+  // "pago_total": dinheiro/cartão recebidos ou misto com as duas partes pagas.
+  // Pix puro pago continua "pago".
+  const total = avaliarPagamentoTotalPedido(pedido);
+  const pagamentoStatus = total.pago_total && (total.metodos.dinheiro || total.metodos.cartao)
+    ? "pago_total" : classificarPagamentoPixPublico(pedido);
   const texto = mensagemPagamentoPixPublico(pagamentoStatus);
   return {
     id: pedido.id,

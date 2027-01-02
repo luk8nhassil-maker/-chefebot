@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mutarPedidos, type ResultadoMutacaoPedidos } from "@/lib/pedidosConcorrencia";
+import { PAGAMENTO_COMANDA_EM_ABERTO } from "@/lib/comandas";
 import type { PedidoRedis } from "@/types/pedidoRedis";
 import {
   EDICAO_DURACAO_MS,
@@ -18,6 +19,7 @@ type ResultadoIniciarEdicao =
   | { tipo: "nao_encontrado" }
   | { tipo: "ja_aceito" }
   | { tipo: "nao_preparando" }
+  | { tipo: "comanda" }
   | { tipo: "pagamento_confirmado" }
   | { tipo: "lock_ativo" }
   | { tipo: "ok"; pedido: PedidoRedis; editSessionId: string; editExpiresAt: string }
@@ -59,7 +61,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (limpeza.mudou) pedido = limpeza.pedido;
 
       const comLimpezaSeMudou = (
-        tipo: "ja_aceito" | "nao_preparando" | "pagamento_confirmado" | "lock_ativo"
+        tipo: "ja_aceito" | "nao_preparando" | "comanda" | "pagamento_confirmado" | "lock_ativo"
       ): ResultadoMutacaoPedidos<PedidoRedis, ResultadoIniciarEdicao> => {
         if (!limpeza.mudou) return { persistir: false, resultado: { tipo } };
         const atualizados = [...pedidosFrescos];
@@ -71,6 +73,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // só antes do aceite. Um modo nunca abre a janela do outro.
       if (somentePagamento) {
         if (!pedidoEmPreparo(pedido)) return comLimpezaSeMudou("nao_preparando");
+        // Conta do Salão se paga na comanda, não em uma rodada.
+        if (pedido.pagamento === PAGAMENTO_COMANDA_EM_ABERTO) return comLimpezaSeMudou("comanda");
       } else if (!pedidoAguardandoAceite(pedido)) return comLimpezaSeMudou("ja_aceito");
       if (pagamentoJaConfirmado(pedido)) return comLimpezaSeMudou("pagamento_confirmado");
       if (lockEdicaoAtivo(pedido)) return comLimpezaSeMudou("lock_ativo");
@@ -109,6 +113,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { ok: false, error: "Só dá para trocar o pagamento enquanto o pedido está sendo preparado." },
         { status: 409 }
       );
+    }
+    if (resultado.tipo === "comanda") {
+      return NextResponse.json({ ok: false, error: "Esta conta é paga na comanda do Salão." }, { status: 409 });
     }
     if (resultado.tipo === "pagamento_confirmado") {
       return NextResponse.json(

@@ -301,3 +301,16 @@ describe("POST /api/orders/confirmar-pix-manual — isolamento do fluxo automát
     expect(fonte).not.toContain("registrarPixEvidencia");
   });
 });
+
+describe("confirmar Pix na mão com o cliente editando", () => {
+  test("responde 409 cliente_editando e não grava; edição vencida libera", async () => {
+    const edicao = (ms: number) => ({ editStatus: "editing", editExpiresAt: new Date(Date.now() + ms).toISOString() });
+    seedPedido(edicao(60_000));
+    const res = await POST(req({ id: "ped_1", senha: "senha-correta" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("cliente_editando");
+    expect((redisStore.get("pedidos") as PedidoTeste[])[0].pixConfirmado).toBeUndefined();
+    seedPedido(edicao(-1));
+    expect((await POST(req({ id: "ped_1", senha: "senha-correta" }))).status).toBe(200);
+  });
+});

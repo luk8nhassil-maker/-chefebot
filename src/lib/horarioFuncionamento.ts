@@ -176,13 +176,17 @@ export function horarioVigente(semana: (Horario | null)[], agora: number): Horar
   return null;
 }
 
-export function estaAbertoConfig(config: ConfigHorario | null | undefined, agora: number): boolean {
-  if (!lerSemana(config) || lerDiasDiferentes(config) === null) return false;
+/** Expediente em andamento agora (o de hoje ou o de ontem varando a madrugada); null = fechada. */
+export function horarioAbertoAgora(config: ConfigHorario | null | undefined, agora: number): Horario | null {
+  if (!lerSemana(config) || lerDiasDiferentes(config) === null) return null;
   const minuto = minutoLocal(agora);
   const hoje = horarioNaData(config, dataLocalISO(agora));
-  if (hoje && minuto >= hoje.inicio && minuto < Math.min(hoje.fim, DIA_MIN)) return true;
+  if (hoje && minuto >= hoje.inicio && minuto < Math.min(hoje.fim, DIA_MIN)) return hoje;
   const ontem = horarioNaData(config, dataLocalISO(agora, -1));
-  return !!ontem && ontem.fim > DIA_MIN && minuto + DIA_MIN < ontem.fim;
+  return ontem && ontem.fim > DIA_MIN && minuto + DIA_MIN < ontem.fim ? ontem : null;
+}
+export function estaAbertoConfig(config: ConfigHorario | null | undefined, agora: number): boolean {
+  return horarioAbertoAgora(config, agora) !== null;
 }
 /** Próxima abertura já contando dias diferentes: "hoje/amanhã/segunda/dia 26/12 às 18h". */
 export function descreverProximaAberturaConfig(config: ConfigHorario | null | undefined, agora: number): string | null {

@@ -69,6 +69,7 @@ type ResultadoSalvarEdicao =
   | { tipo: "sessao_invalida" }
   | { tipo: "tempo_esgotado" }
   | { tipo: "revisao_mudou" }
+  | { tipo: "pagamento_confirmado" }
   | { tipo: "ok"; atualizado: PedidoRedis };
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -474,6 +475,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         return { persistir: false, resultado: { tipo: "nao_encontrado" } };
       }
       const pedidoFresco = pedidosFrescos[indexFresco];
+      // O Pix antigo pode ter caído enquanto a cobrança nova era preparada:
+      // salvar por cima apagaria um pagamento real.
+      if (pagamentoJaConfirmado(pedidoFresco)) {
+        return { persistir: false, resultado: { tipo: "pagamento_confirmado" } };
+      }
       if (pedidoFresco.editStatus !== "editing" || pedidoFresco.editSessionId !== editSessionId || (pedidoFresco.editMode === "pagamento") !== modoPagamento) {
         return { persistir: false, resultado: { tipo: "sessao_invalida" } };
       }
@@ -502,6 +508,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     if (resultadoPersistencia.tipo === "nao_encontrado") {
       return NextResponse.json({ ok: false, error: "Pedido não encontrado" }, { status: 404 });
+    }
+    if (resultadoPersistencia.tipo === "pagamento_confirmado") {
+      return NextResponse.json(
+        { ok: false, error: "O pagamento deste pedido já foi confirmado. Para alterar o pedido, fale diretamente com a loja." },
+        { status: 409 }
+      );
     }
     if (resultadoPersistencia.tipo === "sessao_invalida") {
       return NextResponse.json(
