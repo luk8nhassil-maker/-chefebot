@@ -15,7 +15,7 @@ describe("/admin — ativar/desativar Pix automatico Mercado Pago", () => {
     // O botao de salvar segue existindo e o corpo do salvar mantem apenas
     // token + e-mail fallback — salvar nao ativa a integracao por si so.
     expect(fonte).toContain("const salvarMercadoPago = async");
-    expect(fonte).toContain("Salvar configuracao");
+    expect(fonte).toContain("Salvar Mercado Pago");
     const corpoSalvar = fonte.slice(
       fonte.indexOf("const salvarMercadoPago = async"),
       fonte.indexOf("const testarMercadoPago = async")
@@ -39,19 +39,19 @@ describe("/admin — ativar/desativar Pix automatico Mercado Pago", () => {
     expect(corpoToggle).not.toContain("clearToken");
   });
 
-  test("botao 'Ativar Pix automatico' chama o handler com true", () => {
-    expect(fonte).toContain("Ativar Pix automatico");
+  test("botao 'Ligar Pix automatico' chama o handler com true", () => {
+    expect(fonte).toContain("Ligar Pix automático");
     expect(fonte).toContain("alternarPixAutomatico(true)");
   });
 
-  test("botao 'Desativar Pix automatico' chama o handler com false", () => {
-    expect(fonte).toContain("Desativar Pix automatico");
+  test("botao 'Desligar Pix automatico' chama o handler com false", () => {
+    expect(fonte).toContain("Desligar Pix automático");
     expect(fonte).toContain("alternarPixAutomatico(false)");
   });
 
-  test("estado visual do Pix automatico reflete mpConfig.enabled (Ativo/Inativo)", () => {
+  test("estado visual do Pix automatico reflete mpConfig.enabled (Ligado/Desligado)", () => {
     // Rotulo de estado e alternancia de botao dependem de enabled real.
-    expect(fonte).toMatch(/mpConfig\?\.enabled \? 'Ativo' : 'Inativo'/);
+    expect(fonte).toMatch(/mpConfig\?\.enabled \? 'Ligado' : 'Desligado'/);
     expect(fonte).toMatch(/mpConfig\?\.enabled \? \(/);
   });
 
@@ -59,7 +59,7 @@ describe("/admin — ativar/desativar Pix automatico Mercado Pago", () => {
     // Botao ativar bloqueado quando nao ha token salvo.
     expect(fonte).toContain("disabled={mpToggling || !mpConfig?.configured}");
     // Aviso claro na UI.
-    expect(fonte).toContain("Configure e salve o token do Mercado Pago para poder ativar o Pix automatico.");
+    expect(fonte).toContain("Salve a chave do Mercado Pago para poder ligar o Pix automático.");
     // Guarda defensiva no handler (nao ativa sem token mesmo se chamado).
     expect(fonte).toContain("if (ativar && !mpConfig?.configured)");
   });

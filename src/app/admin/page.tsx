@@ -8,7 +8,8 @@ import HorarioFuncionamentoForm from '@/components/HorarioFuncionamentoForm'
 import { interpretarRespostaReset } from '@/lib/whatsappResetResposta'
 import { filtrarPedidosPorPeriodoDashboard } from '@/lib/adminDashboardPedidos'
 import { consultarAdmin, registro, temArrays } from './carregamento'
-import { LayoutDashboard, Pizza, Settings, Wallet, Wrench, ChefHat, DollarSign, TrendingUp, AlertTriangle, Camera, RefreshCw, Calendar, Star, Banknote } from 'lucide-react'
+import { LayoutDashboard, Pizza, Settings, Wallet, Wrench, DollarSign, TrendingUp, AlertTriangle, Camera, RefreshCw, Calendar, Star, Banknote, BarChart3, ChevronRight, FileText } from 'lucide-react'
+import { Barras, Bloco, Detalhes, lista, texto } from '@/components/TelaSimples'
 
 type Pedido = {
   id: string; cliente: string; telefone: string; itens: string[]
@@ -89,33 +90,39 @@ function calcularGraficoPico(pedidos: Pedido[]) {
 }
 
 const inp = { width: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: '14px', color: 'var(--foreground)', fontSize: 16, outline: 'none', boxSizing: 'border-box' as const, minHeight: 52, fontFamily: "'Archivo', sans-serif" }
-const btn = (active: boolean) => ({ padding: '10px 0', minHeight: 48, borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, background: active ? 'var(--primary)' : 'var(--surface)', color: active ? 'var(--foreground)' : 'var(--foreground-secondary)', fontFamily: "'Archivo', sans-serif" })
+const btn = (active: boolean) => ({ padding: '10px 0', minHeight: 48, borderRadius: 10, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, background: active ? 'var(--primary)' : 'var(--surface)', color: active ? 'var(--primary-foreground)' : 'var(--foreground-secondary)', fontFamily: "'Archivo', sans-serif" })
 const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 16 }
-const sectionTitle = { color: 'var(--foreground-secondary)', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: 0.5, marginBottom: 12 }
+const sectionTitle = { color: 'var(--foreground)', fontSize: 15, fontWeight: 700, margin: '0 0 12px' }
+
+const tituloBloco = { fontSize: 16, fontWeight: 700, margin: 0, color: 'var(--foreground)' }
+const rotuloCampo = { display: 'grid', gap: 4, color: 'var(--foreground-secondary)', fontSize: 13 }
+const NOME_PERIODO: Record<Periodo, string> = { ontem: 'de ontem', hoje: 'de hoje', semana: 'dos últimos 7 dias', personalizado: 'das datas escolhidas' }
+const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const diaMes = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`
 
 const CATEGORIAS_FIN = [
   { key: 'ingredientes', label: 'Ingredientes', cor: 'var(--primary)' },
   { key: 'embalagens', label: 'Embalagens', cor: 'var(--info)' },
-  { key: 'energia', label: 'Energia/Gas', cor: 'var(--primary)' },
-  { key: 'funcionarios', label: 'Funcionarios', cor: 'var(--attention)' },
+  { key: 'energia', label: 'Energia e gás', cor: 'var(--primary)' },
+  { key: 'funcionarios', label: 'Funcionários', cor: 'var(--attention)' },
   { key: 'aluguel', label: 'Aluguel', cor: 'var(--attention)' },
   { key: 'marketing', label: 'Marketing', cor: 'var(--info)' },
-  { key: 'manutencao', label: 'Manutencao', cor: 'var(--success)' },
+  { key: 'manutencao', label: 'Manutenção', cor: 'var(--success)' },
   { key: 'outros', label: 'Outros', cor: 'var(--foreground-muted)' },
 ]
 
 const PASSOS_TOUR_CARDAPIO = [
-  { face: String.fromCodePoint(0x1F468, 0x200D, 0x1F373), tag: 'Bem-vindo!', tagBg: 'color-mix(in srgb, var(--primary) 8%, transparent)', tagColor: 'var(--brand-text)', title: 'Sou o Chef, seu guia!', text: 'Vou te ensinar como editar seu cardapio em 4 passos rapidos!', nextLabel: 'Bora!', nextBg: 'linear-gradient(135deg,var(--primary),var(--primary))', accent: 'var(--primary)' },
-  { face: String.fromCodePoint(0x1F9D0), tag: 'Passo 1 de 4', tagBg: 'var(--info-soft)', tagColor: 'var(--info-text)', title: 'Toque no x para remover', text: 'Cada bolinha e um sabor. Quer tirar algum? So tocar no x ao lado do nome!', highlightId: 'cardapio-sabores', arrowId: 'cardapio-sabores', nextLabel: 'Entendi!', nextBg: 'linear-gradient(135deg,var(--info),var(--info))', accent: 'var(--info)', particles: true },
-  { face: String.fromCodePoint(0x1F604), tag: 'Passo 2 de 4', tagBg: 'var(--attention-soft)', tagColor: 'var(--attention-text)', title: 'Toque + para adicionar', text: 'Clique em + Add para incluir novos sabores. Pode adicionar quantos quiser!', highlightId: 'cardapio-add-btn', arrowId: 'cardapio-add-btn', nextLabel: 'Facil demais!', nextBg: 'linear-gradient(135deg,var(--attention),var(--attention))', accent: 'var(--attention)', particles: true },
-  { face: String.fromCodePoint(0x1F62E), tag: 'Passo 3 - IMPORTANTE', tagBg: 'var(--danger-soft)', tagColor: 'var(--danger)', title: 'Sempre salve no final!', text: 'Depois de editar aperte o botao verde Salvar Cardapio. Sem salvar o bot nao aprende!', highlightId: 'cardapio-salvar', arrowId: 'cardapio-salvar', nextLabel: 'Anotado!', nextBg: 'linear-gradient(135deg,var(--danger),var(--primary))', accent: 'var(--danger)', particles: true, showDismiss: true },
-  { face: String.fromCodePoint(0x1F973), tag: 'Pronto!', tagBg: 'var(--success-soft)', tagColor: 'var(--success)', title: 'Voce e um craque!', text: 'Agora e so editar o cardapio do seu jeito. Qualquer duvida e so chamar!', nextLabel: 'Usar agora!', nextBg: 'linear-gradient(135deg,var(--success),var(--success))', accent: 'var(--success)', showDismiss: true, last: true },
+  { face: String.fromCodePoint(0x1F468, 0x200D, 0x1F373), tag: 'Bem-vindo!', tagBg: 'color-mix(in srgb, var(--primary) 8%, transparent)', tagColor: 'var(--brand-text)', title: 'Sou o Chef, seu guia!', text: 'Vou te ensinar a mudar o cardápio em 3 passos rápidos!', nextLabel: 'Bora!', nextBg: 'linear-gradient(135deg,var(--primary),var(--primary))', accent: 'var(--primary)' },
+  { face: String.fromCodePoint(0x1F9D0), tag: 'Passo 1 de 3', tagBg: 'var(--info-soft)', tagColor: 'var(--info-text)', title: 'Toque no x para remover', text: 'Cada bolinha é um sabor. Quer tirar algum? É só tocar no x ao lado do nome!', highlightId: 'cardapio-sabores', arrowId: 'cardapio-sabores', nextLabel: 'Entendi!', nextBg: 'linear-gradient(135deg,var(--info),var(--info))', accent: 'var(--info)', particles: true },
+  { face: String.fromCodePoint(0x1F604), tag: 'Passo 2 de 3', tagBg: 'var(--attention-soft)', tagColor: 'var(--attention-text)', title: 'Adicione sabores novos', text: 'Escreva o sabor e toque em Adicionar. Pode colocar quantos quiser!', highlightId: 'cardapio-add-btn', arrowId: 'cardapio-add-btn', nextLabel: 'Fácil demais!', nextBg: 'linear-gradient(135deg,var(--attention),var(--attention))', accent: 'var(--attention)', particles: true },
+  { face: String.fromCodePoint(0x1F62E), tag: 'Passo 3 de 3', tagBg: 'var(--danger-soft)', tagColor: 'var(--danger)', title: 'Sempre salve no final!', text: 'Depois de mudar, toque em Salvar cardápio, no fim da tela. Sem salvar, o robô não aprende!', highlightId: 'cardapio-salvar', arrowId: 'cardapio-salvar', nextLabel: 'Anotado!', nextBg: 'linear-gradient(135deg,var(--danger),var(--primary))', accent: 'var(--danger)', particles: true, showDismiss: true },
+  { face: String.fromCodePoint(0x1F973), tag: 'Pronto!', tagBg: 'var(--success-soft)', tagColor: 'var(--success)', title: 'Você é craque!', text: 'Agora é só deixar o cardápio do seu jeito. Qualquer dúvida, é só chamar!', nextLabel: 'Usar agora!', nextBg: 'linear-gradient(135deg,var(--success),var(--success))', accent: 'var(--success)', showDismiss: true, last: true },
 ]
 
 const ABA_TABS: { key: Aba; Icon: typeof LayoutDashboard; label: string }[] = [
   { key: 'dashboard', Icon: LayoutDashboard, label: 'Painel' },
-  { key: 'cardapio', Icon: Pizza, label: 'Cardapio' },
-  { key: 'config', Icon: Settings, label: 'Configuracao' },
+  { key: 'cardapio', Icon: Pizza, label: 'Cardápio' },
+  { key: 'config', Icon: Settings, label: 'Configurações' },
   { key: 'financeiro', Icon: Wallet, label: 'Financeiro' },
   { key: 'dev', Icon: Wrench, label: 'Suporte' },
 ]
@@ -384,7 +391,7 @@ export default function AdminPage() {
         setWaQrError(d?.error || 'QR code não disponível. Tente novamente em instantes.')
       }
     } catch {
-      if (!silencioso) setWaQrError('Erro de rede ao buscar QR code.')
+      if (!silencioso) setWaQrError('Sem internet para buscar o QR Code.')
     } finally {
       if (!silencioso) setWaLoadingQr(false)
     }
@@ -439,7 +446,7 @@ export default function AdminPage() {
         setWaQrError(resultado.mensagem)
       }
     } catch {
-      setWaQrError('Erro de rede ao resetar a conexão.')
+      setWaQrError('Sem internet para recomeçar a conexão.')
     } finally {
       setWaResetting(false)
     }
@@ -478,7 +485,7 @@ export default function AdminPage() {
       }
       setWaQrError(d?.error || 'Não foi possível gerar o novo QR agora.')
     } catch {
-      setWaQrError('Erro de rede ao trocar o número do WhatsApp.')
+      setWaQrError('Sem internet para trocar o número.')
     } finally {
       setWaResetting(false)
     }
@@ -517,7 +524,7 @@ export default function AdminPage() {
       setMpConfig(data.config)
       setMpToken('')
       setMpPayerEmail(data.config?.payerEmailFallback || '')
-      msg('Mercado Pago salvo. Pix automatico ainda nao foi ativado.')
+      msg('Mercado Pago salvo. Falta ativar o Pix automático.')
     } catch {
       msg('Erro ao salvar Mercado Pago.')
     } finally {
@@ -532,9 +539,9 @@ export default function AdminPage() {
       const data = await res.json().catch(() => null)
       if (data?.config) setMpConfig(data.config)
       if (!res.ok || !data?.ok) throw new Error(data?.config?.lastTestMessage || 'erro')
-      msg('Conexao Mercado Pago validada.')
+      msg('Mercado Pago funcionando.')
     } catch {
-      msg('Nao foi possivel validar Mercado Pago.')
+      msg('Não consegui falar com o Mercado Pago.')
     } finally {
       setMpTesting(false)
     }
@@ -554,7 +561,7 @@ export default function AdminPage() {
       setMpToken('')
       msg('Mercado Pago desconectado.')
     } catch {
-      msg('Erro ao remover token Mercado Pago.')
+      msg('Erro ao desconectar o Mercado Pago.')
     } finally {
       setMpRemoving(false)
     }
@@ -566,7 +573,7 @@ export default function AdminPage() {
   // campos quando recebidos). Sem token configurado, ativar nao e permitido.
   const alternarPixAutomatico = async (ativar: boolean) => {
     if (ativar && !mpConfig?.configured) {
-      msg('Configure e salve o token do Mercado Pago antes de ativar o Pix automatico.')
+      msg('Não dá para ativar ainda: salve a chave do Mercado Pago antes.')
       return
     }
     setMpToggling(true)
@@ -579,9 +586,9 @@ export default function AdminPage() {
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || 'erro')
       setMpConfig(data.config)
-      msg(ativar ? 'Pix automatico Mercado Pago ativado.' : 'Pix automatico Mercado Pago desativado.')
+      msg(ativar ? 'Pix automático ativado.' : 'Pix automático desativado.')
     } catch {
-      msg('Erro ao atualizar o Pix automatico.')
+      msg('Erro ao mudar o Pix automático.')
     } finally {
       setMpToggling(false)
     }
@@ -596,18 +603,25 @@ export default function AdminPage() {
   const ticketMedio = totalEntregues > 0 ? faturamento / totalEntregues : 0
   const graficoPico = calcularGraficoPico(pedidosFiltrados)
   const maxPico = graficoPico.length > 0 ? Math.max(...graficoPico.map(g => g.total)) : 1
-  const statusCounts = pedidosFiltrados.reduce((acc: Record<string, number>, p) => { acc[p.status] = (acc[p.status] || 0) + 1; return acc }, {})
-  const emAndamento =
-    (statusCounts['novo'] || 0) +
-    (statusCounts['em_preparo'] || 0) +
-    (statusCounts['saiu_entrega'] || 0) +
-    // Compatibilidade com registros realmente antigos que usavam rótulos textuais.
-    (statusCounts['pendente'] || 0) +
-    (statusCounts['em preparo'] || 0) +
-    (statusCounts['saiu para entrega'] || 0)
-  const pedidosAutoatendimento = pedidosFiltrados.filter((p) => p.origem === 'site')
-  const autoatendidosEntregues = pedidosAutoatendimento.filter((p) => p.status === 'entregue').length
-  const autoatendimentoRecentes = [...pedidosAutoatendimento].reverse().slice(0, 4)
+  const statusCounts = filtraPorPeriodo(pedidos, 'hoje', '', '').filter(p => !p.escalonado).reduce((acc: Record<string, number>, p) => { acc[p.status] = (acc[p.status] || 0) + 1; return acc }, {})
+  // Compatibilidade com registros realmente antigos que usavam rótulos textuais.
+  const etapas = [
+    { nome: 'Novos', total: (statusCounts['novo'] || 0) + (statusCounts['pendente'] || 0) },
+    { nome: 'Em preparo', total: (statusCounts['em_preparo'] || 0) + (statusCounts['em preparo'] || 0) },
+    { nome: 'Na entrega', total: (statusCounts['saiu_entrega'] || 0) + (statusCounts['saiu para entrega'] || 0) },
+  ]
+  const emAndamento = etapas.reduce((soma, e) => soma + e.total, 0)
+  const pedidosSite = pedidosFiltrados.filter((p) => p.origem === 'site')
+  const siteEntregues = pedidosSite.filter((p) => p.status === 'entregue').length
+  const siteRecentes = [...pedidosSite].reverse().slice(0, 4)
+  const atalhos = [
+    { Icon: BarChart3, nome: 'Relatórios', texto: 'Vendas e pedidos antigos', rota: '/relatorios' },
+    { Icon: DollarSign, nome: 'Financeiro completo', texto: 'Custos e lucro em detalhes', rota: '/financeiro' },
+    { Icon: TrendingUp, nome: 'Radar de vendas', texto: 'Quando os clientes costumam voltar', rota: '/admin/radar-vendas' },
+    { Icon: Settings, nome: 'Mais configurações', texto: 'Tempo de entrega, fidelidade e aparência', rota: '/configuracoes' },
+    // No computador a Nota Fiscal já está no menu lateral.
+    ...(getUserInfo()?.role === 'admin' ? [{ Icon: FileText, nome: 'Nota Fiscal', texto: 'Emitir e consultar notas', rota: '/configuracoes/nota-fiscal', so: 'cb-admin-mobile-fiscal' }] : []),
+  ] as Array<{ Icon: typeof Settings; nome: string; texto: string; rota: string; so?: string }>
 
   const salvarConfig = async () => {
     setSalvando(true)
@@ -615,7 +629,7 @@ export default function AdminPage() {
       const res = await fetch('/api/configuracoes', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         // O horário tem botão próprio: este salvamento nunca o regrava.
         body: JSON.stringify({ ...config, horaAbertura: undefined, minutoAbertura: undefined, horaFechamento: undefined, minutoFechamento: undefined, limitePico }) })
-      if (res.ok) msg('Configuracoes salvas!')
+      if (res.ok) msg('Configurações salvas!')
       else msg('Erro ao salvar.')
     } catch { msg('Erro ao salvar.') }
     setSalvando(false)
@@ -626,7 +640,7 @@ export default function AdminPage() {
     if (!f) return
     try {
       await fetch('/api/funcionarios', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, name: nomes[username] || f.name, password: senhas[username] || undefined }) })
-      msg('Funcionario salvo!')
+      msg('Funcionário salvo!')
     } catch { msg('Erro.') }
   }
 
@@ -640,7 +654,7 @@ export default function AdminPage() {
       setNomes(prev => ({ ...prev, [novoFunc.username]: novoFunc.name }))
       setNovoFunc({ name: '', username: '', password: '', role: 'atendente' })
       setShowNovoFunc(false)
-      msg('Funcionario criado!')
+      msg('Funcionário criado!')
     } catch { msg('Erro.') }
     setCriando(false)
   }
@@ -654,7 +668,7 @@ export default function AdminPage() {
       const dados = await resposta.json()
       if (!resposta.ok || !dados.ok) {
         msg(dados?.error || 'Não consegui salvar o cardápio.')
-      } else msg('Cardapio salvo!')
+      } else msg('Cardápio salvo!')
     } catch { msg('Erro.') }
     setSalvandoCardapio(false)
   }
@@ -694,7 +708,7 @@ export default function AdminPage() {
   return (
     <PanelShell showGestaoNav>
     <div style={{ minHeight: '100svh', background: 'var(--background)', fontFamily: "'Archivo', sans-serif", paddingBottom: 'calc(env(safe-area-inset-bottom) + 80px)', overflowX: 'hidden' }}>
-      <style>{`@keyframes slideUp { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } } input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); } .ps-bottom-nav { display: none !important; } .ps-content { padding-bottom: 0 !important; } .cb-admin-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; } .cb-admin-acesso { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .cb-admin-bottomnav { left: 0; display: flex; } .cb-admin-desktop-tabs { display: none; } .cb-admin-tab { display: flex; align-items: center; gap: 7px; padding: 9px 16px; border-radius: 10px; background: transparent; color: var(--foreground-muted); font-size: 13px; font-weight: 700; font-family: 'Archivo', sans-serif; border: none; cursor: pointer; } .cb-admin-tab-active { background: color-mix(in srgb, var(--primary) 8%, transparent); color: var(--brand-text); } @media (min-width: 768px) { .cb-admin-bottomnav { left: 220px; display: none; } .cb-admin-desktop-tabs { display: flex; gap: 6px; padding: 12px 16px 0; } } @media (min-width: 1024px) { .cb-admin-metrics { grid-template-columns: repeat(4, minmax(0,1fr)); } .cb-admin-acesso { grid-template-columns: repeat(4, minmax(0,1fr)); } .cb-admin-bottomnav { left: 240px; } }`}</style>
+      <style>{`@keyframes slideUp { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } } input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); } .ps-bottom-nav { display: none !important; } .ps-content { padding-bottom: 0 !important; } .cb-admin-bottomnav { left: 0; display: flex; } .cb-admin-desktop-tabs { display: none; } .cb-admin-tab { display: flex; align-items: center; gap: 7px; padding: 9px 16px; border-radius: 10px; background: transparent; color: var(--foreground-muted); font-size: 13px; font-weight: 700; font-family: 'Archivo', sans-serif; border: none; cursor: pointer; } .cb-admin-tab-active { background: color-mix(in srgb, var(--primary) 8%, transparent); color: var(--brand-text); } @media (min-width: 768px) { .cb-admin-bottomnav { left: 220px; display: none; } .cb-admin-desktop-tabs { display: flex; gap: 6px; padding: 12px 16px 0; } } @media (min-width: 1024px) { .cb-admin-bottomnav { left: 240px; } }`}</style>
 
       {/* Header */}
       <div style={{ background: 'var(--surface)', borderBottom: '1px solid var(--border)', padding: '18px 16px', paddingTop: 'calc(env(safe-area-inset-top) + 18px)', position: 'sticky', top: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -713,23 +727,23 @@ export default function AdminPage() {
           )}
           <div style={{ minWidth: 0 }}>
             <p style={{ color: 'var(--foreground)', fontSize: 15, fontWeight: 700, margin: 0, letterSpacing: -0.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>ChefeBot</p>
-            <p style={{ color: 'var(--foreground-secondary)', fontSize: 10, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Olá, {nomeUsuario}</p>
+            <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Olá, {nomeUsuario}</p>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {getUserInfo()?.role === 'dev' && <button onClick={() => router.push('/dev')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--info)', borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Dev</button>}
-          <button onClick={() => router.push('/pedidos')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Cozinha</button>
-          <button onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login'))} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--border-strong)', borderRadius: 10, padding: '8px 12px', cursor: 'pointer', fontSize: 12 }}>Sair</button>
+          <button onClick={() => router.push('/pedidos')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 10, padding: '8px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Pedidos</button>
+          <button onClick={() => fetch('/api/auth/logout', { method: 'POST' }).then(() => router.push('/login'))} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground-secondary)', borderRadius: 10, padding: '8px 12px', cursor: 'pointer', fontSize: 12 }}>Sair</button>
         </div>
       </div>
 
       {mensagem && (
-        <div style={{ background: mensagem.includes('salv') || mensagem.includes('cri') || mensagem.includes('carr') ? 'var(--success-soft)' : 'var(--danger)', margin: '12px 16px 0', borderRadius: 10, padding: '10px 14px', color: mensagem.includes('salv') || mensagem.includes('cri') || mensagem.includes('carr') ? 'var(--success)' : 'var(--danger)', fontWeight: 600, fontSize: 13, animation: 'slideUp 0.2s ease' }}>
+        <div role="status" style={{ background: /^(Erro|N[aã]o)/.test(mensagem) ? 'var(--danger-surface)' : 'var(--success-surface)', margin: '12px 16px 0', borderRadius: 10, padding: '12px 14px', color: /^(Erro|N[aã]o)/.test(mensagem) ? 'var(--danger-text)' : 'var(--success-text)', fontWeight: 700, fontSize: 14, animation: 'slideUp 0.2s ease' }}>
           {mensagem}
         </div>
       )}
 
-      <style>{".cb-admin-mobile-fiscal{margin:0 0 12px}@media(min-width:768px){.cb-admin-mobile-fiscal{display:none}}"}</style>
+      <style>{"@media(min-width:768px){.cb-admin-mobile-fiscal{display:none!important}}"}</style>
 
       {/* Navegação por abas — visível só em desktop/tablet (>=768px); no mobile a navegação é a bottom nav */}
       <div className="cb-admin-desktop-tabs">
@@ -741,7 +755,7 @@ export default function AdminPage() {
         ))}
       </div>
 
-      <div style={{ padding: '16px 16px 0', maxWidth: 1400, margin: '0 auto', width: '100%' }}>
+      <div style={{ padding: '16px 16px 0', maxWidth: aba === 'dashboard' ? 760 : 1000, margin: '0 auto', width: '100%' }}>
 
         {aba !== 'dashboard' && aba !== 'dev' && estadoAba && estadoAba !== 'pronto' &&
           avisoConsulta(estadoAba, 'Não foi possível carregar os dados desta aba.', 'Carregando dados desta aba…', () => { void carregarAba(aba) })}
@@ -750,43 +764,19 @@ export default function AdminPage() {
           <div>
 
             {/* ── Card WhatsApp ── */}
-            {waStatus === 'connected' && (
-              <div style={{ ...card, marginBottom: 16, border: '1px solid color-mix(in srgb, var(--whatsapp) 35%, transparent)', background: 'color-mix(in srgb, var(--whatsapp) 7%, transparent)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--whatsapp)', boxShadow: '0 0 8px color-mix(in srgb, var(--whatsapp) 38%, transparent)', flexShrink: 0 }} />
-                  <div style={{ flex: 1 }}>
-                    <p style={{ color: 'var(--success)', fontSize: 14, fontWeight: 700, margin: 0 }}>WhatsApp conectado</p>
-                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 11, margin: '2px 0 0' }}>Bot ativo — atendimento automático ligado</p>
-                  </div>
-                  {(getUserInfo()?.role === 'admin' || getUserInfo()?.role === 'dev') && (
-                    <button
-                      onClick={() => {
-                        if (confirm('O WhatsApp atual será desconectado e um novo QR Code será gerado para conectar o número correto. Continuar?')) trocarNumeroWhatsapp()
-                      }}
-                      disabled={waResetting}
-                      style={{ background: 'transparent', border: '1px solid color-mix(in srgb, var(--danger) 65%, transparent)', borderRadius: 9, padding: '8px 10px', color: 'var(--danger)', fontSize: 11.5, fontWeight: 700, cursor: waResetting ? 'not-allowed' : 'pointer', opacity: waResetting ? 0.65 : 1, whiteSpace: 'nowrap' }}
-                    >
-                      {waResetting ? 'Desconectando...' : 'Trocar número'}
-                    </button>
-                  )}
-                </div>
-                {waQrError && <p style={{ color: 'var(--danger)', fontSize: 11.5, margin: '10px 0 0' }}>{waQrError}</p>}
-              </div>
-            )}
-
             {waStatus === 'disconnected' && (
-              <div style={{ ...card, marginBottom: 16, border: waShowQr ? '1px solid var(--surface-secondary)' : '1px solid color-mix(in srgb, var(--primary) 35%, transparent)', background: waShowQr ? 'var(--background)' : 'color-mix(in srgb, var(--primary) 7%, transparent)' }}>
+              <div style={{ ...card, marginBottom: 16, border: waShowQr ? '1px solid var(--surface-secondary)' : '2px solid var(--danger)', background: waShowQr ? 'var(--surface)' : 'var(--danger-surface)' }}>
                 {!waShowQr ? (
                   <>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                      <AlertTriangle size={18} color="var(--primary)" aria-hidden="true" />
-                      <p style={{ color: 'var(--brand-text)', fontSize: 14, fontWeight: 700, margin: 0 }}>Conectar WhatsApp</p>
+                      <AlertTriangle size={22} color="var(--danger-text)" aria-hidden="true" />
+                      <p style={{ color: 'var(--danger-text)', fontSize: 17, fontWeight: 700, margin: 0 }}>WhatsApp desconectado</p>
                     </div>
                     <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: '0 0 12px', lineHeight: 1.5 }}>
-                      Nenhum WhatsApp está conectado. Escaneie o QR Code para ativar o atendimento automático.
+                      O robô está parado. Mostre o QR Code e leia com o celular da loja.
                     </p>
                     <button onClick={() => fetchQrCode()} disabled={waLoadingQr || waResetting} style={{ width: '100%', background: 'var(--whatsapp)', border: 'none', borderRadius: 10, padding: '14px', color: 'var(--whatsapp-foreground)', fontSize: 14, fontWeight: 700, cursor: (waLoadingQr || waResetting) ? 'not-allowed' : 'pointer', opacity: (waLoadingQr || waResetting) ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                      {waLoadingQr ? 'Gerando QR Code...' : <><Camera size={16} aria-hidden="true" /> Escanear QR Code</>}
+                      {waLoadingQr ? 'Buscando QR Code...' : <><Camera size={16} aria-hidden="true" /> Mostrar QR Code</>}
                     </button>
                     {waQrError && (
                       <>
@@ -797,11 +787,11 @@ export default function AdminPage() {
                             a quem não pode usá-la. */}
                         {(getUserInfo()?.role === 'admin' || getUserInfo()?.role === 'dev') && (
                           <button
-                            onClick={() => { if (confirm('Isso desconecta e recria a instância do WhatsApp do zero. Um novo QR Code será gerado. Continuar?')) resetWhatsapp() }}
+                            onClick={() => { if (confirm('A conexão do WhatsApp será apagada e feita de novo. Vai aparecer um QR Code novo. Continuar?')) resetWhatsapp() }}
                             disabled={waResetting || waLoadingQr}
                             style={{ width: '100%', marginTop: 10, background: 'transparent', border: '1px solid var(--danger)', borderRadius: 10, padding: '10px', color: 'var(--danger)', fontSize: 12.5, fontWeight: 700, cursor: (waResetting || waLoadingQr) ? 'not-allowed' : 'pointer', opacity: (waResetting || waLoadingQr) ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                           >
-                            <RefreshCw size={14} aria-hidden="true" /> {waResetting ? 'Resetando conexão...' : 'Resetar conexão do WhatsApp'}
+                            <RefreshCw size={14} aria-hidden="true" /> {waResetting ? 'Recomeçando...' : 'Recomeçar a conexão do zero'}
                           </button>
                         )}
                       </>
@@ -818,253 +808,152 @@ export default function AdminPage() {
                     {waExpired ? (
                       <div style={{ textAlign: 'center', marginBottom: 12 }}>
                         <div style={{ width: 18, height: 18, margin: '0 auto 10px', borderRadius: '50%', border: '2px solid var(--primary)', borderTopColor: 'transparent', animation: 'spin .8s linear infinite' }} />
-                        <p style={{ color: 'var(--foreground-secondary)', fontSize: 13, fontWeight: 600, margin: '0 0 12px' }}>Gerando um QR atualizado...</p>
+                        <p style={{ color: 'var(--foreground-secondary)', fontSize: 13, fontWeight: 600, margin: '0 0 12px' }}>Buscando um QR Code novo...</p>
                         <button onClick={() => fetchQrCode()} disabled={waLoadingQr} style={{ background: 'var(--whatsapp)', border: 'none', borderRadius: 10, padding: '10px 20px', color: 'var(--whatsapp-foreground)', fontSize: 12.5, fontWeight: 700, cursor: waLoadingQr ? 'not-allowed' : 'pointer', opacity: waLoadingQr ? 0.7 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          {waLoadingQr ? 'Gerando...' : <><RefreshCw size={14} aria-hidden="true" /> Forçar agora</>}
+                          {waLoadingQr ? 'Gerando...' : <><RefreshCw size={14} aria-hidden="true" /> Buscar agora</>}
                         </button>
                         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
                       </div>
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                         <span style={{ color: 'var(--foreground-secondary)', fontSize: 13 }}>
-                          Expira em: <strong style={{ color: waTimer < 15 ? 'var(--danger)' : 'var(--primary)' }}>{waTimer}s</strong>
+                          Este código vale por <strong style={{ color: waTimer < 15 ? 'var(--danger)' : 'var(--primary)' }}>{waTimer} segundos</strong>
                         </span>
-                        <button onClick={() => fetchQrCode()} disabled={waLoadingQr} style={{ background: 'transparent', border: '1px solid var(--surface-secondary)', borderRadius: 8, padding: '6px 12px', color: 'var(--foreground-secondary)', fontSize: 11, fontWeight: 700, cursor: waLoadingQr ? 'not-allowed' : 'pointer' }}>
-                          {waLoadingQr ? '...' : 'Novo QR'}
+                        <button onClick={() => fetchQrCode()} disabled={waLoadingQr} style={{ background: 'transparent', border: '1px solid var(--surface-secondary)', borderRadius: 8, padding: '6px 12px', color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, cursor: waLoadingQr ? 'not-allowed' : 'pointer' }}>
+                          {waLoadingQr ? 'Buscando...' : 'Outro código'}
                         </button>
                       </div>
                     )}
-                    <p style={{ color: 'var(--foreground-muted)', fontSize: 11, margin: 0, lineHeight: 1.5 }}>
-                      Abra o WhatsApp, toque em <strong>Aparelhos conectados</strong> e escaneie o código.
+                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: 0, lineHeight: 1.5 }}>
+                      No celular da loja, abra o WhatsApp, toque em <strong>Aparelhos conectados</strong> e aponte para este código.
                     </p>
                   </>
                 )}
               </div>
             )}
 
-            {/* Filtro de período */}
-            <div style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-              {(['ontem', 'hoje', 'semana'] as Periodo[]).map(p => (
-                <button key={p} onClick={() => { setPeriodo(p); setShowPeriodo(false) }} style={{ ...btn(periodo === p), flex: 1 }}>
-                  {p === 'ontem' ? 'Ontem' : p === 'hoje' ? 'Hoje' : 'Semana'}
-                </button>
-              ))}
-              <button onClick={() => setShowPeriodo(!showPeriodo)} style={{ ...btn(periodo === 'personalizado'), padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Calendar size={16} aria-hidden="true" /></button>
-            </div>
-
-            {showPeriodo && (
-              <div style={{ ...card, marginBottom: 16, animation: 'slideUp 0.2s ease' }}>
-                <p style={sectionTitle}>Periodo personalizado</p>
-                <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ color: 'var(--foreground-secondary)', fontSize: 11, display: 'block', marginBottom: 4 }}>De</label>
-                    <input type="date" value={dataInicio} onChange={e => setDataInicio(e.target.value)} style={inp} />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ color: 'var(--foreground-secondary)', fontSize: 11, display: 'block', marginBottom: 4 }}>Ate</label>
-                    <input type="date" value={dataFim} onChange={e => setDataFim(e.target.value)} style={inp} />
-                  </div>
-                </div>
-                <button onClick={() => { if (dataInicio && dataFim) { setPeriodo('personalizado'); setShowPeriodo(false) } }} style={{ width: '100%', background: 'var(--primary)', border: 'none', borderRadius: 10, padding: '14px', color: 'var(--primary-foreground)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>Aplicar</button>
-              </div>
-            )}
-
-            {getUserInfo()?.role === 'admin' && (
-              <div className="cb-admin-mobile-fiscal">
-                <button
-                  type="button"
-                  onClick={() => router.push('/configuracoes/nota-fiscal')}
-                  style={{ width: '100%', minHeight: 44, background: 'var(--surface)', border: '1px solid var(--surface-elevated)', borderRadius: 12, color: 'var(--foreground)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Nota Fiscal
-                </button>
-              </div>
-            )}
-
             {avisoPedidos}
             {pedidosEstado === 'pronto' && <>
-            {/* 4 métricas principais */}
-            <div className="cb-admin-metrics">
-              <div style={{ ...card, background: 'linear-gradient(135deg, var(--surface), var(--surface))' }}>
-                <p style={{ color: 'var(--foreground-secondary)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 6px', letterSpacing: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Pedidos do período</p>
-                <p style={{ color: 'var(--foreground)', fontSize: 30, fontWeight: 900, margin: 0, letterSpacing: -1, lineHeight: 1 }}>{pedidosFiltrados.length}</p>
-                <p style={{ color: 'var(--border-strong)', fontSize: 10, margin: '6px 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{totalEntregues} entregues</p>
+            {/* O que precisa de alguém agora — sempre o expediente de hoje, seja qual for o período das vendas */}
+            <section aria-label="Pedidos agora" style={{ ...card, marginBottom: 16 }}>
+              <h2 style={{ ...tituloBloco, fontSize: 19 }}>{emAndamento === 0 ? 'Nenhum pedido esperando agora' : emAndamento === 1 ? '1 pedido para cuidar agora' : `${emAndamento} pedidos para cuidar agora`}</h2>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, margin: '12px 0' }}>
+                {etapas.map(({ nome, total }) => (
+                  <div key={nome} style={{ padding: '12px 10px', borderRadius: 12, background: 'var(--background)', border: '1px solid var(--border)' }}>
+                    <strong style={{ display: 'block', fontSize: 28, fontWeight: 800, lineHeight: 1.1, color: 'var(--foreground)' }}>{total}</strong>
+                    <span style={{ fontSize: 13, color: 'var(--foreground-secondary)' }}>{nome}</span>
+                  </div>
+                ))}
               </div>
-              <div style={{ ...card, background: 'linear-gradient(135deg, var(--surface), var(--surface))' }}>
-                <p style={{ color: 'var(--foreground-secondary)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 6px', letterSpacing: 0.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Faturamento do período</p>
-                <p style={{ color: 'var(--success)', fontSize: faturamento >= 1000 ? 18 : 22, fontWeight: 800, margin: 0, letterSpacing: -0.5, lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>R${faturamento.toFixed(2).replace('.', ',')}</p>
-                <p style={{ color: 'var(--border-strong)', fontSize: 10, margin: '6px 0 0' }}>dos entregues</p>
-              </div>
-              <div style={{ ...card, background: 'linear-gradient(135deg, var(--surface), var(--surface))' }}>
-                <p style={{ color: 'var(--foreground-secondary)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 6px', letterSpacing: 0.5 }}>Ticket medio</p>
-                <p style={{ color: 'var(--text-primary)', fontSize: 22, fontWeight: 800, margin: 0, letterSpacing: -0.5, lineHeight: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>R${ticketMedio.toFixed(2).replace('.', ',')}</p>
-                <p style={{ color: 'var(--border-strong)', fontSize: 10, margin: '6px 0 0' }}>por pedido</p>
-              </div>
-              <div style={{ ...card, background: 'linear-gradient(135deg, var(--surface), var(--surface))', border: emAndamento > 0 ? '1px solid color-mix(in srgb, var(--primary) 19%, transparent)' : '1px solid var(--border)' }}>
-                <p style={{ color: 'var(--foreground-secondary)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 6px', letterSpacing: 0.5 }}>Em andamento</p>
-                <p style={{ color: emAndamento > 0 ? 'var(--text-primary)' : 'var(--foreground)', fontSize: 30, fontWeight: 900, margin: 0, letterSpacing: -1, lineHeight: 1 }}>{emAndamento}</p>
-                <p style={{ color: emAndamento > 0 ? 'var(--text-secondary)' : 'var(--border-strong)', fontSize: 10, margin: '6px 0 0' }}>{emAndamento > 0 ? 'ativos agora' : 'nenhum ativo'}</p>
-              </div>
-            </div>
+              <button type="button" onClick={() => router.push('/pedidos')} style={{ width: '100%', minHeight: 50, border: 'none', borderRadius: 12, background: 'var(--primary)', color: 'var(--primary-foreground)', fontFamily: 'inherit', fontSize: 16, fontWeight: 800, cursor: 'pointer' }}>Abrir pedidos</button>
+            </section>
 
-            <div style={{ ...card, marginBottom: 16, background: 'linear-gradient(135deg, color-mix(in srgb, var(--info) 5%, var(--surface)), var(--surface))', border: '1px solid color-mix(in srgb, var(--info) 22%, var(--border))' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-                <div>
-                  <p style={{ ...sectionTitle, margin: '0 0 5px', color: 'var(--info-text)' }}>Leads do autoatendimento</p>
-                  <p style={{ color: 'var(--foreground)', fontSize: 13, fontWeight: 700, margin: 0 }}>Clientes que concluíram o pedido sozinhos</p>
-                </div>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 8px', borderRadius: 999, background: 'color-mix(in srgb, var(--success) 11%, transparent)', color: 'var(--success)', fontSize: 10, fontWeight: 800, whiteSpace: 'nowrap' }}>● sinal forte</span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: 8, marginBottom: autoatendimentoRecentes.length ? 13 : 0 }}>
-                <div style={{ padding: '10px 11px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}><strong style={{ display: 'block', color: 'var(--foreground)', fontSize: 22, lineHeight: 1 }}>{pedidosAutoatendimento.length}</strong><span style={{ color: 'var(--foreground-muted)', fontSize: 10 }}>pedidos no período</span></div>
-                <div style={{ padding: '10px 11px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}><strong style={{ display: 'block', color: 'var(--success)', fontSize: 22, lineHeight: 1 }}>{autoatendidosEntregues}</strong><span style={{ color: 'var(--foreground-muted)', fontSize: 10 }}>concluídos</span></div>
-                <div style={{ padding: '10px 11px', borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)' }}><strong style={{ display: 'block', color: 'var(--brand-text)', fontSize: 22, lineHeight: 1 }}>{pedidosAutoatendimento.length ? Math.round((autoatendidosEntregues / pedidosAutoatendimento.length) * 100) : 0}%</strong><span style={{ color: 'var(--foreground-muted)', fontSize: 10 }}>taxa concluída</span></div>
-              </div>
-              {autoatendimentoRecentes.length > 0 && <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-                <p style={{ color: 'var(--foreground-secondary)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 7px', letterSpacing: .5 }}>Movimentação recente</p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>{autoatendimentoRecentes.map((p) => <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}><span style={{ color: 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.cliente || 'Cliente do site'} <small style={{ color: 'var(--foreground-muted)' }}>#{p.numero ?? '—'} · {p.horario || 'agora'}</small></span><span style={{ color: p.status === 'entregue' ? 'var(--success)' : 'var(--info-text)', fontWeight: 700, whiteSpace: 'nowrap' }}>{p.status === 'entregue' ? 'concluído' : 'em andamento'}</span></div>)}</div>
-              </div>}
-              {autoatendimentoRecentes.length === 0 && <p style={{ margin: 0, color: 'var(--foreground-muted)', fontSize: 11 }}>Nenhum pedido de autoatendimento neste período.</p>}
-            </div>
-
-            {/* Breakdown por status */}
-            {pedidosFiltrados.length > 0 && (
-              <div style={{ ...card, marginBottom: 16 }}>
-                <p style={sectionTitle}>Pedidos por status</p>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {[
-                    { key: 'pendente', label: 'Pendente', color: 'var(--attention)' },
-                    { key: 'em preparo', label: 'Em preparo', color: 'var(--info)' },
-                    { key: 'saiu para entrega', label: 'A caminho', color: 'var(--attention)' },
-                    { key: 'entregue', label: 'Entregue', color: 'var(--success)' },
-                  ].map(({ key, label, color }) => (
-                    <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface)', borderRadius: 20, padding: '7px 12px', border: `1px solid ${statusCounts[key] ? `color-mix(in srgb, ${color} 19%, transparent)` : 'var(--border)'}` }}>
-                      <div style={{ width: 7, height: 7, borderRadius: '50%', background: statusCounts[key] ? color : 'var(--surface-elevated)', flexShrink: 0 }} />
-                      <span style={{ color: 'var(--foreground-secondary)', fontSize: 11 }}>{label}</span>
-                      <span style={{ color: statusCounts[key] ? 'var(--foreground)' : 'var(--border-strong)', fontSize: 13, fontWeight: 800 }}>{statusCounts[key] || 0}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            </>}
-
-            {/* Radar de Vendas 2.0 */}
-            <button
-              type="button"
-              onClick={() => router.push('/admin/radar-vendas')}
-              style={{ ...card, marginBottom: 16, width: '100%', textAlign: 'left', cursor: 'pointer', border: '1px solid color-mix(in srgb, var(--primary) 38%, var(--border))', background: 'color-mix(in srgb, var(--primary) 6%, var(--surface))' }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'color-mix(in srgb, var(--primary) 14%, transparent)' }}>
-                  <TrendingUp size={20} aria-hidden="true" />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <p style={{ color: 'var(--foreground)', fontSize: 14, fontWeight: 800, margin: 0 }}>Radar de Vendas 2.0</p>
-                  <p style={{ color: 'var(--foreground-secondary)', fontSize: 11.5, margin: '3px 0 0', lineHeight: 1.45 }}>Descubra quando clientes tendem a voltar e onde existe chance de aumentar o ticket sem dar desconto à toa.</p>
-                </div>
-                <span style={{ color: 'var(--brand-text)', fontSize: 12, fontWeight: 800 }}>Abrir →</span>
-              </div>
-            </button>
-
-            {pedidosEstado === 'pronto' && <>
-            {/* Gráfico de vendas por hora */}
-            {graficoPico.length > 0 && (
-              <div style={{ ...card, marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                  <p style={{ ...sectionTitle, margin: 0 }}>Vendas por hora</p>
-                  <span style={{ color: 'var(--brand-text)', fontSize: 11, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>pico {graficoPico.find(g => g.total === maxPico)?.hora}</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 90 }}>
-                  {graficoPico.map((item, i) => {
-                    const altura = maxPico > 0 ? Math.max((item.total / maxPico) * 90, 4) : 4
-                    const isPico = item.total === maxPico && maxPico > 0
-                    return (
-                      <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, minWidth: 0 }}>
-                        {item.total > 0 && <p style={{ color: isPico ? 'var(--primary)' : 'var(--border-strong)', fontSize: 8, margin: 0, fontWeight: 700 }}>{item.total}</p>}
-                        <div style={{ width: '100%', height: `${altura}%`, background: isPico ? 'linear-gradient(180deg, var(--primary), var(--primary))' : item.total > 0 ? 'var(--surface-secondary)' : 'var(--surface)', borderRadius: '3px 3px 0 0', minHeight: 4, boxShadow: isPico ? '0 0 10px color-mix(in srgb, var(--primary) 31%, transparent)' : 'none', transition: 'background 0.3s' }} />
-                      </div>
-                    )
-                  })}
-                </div>
-                <div style={{ display: 'flex', gap: 2, marginTop: 5, borderTop: '1px solid var(--surface-secondary)', paddingTop: 5 }}>
-                  {graficoPico.map((item, i) => (
-                    <p key={i} style={{ flex: 1, color: item.total > 0 ? 'var(--border-strong)' : 'var(--surface-secondary)', fontSize: 7, margin: 0, textAlign: 'center', overflow: 'hidden' }}>{item.hora.replace('h','')}</p>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            </>}
-
-            {/* Top 5 sabores com medalhas */}
-            {ranking.length > 0 && (
-              <div style={{ ...card, marginBottom: 16 }}>
-                <p style={sectionTitle}>Top 5 sabores mais pedidos</p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {ranking.slice(0, 5).map((item, i) => {
-                    const medals = ['🥇', '🥈', '🥉', '🏅', '🏅']
-                    const barColor = i === 0 ? 'var(--primary)' : i === 1 ? 'var(--foreground-secondary)' : i === 2 ? 'var(--primary)' : 'var(--surface-elevated)'
-                    return (
-                      <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontSize: 20, minWidth: 26, textAlign: 'center' }}>{medals[i]}</span>
-                        <p style={{ color: 'var(--foreground)', fontSize: 13, margin: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.nome}</p>
-                        <div style={{ width: 60, background: 'var(--border)', borderRadius: 4, height: 5, flexShrink: 0 }}>
-                          <div style={{ height: 5, borderRadius: 4, background: barColor, width: `${Math.max((item.total / (ranking[0]?.total || 1)) * 100, 8)}%` }} />
-                        </div>
-                        <span style={{ color: 'var(--foreground-secondary)', fontSize: 11, minWidth: 28, textAlign: 'right', fontWeight: 600 }}>{item.total}x</span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Cards de acesso rápido */}
-            <div style={{ marginBottom: 16 }}>
-              <p style={sectionTitle}>Acesso rapido</p>
-              <div className="cb-admin-acesso">
-                {[
-                  { Icon: ChefHat, label: 'Cozinha', sub: 'Pedidos ativos', action: () => router.push('/pedidos'), color: 'var(--brand-text)' },
-                  { Icon: Settings, label: 'Configuracoes', sub: 'Horario e cardapio', action: () => router.push('/configuracoes'), color: 'var(--info)' },
-                  { Icon: DollarSign, label: 'Financeiro', sub: 'Custos e lucro', action: () => router.push('/financeiro'), color: 'var(--success)' },
-                  { Icon: TrendingUp, label: 'Relatorios', sub: 'Historico completo', action: () => router.push('/relatorios'), color: 'var(--attention)' },
-                ].map(({ Icon, label, sub, action, color }) => (
-                  <button key={label} onClick={action} style={{ background: 'var(--surface)', border: `1px solid var(--border)`, borderRadius: 14, padding: '14px 12px', cursor: 'pointer', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2, transition: 'border-color 0.2s', minHeight: 90 }}>
-                    <div style={{ width: 34, height: 34, borderRadius: 10, background: `color-mix(in srgb, ${color} 9%, transparent)`, border: `1px solid color-mix(in srgb, ${color} 19%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}><Icon size={18} color={color} aria-hidden="true" /></div>
-                    <p style={{ color: 'var(--foreground)', fontSize: 13, fontWeight: 700, margin: 0, fontFamily: "'Archivo', sans-serif" }}>{label}</p>
-                    <p style={{ color: 'var(--foreground-muted)', fontSize: 10, margin: 0 }}>{sub}</p>
+            <section aria-label="Vendas" style={{ ...card, marginBottom: 16 }}>
+              <h2 style={tituloBloco}>Vendas {NOME_PERIODO[periodo]}</h2>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, margin: '8px 0 6px' }}>
+                {(['ontem', 'hoje', 'semana'] as const).map(p => (
+                  <button key={p} type="button" aria-pressed={periodo === p} onClick={() => { setPeriodo(p); setShowPeriodo(false) }} style={btn(periodo === p)}>
+                    {p === 'ontem' ? 'Ontem' : p === 'hoje' ? 'Hoje' : '7 dias'}
                   </button>
                 ))}
               </div>
-            </div>
-
-            {/* Avaliações recentes */}
-            {avaliacoes.total > 0 && (
-              <div style={{ ...card, marginBottom: 16 }}>
-                <p style={sectionTitle}>Avaliacoes recentes</p>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-                  <p style={{ color: 'var(--brand-text)', fontSize: 36, fontWeight: 900, margin: 0, letterSpacing: -2 }}>{avaliacoes.media.toFixed(1)}</p>
-                  <div>
-                    <div style={{ display: 'flex', gap: 2 }}>
-                      {[1,2,3,4,5].map(s => <Star key={s} size={14} color={s <= Math.round(avaliacoes.media) ? 'var(--primary)' : 'var(--surface-elevated)'} fill={s <= Math.round(avaliacoes.media) ? 'var(--primary)' : 'var(--surface-elevated)'} aria-hidden="true" />)}
-                    </div>
-                    <p style={{ color: 'var(--foreground-muted)', fontSize: 11, margin: '2px 0 0' }}>{avaliacoes.total} avaliacoes</p>
+              <button type="button" aria-expanded={showPeriodo} onClick={() => setShowPeriodo(!showPeriodo)} style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 44, padding: 0, border: 'none', background: 'none', color: 'var(--foreground)', fontFamily: 'inherit', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>
+                <Calendar size={16} aria-hidden="true" /> {periodo === 'personalizado' ? `De ${diaMes(dataInicio)} até ${diaMes(dataFim)}` : 'Escolher outras datas'}
+              </button>
+              {showPeriodo && (
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 10 }}>
+                    <label style={rotuloCampo}>De
+                      <input type="date" value={dataInicio} onChange={e => setDataInicio(e.target.value)} style={inp} />
+                    </label>
+                    <label style={rotuloCampo}>Até
+                      <input type="date" value={dataFim} onChange={e => setDataFim(e.target.value)} style={inp} />
+                    </label>
                   </div>
+                  <button type="button" disabled={!dataInicio || !dataFim} onClick={() => { if (dataInicio && dataFim) { setPeriodo('personalizado'); setShowPeriodo(false) } }} style={{ ...btn(!!dataInicio && !!dataFim), width: '100%' }}>Ver estas datas</button>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {avaliacoes.ultimas.slice(0, 3).map((a, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--surface)', borderRadius: 8, padding: '10px 12px' }}>
-                      <span style={{ color: 'var(--foreground-muted)', fontSize: 11 }}>{a.phone.slice(-4).padStart(8, '*')}</span>
-                      <div style={{ display: 'flex', gap: 1 }}>
-                        {[1,2,3,4,5].map(s => <Star key={s} size={13} color={s <= a.nota ? 'var(--primary)' : 'var(--surface-elevated)'} fill={s <= a.nota ? 'var(--primary)' : 'var(--surface-elevated)'} aria-hidden="true" />)}
-                      </div>
-                    </div>
-                  ))}
+              )}
+              <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--foreground-secondary)' }}>Vendido nos pedidos entregues</p>
+              <p style={{ margin: '2px 0 0', fontSize: 32, fontWeight: 800, letterSpacing: -0.5, lineHeight: 1.2, color: 'var(--foreground)' }}>{reais(faturamento)}</p>
+              <p style={{ margin: '4px 0 0', fontSize: 14, lineHeight: 1.5, color: 'var(--foreground-secondary)' }}>
+                {pedidosFiltrados.length === 0 ? 'Nenhum pedido neste período.' : `${pedidosFiltrados.length} ${pedidosFiltrados.length === 1 ? 'pedido' : 'pedidos'}, ${totalEntregues} ${totalEntregues === 1 ? 'entregue' : 'entregues'}.`}
+                {totalEntregues > 0 && <> Média de {reais(ticketMedio)} por pedido.</>}
+              </p>
+            </section>
+            </>}
+
+            {/* Atalhos */}
+            <nav aria-label="Outras telas" style={{ ...card, padding: '4px 16px', marginBottom: 16 }}>
+              {atalhos.map(({ Icon, nome, texto, rota, so }, i) => (
+                <button key={rota} type="button" className={so} onClick={() => router.push(rota)} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 60, padding: '10px 0', border: 'none', borderTop: i ? '1px solid var(--border)' : 'none', background: 'none', color: 'var(--foreground)', fontFamily: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+                  <Icon size={20} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--foreground-secondary)' }} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <strong style={{ display: 'block', fontSize: 15, fontWeight: 700 }}>{nome}</strong>
+                    <span style={{ fontSize: 13, color: 'var(--foreground-secondary)' }}>{texto}</span>
+                  </span>
+                  <ChevronRight size={18} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--foreground-secondary)' }} />
+                </button>
+              ))}
+            </nav>
+
+            <Detalhes nome={`Ver mais sobre as vendas ${NOME_PERIODO[periodo]}`}>
+              {pedidosEstado === 'pronto' && <>
+                <Bloco nome="Pedidos por hora">
+                  {graficoPico.length > 0
+                    ? <Barras linhas={graficoPico.map(g => ({ nome: g.hora, valor: g.total, destaque: g.total === maxPico }))} />
+                    : <p style={texto}>Nenhum pedido neste período.</p>}
+                </Bloco>
+                <Bloco nome="Clientes que pediram sozinhos pelo site">
+                  <p style={texto}>{pedidosSite.length === 0
+                    ? 'Nenhum cliente pediu sozinho pelo site neste período.'
+                    : `${pedidosSite.length} ${pedidosSite.length === 1 ? 'pedido feito' : 'pedidos feitos'} sem ajuda da equipe. ${siteEntregues} já ${siteEntregues === 1 ? 'foi entregue' : 'foram entregues'}.`}</p>
+                  {siteRecentes.length > 0 && <ul style={lista}>
+                    {siteRecentes.map(p => <li key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', fontSize: 14 }}>
+                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.numero ? `#${p.numero} ` : ''}{p.cliente || 'Cliente do site'}{p.horario ? `, às ${p.horario}` : ''}</span>
+                      <strong style={{ flexShrink: 0 }}>{p.status === 'entregue' ? 'Entregue' : 'Em andamento'}</strong>
+                    </li>)}
+                  </ul>}
+                </Bloco>
+              </>}
+              {pedidosEstado !== 'pronto' && <p style={{ ...texto, padding: '0 0 14px' }}>Ainda não deu para ler os pedidos.</p>}
+            </Detalhes>
+
+            {(ranking.length > 0 || avaliacoes.total > 0) && <div style={{ marginTop: 16 }}><Detalhes nome="Sabores mais pedidos e notas">
+              {ranking.length > 0 && <Bloco nome="Sabores mais pedidos">
+                <Barras linhas={ranking.slice(0, 5).map(r => ({ nome: r.nome, valor: r.total }))} />
+              </Bloco>}
+              {avaliacoes.total > 0 && <Bloco nome="Notas dos clientes">
+                <p style={texto}><strong style={{ fontSize: 24, color: 'var(--foreground)' }}>{avaliacoes.media.toFixed(1).replace('.', ',')}</strong> de 5, em {avaliacoes.total} {avaliacoes.total === 1 ? 'avaliação' : 'avaliações'}</p>
+                <ul style={lista}>
+                  {avaliacoes.ultimas.slice(0, 3).map((a, i) => <li key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', fontSize: 14 }}>
+                    <span>Cliente com final {a.phone.slice(-4)}</span>
+                    <span role="img" aria-label={`Nota ${a.nota} de 5`} style={{ display: 'flex', gap: 1 }}>
+                      {[1, 2, 3, 4, 5].map(n => <Star key={n} size={14} color={n <= a.nota ? 'var(--primary)' : 'var(--border-strong)'} fill={n <= a.nota ? 'var(--primary)' : 'none'} aria-hidden="true" />)}
+                    </span>
+                  </li>)}
+                </ul>
+              </Bloco>}
+            </Detalhes></div>}
+
+            {/* A situação do WhatsApp já aparece no topo de todas as telas; aqui fica só a troca do número. */}
+            {waStatus === 'connected' && (getUserInfo()?.role === 'admin' || getUserInfo()?.role === 'dev') && <div style={{ marginTop: 16 }}>
+              <Detalhes nome="Trocar o número do WhatsApp">
+                <div style={{ borderTop: '1px solid var(--border)', padding: '14px 0' }}>
+                  <p style={{ ...texto, marginBottom: 12 }}>O WhatsApp de agora sai do ar e aparece um QR Code. O robô só volta quando você ler o código com o celular do número novo.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirm('O WhatsApp atual será desconectado e um novo QR Code será gerado para conectar o número correto. Continuar?')) trocarNumeroWhatsapp()
+                    }}
+                    disabled={waResetting}
+                    style={{ width: '100%', minHeight: 48, background: 'transparent', border: '1px solid var(--danger)', borderRadius: 12, color: 'var(--danger-text)', fontFamily: 'inherit', fontSize: 15, fontWeight: 700, cursor: waResetting ? 'not-allowed' : 'pointer', opacity: waResetting ? 0.65 : 1 }}
+                  >
+                    {waResetting ? 'Desconectando...' : 'Trocar número'}
+                  </button>
+                  {waQrError && <p role="alert" style={{ color: 'var(--danger-text)', fontSize: 14, margin: '10px 0 0' }}>{waQrError}</p>}
                 </div>
-              </div>
-            )}
+              </Detalhes>
+            </div>}
           </div>
         )}
         {/* ABA CARDAPIO */}
@@ -1083,13 +972,13 @@ export default function AdminPage() {
                 {cardapio.saltyFlavors.map((s, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', borderRadius: 20, padding: '4px 10px' }}>
                     <span style={{ color: 'var(--foreground)', fontSize: 12 }}>{s}</span>
-                    <button onClick={() => setCardapio(prev => ({ ...prev, saltyFlavors: prev.saltyFlavors.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: 0, lineHeight: 1 }}>x</button>
+                    <button type="button" aria-label="Tirar" onClick={() => setCardapio(prev => ({ ...prev, saltyFlavors: prev.saltyFlavors.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: '6px 8px', margin: '-6px -8px -6px 0', lineHeight: 1 }}>x</button>
                   </div>
                 ))}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input placeholder="Novo sabor" value={novoSabor} onChange={e => setNovoSabor(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && novoSabor.trim()) { setCardapio(prev => ({ ...prev, saltyFlavors: [...prev.saltyFlavors, novoSabor.trim()] })); setNovoSabor('') }}} style={{ ...inp, flex: 1 }} />
-                <button id="cardapio-add-btn" onClick={() => { if (novoSabor.trim()) { setCardapio(prev => ({ ...prev, saltyFlavors: [...prev.saltyFlavors, novoSabor.trim()] })); setNovoSabor('') }}} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>+ Add</button>
+                <button id="cardapio-add-btn" onClick={() => { if (novoSabor.trim()) { setCardapio(prev => ({ ...prev, saltyFlavors: [...prev.saltyFlavors, novoSabor.trim()] })); setNovoSabor('') }}} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Adicionar</button>
               </div>
             </div>
 
@@ -1099,19 +988,19 @@ export default function AdminPage() {
                 {cardapio.sweetFlavors.map((s, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', borderRadius: 20, padding: '4px 10px' }}>
                     <span style={{ color: 'var(--foreground)', fontSize: 12 }}>{s}</span>
-                    <button onClick={() => setCardapio(prev => ({ ...prev, sweetFlavors: prev.sweetFlavors.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: 0, lineHeight: 1 }}>x</button>
+                    <button type="button" aria-label="Tirar" onClick={() => setCardapio(prev => ({ ...prev, sweetFlavors: prev.sweetFlavors.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 14, padding: '6px 8px', margin: '-6px -8px -6px 0', lineHeight: 1 }}>x</button>
                   </div>
                 ))}
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input placeholder="Novo sabor doce" value={novoSabor} onChange={e => setNovoSabor(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && novoSabor.trim()) { setCardapio(prev => ({ ...prev, sweetFlavors: [...prev.sweetFlavors, novoSabor.trim()] })); setNovoSabor('') }}} style={{ ...inp, flex: 1 }} />
-                <button onClick={() => { if (novoSabor.trim()) { setCardapio(prev => ({ ...prev, sweetFlavors: [...prev.sweetFlavors, novoSabor.trim()] })); setNovoSabor('') }}} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>+ Add</button>
+                <button onClick={() => { if (novoSabor.trim()) { setCardapio(prev => ({ ...prev, sweetFlavors: [...prev.sweetFlavors, novoSabor.trim()] })); setNovoSabor('') }}} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>Adicionar</button>
               </div>
             </div>
 
             {cardapio.sizes.length > 0 && (
               <div style={card}>
-                <p style={sectionTitle}>Precos das pizzas</p>
+                <p style={sectionTitle}>Preços das pizzas</p>
                 {cardapio.sizes.map((s, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                     <span style={{ color: 'var(--foreground)', fontSize: 13, fontWeight: 700, width: 100 }}>{s.label} ({s.code})</span>
@@ -1123,17 +1012,17 @@ export default function AdminPage() {
 
             {cardapio.borders.length > 0 && (
               <div style={card}>
-                <p style={sectionTitle}>Precos das bordas</p>
+                <p style={sectionTitle}>Preços das bordas</p>
                 {cardapio.borders.map((b, i) => (
                   <div key={i} style={{ marginBottom: 10 }}>
                     <p style={{ color: 'var(--foreground)', fontSize: 12, fontWeight: 600, margin: '0 0 6px' }}>{b.label}</p>
                     <div style={{ display: 'flex', gap: 10 }}>
                       <div style={{ flex: 1 }}>
-                        <label style={{ color: 'var(--border-strong)', fontSize: 10, display: 'block', marginBottom: 4 }}>P/M</label>
+                        <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 4 }}>Pizza P ou M</label>
                         <input type="number" value={b.priceSmall} onChange={e => setCardapio(prev => ({ ...prev, borders: prev.borders.map((bd, idx) => idx === i ? { ...bd, priceSmall: parseFloat(e.target.value) || 0 } : bd) }))} style={inp} />
                       </div>
                       <div style={{ flex: 1 }}>
-                        <label style={{ color: 'var(--border-strong)', fontSize: 10, display: 'block', marginBottom: 4 }}>G/F</label>
+                        <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 4 }}>Pizza G ou F</label>
                         <input type="number" value={b.priceLarge} onChange={e => setCardapio(prev => ({ ...prev, borders: prev.borders.map((bd, idx) => idx === i ? { ...bd, priceLarge: parseFloat(e.target.value) || 0 } : bd) }))} style={inp} />
                       </div>
                     </div>
@@ -1150,8 +1039,8 @@ export default function AdminPage() {
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface)', borderRadius: 8, padding: '8px 12px' }}>
                     <span style={{ color: 'var(--foreground)', fontSize: 13 }}>{b.name}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ color: 'var(--success)', fontSize: 13, fontWeight: 700 }}>R$ {b.price.toFixed(2).replace('.', ',')}</span>
-                      <button onClick={() => setCardapio(prev => ({ ...prev, bebidas: prev.bebidas.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 16 }}>x</button>
+                      <span style={{ color: 'var(--success)', fontSize: 13, fontWeight: 700 }}>{reais(b.price)}</span>
+                      <button type="button" aria-label="Tirar" onClick={() => setCardapio(prev => ({ ...prev, bebidas: prev.bebidas.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 16, padding: '6px 10px' }}>x</button>
                     </div>
                   </div>
                 ))}
@@ -1179,8 +1068,8 @@ export default function AdminPage() {
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface)', borderRadius: 8, padding: '8px 12px' }}>
                     <span style={{ color: 'var(--foreground)', fontSize: 13 }}>{s.name}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ color: 'var(--success)', fontSize: 13, fontWeight: 700 }}>R$ {s.price.toFixed(2).replace('.', ',')}</span>
-                      <button onClick={() => setCardapio(prev => ({ ...prev, sucos: prev.sucos.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 16 }}>x</button>
+                      <span style={{ color: 'var(--success)', fontSize: 13, fontWeight: 700 }}>{reais(s.price)}</span>
+                      <button type="button" aria-label="Tirar" onClick={() => setCardapio(prev => ({ ...prev, sucos: prev.sucos.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 16, padding: '6px 10px' }}>x</button>
                     </div>
                   </div>
                 ))}
@@ -1207,8 +1096,8 @@ export default function AdminPage() {
                   <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--surface)', borderRadius: 8, padding: '8px 12px' }}>
                     <span style={{ color: 'var(--foreground)', fontSize: 13 }}>{n.name}</span>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ color: 'var(--brand-text)', fontSize: 13, fontWeight: 700 }}>R$ {n.fee.toFixed(2).replace('.', ',')}</span>
-                      <button onClick={() => setCardapio(prev => ({ ...prev, neighborhoods: prev.neighborhoods.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 16 }}>x</button>
+                      <span style={{ color: 'var(--brand-text)', fontSize: 13, fontWeight: 700 }}>{reais(n.fee)}</span>
+                      <button type="button" aria-label="Tirar" onClick={() => setCardapio(prev => ({ ...prev, neighborhoods: prev.neighborhoods.filter((_, idx) => idx !== i) }))} style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', fontSize: 16, padding: '6px 10px' }}>x</button>
                     </div>
                   </div>
                 ))}
@@ -1220,8 +1109,8 @@ export default function AdminPage() {
               </div>
             </div>
 
-            <button id="cardapio-salvar" onClick={salvarCardapio} disabled={salvandoCardapio} style={{ width: '100%', background: salvandoCardapio ? 'var(--surface-secondary)' : 'var(--primary)', border: 'none', borderRadius: 12, padding: '15px', color: 'var(--foreground)', fontSize: 15, fontWeight: 700, cursor: salvandoCardapio ? 'not-allowed' : 'pointer', marginBottom: 8 }}>
-              {salvandoCardapio ? 'Salvando...' : 'Salvar Cardapio'}
+            <button id="cardapio-salvar" onClick={salvarCardapio} disabled={salvandoCardapio} style={{ width: '100%', background: salvandoCardapio ? 'var(--surface-secondary)' : 'var(--primary)', border: 'none', borderRadius: 12, padding: '15px', color: salvandoCardapio ? 'var(--foreground-secondary)' : 'var(--primary-foreground)', fontSize: 15, fontWeight: 700, cursor: salvandoCardapio ? 'not-allowed' : 'pointer', marginBottom: 8 }}>
+              {salvandoCardapio ? 'Salvando...' : 'Salvar cardápio'}
             </button>
           </div>
         )}
@@ -1230,12 +1119,12 @@ export default function AdminPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={card}>
               <p style={sectionTitle}>Pizzaria</p>
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>Nome</label>
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>Nome</label>
               <input type="text" value={config.nomePizzaria} onChange={e => setConfig(p => ({ ...p, nomePizzaria: e.target.value }))} style={{ ...inp, marginBottom: 14 }} />
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>Chave Pix</label>
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>Chave Pix da loja</label>
               <input type="text" value={config.chavePix} onChange={e => setConfig(p => ({ ...p, chavePix: e.target.value }))} style={{ ...inp, marginBottom: 14 }} placeholder="Ex: 99999999999" />
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>Nome do titular</label>
-              <input type="text" value={config.nomeTitularPix || ''} onChange={e => setConfig(p => ({ ...p, nomeTitularPix: e.target.value }))} style={inp} placeholder="Ex: Joao Silva" />
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>Nome de quem recebe o Pix</label>
+              <input type="text" value={config.nomeTitularPix || ''} onChange={e => setConfig(p => ({ ...p, nomeTitularPix: e.target.value }))} style={inp} placeholder="Ex: João Silva" />
             </div>
 
             <div style={card}>
@@ -1244,17 +1133,17 @@ export default function AdminPage() {
             </div>
 
             <div style={card}>
-              <p style={sectionTitle}>Alerta de pico</p>
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>Avisar quando atingir X pedidos simultaneos (0 = desativado)</label>
+              <p style={sectionTitle}>Aviso de muitos pedidos</p>
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>Avisar quando tiver quantos pedidos ao mesmo tempo? Use 0 para não avisar.</label>
               <input type="number" value={limitePico} onChange={e => setLimitePico(Number(e.target.value))} style={inp} min={0} />
             </div>
 
             <div style={card}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
                 <div>
-                  <p style={{ ...sectionTitle, marginBottom: 4 }}>Integracoes / Mercado Pago</p>
-                  <p style={{ color: 'var(--border-strong)', fontSize: 11, margin: 0, lineHeight: 1.45 }}>
-                    Salve o token e ative o Pix automatico aqui. O Pix manual continua como fallback e nao e alterado.
+                  <p style={{ ...sectionTitle, marginBottom: 4 }}>Pix automático (Mercado Pago)</p>
+                  <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: 0, lineHeight: 1.45 }}>
+                    O cliente paga e o sistema confirma sozinho. Se estiver desligado, a loja usa a chave Pix e confirma na mão.
                   </p>
                 </div>
                 <span style={{
@@ -1263,7 +1152,7 @@ export default function AdminPage() {
                   color: mpConfig?.configured && mpConfig.lastTestOk ? 'var(--success)' : 'var(--foreground-secondary)',
                   borderRadius: 999,
                   padding: '5px 10px',
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 800,
                   whiteSpace: 'nowrap',
                 }}>
@@ -1274,13 +1163,13 @@ export default function AdminPage() {
               <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 12, padding: 12, marginBottom: 12 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   <div>
-                    <p style={{ color: 'var(--border-strong)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px' }}>Token</p>
-                    <p style={{ color: mpConfig?.configured ? 'var(--primary)' : 'var(--foreground-muted)', fontSize: 13, fontWeight: 800, margin: 0 }}>
-                      {mpConfig?.configured ? 'Configurado' : 'Nao configurado'}
+                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, margin: '0 0 4px' }}>Chave do Mercado Pago</p>
+                    <p style={{ color: mpConfig?.configured ? 'var(--success-text)' : 'var(--foreground-muted)', fontSize: 13, fontWeight: 800, margin: 0 }}>
+                      {mpConfig?.configured ? 'Salva' : 'Falta colocar'}
                     </p>
                   </div>
                   <div>
-                    <p style={{ color: 'var(--border-strong)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px' }}>Mascarado</p>
+                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, margin: '0 0 4px' }}>Final da chave</p>
                     <p style={{ color: 'var(--foreground-secondary)', fontSize: 13, fontWeight: 700, margin: 0, wordBreak: 'break-all' }}>
                       {mpConfig?.tokenMasked || '-'}
                     </p>
@@ -1288,9 +1177,9 @@ export default function AdminPage() {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--surface-secondary)' }}>
                   <div>
-                    <p style={{ color: 'var(--border-strong)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px' }}>Pix automatico</p>
+                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, margin: '0 0 4px' }}>Pix automático</p>
                     <p style={{ color: mpConfig?.enabled ? 'var(--success)' : 'var(--foreground-muted)', fontSize: 13, fontWeight: 800, margin: 0 }}>
-                      {mpConfig?.enabled ? 'Ativo' : 'Inativo'}
+                      {mpConfig?.enabled ? 'Ligado' : 'Desligado'}
                     </p>
                   </div>
                   <span style={{
@@ -1299,11 +1188,11 @@ export default function AdminPage() {
                     color: mpConfig?.enabled ? 'var(--success)' : 'var(--foreground-secondary)',
                     borderRadius: 999,
                     padding: '5px 10px',
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 800,
                     whiteSpace: 'nowrap',
                   }}>
-                    {mpConfig?.enabled ? 'Cobrando via Mercado Pago' : 'Usando Pix manual'}
+                    {mpConfig?.enabled ? 'O sistema confirma sozinho' : 'A equipe confirma na mão'}
                   </span>
                 </div>
                 {mpConfig?.lastTestMessage && (
@@ -1313,20 +1202,20 @@ export default function AdminPage() {
                 )}
               </div>
 
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>Access Token</label>
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>Chave do Mercado Pago (Access Token)</label>
               <input
                 type="password"
                 value={mpToken}
                 onChange={e => setMpToken(e.target.value)}
                 style={{ ...inp, marginBottom: 6 }}
-                placeholder={mpConfig?.configured ? 'Deixe vazio para manter o token atual' : 'Cole o access token do Mercado Pago'}
+                placeholder={mpConfig?.configured ? 'Deixe vazio para manter a chave atual' : 'Cole a chave aqui'}
                 autoComplete="off"
               />
-              <p style={{ color: 'var(--border-strong)', fontSize: 11, margin: '0 0 12px', lineHeight: 1.4 }}>
-                Depois de salvo, o token completo nunca sera exibido novamente.
+              <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: '0 0 12px', lineHeight: 1.4 }}>
+                Por segurança, a chave completa não aparece mais depois de salva.
               </p>
 
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>E-mail fallback do pagador</label>
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>E-mail para usar quando o cliente não tem e-mail</label>
               <input
                 type="email"
                 value={mpPayerEmail}
@@ -1336,26 +1225,26 @@ export default function AdminPage() {
               />
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <button onClick={salvarMercadoPago} disabled={mpSaving || mpLoading} style={{ width: '100%', background: mpSaving ? 'var(--surface-secondary)' : 'var(--primary)', border: 'none', borderRadius: 10, padding: '12px', color: 'var(--foreground)', fontSize: 14, fontWeight: 800, cursor: mpSaving || mpLoading ? 'not-allowed' : 'pointer' }}>
-                  {mpSaving ? 'Salvando...' : 'Salvar configuracao'}
+                <button onClick={salvarMercadoPago} disabled={mpSaving || mpLoading} style={{ width: '100%', background: mpSaving ? 'var(--surface-secondary)' : 'var(--primary)', border: 'none', borderRadius: 10, padding: '12px', color: mpSaving ? 'var(--foreground-secondary)' : 'var(--primary-foreground)', fontSize: 14, fontWeight: 800, cursor: mpSaving || mpLoading ? 'not-allowed' : 'pointer' }}>
+                  {mpSaving ? 'Salvando...' : 'Salvar Mercado Pago'}
                 </button>
                 {mpConfig?.enabled ? (
                   <button onClick={() => alternarPixAutomatico(false)} disabled={mpToggling} style={{ width: '100%', background: mpToggling ? 'var(--surface-secondary)' : 'var(--danger-soft, var(--surface-secondary))', border: '1px solid color-mix(in srgb, var(--danger) 30%, transparent)', borderRadius: 10, padding: '12px', color: 'var(--danger)', fontSize: 14, fontWeight: 800, cursor: mpToggling ? 'not-allowed' : 'pointer' }}>
-                    {mpToggling ? 'Atualizando...' : 'Desativar Pix automatico'}
+                    {mpToggling ? 'Atualizando...' : 'Desligar Pix automático'}
                   </button>
                 ) : (
-                  <button onClick={() => alternarPixAutomatico(true)} disabled={mpToggling || !mpConfig?.configured} title={!mpConfig?.configured ? 'Salve o token do Mercado Pago antes de ativar' : undefined} style={{ width: '100%', background: mpToggling || !mpConfig?.configured ? 'var(--surface-secondary)' : 'var(--success)', border: 'none', borderRadius: 10, padding: '12px', color: mpConfig?.configured ? 'var(--foreground)' : 'var(--border-strong)', fontSize: 14, fontWeight: 800, cursor: mpToggling || !mpConfig?.configured ? 'not-allowed' : 'pointer' }}>
-                    {mpToggling ? 'Atualizando...' : 'Ativar Pix automatico'}
+                  <button onClick={() => alternarPixAutomatico(true)} disabled={mpToggling || !mpConfig?.configured} title={!mpConfig?.configured ? 'Salve a chave do Mercado Pago antes de ligar' : undefined} style={{ width: '100%', background: mpToggling || !mpConfig?.configured ? 'var(--surface-secondary)' : 'var(--success)', border: 'none', borderRadius: 10, padding: '12px', color: mpConfig?.configured ? 'var(--foreground)' : 'var(--border-strong)', fontSize: 14, fontWeight: 800, cursor: mpToggling || !mpConfig?.configured ? 'not-allowed' : 'pointer' }}>
+                    {mpToggling ? 'Atualizando...' : 'Ligar Pix automático'}
                   </button>
                 )}
                 {!mpConfig?.configured && (
-                  <p style={{ color: 'var(--border-strong)', fontSize: 11, margin: 0, lineHeight: 1.4, textAlign: 'center' }}>
-                    Configure e salve o token do Mercado Pago para poder ativar o Pix automatico.
+                  <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: 0, lineHeight: 1.4, textAlign: 'center' }}>
+                    Salve a chave do Mercado Pago para poder ligar o Pix automático.
                   </p>
                 )}
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button onClick={testarMercadoPago} disabled={mpTesting || !mpConfig?.configured} style={{ flex: 1, background: mpTesting || !mpConfig?.configured ? 'var(--background)' : 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: mpConfig?.configured ? 'var(--success)' : 'var(--border-strong)', borderRadius: 10, padding: '11px', fontSize: 13, fontWeight: 800, cursor: mpTesting || !mpConfig?.configured ? 'not-allowed' : 'pointer' }}>
-                    {mpTesting ? 'Testando...' : 'Testar conexao'}
+                    {mpTesting ? 'Testando...' : 'Testar Mercado Pago'}
                   </button>
                   <button onClick={removerMercadoPago} disabled={mpRemoving || !mpConfig?.configured} style={{ flex: 1, background: mpRemoving || !mpConfig?.configured ? 'var(--background)' : 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: mpConfig?.configured ? 'var(--danger)' : 'var(--border-strong)', borderRadius: 10, padding: '11px', fontSize: 13, fontWeight: 800, cursor: mpRemoving || !mpConfig?.configured ? 'not-allowed' : 'pointer' }}>
                     {mpRemoving ? 'Removendo...' : 'Desconectar Mercado Pago'}
@@ -1366,60 +1255,60 @@ export default function AdminPage() {
 
             <div style={card}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <p style={sectionTitle}>Cardapio por imagem</p>
+                <p style={sectionTitle}>Fotos do cardápio</p>
                 <button onClick={toggleImagensAtivo} style={{ background: imagens.ativo ? 'var(--success-soft)' : 'var(--surface-secondary)', border: `1px solid ${imagens.ativo ? 'color-mix(in srgb, var(--success) 25%, transparent)' : 'var(--surface-elevated)'}`, color: imagens.ativo ? 'var(--success)' : 'var(--foreground-muted)', borderRadius: 8, padding: '4px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
-                  {imagens.ativo ? 'Ativo' : 'Inativo'}
+                  {imagens.ativo ? 'Ligadas' : 'Desligadas'}
                 </button>
               </div>
               {[{ key: 'pizza', label: 'Pizzas', ref: inputPizzaRef }, { key: 'lanche', label: 'Lanches', ref: inputLancheRef }, { key: 'bebida', label: 'Bebidas', ref: inputBebidaRef }, { key: 'suco', label: 'Sucos', ref: inputSucoRef }].map(({ key, label, ref }) => (
                 <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
                   <div style={{ width: 44, height: 44, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--surface-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                    {imagens[key as ChaveImagemCardapio] ? <img src={imagens[key as ChaveImagemCardapio]} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt={label} /> : <span style={{ color: 'var(--border-strong)', fontSize: 11 }}>{label}</span>}
+                    {imagens[key as ChaveImagemCardapio] ? <img src={imagens[key as ChaveImagemCardapio]} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt={label} /> : <span style={{ color: 'var(--foreground-secondary)', fontSize: 12 }}>{label}</span>}
                   </div>
                   <div style={{ flex: 1 }}>
                     <p style={{ color: 'var(--foreground)', fontSize: 13, margin: '0 0 4px' }}>{label}</p>
-                    <p style={{ color: 'var(--border-strong)', fontSize: 11, margin: 0 }}>{imagens[key as ChaveImagemCardapio] ? 'Imagem carregada' : 'Sem imagem'}</p>
+                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: 0 }}>{imagens[key as ChaveImagemCardapio] ? 'Foto pronta' : 'Sem foto'}</p>
                   </div>
                   <input ref={ref} type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) uploadImagem(key, e.target.files[0]) }} />
                   <button onClick={() => ref.current?.click()} disabled={uploadando === key} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--brand-text)', borderRadius: 8, padding: '8px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                    {uploadando === key ? '...' : 'Carregar'}
+                    {uploadando === key ? 'Enviando...' : 'Escolher foto'}
                   </button>
                 </div>
               ))}
             </div>
 
-            <button onClick={salvarConfig} disabled={salvando} style={{ width: '100%', background: salvando ? 'var(--surface-secondary)' : 'var(--primary)', border: 'none', borderRadius: 12, padding: '15px', color: 'var(--foreground)', fontSize: 15, fontWeight: 700, cursor: salvando ? 'not-allowed' : 'pointer', marginBottom: 8 }}>
-              {salvando ? 'Salvando...' : 'Salvar Configuracoes'}
+            <button onClick={salvarConfig} disabled={salvando} style={{ width: '100%', background: salvando ? 'var(--surface-secondary)' : 'var(--primary)', border: 'none', borderRadius: 12, padding: '15px', color: salvando ? 'var(--foreground-secondary)' : 'var(--primary-foreground)', fontSize: 15, fontWeight: 700, cursor: salvando ? 'not-allowed' : 'pointer', marginBottom: 8 }}>
+              {salvando ? 'Salvando...' : 'Salvar configurações'}
             </button>
 
             <div style={card}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <p style={sectionTitle}>Funcionarios</p>
-                <button onClick={() => setShowNovoFunc(!showNovoFunc)} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>+ Novo</button>
+                <p style={sectionTitle}>Funcionários</p>
+                <button onClick={() => setShowNovoFunc(!showNovoFunc)} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>Novo funcionário</button>
               </div>
               {showNovoFunc && (
                 <div style={{ background: 'var(--surface)', borderRadius: 10, padding: 14, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <input placeholder="Nome" value={novoFunc.name} onChange={e => setNovoFunc(p => ({ ...p, name: e.target.value }))} style={inp} />
-                  <input placeholder="@usuario" value={novoFunc.username} onChange={e => setNovoFunc(p => ({ ...p, username: e.target.value }))} style={inp} />
+                  <input placeholder="Nome para entrar (usuário)" value={novoFunc.username} onChange={e => setNovoFunc(p => ({ ...p, username: e.target.value }))} style={inp} />
                   <input placeholder="Senha" type="password" value={novoFunc.password} onChange={e => setNovoFunc(p => ({ ...p, password: e.target.value }))} style={inp} />
                   <select value={novoFunc.role} onChange={e => setNovoFunc(p => ({ ...p, role: e.target.value }))} style={{ ...inp, appearance: 'none' }}>
-                    <option value="atendente">Atendente (Cozinha)</option>
-                    <option value="financeiro">Financeiro (Dono)</option>
-                    <option value="contador">Contador</option>
-                    <option value="entregador">Entregador</option>
-                    {getUserInfo()?.role === 'dev' && <option value="admin">Admin (Dono total)</option>}
+                    <option value="atendente">Atendente: cuida dos pedidos</option>
+                    <option value="financeiro">Financeiro: vê o dinheiro</option>
+                    <option value="contador">Contador: vê as contas do mês</option>
+                    <option value="entregador">Entregador: faz as entregas</option>
+                    {getUserInfo()?.role === 'dev' && <option value="admin">Dono: pode tudo</option>}
                   </select>
                   <button onClick={criarFunc} disabled={criando} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '11px', cursor: 'pointer', fontSize: 14, fontWeight: 700 }}>
-                    {criando ? 'Criando...' : 'Criar funcionario'}
+                    {criando ? 'Criando...' : 'Criar funcionário'}
                   </button>
                 </div>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {funcionarios.map(f => (
                   <div key={f.username} style={{ background: 'var(--surface)', borderRadius: 10, padding: 14 }}>
-                    <p style={{ color: 'var(--foreground)', fontSize: 14, fontWeight: 700, margin: '0 0 10px' }}>{f.name} <span style={{ color: 'var(--border-strong)', fontSize: 11, fontWeight: 400 }}>@{f.username}</span></p>
+                    <p style={{ color: 'var(--foreground)', fontSize: 14, fontWeight: 700, margin: '0 0 10px' }}>{f.name} <span style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 400 }}>@{f.username}</span></p>
                     <input placeholder="Novo nome" value={nomes[f.username] || ''} onChange={e => setNomes(p => ({ ...p, [f.username]: e.target.value }))} style={{ ...inp, marginBottom: 8 }} />
-                    <input placeholder="Nova senha" type="password" value={senhas[f.username] || ''} onChange={e => setSenhas(p => ({ ...p, [f.username]: e.target.value }))} style={{ ...inp, marginBottom: 8 }} />
+                    <input placeholder="Nova senha (vazio mantém a atual)" type="password" value={senhas[f.username] || ''} onChange={e => setSenhas(p => ({ ...p, [f.username]: e.target.value }))} style={{ ...inp, marginBottom: 8 }} />
                     <button onClick={() => salvarFunc(f.username)} style={{ width: '100%', background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 8, padding: '10px', cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Salvar</button>
                   </div>
                 ))}
@@ -1433,19 +1322,19 @@ export default function AdminPage() {
                   <div key={e.id} style={{ background: 'var(--surface)', borderRadius: 10, padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div>
                       <p style={{ color: 'var(--foreground)', fontSize: 13, fontWeight: 700, margin: 0 }}>{e.nome}</p>
-                      <p style={{ color: 'var(--border-strong)', fontSize: 11, margin: '2px 0 0' }}>{e.telefone}</p>
+                      <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: '2px 0 0' }}>{e.telefone}</p>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button onClick={async () => {
                         await fetch('/api/entregadores', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.id, ativo: !e.ativo }) })
                         setEntregadores(prev => prev.map(x => x.id === e.id ? { ...x, ativo: !x.ativo } : x))
-                      }} style={{ background: e.ativo ? 'var(--success-soft)' : 'var(--surface-secondary)', border: `1px solid ${e.ativo ? 'color-mix(in srgb, var(--success) 25%, transparent)' : 'var(--surface-elevated)'}`, color: e.ativo ? 'var(--success)' : 'var(--foreground-muted)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>
+                      }} style={{ background: e.ativo ? 'var(--success-soft)' : 'var(--surface-secondary)', border: `1px solid ${e.ativo ? 'color-mix(in srgb, var(--success) 25%, transparent)' : 'var(--surface-elevated)'}`, color: e.ativo ? 'var(--success)' : 'var(--foreground-muted)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}>
                         {e.ativo ? 'Ativo' : 'Inativo'}
                       </button>
                       <button onClick={async () => {
                         await fetch('/api/entregadores', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: e.id }) })
                         setEntregadores(prev => prev.filter(x => x.id !== e.id))
-                      }} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--danger)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontSize: 11 }}>x</button>
+                      }} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--danger)', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontSize: 12 }}>Excluir</button>
                     </div>
                   </div>
                 ))}
@@ -1473,22 +1362,22 @@ export default function AdminPage() {
             {avisoPedidos}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
               <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 14, padding: '12px 10px' }}>
-                <p style={{ color: 'var(--border-strong)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px', letterSpacing: 0.5 }}>Entradas</p>
-                <p style={{ color: 'var(--success)', fontSize: 15, fontWeight: 800, margin: 0 }}>{pedidosEstado === 'pronto' ? `R$ ${faturamentoMes.toFixed(2).replace('.', ',')}` : '—'}</p>
+                <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, margin: '0 0 4px', letterSpacing: 0.5 }}>Entradas</p>
+                <p style={{ color: 'var(--success)', fontSize: 15, fontWeight: 800, margin: 0 }}>{pedidosEstado === 'pronto' ? `${reais(faturamentoMes)}` : '—'}</p>
               </div>
               <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 14, padding: '12px 10px' }}>
-                <p style={{ color: 'var(--border-strong)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px', letterSpacing: 0.5 }}>Custos</p>
-                <p style={{ color: 'var(--danger)', fontSize: 15, fontWeight: 800, margin: 0 }}>R$ {custos.reduce((s, c) => s + c.valor, 0).toFixed(2).replace('.', ',')}</p>
+                <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, margin: '0 0 4px', letterSpacing: 0.5 }}>Custos</p>
+                <p style={{ color: 'var(--danger)', fontSize: 15, fontWeight: 800, margin: 0 }}>{reais(custos.reduce((s, c) => s + c.valor, 0))}</p>
               </div>
               <div style={{ background: 'var(--surface)', border: `1px solid ${faturamentoMes - custos.reduce((s, c) => s + c.valor, 0) >= 0 ? 'color-mix(in srgb, var(--success) 19%, transparent)' : 'color-mix(in srgb, var(--danger) 19%, transparent)'}`, borderRadius: 14, padding: '12px 10px' }}>
-                <p style={{ color: 'var(--border-strong)', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', margin: '0 0 4px', letterSpacing: 0.5 }}>Lucro</p>
-                <p style={{ color: faturamentoMes - custos.reduce((s, c) => s + c.valor, 0) >= 0 ? 'var(--success)' : 'var(--danger)', fontSize: 15, fontWeight: 800, margin: 0 }}>{pedidosEstado === 'pronto' ? `R$ ${(faturamentoMes - custos.reduce((s, c) => s + c.valor, 0)).toFixed(2).replace('.', ',')}` : '—'}</p>
+                <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, margin: '0 0 4px', letterSpacing: 0.5 }}>Lucro</p>
+                <p style={{ color: faturamentoMes - custos.reduce((s, c) => s + c.valor, 0) >= 0 ? 'var(--success)' : 'var(--danger)', fontSize: 15, fontWeight: 800, margin: 0 }}>{pedidosEstado === 'pronto' ? `${reais((faturamentoMes - custos.reduce((s, c) => s + c.valor, 0)))}` : '—'}</p>
               </div>
             </div>
 
             {mesFechado && (
               <div style={{ background: 'color-mix(in srgb, var(--success-soft) 13%, transparent)', border: '1px solid color-mix(in srgb, var(--success) 19%, transparent)', borderRadius: 14, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
-                <p style={{ color: 'var(--success)', fontSize: 13, fontWeight: 700, margin: 0 }}>Mes fechado pelo contador — somente leitura</p>
+                <p style={{ color: 'var(--success)', fontSize: 13, fontWeight: 700, margin: 0 }}>Mês fechado pelo contador. Dá para ver, mas não para mudar.</p>
               </div>
             )}
 
@@ -1511,7 +1400,7 @@ export default function AdminPage() {
                     if (d.valor) setNovoValor(String(d.valor))
                     if (d.categoria) setNovaCategoria(d.categoria)
                     msg('Nota reconhecida!')
-                  } catch { msg('Nao consegui ler a nota.') }
+                  } catch { msg('Não consegui ler a nota.') }
                   setAnalisandoNota(false)
                 }} />
 
@@ -1520,23 +1409,23 @@ export default function AdminPage() {
                     {analisandoNota ? '...' : <Camera size={26} color="var(--success)" aria-hidden="true" />}
                   </div>
                   <div style={{ textAlign: 'center' }}>
-                    <p style={{ color: analisandoNota ? 'var(--border-strong)' : 'var(--success)', fontSize: 15, fontWeight: 700, margin: 0 }}>{analisandoNota ? 'Analisando nota...' : 'Fotografar nota fiscal'}</p>
-                    <p style={{ color: 'var(--surface-elevated)', fontSize: 11, margin: '4px 0 0' }}>A IA preenche tudo automaticamente</p>
+                    <p style={{ color: analisandoNota ? 'var(--foreground-secondary)' : 'var(--success)', fontSize: 15, fontWeight: 700, margin: 0 }}>{analisandoNota ? 'Lendo a nota...' : 'Fotografar nota fiscal'}</p>
+                    <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: '4px 0 0' }}>O sistema lê a foto e preenche para você</p>
                   </div>
                 </button>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <div style={{ flex: 1, height: 1, background: 'var(--surface-secondary)' }} />
-                  <span style={{ color: 'var(--surface-elevated)', fontSize: 11 }}>ou preencha manualmente</span>
+                  <span style={{ color: 'var(--foreground-secondary)', fontSize: 12 }}>ou escreva você</span>
                   <div style={{ flex: 1, height: 1, background: 'var(--surface-secondary)' }} />
                 </div>
 
                 <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 16, padding: 16 }}>
-                  <input placeholder="Descricao do produto" value={novoDescricao} onChange={e => setNovoDescricao(e.target.value)} style={{ ...inp, marginBottom: 8 }} />
+                  <input placeholder="O que foi comprado" value={novoDescricao} onChange={e => setNovoDescricao(e.target.value)} style={{ ...inp, marginBottom: 8 }} />
                   <input placeholder="Valor (R$)" value={novoValor} onChange={e => setNovoValor(e.target.value)} style={{ ...inp, marginBottom: 10 }} />
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
                     {CATEGORIAS_FIN.map(cat => (
-                      <button key={cat.key} onClick={() => setNovaCategoria(cat.key)} style={{ padding: '5px 10px', borderRadius: 20, border: 'none', cursor: 'pointer', fontSize: 11, fontWeight: 600, background: novaCategoria === cat.key ? cat.cor : 'var(--surface-secondary)', color: novaCategoria === cat.key ? 'var(--foreground)' : 'var(--border-strong)' }}>
+                      <button key={cat.key} onClick={() => setNovaCategoria(cat.key)} style={{ padding: '5px 10px', borderRadius: 20, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, background: novaCategoria === cat.key ? cat.cor : 'var(--surface-secondary)', color: novaCategoria === cat.key ? 'var(--background)' : 'var(--foreground)' }}>
                         {cat.label}
                       </button>
                     ))}
@@ -1548,8 +1437,8 @@ export default function AdminPage() {
                     const d = await res.json()
                     if (d.ok) { setCustos(prev => [...prev, d.custo]); setNovoDescricao(''); setNovoValor(''); msg('Custo adicionado!') }
                     setSalvandoCusto(false)
-                  }} disabled={salvandoCusto} style={{ width: '100%', background: salvandoCusto ? 'var(--surface-secondary)' : 'var(--success)', border: 'none', borderRadius: 12, padding: '13px', color: 'var(--foreground)', fontSize: 14, fontWeight: 700, cursor: salvandoCusto ? 'not-allowed' : 'pointer' }}>
-                    {salvandoCusto ? 'Salvando...' : '+ Adicionar'}
+                  }} disabled={salvandoCusto} style={{ width: '100%', background: salvandoCusto ? 'var(--surface-secondary)' : 'var(--success)', border: 'none', borderRadius: 12, padding: '13px', color: salvandoCusto ? 'var(--foreground-secondary)' : 'var(--on-success)', fontSize: 14, fontWeight: 700, cursor: salvandoCusto ? 'not-allowed' : 'pointer' }}>
+                    {salvandoCusto ? 'Salvando...' : 'Adicionar custo'}
                   </button>
                 </div>
               </>
@@ -1557,7 +1446,7 @@ export default function AdminPage() {
 
             {custos.length > 0 && (
               <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 16, padding: 16 }}>
-                <p style={{ color: 'var(--border-strong)', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.5, margin: '0 0 12px' }}>Lancamentos de {mesLabel}</p>
+                <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 700, letterSpacing: 0.5, margin: '0 0 12px' }}>Custos de {mesLabel}</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {custos.slice().reverse().map(c => {
                     const cat = CATEGORIAS_FIN.find(cat => cat.key === c.categoria)
@@ -1570,7 +1459,7 @@ export default function AdminPage() {
                             <input value={editValor} onChange={e => setEditValor(e.target.value)} style={{ ...inp, marginBottom: 8 }} />
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 8 }}>
                               {CATEGORIAS_FIN.map(cat => (
-                                <button key={cat.key} onClick={() => setEditCategoria(cat.key)} style={{ padding: '3px 8px', borderRadius: 20, border: 'none', cursor: 'pointer', fontSize: 10, fontWeight: 600, background: editCategoria === cat.key ? cat.cor : 'var(--surface-secondary)', color: editCategoria === cat.key ? 'var(--foreground)' : 'var(--border-strong)' }}>{cat.label}</button>
+                                <button key={cat.key} onClick={() => setEditCategoria(cat.key)} style={{ padding: '3px 8px', borderRadius: 20, border: 'none', cursor: 'pointer', fontSize: 12, fontWeight: 600, background: editCategoria === cat.key ? cat.cor : 'var(--surface-secondary)', color: editCategoria === cat.key ? 'var(--background)' : 'var(--foreground)' }}>{cat.label}</button>
                               ))}
                             </div>
                             <div style={{ display: 'flex', gap: 6 }}>
@@ -1578,25 +1467,25 @@ export default function AdminPage() {
                                 const res = await fetch('/api/financeiro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, descricao: editDescricao, valor: parseFloat(editValor.replace(',', '.')), categoria: editCategoria, mes: mesAtual }) })
                                 if (res.ok) { setCustos(prev => prev.map(x => x.id === c.id ? { ...x, descricao: editDescricao, valor: parseFloat(editValor.replace(',', '.')), categoria: editCategoria } : x)); setEditandoCusto(null); msg('Atualizado!') }
                               }} style={{ flex: 1, background: 'var(--success)', border: 'none', borderRadius: 8, padding: '9px', color: 'var(--foreground)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Salvar</button>
-                              <button onClick={() => setEditandoCusto(null)} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', borderRadius: 8, padding: '9px 14px', color: 'var(--foreground-muted)', fontSize: 12, cursor: 'pointer' }}>Cancelar</button>
+                              <button onClick={() => setEditandoCusto(null)} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', borderRadius: 8, padding: '9px 14px', color: 'var(--foreground-secondary)', fontSize: 12, cursor: 'pointer' }}>Cancelar</button>
                             </div>
                           </div>
                         ) : (
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <div style={{ flex: 1 }}>
                               <p style={{ color: 'var(--foreground)', fontSize: 13, fontWeight: 600, margin: 0 }}>{c.descricao}</p>
-                              <p style={{ color: 'var(--border-strong)', fontSize: 11, margin: '2px 0 0' }}>{cat?.label} · {c.data}</p>
+                              <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: '2px 0 0' }}>{cat?.label} · {c.data}</p>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{ color: 'var(--danger)', fontSize: 13, fontWeight: 700 }}>R$ {c.valor.toFixed(2).replace('.', ',')}</span>
+                              <span style={{ color: 'var(--danger)', fontSize: 13, fontWeight: 700 }}>{reais(c.valor)}</span>
                               {!mesFechado && (
                                 <>
-                                  <button onClick={() => { setEditandoCusto(c.id); setEditDescricao(c.descricao); setEditValor(String(c.valor)); setEditCategoria(c.categoria) }} style={{ background: 'none', border: 'none', color: 'var(--border-strong)', cursor: 'pointer', fontSize: 12, padding: 0 }}>edit</button>
+                                  <button onClick={() => { setEditandoCusto(c.id); setEditDescricao(c.descricao); setEditValor(String(c.valor)); setEditCategoria(c.categoria) }} style={{ background: 'none', border: 'none', color: 'var(--foreground-secondary)', cursor: 'pointer', fontSize: 13, minHeight: 44, padding: '0 6px' }}>Editar</button>
                                   <button onClick={async () => {
                                     await fetch('/api/financeiro', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c.id, mes: mesAtual }) })
                                     setCustos(prev => prev.filter(x => x.id !== c.id))
                                     msg('Removido!')
-                                  }} style={{ background: 'none', border: 'none', color: 'var(--surface-elevated)', cursor: 'pointer', fontSize: 17, padding: 0 }}>x</button>
+                                  }} style={{ background: 'none', border: 'none', color: 'var(--foreground-secondary)', cursor: 'pointer', fontSize: 13, minHeight: 44, padding: '0 6px' }}>Excluir</button>
                                 </>
                               )}
                             </div>
@@ -1623,7 +1512,7 @@ export default function AdminPage() {
           })
           return (
             <div style={{ background: 'var(--surface)', border: '1px solid var(--surface-secondary)', borderRadius: 16, padding: 16, marginTop: 8 }}>
-              <p style={{ color: 'var(--brand-text)', fontSize: 12, fontWeight: 900, textTransform: 'uppercase', letterSpacing: 1, margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 6 }}><Banknote size={14} aria-hidden="true" /> Pagamento de Entregadores</p>
+              <p style={{ color: 'var(--brand-text)', fontSize: 12, fontWeight: 900, letterSpacing: 1, margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: 6 }}><Banknote size={14} aria-hidden="true" /> Quanto pagar aos entregadores</p>
               {Object.values(porEntregador).map(({ nome, entregas }) => {
                 const total = entregas.reduce((s, p) => s + (p.taxaEntrega || 0), 0)
                 const porBairro: Record<string, { count: number; taxa: number }> = {}
@@ -1637,11 +1526,11 @@ export default function AdminPage() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                       <div>
                         <p style={{ color: 'var(--foreground)', fontSize: 15, fontWeight: 900, margin: 0 }}>{nome}</p>
-                        <p style={{ color: 'var(--foreground-muted)', fontSize: 11, fontWeight: 600, margin: '2px 0 0' }}>{entregas.length} entrega{entregas.length > 1 ? 's' : ''}</p>
+                        <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 600, margin: '2px 0 0' }}>{entregas.length} entrega{entregas.length > 1 ? 's' : ''}</p>
                       </div>
                       <div style={{ textAlign: 'right' }}>
-                        <p style={{ color: 'var(--success)', fontSize: 20, fontWeight: 900, margin: 0 }}>R$ {total.toFixed(2).replace('.', ',')}</p>
-                        <p style={{ color: 'var(--foreground-muted)', fontSize: 10, fontWeight: 600, margin: '2px 0 0' }}>a receber</p>
+                        <p style={{ color: 'var(--success)', fontSize: 20, fontWeight: 900, margin: 0 }}>{reais(total)}</p>
+                        <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, fontWeight: 600, margin: '2px 0 0' }}>para pagar</p>
                       </div>
                     </div>
                     <div style={{ borderTop: '1px solid var(--surface-secondary)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1651,7 +1540,7 @@ export default function AdminPage() {
                             <span style={{ color: 'var(--brand-text)', fontSize: 12, fontWeight: 800 }}>{count}×</span>
                             <span style={{ color: 'var(--foreground-secondary)', fontSize: 13, fontWeight: 600 }}>{bairro}</span>
                           </div>
-                          <span style={{ color: 'var(--brand-text)', fontSize: 13, fontWeight: 700 }}>R$ {(count * taxa).toFixed(2).replace('.', ',')}</span>
+                          <span style={{ color: 'var(--brand-text)', fontSize: 13, fontWeight: 700 }}>{reais((count * taxa))}</span>
                         </div>
                       ))}
                     </div>
@@ -1665,8 +1554,8 @@ export default function AdminPage() {
         {aba === 'dev' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={card}>
-              <p style={sectionTitle}>Suporte tecnico</p>
-              <p style={{ color: 'var(--border-strong)', fontSize: 12, margin: '0 0 12px' }}>Precisa de ajuda? Entre em contato com a Ominix.</p>
+              <p style={sectionTitle}>Precisa de ajuda?</p>
+              <p style={{ color: 'var(--foreground-secondary)', fontSize: 12, margin: '0 0 12px' }}>Fale com a Ominix, que cuida do sistema.</p>
               <button onClick={() => window.open('https://wa.me/5599974000691?text=Ola! Preciso de suporte com o ChefeBot.', '_blank')} style={{ width: '100%', background: 'var(--success-soft)', border: '1px solid color-mix(in srgb, var(--success) 15%, transparent)', borderRadius: 10, padding: '13px', color: 'var(--success)', fontSize: 14, fontWeight: 700, cursor: 'pointer', marginBottom: 8 }}>
                 Falar com suporte no WhatsApp
               </button>
@@ -1674,27 +1563,27 @@ export default function AdminPage() {
 
             {getUserInfo()?.role === 'dev' && (
               <div style={card}>
-                <p style={sectionTitle}>Ferramentas dev</p>
+                <p style={sectionTitle}>Para desenvolvedores</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <button onClick={() => router.push('/dev')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 10, padding: '12px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600, textAlign: 'left' }}>Logs do sistema</button>
-                  <button onClick={() => router.push('/relatorios')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 10, padding: '12px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600, textAlign: 'left' }}>Relatorios</button>
+                  <button onClick={() => router.push('/dev')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 10, padding: '12px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600, textAlign: 'left' }}>Abrir a Área Dev</button>
+                  <button onClick={() => router.push('/relatorios')} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--surface-elevated)', color: 'var(--foreground)', borderRadius: 10, padding: '12px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 600, textAlign: 'left' }}>Relatórios</button>
                 </div>
               </div>
             )}
 
             <div style={card}>
-              <p style={sectionTitle}>Reset de sessao</p>
-              <label style={{ color: 'var(--border-strong)', fontSize: 11, display: 'block', marginBottom: 6 }}>Numero do cliente (com DDI)</label>
+              <p style={sectionTitle}>Recomeçar a conversa do robô</p>
+              <label style={{ color: 'var(--foreground-secondary)', fontSize: 12, display: 'block', marginBottom: 6 }}>O robô travou com um cliente? Escreva o telefone dele com 55 e o DDD. Se alguém da equipe assumiu a conversa, o robô volta a responder.</label>
               <div style={{ display: 'flex', gap: 8 }}>
                 <input id="reset-phone" placeholder="5599999999999" style={{ ...inp, flex: 1 }} />
                 <button onClick={async () => {
                   const phone = (document.getElementById('reset-phone') as HTMLInputElement)?.value
                   if (!phone) return
                   const res = await fetch('/api/reset-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) })
-                  if (res.ok) msg('Sessao resetada!')
-                  else msg('Erro ao resetar.')
+                  if (res.ok) msg('Conversa recomeçada!')
+                  else msg('Erro ao recomeçar a conversa.')
                 }} style={{ background: 'var(--primary)', border: 'none', color: 'var(--primary-foreground)', borderRadius: 10, padding: '10px 16px', cursor: 'pointer', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  Reset
+                  Recomeçar
                 </button>
               </div>
             </div>
@@ -1707,8 +1596,8 @@ export default function AdminPage() {
       <div className="cb-admin-bottomnav" style={{ position: 'fixed', bottom: 0, right: 0, background: 'var(--surface)', borderTop: '1px solid var(--border)', padding: '10px 0', paddingBottom: 'calc(env(safe-area-inset-bottom) + 10px)', zIndex: 100 }}>
         {ABA_TABS.map(({ key, Icon, label }) => (
           <button key={key} onClick={() => abrirAba(key)} style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '6px 0', minHeight: 48, fontFamily: "'Archivo', sans-serif" }}>
-            <Icon size={20} color={aba === key ? 'var(--primary)' : 'var(--border-strong)'} opacity={aba === key ? 1 : 0.3} aria-hidden="true" />
-            <span style={{ fontSize: 10, color: aba === key ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: aba === key ? 700 : 400 }}>{label}</span>
+            <Icon size={20} color={aba === key ? 'var(--foreground)' : 'var(--foreground-secondary)'} aria-hidden="true" />
+            <span style={{ fontSize: 12, color: aba === key ? 'var(--text-primary)' : 'var(--foreground-secondary)', fontWeight: aba === key ? 700 : 400 }}>{label}</span>
             {aba === key && <div style={{ width: 4, height: 4, borderRadius: '50%', background: 'var(--primary)' }} />}
           </button>
         ))}

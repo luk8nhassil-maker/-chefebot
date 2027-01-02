@@ -65,7 +65,7 @@ export default function EntregaWhatsappClient() {
 
         {hoje && total && (
           <>
-            <h2 style={{ fontSize: 16, margin: "18px 0 10px" }}>
+            <h2 style={{ fontSize: 16, fontWeight: 700, margin: "18px 0 10px" }}>
               {total.enviadas
                 ? `Hoje: ${total.entregues} de ${total.enviadas} chegaram${total.aguardando ? `, ${total.aguardando} a caminho` : ""}`
                 : "Hoje: nenhuma mensagem enviada ainda"}
@@ -92,7 +92,7 @@ export default function EntregaWhatsappClient() {
             </section>
             {anteriores.length > 0 && (
               <section style={{ ...card, marginBottom: 14 }}>
-                <h2 style={{ fontSize: 15, margin: "0 0 6px" }}>Dias anteriores</h2>
+                <h2 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 6px" }}>Dias anteriores</h2>
                 {anteriores.map((d) => {
                   const t = somar(d);
                   return (
