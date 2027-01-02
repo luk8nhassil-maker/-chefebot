@@ -89,3 +89,31 @@ describe("/cliente/pedidos — Meus pedidos", () => {
     expect(fonte).not.toContain(".slice(-10)");
   });
 });
+
+describe("/cliente/pedidos — prévia fictícia local sem acesso", () => {
+  test("prévia só troca a leitura por bilhetes fictícios, sem fetch nem sessão", () => {
+    expect(fonte).toContain("previaFicticiaLocalNaUrlAtual()");
+    const carregarFn = fonte.match(/const carregar = useCallback\(async \(\) => \{[\s\S]*?\}, \[previaFicticia\]\)/)?.[0] ?? "";
+    expect(carregarFn).toContain("if (previaFicticia)");
+    expect(carregarFn).toContain("setPedidos(bilhetesPreviaFicticia())");
+    expect(carregarFn.indexOf("bilhetesPreviaFicticia()")).toBeLessThan(carregarFn.indexOf("fetchCliente"));
+    expect(fonte).toContain("{!previaFicticia && <PixPendenteBar");
+    // Lucas (2027-01-01): sem nome/aviso de prévia fictícia na tela Bilhetes.
+    expect(fonte).not.toContain("AVISO_PREVIA_FICTICIA");
+    expect(fonte).not.toContain("Prévia fictícia local — só para olhar");
+    // Sem prévia, sessão expirada continua indo para o acesso real.
+    expect(fonte).toContain("window.location.href = '/cliente?next=/cliente/pedidos'");
+  });
+});
+
+describe("/cliente/pedidos — pesos dos filtros por importância", () => {
+  test("Em andamento forte, Todos médio, Entregues leve; selecionado claro", () => {
+    const css = readFileSync(fileURLToPath(new URL("./bilhetesAprovados.css", import.meta.url)), "utf-8");
+    expect(fonte).toContain("data-filtro={id}");
+    expect(css).toContain("button[data-filtro=andamento]{color:var(--foreground);font-weight:850}");
+    expect(css).toContain("button[data-filtro=todos]{font-weight:650}");
+    expect(css).toContain("button[data-filtro=entregues]{color:var(--foreground-muted);font-weight:550}");
+    expect(css).toContain("button[aria-pressed=true]{color:var(--primary-foreground);background:var(--primary);box-shadow:0 1px 3px #261a0015;font-weight:850}");
+    expect(css).not.toContain("backdrop-filter");
+  });
+});

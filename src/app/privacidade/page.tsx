@@ -1,3 +1,5 @@
+import { ChevronLeft } from "lucide-react";
+
 export const dynamic = "force-dynamic";
 
 function prazoRetencao(): string {
@@ -10,9 +12,10 @@ function prazoRetencao(): string {
 
 export default function PrivacidadePage() {
   return (
-    <main style={{ maxWidth: 760, margin: "0 auto", padding: "32px 20px 48px", lineHeight: 1.65, color: "#222" }}>
-      <a href="/cardapio" style={{ color: "inherit" }}>Voltar ao cardápio</a>
-      <h1 style={{ marginTop: 24 }}>Privacidade no cardápio</h1>
+    <main style={{ maxWidth: 760, margin: "0 auto", padding: "32px 20px 48px", lineHeight: 1.65, color: "#332e29", fontFamily: "Archivo, sans-serif" }}>
+      {/* Mesmo botão voltar do cardápio: círculo discreto 40px, fundo suave, seta fina. */}
+      <a href="/cardapio" aria-label="Voltar ao cardápio" style={{ display: "grid", placeItems: "center", width: 40, height: 40, borderRadius: "50%", background: "color-mix(in srgb, currentColor 7%, transparent)", color: "inherit" }}><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></a>
+      <h1 style={{ margin: "20px 0 19px", fontSize: 25, fontWeight: 650, letterSpacing: "-.03em", lineHeight: 1.12 }}>Privacidade</h1>
       <p>
         Para encontrar erros e melhorar o cardápio, o sistema pode registrar algumas etapas de navegação e uso.
         Essa coleta só funciona quando está habilitada no ambiente.

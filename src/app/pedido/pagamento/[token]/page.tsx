@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { CheckCircle2, Clock3, RefreshCw } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, Clock3, RefreshCw } from 'lucide-react'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import PixPagamentoCard, { type PixPagamentoCardStatus } from '@/app/cardapio/PixPagamentoCard'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
@@ -210,12 +210,19 @@ export default function PagamentoPixPage({ params }: PageProps) {
           const divisao = calcularDivisaoPixDinheiro(dados.total || 0, valorPixBackend)
           return (
             <>
+              {/* Mesma regra da tela final: Pix puro aguardando tem voltar
+                  universal no topo pra corrigir/trocar forma; misto/pago não. */}
+              {estado === 'aguardando' && !divisao.isHibrido && dados.id && token && (
+                <Link href={`/pedido/editar/${encodeURIComponent(dados.id)}?token=${encodeURIComponent(token)}`} className="pix-voltar-link" aria-label="Voltar">
+                  <ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" />
+                </Link>
+              )}
               <PixPagamentoCard
+                formaPagamento={divisao.isHibrido ? 'misto' : 'pix'}
                 statusPix={(estado === 'confirmado' ? 'pago' : 'aguardando_pix') as PixPagamentoCardStatus}
                 statusLabel={dados.titulo || ''}
                 pedidoNumero={dados.numero || 0}
                 pedidoTotal={dados.total || 0}
-                pixPedido={{ chavePix: dados.pix?.chavePix, beneficiario: dados.pix?.beneficiario }}
                 pixCodigoCopiaECola={(dados.pix?.copiaECola || dados.pix?.qrCode || '').trim()}
                 temPixCopiaECola={!!(dados.pix?.copiaECola || dados.pix?.qrCode)}
                 isHibrido={divisao.isHibrido}
@@ -224,6 +231,7 @@ export default function PagamentoPixPage({ params }: PageProps) {
                 money={money}
                 onToast={showToast}
               />
+
 
               {estado === 'aguardando' && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 14, fontSize: 12, color: 'var(--foreground-muted)' }}>

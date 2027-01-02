@@ -57,6 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       atualizados[index] = {
         ...pedido,
         editStatus: "none",
+        editMode: undefined,
         editSessionId: undefined,
         editStartedAt: undefined,
         editExpiresAt: undefined,

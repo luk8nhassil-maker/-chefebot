@@ -1,11 +1,10 @@
 .chefe-track .chefe-track-head{display:flex;align-items:center;gap:10px;min-height:55px;
   width:min(calc(100% - 36px),496px);margin-inline:auto;border-block-end:1px solid var(--border)}
-.chefe-track .chefe-track-back{display:grid;place-items:center;min-width:44px;min-height:44px;border-radius:12px;color:inherit}
-.chefe-track .chefe-track-back:focus-visible{outline:2px solid currentColor}
+/* Mesmo botão voltar do cardápio: círculo discreto 40px, fundo suave, seta fina. */
+.chefe-track .chefe-track-back{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:50%;background:color-mix(in srgb,var(--foreground) 7%,transparent);color:var(--foreground-secondary);transition:background .16s,transform .14s}
+.chefe-track .chefe-track-back:active{transform:scale(.94)}
+.chefe-track .chefe-track-back:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
 .chefe-track .chefe-track-head h1{margin:0;font-size:18px;font-weight:800}
-.chefe-track .chefe-track-status{width:min(100%,440px);margin:0 auto 18px;text-align:start}
-.chefe-track .chefe-track-status-icon{display:grid;place-items:center;width:44px;height:44px;margin:0 0 9px;font-size:24px;
-  border-radius:14px;background:var(--surface-secondary)}
 
 .chefe-track-mapa-cheio{position:fixed;inset:0;height:100dvh;background:var(--surface-secondary);color:var(--foreground);overflow:hidden}
 .chefe-track-mapa-area{position:absolute;inset:0;isolation:isolate}
@@ -13,12 +12,311 @@
 .chefe-track-mapa-area .leaflet-control-zoom,.chefe-track-mapa-area>p[role=status]{display:none}
 .chefe-track-mapa-area .leaflet-bottom{bottom:env(safe-area-inset-bottom)}
 .chefe-track-mapa-topo{position:absolute;z-index:2;inset:max(10px,env(safe-area-inset-top)) 0 auto;max-width:496px;margin-inline:auto;padding-inline:12px;display:flex;align-items:center;gap:8px;pointer-events:none}
-.chefe-track-mapa-topo>a,.chefe-track-mapa-info{pointer-events:auto;background:color-mix(in srgb,var(--surface) 95%,transparent);box-shadow:0 2px 14px rgba(var(--overlay-rgb),.16);backdrop-filter:blur(12px)}
-.chefe-track-mapa-topo>a{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:50%;color:inherit}
+.chefe-track-mapa-topo>a,.chefe-track-mapa-info{pointer-events:auto;background:var(--surface);box-shadow:0 2px 14px rgba(var(--overlay-rgb),.16)}
+.chefe-track-mapa-topo>a{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:50%;color:var(--foreground-secondary);transition:transform .14s}
+.chefe-track-mapa-topo>a:active{transform:scale(.94)}
+.chefe-track-mapa-topo>a:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
 .chefe-track-mapa-info{min-width:0;border-radius:14px;padding:7px 12px}
 .chefe-track-mapa-info h1{font-size:16px;font-weight:800;line-height:1.15;margin:0}
 .chefe-track-mapa-info p{margin:4px 0 0;color:var(--text-secondary);font-size:13px;font-weight:650;line-height:1.15}
 .chefe-track-mapa-info p[data-em-rota=true]{color:var(--info-text)}
+/* Mesmo amarelo de informativo negativo do card, também no mapa
+   cheio: sem motoboy selecionado, o aviso não fica azul de "tudo
+   certo" — culpa da atendente com peso amarelo legível. */
+.chefe-track-mapa-info p[data-sem-motoboy=true]{display:flex;align-items:center;gap:6px;color:var(--brand-text);font-weight:750}
+.chefe-track-mapa-info p[data-sem-motoboy=true] svg{flex:none}
 .chefe-track-mapa-espera{position:absolute;z-index:1;top:50%;left:50%;transform:translate(-50%,-50%);width:min(calc(100% - 42px),272px);margin:0;padding:8px 12px;text-align:center;background:var(--surface);border-radius:14px;color:var(--text-secondary);font-size:14px}
 
-.chefe-track-reabrir{display:grid;place-items:center;min-height:46px;margin-bottom:10px;border-radius:12px;background:var(--primary);color:var(--primary-foreground);text-decoration:none;font-size:15px;font-weight:800}
+.chefe-track-reabrir{display:grid;place-items:center;width:min(100%,440px);min-height:52px;margin:0 auto 10px;border-radius:14px;background:var(--primary);color:var(--primary-foreground);text-decoration:none;font-size:16px;font-weight:800;box-sizing:border-box;transition:transform .14s}
+.chefe-track-reabrir:active{transform:scale(.98)}
+.chefe-track-reabrir:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+
+/* Ver pedido / Acompanhar (Lucas, 2027-01-01): só três coisas — status
+   grande, linha do tempo e Repetir pedido. Clean, pouco texto, cores
+   sem competir, claro/escuro pelos tokens, sem preto absoluto. */
+.chefe-track .chefe-track-status{display:flex;align-items:center;gap:14px;width:min(100%,440px);margin:0 auto 24px;text-align:start}
+.chefe-track .chefe-track-status-icon{display:grid;place-items:center;width:58px;height:58px;flex:none;margin:0;font-size:29px;font-weight:800;
+  border-radius:18px;background:color-mix(in srgb,currentColor 12%,transparent)}
+.chefe-track .chefe-track-status-texto{min-width:0}
+.chefe-track .chefe-track-status-label{font-size:clamp(28px,8vw,34px);font-weight:800;line-height:1.05;letter-spacing:-.02em}
+.chefe-track .chefe-track-status-desc{margin-top:5px;font-size:14px;color:var(--foreground-secondary)}
+/* Motivo de não acompanhar o motoboy andando (Lucas, 2027-01-01):
+   aviso em linha inteira embaixo do "A caminho", começando pela
+   atendente para o cliente entender num olhar que ela não
+   selecionou o motoboy — não é falha do sistema. O amarelo tem
+   peso de informativo negativo: barra lateral, fundo e borda
+   amarelos e a culpa em amarelo legível (--brand-text: ouro-escuro
+   no claro, amarelo claro no dark noite), sem roxo nem vermelho de
+   alarme. Consequência leve em texto secundário; na faixa fechada
+   ele toma o lugar dos itens, para nada competir com ele nem com
+   a rota. Apertado entre a motinha e o total ficou estranho —
+   largura toda, duas linhas no máximo. */
+.chefe-track .chefe-track-status{flex-wrap:wrap}
+.chefe-track .chefe-track-sem-rastreamento{flex:1 1 calc(100% - 72px);margin:2px 0 0 72px;padding:10px 12px 10px 14px;
+  border:1px solid color-mix(in srgb,var(--primary) 42%,transparent);border-radius:12px;
+  background:color-mix(in srgb,var(--primary) 16%,transparent);color:var(--foreground-secondary);
+  box-shadow:inset 4px 0 0 var(--primary);
+  display:flex;align-items:center;gap:12px;
+  font-size:13px;font-weight:500;line-height:1.35}
+/* REGRA UNIVERSAL — ícone dentro de card (Lucas, 2027-01-01, padrão
+   Pix/cartão/dinheiro): caixinha de 40px, raio 12, cor do assunto
+   cheia ou suave, ícone de ~20px bem no centro da caixinha e a
+   caixinha centralizada na altura do texto, à esquerda; texto à
+   direita, alinhado ao início. Vale para todo ícone de card — o
+   status (motinha) já nasce assim, o informativo segue o mesmo. */
+.chefe-track .chefe-track-sem-rastreamento-icone{flex:none;display:grid;place-items:center;
+  width:40px;height:40px;border-radius:12px;
+  background:var(--primary);color:var(--primary-foreground)}
+.chefe-track .chefe-track-sem-rastreamento strong{color:var(--brand-text);font-weight:800}
+/* Selo "Editado" do Recebido (Lucas, 2027-01-01): pílula pequena embaixo
+   do status, verde suave de confirmado (mesmos tokens do cronômetro
+   verde), lápis + texto. Não compete com "Pedido recebido" (28-34px):
+   12.5px, peso 750, respiro de 10px da descrição. Entra macio para o
+   olho achar depois do check que cresce e some; movimento reduzido
+   desliga a entrada. Claro/escuro pelos tokens, sem preto absoluto. */
+.chefe-track .chefe-track-selo-editado{display:inline-flex;align-items:center;gap:6px;min-height:26px;margin-top:10px;
+  padding:0 10px;border:1px solid color-mix(in srgb,var(--success) 28%,transparent);border-radius:999px;
+  background:var(--success-surface);color:var(--success-text);font-size:12.5px;font-weight:750;line-height:1;
+  animation:chefe-track-selo-editado-entra .45s cubic-bezier(.22,1,.36,1) both}
+@keyframes chefe-track-selo-editado-entra{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){.chefe-track .chefe-track-selo-editado{animation:none}}
+
+.chefe-track .chefe-track-timeline{display:flex;width:min(100%,440px);margin:0 auto 22px;padding:0;list-style:none}
+.chefe-track .chefe-track-timeline li{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center}
+/* Fio ligando os pontos: verde até onde o pedido já chegou. */
+.chefe-track .chefe-track-timeline li::before{content:"";position:absolute;top:13px;left:-50%;width:100%;height:3px;border-radius:99px;background:var(--surface-secondary)}
+.chefe-track .chefe-track-timeline li:first-child::before{display:none}
+.chefe-track .chefe-track-timeline li[data-estado=feita]::before,
+.chefe-track .chefe-track-timeline li[data-estado=atual]::before{background:var(--success)}
+.chefe-track .chefe-track-timeline-ponto{position:relative;z-index:1;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;
+  background:var(--surface-secondary);color:var(--foreground-muted);font-size:13px;font-weight:800;line-height:1}
+.chefe-track .chefe-track-timeline li[data-estado=feita] .chefe-track-timeline-ponto{background:var(--success);color:var(--on-success)}
+.chefe-track .chefe-track-timeline li[data-estado=atual] .chefe-track-timeline-ponto{background:var(--primary);color:var(--primary-foreground);font-size:10px;
+  box-shadow:0 0 0 5px color-mix(in srgb,var(--primary) 22%,transparent)}
+.chefe-track .chefe-track-timeline-rotulo{font-size:11.5px;font-weight:600;color:var(--foreground-muted)}
+.chefe-track .chefe-track-timeline li[data-estado=feita] .chefe-track-timeline-rotulo{color:var(--foreground-secondary)}
+.chefe-track .chefe-track-timeline li[data-estado=atual] .chefe-track-timeline-rotulo{font-weight:800;color:var(--foreground)}
+
+/* Botões abaixo do card (Lucas, 2027-01-01): um forte por tela, o
+   resto leve — Editar/Repetir/mapa/WhatsApp são o forte do momento e
+   Fazer novo pedido fica leve nos 4 fluxos (recebido, preparando,
+   saiu, entregue), voltando a forte só no cancelado. Mesma largura do
+   status/card (440px) para a coluna ficar alinhada num olhar. */
+.chefe-track .chefe-track-acao-aviso{width:min(100%,440px);margin:0 auto 8px;font-size:12px;
+  color:var(--foreground-secondary);text-align:center}
+.chefe-track .chefe-track-editar{display:grid;place-items:center;width:min(100%,440px);min-height:52px;margin:0 auto 10px;
+  border-radius:14px;background:var(--primary);color:var(--primary-foreground);font-size:16px;font-weight:800;
+  text-decoration:none;box-sizing:border-box;transition:transform .14s}
+.chefe-track .chefe-track-editar[data-bloqueado=true]{background:var(--surface-elevated);color:var(--foreground-secondary)}
+.chefe-track .chefe-track-editar:active{transform:scale(.98)}
+.chefe-track .chefe-track-editar:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+.chefe-track .chefe-track-repetir{display:flex;align-items:center;justify-content:center;gap:8px;width:min(100%,440px);min-height:52px;margin:0 auto 10px;
+  border:0;border-radius:14px;background:var(--primary);color:var(--primary-foreground);font:inherit;font-size:16px;font-weight:800;cursor:pointer;
+  transition:transform .14s}
+.chefe-track .chefe-track-repetir:active{transform:scale(.98)}
+.chefe-track .chefe-track-repetir:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+.chefe-track .chefe-track-novo{display:grid;place-items:center;width:min(100%,440px);min-height:52px;margin:0 auto 10px;border-radius:14px;
+  background:var(--primary);color:var(--primary-foreground);font-size:16px;font-weight:800;text-decoration:none;box-sizing:border-box;
+  transition:transform .14s}
+.chefe-track .chefe-track-novo:active{transform:scale(.98)}
+.chefe-track .chefe-track-novo:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+/* Leve de verdade: fundo suave, texto apagado e menos peso que o forte. */
+.chefe-track .chefe-track-novo[data-secundario=true]{background:var(--surface-secondary);color:var(--foreground-secondary);font-weight:650}
+.chefe-track .chefe-track-whatsapp{display:flex;align-items:center;justify-content:center;gap:8px;width:min(100%,440px);min-height:52px;margin:0 auto;
+  border-radius:14px;background:var(--success);color:var(--on-success);font-size:16px;font-weight:800;text-decoration:none;
+  box-sizing:border-box;transition:transform .14s}
+.chefe-track .chefe-track-whatsapp:active{transform:scale(.98)}
+.chefe-track .chefe-track-whatsapp:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+/* WhatsApp leve quando já há outro forte: fundo suave, só o ícone verde. */
+.chefe-track .chefe-track-whatsapp[data-secundario=true]{background:var(--surface-secondary);color:var(--foreground-secondary);font-weight:650}
+.chefe-track .chefe-track-whatsapp[data-secundario=true] svg{color:var(--success)}
+
+/* Card do pedido abaixo do status (Lucas, 2027-01-01): número no topo,
+   quantidade primeiro, nome depois, detalhe escondido com setinha que
+   gira, linha fina entre produtos e total embaixo com peso. Mesma
+   largura do status/linha do tempo, tokens claro/escuro, sem preto
+   absoluto. */
+.chefe-track .chefe-track-card{width:min(100%,440px);margin:0 auto 16px;padding:6px 16px 14px;box-sizing:border-box;
+  border:1px solid var(--border);border-radius:16px;background:var(--surface-secondary)}
+.chefe-track .chefe-track-card-topo{padding:10px 0 4px;font-size:11.5px;font-weight:800;letter-spacing:.06em;
+  text-transform:uppercase;color:var(--foreground-secondary)}
+.chefe-track .chefe-track-card-itens{margin:0;padding:0;list-style:none}
+/* Linha fina dividindo produto 1 e produto 2 (e os seguintes). */
+.chefe-track .chefe-track-card-item + .chefe-track-card-item{border-top:1px solid var(--border)}
+.chefe-track .chefe-track-item-botao,.chefe-track .chefe-track-item-linha{display:flex;align-items:center;gap:10px;
+  width:100%;min-height:48px;padding:8px 0;box-sizing:border-box;text-align:start}
+.chefe-track .chefe-track-item-botao{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;
+  -webkit-tap-highlight-color:transparent}
+.chefe-track .chefe-track-item-botao:active{opacity:.72}
+.chefe-track .chefe-track-item-botao:focus-visible{outline:2px solid var(--foreground);outline-offset:2px;border-radius:8px}
+.chefe-track .chefe-track-item-qtd{flex:none;min-width:34px;font-size:16px;font-weight:800;color:var(--brand-text)}
+.chefe-track .chefe-track-item-nome{flex:1;min-width:0;font-size:15.5px;font-weight:650;line-height:1.3;color:var(--foreground)}
+/* Setinha visível num círculo suave, sempre no canto direito da linha
+   (Lucas, 2027-01-01 — no Editar ela fica depois do valor; aqui, sem
+   valor por item, fecha a linha no mesmo canto): deixa claro que dá
+   para tocar; gira para cima quando o detalhe abre. */
+.chefe-track .chefe-track-item-seta{display:grid;place-items:center;width:30px;height:30px;flex:none;margin-left:auto;border-radius:50%;
+  background:color-mix(in srgb,var(--foreground) 8%,transparent);color:var(--foreground-secondary);
+  transition:transform .38s cubic-bezier(.22,1,.36,1),background .2s ease}
+.chefe-track .chefe-track-item-seta[data-aberto=true]{transform:rotate(180deg)}
+/* Detalhe cresce para baixo ao abrir e encolhe ao fechar. */
+.chefe-track .chefe-track-item-detalhe{display:grid;grid-template-rows:0fr;opacity:0;
+  transition:grid-template-rows .28s ease,opacity .22s ease}
+.chefe-track .chefe-track-item-detalhe[data-aberto=true]{grid-template-rows:1fr;opacity:1}
+.chefe-track .chefe-track-item-detalhe-interno{overflow:hidden;min-height:0;padding-inline-start:44px}
+/* Hierarquia do detalhe (Lucas, 2027-01-01): sabor, borda, adicional e
+   opção com peso, mas menores que o nome do produto (15.5px) para não
+   competir com ele; ingredientes leves, menores, apagados e recuados
+   embaixo do sabor. Respiro entre grupos, colado dentro do grupo.
+   Cor dos ingredientes (Lucas, 2027-01-01): diferente da cor do nome
+   do produto — o cinza apagado puro parecia a mesma cor do nome, então
+   os ingredientes ganham um tom quente de areia (apagado misturado com
+   um pouco da cor de marca), só nesta regra do card: a variável global
+   não muda e nenhum outro texto é afetado. Legível no claro e no
+   escuro, sem competir com o nome nem com o título do sabor. */
+.chefe-track .chefe-track-item-detalhe-grupo{display:block;padding-bottom:8px}
+.chefe-track .chefe-track-item-detalhe-grupo:last-child{padding-bottom:12px}
+.chefe-track .chefe-track-item-detalhe-titulo{display:block;font-size:14px;font-weight:700;line-height:1.3;
+  color:var(--foreground)}
+.chefe-track .chefe-track-item-detalhe-ingredientes{display:block;margin-top:2px;padding-inline-start:12px;
+  font-size:12.5px;font-weight:400;line-height:1.4;
+  color:color-mix(in srgb,var(--foreground-muted) 75%,var(--brand-text))}
+.chefe-track .chefe-track-card-total{display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  margin-top:4px;padding-top:12px;border-top:1px solid var(--border);font-size:14px;font-weight:650;color:var(--foreground-secondary)}
+.chefe-track .chefe-track-card-total strong{font-size:19px;font-weight:800;color:var(--brand-text)}
+/* Saiu para entrega = tela do motoboy (Lucas, 2027-01-01): o mapa é o
+   principal, atrás de tudo; o topo (voltar 40px + número do pedido)
+   flutua sobre ele em pílulas sólidas, como no mapa em tela cheia, e
+   embaixo é só um card flutuante pequeno: fechado, uma faixa com o
+   essencial (motinha, "A caminho", itens numa linha, total e
+   setinha); tocando, abre linha do tempo, itens e ações dentro dele.
+   Com respiro das bordas e acima do menu
+   flutuante de três opções (Início/Carrinho/Bilhetes). A folha colada
+   embaixo quebrava: estourava a altura da tela (overflow escondido da
+   cara de aplicativo) e o menu ficava por cima do conteúdo. O card
+   rola por dentro só quando abre; fechado, é uma faixa baixa e a
+   rota do motoboy manda na tela.
+   Só delivery em rota: os outros status e o resumo (mapa=0) não
+   mudam. Dark noite fixo nesta tela (Lucas, 2027-01-01), sem
+   light: os tokens escuros do sistema são redeclarados aqui, então
+   card, pílulas, menu e controles do mapa nascem escuros mesmo se
+   o resto do cardápio estiver no claro. Sem preto absoluto. */
+.chefe-track-motoboy,.chefe-track-mapa-cheio{color-scheme:dark;
+  --background:#24201d;--surface:#2e2925;--surface-secondary:#38322d;--surface-elevated:#443c35;
+  --foreground:#f4eee6;--foreground-secondary:#d9d0c3;--foreground-muted:#b7aa9b;
+  --text-primary:#f4eee6;--text-secondary:#d9d0c3;--text-muted:#b7aa9b;
+  --border:#4b443c;--border-strong:#655a4f;--brand-text:#ffda3d;
+  --primary:#ffcd00;--primary-foreground:#332a1e;--primary-soft:rgba(255,205,0,.14);--primary-soft-foreground:#ffcd00;
+  --success:#22c55e;--success-text:#86efac;--success-surface:rgba(34,197,94,.14);--success-border:rgba(134,239,172,.35);
+  --info:#60a5fa;--info-text:#93c5fd;--info-surface:rgba(59,130,246,.14);--info-border:rgba(147,197,253,.35);
+  --attention:#a78bfa;--attention-text:#c4b5fd;--attention-surface:rgba(139,92,246,.16);--attention-border:rgba(196,181,253,.4);
+  --danger:#ef4444;--danger-text:#fca5a5;--danger-surface:rgba(239,68,68,.14);--danger-border:rgba(252,165,165,.35);
+  --overlay-rgb:0,0,0}
+.chefe-track-motoboy{position:relative;color:var(--foreground)}
+/* Mapa noite de verdade (Lucas, 2027-01-01): os tokens escuros não
+   mudam a imagem das ruas — ela nascia clara/bege de dia, brigando
+   com o card escuro. Só a camada das ruas ganha o filtro noite;
+   rota azul, motinha e pontinhos ficam nas outras camadas, sem
+   filtro. Fundo escuro enquanto as ruas carregam, sem clarão. */
+.chefe-track-motoboy .leaflet-container,.chefe-track-mapa-cheio .leaflet-container{background:#24201d}
+.chefe-track-motoboy .leaflet-tile-pane,.chefe-track-mapa-cheio .leaflet-tile-pane{
+  filter:invert(.92) hue-rotate(185deg) brightness(.92) contrast(.92) saturate(.65)}
+/* Controles do mapa também noite: nada de botão/atribuição claros
+   flutuando sobre a rota escura. */
+.chefe-track-motoboy .leaflet-bar a,.chefe-track-mapa-cheio .leaflet-bar a{background:var(--surface)!important;color:var(--foreground)!important;border-color:var(--border)!important}
+.chefe-track-motoboy .leaflet-control-attribution,.chefe-track-mapa-cheio .leaflet-control-attribution{background:rgba(46,41,37,.92)!important;color:var(--foreground-muted)!important}
+.chefe-track-motoboy .leaflet-control-attribution a,.chefe-track-mapa-cheio .leaflet-control-attribution a{color:var(--info-text)!important}
+.chefe-track-motoboy .chefe-track-head{position:absolute;z-index:900;top:max(10px,env(safe-area-inset-top));left:50%;
+  transform:translateX(-50%);width:min(calc(100% - 24px),496px);min-height:0;border-block-end:0;pointer-events:none}
+.chefe-track-motoboy .chefe-track-back,.chefe-track-motoboy .chefe-track-head h1{pointer-events:auto;
+  background:var(--surface);box-shadow:0 2px 14px rgba(var(--overlay-rgb),.16)}
+.chefe-track-motoboy .chefe-track-head h1{padding:9px 14px;border-radius:14px;font-size:16px;line-height:1.15}
+.chefe-track .chefe-track-motoboy-mapa{position:absolute;inset:0;z-index:0;overflow:hidden;background:var(--surface-secondary)}
+.chefe-track .chefe-track-motoboy-mapa .leaflet-container{height:100%!important}
+/* Zoom fora do topo flutuante; atribuição visível abaixo do zoom e
+   distância no canto oposto — nada escondido atrás do card/menu. */
+.chefe-track .chefe-track-motoboy-mapa .leaflet-top.leaflet-left{top:calc(env(safe-area-inset-top) + 62px);left:auto;right:12px}
+.chefe-track .chefe-track-motoboy-mapa .leaflet-bottom{bottom:auto;top:calc(env(safe-area-inset-top) + 132px)}
+/* Distância do trajeto: pílula discreta sobre o mapa, sem competir. */
+.chefe-track .chefe-track-motoboy-mapa>p[role=status]{position:absolute;z-index:800;left:12px;top:calc(env(safe-area-inset-top) + 62px);margin:0!important;
+  padding:6px 10px;border-radius:999px;background:var(--surface);
+  box-shadow:0 2px 14px rgba(var(--overlay-rgb),.16);pointer-events:none;
+  color:var(--foreground-secondary);font-size:12px;font-weight:650}
+/* Sem GPS ainda: a área principal espera o motoboy, sem mapa inventado. */
+.chefe-track .chefe-track-motoboy-espera{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:8px;padding:24px;text-align:center;color:var(--foreground-secondary)}
+.chefe-track .chefe-track-motoboy-espera-icone{display:grid;place-items:center;width:72px;height:72px;border-radius:22px;
+  background:color-mix(in srgb,var(--brand-text) 12%,transparent);font-size:36px}
+.chefe-track .chefe-track-motoboy-espera strong{font-size:17px;font-weight:800;color:var(--foreground)}
+.chefe-track .chefe-track-motoboy-espera span:last-child{max-width:300px;font-size:13.5px;line-height:1.4}
+/* Só um card flutuante embaixo: respiro das bordas, cantos redondos
+   em volta inteira, sombra contornando e teto de altura com rolagem
+   por dentro (sem barra feia) para nunca estourar a tela nem ficar
+   atrás do menu de três opções. Com Pix pendente, a barra dele entra
+   entre o menu e o card, então o teto encolhe junto. */
+.chefe-track .chefe-track-motoboy-folha{width:min(calc(100% - 24px),472px);margin-inline:auto;box-sizing:border-box;
+  transition:padding .38s cubic-bezier(.22,1,.36,1);
+  max-height:min(58dvh,calc(100dvh - env(safe-area-inset-top) - 196px));overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  border:1px solid color-mix(in srgb,var(--foreground) 7%,transparent);
+  box-shadow:0 18px 44px rgba(var(--overlay-rgb),.22),0 4px 14px rgba(var(--overlay-rgb),.12)}
+.chefe-track .chefe-track-motoboy-folha::-webkit-scrollbar{display:none}
+.chefe-track .chefe-track-motoboy-folha[data-pix-pendente=true]{max-height:min(52dvh,calc(100dvh - env(safe-area-inset-top) - 266px))}
+/* Faixa essencial do card pequeno: a linha inteira é o botão que
+   abre/fecha os detalhes. Alvo alto para o toque, sem caixa dentro
+   de caixa — o card já é a caixa. */
+.chefe-track .chefe-track-motoboy-cabecalho{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;column-gap:12px;row-gap:10px;flex:1;min-width:0;width:100%;
+  min-height:52px;margin:0;padding:2px;box-sizing:border-box;border:0;border-radius:16px;
+  background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;transition:transform .14s}
+.chefe-track .chefe-track-motoboy-cabecalho:active{transform:scale(.99)}
+.chefe-track .chefe-track-motoboy-cabecalho:focus-visible{outline:2px solid var(--foreground);outline-offset:3px}
+/* Linha de cima alinhada (motinha, título, total, setinha) e o
+   aviso do sem-motoboy em linha inteira embaixo dela. */
+.chefe-track .chefe-track-motoboy-cabecalho .chefe-track-status-icon{grid-row:1;grid-column:1}
+.chefe-track .chefe-track-motoboy-cabecalho .chefe-track-status-texto{grid-row:1;grid-column:2;min-width:0}
+.chefe-track .chefe-track-motoboy-cabecalho .chefe-track-motoboy-total{grid-row:1;grid-column:3}
+.chefe-track .chefe-track-motoboy-cabecalho>.chefe-track-item-seta{grid-row:1;grid-column:4}
+.chefe-track .chefe-track-motoboy-cabecalho .chefe-track-sem-rastreamento{grid-row:2;grid-column:1/-1;flex:none;margin:0}
+.chefe-track .chefe-track-motoboy-itens{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chefe-track .chefe-track-motoboy-total{flex:none;font-size:15px;font-weight:800;color:var(--brand-text)}
+/* Ações um passo mais baixas no card flutuante, sem perder o toque. */
+.chefe-track-motoboy .chefe-track-novo,.chefe-track-motoboy .chefe-track-whatsapp{min-height:48px}
+.chefe-track-motoboy .chefe-track-status{width:100%;margin-bottom:14px}
+.chefe-track-motoboy .chefe-track-status-icon{width:44px;height:44px;border-radius:14px;font-size:22px}
+.chefe-track-motoboy .chefe-track-status-label{font-size:24px}
+.chefe-track-motoboy .chefe-track-timeline{margin-bottom:14px}
+/* Fechado, o card é só a faixa essencial: sem respiro sobrando em
+   volta, status um passo menor e nada além dela sobre o mapa. */
+.chefe-track .chefe-track-motoboy-folha[data-aberto=false] .chefe-track-status{margin-bottom:0}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=false] .chefe-track-status-icon{width:40px;height:40px;border-radius:12px;font-size:20px}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=false] .chefe-track-status-label{font-size:20px}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=false] .chefe-track-status-desc{margin-top:2px;font-size:12.5px}
+/* Abrir as informações macio (Lucas, 2027-01-01): a setinha gira
+   suave, o card respira junto (padding, ícone e título mudam de
+   tamanho sem pulo) e o que aparece entra deslizando de leve para
+   baixo, em cascata curta — linha do tempo, card, ações. Fechar
+   volta pelo mesmo caminho do padding/setinha. */
+.chefe-track-motoboy .chefe-track-status{transition:margin-bottom .38s cubic-bezier(.22,1,.36,1)}
+.chefe-track-motoboy .chefe-track-status-icon{transition:width .38s cubic-bezier(.22,1,.36,1),height .38s cubic-bezier(.22,1,.36,1),font-size .38s cubic-bezier(.22,1,.36,1),border-radius .38s cubic-bezier(.22,1,.36,1)}
+.chefe-track-motoboy .chefe-track-status-label{transition:font-size .38s cubic-bezier(.22,1,.36,1)}
+@keyframes chefe-track-abre-suave{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-timeline,
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-card,
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-novo,
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-whatsapp{animation:chefe-track-abre-suave .38s cubic-bezier(.22,1,.36,1) both}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-card{animation-delay:.04s}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-novo{animation-delay:.08s}
+.chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-whatsapp{animation-delay:.1s}
+
+@media (prefers-reduced-motion:reduce){
+  .chefe-track .chefe-track-item-seta,.chefe-track .chefe-track-item-detalhe,
+  .chefe-track .chefe-track-editar,.chefe-track .chefe-track-repetir,.chefe-track .chefe-track-novo,
+  .chefe-track .chefe-track-whatsapp,.chefe-track-reabrir,.chefe-track .chefe-track-motoboy-cabecalho,
+  .chefe-track .chefe-track-motoboy-folha,.chefe-track-motoboy .chefe-track-status,
+  .chefe-track-motoboy .chefe-track-status-icon,.chefe-track-motoboy .chefe-track-status-label{transition:none}
+  .chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-timeline,
+  .chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-card,
+  .chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-novo,
+  .chefe-track .chefe-track-motoboy-folha[data-aberto=true] .chefe-track-whatsapp{animation:none}
+}

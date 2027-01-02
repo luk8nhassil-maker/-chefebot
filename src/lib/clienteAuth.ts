@@ -9,7 +9,11 @@ export const CLIENTE_COOKIE = "cliente-token";
 export const OTP_TTL_SEGUNDOS = 5 * 60;
 const OTP_MAX_TENTATIVAS = 5;
 const OTP_COOLDOWN_SEGUNDOS = 60;
-const SESSAO_DURACAO = "30d";
+// Bilhetes identificados pelo número (Lucas, 2027-01-01): confirmou uma vez,
+// este celular fica reconhecido por meses. Novo celular ou dados limpos
+// não têm cookie/token e pedem o código de novo.
+export const CLIENTE_SESSAO_DURACAO_SEGUNDOS = 60 * 60 * 24 * 180;
+const SESSAO_DURACAO = "180d";
 
 export type ClienteTokenPayload = {
   clienteId: string;
@@ -47,6 +51,15 @@ export async function gerarOtp(telefone: string): Promise<string> {
   await redis.set(chaveOtp(tel), registro, { ex: OTP_TTL_SEGUNDOS });
   await redis.set(chaveCooldown(tel), true, { ex: OTP_COOLDOWN_SEGUNDOS });
   return codigo;
+}
+
+// Se o WhatsApp não pôde enviar, o código não fica válido nem bloqueia uma
+// nova tentativa: a tela nunca diz que enviou o que não saiu.
+export async function cancelarOtp(telefone: string): Promise<void> {
+  const tel = sanitizeTelefoneCliente(telefone);
+  if (!tel) return;
+  await redis.del(chaveOtp(tel));
+  await redis.del(chaveCooldown(tel));
 }
 
 export async function verificarOtp(telefone: string, codigo: string): Promise<boolean> {
@@ -118,7 +131,7 @@ export async function consumirTicketSessao(ticket: string | null | undefined): P
 // não funcionou.
 // ============================================================================
 
-const SESSAO_OPACA_TTL_SEGUNDOS = 60 * 60 * 24 * 30;
+const SESSAO_OPACA_TTL_SEGUNDOS = CLIENTE_SESSAO_DURACAO_SEGUNDOS;
 const FORMATO_TOKEN_OPACO = /^[a-f0-9]{32}$/;
 
 function chaveSessaoOpaca(token: string): string {

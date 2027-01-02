@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deCampoHora, estaAbertoEm, formatarHora, horarioParaSalvar, lerHorario, paraCampoHora } from "./horarioFuncionamento";
+import { deCampoHora, descreverProximaAbertura, descreverProximaAberturaConfig, estaAbertoConfig, estaAbertoEm, formatarHora, horarioNaData, horarioParaSalvar, lerDiasDiferentes, lerHorario, lerSemana, paraCampoHora, semanaParaSalvar } from "./horarioFuncionamento";
 
 const h = (a: string, f: string) => {
   const x = deCampoHora(a)!, y = deCampoHora(f)!;
@@ -43,6 +43,24 @@ describe("horário de funcionamento, minuto a minuto", () => {
     expect(lerHorario(null)).toBeNull();
     expect(deCampoHora("")).toBeNull();
   });
+  it("semana por dia: fechado, 24 horas e próxima abertura (2026-12-24 é quinta)", () => {
+    const dia = { horaAbertura: 18, horaFechamento: 23 };
+    const config = { ...dia, horariosSemana: [null, dia, dia, dia, dia, dia, { horaAbertura: 0, horaFechamento: 24 }] };
+    expect(estaAbertoConfig(config, t("19:00:00"))).toBe(true);
+    expect(estaAbertoConfig(config, t("19:00:00", "2026-12-27"))).toBe(false); // domingo fechado
+    expect(estaAbertoConfig(config, t("03:00:00", "2026-12-26"))).toBe(true); // sábado 24h
+    expect(descreverProximaAbertura(lerSemana(config)!, t("19:00:00", "2026-12-27"))).toBe("amanhã às 18h");
+    expect(descreverProximaAbertura(lerSemana(config)!, t("10:00:00"))).toBe("hoje às 18h");
+    expect(lerSemana({ horariosSemana: [dia] })).toBeNull();
+    expect(semanaParaSalvar(lerSemana(config)!)[0]).toBeNull();
+    expect(semanaParaSalvar(lerSemana(config)!)[6]).toMatchObject({ horaAbertura: 0, horaFechamento: 24 });
+    // Config antiga sem semana: horário único todos os dias.
+    expect(estaAbertoConfig(dia, t("19:00:00", "2026-12-27"))).toBe(true);
+    // Madrugada de quinta vale na sexta cedinho, mesmo com sexta fechada.
+    const madrugada = { horariosSemana: [null, null, null, null, { horaAbertura: 18, horaFechamento: 1, minutoFechamento: 30 }, null, null] };
+    expect(estaAbertoConfig(madrugada, t("01:00:00", "2026-12-25"))).toBe(true);
+    expect(estaAbertoConfig(madrugada, t("02:00:00", "2026-12-25"))).toBe(false);
+  });
   it("escreve o horário para cliente e para o campo", () => {
     expect(formatarHora(1080)).toBe("18h");
     expect(formatarHora(1081)).toBe("18h01");
@@ -50,5 +68,20 @@ describe("horário de funcionamento, minuto a minuto", () => {
     expect(formatarHora(1440 + 90)).toBe("1h30");
     expect(paraCampoHora(24)).toBe("00:00");
     expect(paraCampoHora(5, 7)).toBe("05:07");
+  });
+  it("dia diferente vale só naquela data e volta sozinho ao normal", () => {
+    const dia = { horaAbertura: 18, horaFechamento: 23 };
+    const config = { ...dia, diasDiferentes: [
+      { data: "2026-12-24", horario: { horaAbertura: 16, horaFechamento: 20 } },
+      { data: "2026-12-25", horario: null },
+    ]};
+    expect(estaAbertoConfig(config, t("17:00:00"))).toBe(true); // abriu mais cedo
+    expect(estaAbertoConfig(config, t("21:00:00"))).toBe(false); // fechou mais cedo
+    expect(estaAbertoConfig(config, t("19:00:00", "2026-12-25"))).toBe(false); // Natal fechado
+    expect(estaAbertoConfig(config, t("19:00:00", "2026-12-26"))).toBe(true); // voltou ao normal
+    expect(horarioNaData(config, "2026-12-24")).toEqual({ inicio: 960, fim: 1200 });
+    expect(descreverProximaAberturaConfig(config, t("21:00:00"))).toBe("sábado às 18h");
+    expect(lerDiasDiferentes({ diasDiferentes: [{ data: "2026-02-30", horario: null }] })).toBeNull();
+    expect(lerDiasDiferentes({ diasDiferentes: [{ data: "2026-12-24", horario: { horaAbertura: 18, horaFechamento: 10 } }] })).toBeNull();
   });
 });

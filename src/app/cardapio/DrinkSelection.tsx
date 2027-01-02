@@ -65,12 +65,12 @@ export function DrinkSelection<T extends SKU>({ items, soldOut, exactName, onRes
   return (
     <section className={`screen active list-screen pilot-category-screen pilot-drink-screen ${brand ? "pilot-drink-detail" : ""}`}>
       <div className="top-back">
-        <button type="button" aria-label="Voltar" onClick={() => { if (exact) onReset(); else if (selected) setSelected(null); else onBack(); }}><ChevronLeft size={22} aria-hidden="true" /></button>
+        <button type="button" aria-label="Voltar" onClick={() => { if (exact) onReset(); else if (selected) setSelected(null); else onBack(); }}><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></button>
         <span className="top-back-title">{brand || "Bebidas"}</span>
       </div>
       <div className={`screen-head pilot-category-intro ${brand && logo(brand) ? "pilot-drink-intro-with-logo" : ""}`}>
         {(brand && logo(brand) || !brand) && <Image className="pilot-section-art pilot-brand-heading-logo" src={ROOT+(brand ? logo(brand)+".webp" : "bebida.webp")} width={52} height={48} alt="" unoptimized />}
-        <h2>{exact ? "Bebida encontrada" : options?.some((option) => option.line) ? "Escolha a versão e o tamanho" : brand ? "Escolha o tamanho" : "Bebidas geladas"}</h2>
+        <h2>{exact ? "Bebida encontrada" : options?.some((option) => option.line) ? "Escolha a versão e o tamanho" : brand ? "Escolha o tamanho" : "Escolha sua bebida"}</h2>
         {!brand && <p>Escolha a marca para ver os tamanhos.</p>}
       </div>
       {!options && <div className="pilot-menu-search-field pilot-drink-search">

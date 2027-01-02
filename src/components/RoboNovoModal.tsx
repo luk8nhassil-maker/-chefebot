@@ -150,7 +150,7 @@ export default function RoboNovoModal({ segundos = ROBO_NOVO_SEGUNDOS }: { segun
         <div role="dialog" aria-modal="true" aria-label="Novidade pra você"
           style={{ position: "fixed", inset: 0, zIndex: 70, display: "grid", placeItems: "center",
             padding: 16, background: "rgba(17,24,39,.28)" }}>
-          <div style={{ width: "min(560px,94vw)", maxHeight: "94vh", overflowY: "auto", borderRadius: 28,
+          <div className="robo-modal-caixa" style={{ width: "min(560px,94vw)", maxHeight: "94vh", overflowY: "auto", borderRadius: 28,
             background: "#ffffff", color: "#374151", textAlign: "center",
             fontFamily: "Inter,system-ui,sans-serif",
             boxShadow: "0 30px 80px rgba(0,0,0,.28)" }}>
@@ -165,7 +165,7 @@ export default function RoboNovoModal({ segundos = ROBO_NOVO_SEGUNDOS }: { segun
               ].map((icone, i) => (
                 <div key={i} className="robo-icone" style={{ animationDelay: `${i * 0.4}s`,
                   width: 88, height: 88, borderRadius: 26, display: "grid", placeItems: "center",
-                  background: "rgba(255,255,255,.62)", backdropFilter: "blur(12px)",
+                  background: "#ffffff",
                   border: "1px solid rgba(255,255,255,.85)",
                   boxShadow: "0 18px 40px rgba(22,163,74,.22)" }}>{icone}</div>
               ))}

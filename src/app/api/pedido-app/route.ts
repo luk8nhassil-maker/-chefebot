@@ -1,4 +1,4 @@
-import { estaAbertoEm, formatarHora, lerHorario, type HorarioSalvo } from "@/lib/horarioFuncionamento";
+import { descreverProximaAberturaConfig, estaAbertoConfig, lerSemana, type ConfigHorario } from "@/lib/horarioFuncionamento";
 import { gpsCheckoutObrigatorio, GPS_CHECKOUT_REPETIR } from "@/lib/gpsCheckout";
 import { verificarGpsCheckout } from "@/lib/gpsCheckoutToken.server";
 import { lerMapaEntregaPublicado } from "@/lib/editorAreasMapaPublicacao.server";
@@ -1122,15 +1122,17 @@ async function processarPedidoApp(
       agendadoParaISO = validacao.agendadoParaISO;
     }
     if (!agendadoParaISO && !attemptRecuperado && !opts.sessaoAdministrativaPermitida && !envioInternoSalao && !pixTestePrivado) {
-      const horario = lerHorario(await redis.get<HorarioSalvo>("config:pizzaria").catch((err) => {
+      const configHorario = await redis.get<ConfigHorario>("config:pizzaria").catch((err) => {
         logSurvivalErro("idempotencia_pedido", "leitura_horario", "redis_falhou", err);
         return null;
-      }));
-      if (horario && !estaAbertoEm(horario, Date.now())) {
+      });
+      const semana = lerSemana(configHorario);
+      if (semana && !estaAbertoConfig(configHorario, Date.now())) {
+        const proxima = descreverProximaAberturaConfig(configHorario, Date.now());
         return NextResponse.json({
           ok: false,
           code: "loja_fechada",
-          error: `Estamos fechados agora. Atendemos das ${formatarHora(horario.inicio)} às ${formatarHora(horario.fim)}. Nenhuma cobrança foi gerada.`,
+          error: `Estamos fechados agora.${proxima ? ` Abrimos ${proxima}.` : ""} Nenhuma cobrança foi gerada.`,
         }, { status: 409 });
       }
     }
@@ -1566,16 +1568,20 @@ async function processarPedidoApp(
     const endereco = buildEnderecoApp({ tipoEntrega: body.tipoEntrega, rua: body.rua, numero: body.numero, bairro: body.bairro });
 
     // Vinculo com area do cliente (opcional): se o cliente estiver logado
-    // (cookie cliente-token valido), o pedido recebe clienteId + contagem de
-    // pizzas para credito de fidelidade futuro. Pedido anonimo/convidado
-    // segue funcionando normalmente — qualquer falha aqui e ignorada e o
-    // pedido NUNCA deixa de ser criado por causa da fidelidade/login.
+    // (cookie cliente-token valido) E o WhatsApp do pedido for o mesmo da
+    // sessao, o pedido recebe clienteId. Bilhete e identificado pelo
+    // numero: pedir logado para outro WhatsApp nao prende o bilhete a conta
+    // errada — o telefone do pedido, ja gravado, e quem manda. Pedido
+    // anonimo/convidado segue funcionando normalmente — qualquer falha aqui
+    // e ignorada e o pedido NUNCA deixa de ser criado por causa do login.
     let clienteId: string | undefined;
     try {
       const clienteToken = req.cookies.get(CLIENTE_COOKIE)?.value;
       if (clienteToken) {
         const payloadCliente = await verificarTokenCliente(clienteToken);
-        if (payloadCliente) clienteId = payloadCliente.clienteId;
+        if (payloadCliente && telefonesCorrespondem(payloadCliente.telefone, telefonePedido)) {
+          clienteId = payloadCliente.clienteId;
+        }
       }
     } catch (err) {
       console.error("[ChefeBot] Erro ao resolver cliente do pedido (ignorado):", err);

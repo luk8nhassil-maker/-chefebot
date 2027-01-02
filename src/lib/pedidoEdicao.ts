@@ -21,6 +21,11 @@ const MUTEX_RETRY_DELAY_MS = 50;
 
 export type EditStatus = "none" | "editing" | "edited";
 
+// Modo da sessão (Lucas, 2027-01-01): "completo" antes do aceite;
+// "pagamento" no Preparando — só pagamento/troco/misto, nada mais.
+// O modo mora no servidor (gravado no iniciar); flag do cliente não cria modo.
+export type EditMode = "completo" | "pagamento";
+
 export type EditHistoryEntry = {
   tipo: "iniciado" | "salvo" | "descartado" | "expirado";
   horario: string;
@@ -43,6 +48,7 @@ export type PedidoComEdicao = {
   isArchived?: boolean;
   revision?: number;
   editStatus?: EditStatus;
+  editMode?: EditMode;
   editSessionId?: string;
   editStartedAt?: string;
   editExpiresAt?: string;
@@ -107,6 +113,11 @@ export function pedidoAguardandoAceite(pedido: PedidoComEdicao): boolean {
   return pedido.status === "novo" && !pedido.isArchived;
 }
 
+/** Preparando: única janela da edição só do pagamento (depois do aceite). */
+export function pedidoEmPreparo(pedido: PedidoComEdicao): boolean {
+  return pedido.status === "em_preparo" && !pedido.isArchived;
+}
+
 export function pagamentoJaConfirmado(pedido: PedidoComEdicao): boolean {
   return pedido.pixConfirmado === true || pedido.pix?.status === "confirmado";
 }
@@ -139,6 +150,7 @@ export function limparEdicaoExpiradaSeNecessario<T extends PedidoComEdicao>(
   const limpo: T = {
     ...pedido,
     editStatus: "none",
+    editMode: undefined,
     editSessionId: undefined,
     editStartedAt: undefined,
     editExpiresAt: undefined,

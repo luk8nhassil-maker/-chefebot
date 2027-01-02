@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ROUTE_ROLES, verifyToken, type Role } from "@/lib/auth";
 import { ehRotaOperacionalAssinatura } from "@/lib/assinaturaChefeBotUi";
 import { ehProjetoVercelLegado } from "@/lib/vercelProjeto";
+import { previaFicticiaLocalAtiva } from "@/lib/previaFicticiaLocal";
 
 const CARDAPIO_DOMAIN = "chefedapizza.com.br";
 const LEGACY_PRODUCTION_ALIAS = "chefebot-pjif.vercel.app";
@@ -112,6 +113,18 @@ export async function proxy(req: NextRequest) {
   // Página pública APENAS de formulário; leitura e escrita exigem token de convite
   // validado no servidor. Nunca libera /configuracoes ou outras rotas.
   if (pathname === "/configuracoes/nota-fiscal/contador") {
+    return NextResponse.next();
+  }
+
+  // Prévia fictícia SÓ local/dev (Lucas): sem isto o proxy mandava
+  // /pedidos e /configuracoes para /login antes de a página poder mostrar
+  // os dados fictícios. Só as duas rotas exatas da prévia, só com
+  // NODE_ENV=development + ?previa=ficticia; subrotas e APIs seguem
+  // exigindo login, e em produção a condição é sempre falsa.
+  if (
+    (pathname === "/pedidos" || pathname === "/conversas" || pathname === "/configuracoes") &&
+    previaFicticiaLocalAtiva(req.nextUrl.searchParams)
+  ) {
     return NextResponse.next();
   }
 

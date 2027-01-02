@@ -1,6 +1,8 @@
-/* Utility information sits by the header; the question leads the menu. */
+/* Utility information colada na barra superior (Lucas, 2027-01-01):
+   "Aberto agora · Entrega" dentro do topo sólido, sem espaço e sem
+   cardzinho separado. The question leads the menu. */
 .wrap.wrap-start > main:has(> .home-screen) { padding-top: 10px; }
-.home-screen > .pilot-shop-status-row {
+.header-min > .pilot-shop-status-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -10,7 +12,6 @@
   padding: 0;
   font: 500 12px/1.35 var(--font-archivo,system-ui);
 }
-.home-screen > .pilot-shop-status-row + .home-copy { margin: 25px 0 17px; }
 .home-screen .home-copy h2 {
   color: var(--text-primary);
   font-size: clamp(22px, 6vw, 26px);

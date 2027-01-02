@@ -3,26 +3,10 @@ body .wrap .pilot-category-screen {
   --pilot-choice-radius: 16px;
   padding-top: 6px;
 }
+/* Botão voltar: mesmo desenho em todas as telas (círculo discreto do TopBack).
+   Aqui só o respiro da tela; tamanho, fundo, seta e título vêm da base. */
 body .wrap .pilot-category-screen > .top-back {
   margin-block: 4px 0;
-  gap: 10px;
-}
-body .wrap .pilot-category-screen > .top-back button {
-  width: 44px;
-  height: 44px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-primary);
-  box-shadow: none;
-}
-body .wrap .pilot-category-screen > .top-back button:focus-visible {
-  outline: 2px solid var(--text-secondary);
-  outline-offset: 1px;
-}
-body .wrap .pilot-category-screen .top-back-title {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 700;
 }
 body .wrap .pilot-category-screen .screen-head {
   margin: 21px 0 17px;
@@ -44,10 +28,11 @@ body .wrap .pilot-category-screen .pilot-section-art {
 }
 body .wrap .pilot-category-screen .screen-head h2 {
   color: var(--text-primary);
-  font-size: clamp(22px, 6vw, 26px);
-  font-weight: 850;
-  line-height: 1.16;
-  letter-spacing: -.025em;
+  font-family: var(--font-ui);
+  font-size: 25px;
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -.03em;
   margin-block-start: 0;
 }
 body .wrap .pilot-category-screen .screen-head p {
@@ -290,7 +275,7 @@ body .wrap .pilot-category-screen .size-grid .pilot-size-art{display:block;width
 /* Checkout controls stay above navigation and leave room for the last item. */
 body .wrap .pilot-border-screen.screen.active { animation: none; }
 body:has(.pilot-border-screen) .cartbar.show { display: none; }
-body .wrap .pilot-border-screen .screen-head { margin-block: 22px 17px; }
+body .wrap .pilot-border-screen .screen-head { margin-block: 20px 19px; }
 body .wrap .pilot-border-screen .pilot-border-label {
   margin: 16px 2px 9px;
   color: var(--text-secondary);
@@ -342,7 +327,7 @@ body .wrap .pilot-pizza-dock {
   border-radius: 17px;
   background: transparent;
 }
-/* The frosting belongs to the area behind the dock, not to its buttons. */
+/* Fade simples atrás do dock, sem vidro (Lucas, 2027-01-01). */
 body .wrap :is(.pilot-pizza-dock,.pilot-payment-cta)::before {
   content: "";
   position: absolute;
@@ -353,28 +338,6 @@ body .wrap :is(.pilot-pizza-dock,.pilot-payment-cta)::before {
   inline-size: min(100vw, 540px);
   inset-block: -22px calc(-6px - env(safe-area-inset-bottom, 0px));
   background: linear-gradient(to bottom, transparent, var(--bg) 55%);
-}
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  body .wrap :is(.pilot-pizza-dock,.pilot-payment-cta)::before {
-    background: linear-gradient(to bottom,
-      transparent,
-      color-mix(in srgb, var(--bg) 26%, transparent) 42%,
-      color-mix(in srgb, var(--bg) 61%, transparent) 100%);
-    -webkit-backdrop-filter: blur(11px) saturate(1.1);
-    backdrop-filter: blur(11px) saturate(1.1);
-    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 33px);
-    mask-image: linear-gradient(to bottom, transparent, #000 33px);
-  }
-}
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  body .wrap :is(.pilot-pizza-dock,.pilot-payment-cta)::before {
-    inset-block-start: 0;
-    background: var(--bg);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
 }
 body .wrap .pilot-pizza-dock .pilot-dock-action {
   display: grid;

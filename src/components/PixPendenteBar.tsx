@@ -111,11 +111,9 @@ function money(v: number) {
 // que só existe para abrir espaço no fluxo normal da página enquanto a
 // barra (fixa, fora do fluxo) está de fato visível.
 //
-// Visual "glass" (vidro escuro translúcido, sempre sobre --secondary/navy
-// independente do tema Light/Dark do site): resolve o problema de a barra
-// se confundir com cards claros atrás dela — um painel escuro com blur real
-// garante contraste alto de texto sobre qualquer conteúdo. Só a camada
-// visual muda aqui; posicionamento, hook, dados e navegação são os mesmos.
+// Visual sólido sem vidro (Lucas, 2027-01-01: retirar o vidro de todos
+// os lugares): painel escuro sólido sobre --secondary, contraste alto
+// sobre qualquer conteúdo, sem desfoque de fundo.
 export default function PixPendenteBar({ pendente }: { pendente: PixPendente | null }) {
   if (!pendente) return null;
 
@@ -162,9 +160,7 @@ export default function PixPendenteBar({ pendente }: { pendente: PixPendente | n
              (.delivery-cta-inner, .cartbar-inner, .payment-modal) — não é
              um valor novo. */
           border-radius:20px 20px 0 0;
-          background:color-mix(in srgb, var(--secondary) 86%, transparent);
-          -webkit-backdrop-filter:blur(20px) saturate(160%);
-          backdrop-filter:blur(20px) saturate(160%);
+          background:var(--secondary);
           border-top:1px solid color-mix(in srgb, var(--secondary-foreground) 14%, transparent);
           border-left:1px solid color-mix(in srgb, var(--secondary-foreground) 14%, transparent);
           border-right:1px solid color-mix(in srgb, var(--secondary-foreground) 14%, transparent);
@@ -176,9 +172,9 @@ export default function PixPendenteBar({ pendente }: { pendente: PixPendente | n
         .pix-pendente-bar-icon{
           width:30px;height:30px;border-radius:999px;flex-shrink:0;
           display:flex;align-items:center;justify-content:center;
-          background:color-mix(in srgb, var(--secondary-foreground) 13%, transparent);
-          border:1px solid color-mix(in srgb, var(--secondary-foreground) 18%, transparent);
-          color:var(--primary);
+          background:color-mix(in srgb, var(--pag-pix) 18%, transparent);
+          border:1px solid color-mix(in srgb, var(--pag-pix) 30%, transparent);
+          color:var(--pag-pix);
         }
         .pix-pendente-bar-content{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
         .pix-pendente-bar-badge{

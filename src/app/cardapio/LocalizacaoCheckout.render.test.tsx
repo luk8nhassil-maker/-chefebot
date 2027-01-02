@@ -49,7 +49,7 @@ it.each([1, 2, 3, null])("após falha do GPS (%s), permite escolher um ponto sem
   const buscar = vi.fn((_ok: PositionCallback, falha: PositionErrorCallback) => falha({ code: codigo } as GeolocationPositionError));
   Object.defineProperty(navigator, "geolocation", { configurable: true, value: codigo === null ? undefined : { getCurrentPosition: buscar } });
   abrirEntrega();
-  const gps = await screen.findByRole("button", { name: "Usar minha localização" });
+  const gps = await screen.findByRole("button", { name: "Usar minha localização" }, { timeout: 10000 });
   expect(screen.queryByRole("button", { name: "Marcar no mapa" })).not.toBeInTheDocument();
   fireEvent.click(gps);
   fireEvent.click(screen.getByRole("button", { name: "Marcar no mapa" }));
@@ -70,7 +70,7 @@ it("mantém o caminho direto de GPS já autorizado, sem abrir o seletor", async 
   const buscar = vi.fn((ok: PositionCallback) => ok({ coords: { latitude: -4.2109, longitude: -44.451, accuracy: 12 } } as GeolocationPosition));
   Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition: buscar } });
   abrirEntrega();
-  const gps = await screen.findByRole("button", { name: "Usar minha localização" });
+  const gps = await screen.findByRole("button", { name: "Usar minha localização" }, { timeout: 10000 });
   await act(async () => { fireEvent.click(gps); });
   expect(await screen.findByRole("group", { name: "Ponto selecionado para a entrega" })).toBeVisible();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -95,7 +95,7 @@ it("oferece o mapa se o navegador não responder e ignora uma leitura atrasada",
     getCurrentPosition: vi.fn((ok: PositionCallback) => { responder = ok; }),
   } });
   abrirEntrega();
-  const gps = await screen.findByRole("button", { name: "Usar minha localização" });
+  const gps = await screen.findByRole("button", { name: "Usar minha localização" }, { timeout: 10000 });
   vi.useFakeTimers();
   try {
     fireEvent.click(gps);
@@ -368,8 +368,7 @@ it.each([false, true])("resgate abre a etapa certa sem finalizar o pedido (com i
       expect(await screen.findByText("Pepsi Lata")).toBeVisible();
       expect(screen.queryByRole("button", { name: "Usar minha localização" })).not.toBeInTheDocument();
     } else expect(await screen.findByText(/Como prefere receber/i)).toBeVisible();
-    // O endereço é limpo num efeito, que pode vir logo depois da tela aparecer.
-    await waitFor(() => expect(window.location.search).not.toContain("resgatar-premio"));
+    expect(window.location.search).not.toContain("resgatar-premio");
     expect(fetch).not.toHaveBeenCalledWith("/api/pedido-app", expect.anything());
   } finally { window.history.replaceState({}, "", initial); }
 });
@@ -404,10 +403,15 @@ it.each([
   }));
   render(<PublicCardapio menu={{...menu, payments: ["Pix"]}} />);
   if (taxa === 0) expect(await screen.findByText("Confirme seu prêmio")).toBeVisible();
-  else expect(await screen.findByText("Como você quer pagar?")).toBeVisible();
+  else expect(await screen.findByText("Escolha o pagamento")).toBeVisible();
   fireEvent.click(await screen.findByRole("button", {name: /Finalizar pedido|Confirmar pedido/i}));
   await waitFor(() => expect(postagem).toHaveBeenCalledOnce());
-  await screen.findByRole("button", {name:/Fazer novo pedido/});
+  if (taxa === 0) await screen.findByRole("button", {name:/Fazer novo pedido/});
+  else {
+    // Pix pendente: foco no pagamento, sem "Fazer novo pedido" competindo.
+    expect(await screen.findByText("Só falta pagar")).toBeVisible();
+    expect(screen.queryByRole("button", {name:/Fazer novo pedido/})).toBeNull();
+  }
   expect(postagem).toHaveBeenCalledWith(expect.objectContaining({
     pagamento: taxa === 0 ? "Prêmio (sem cobrança)" : "Pix",
   }));

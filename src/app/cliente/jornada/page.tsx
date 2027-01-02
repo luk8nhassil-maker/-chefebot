@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowLeft, CheckCircle2, Gift, Pizza, Sparkles } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, Gift, Pizza, Sparkles } from 'lucide-react'
 import ClientBottomNav from '@/components/ClientBottomNav'
 import PixPendenteBar, { usePixPendente } from '@/components/PixPendenteBar'
 import { CF_OPEN_CART_KEY } from '@/lib/pedidoAtivoCliente'
@@ -269,8 +269,9 @@ export default function JornadaDoChefPage() {
         }
       `}</style>
       <div style={{ background: cores.cardBg, borderBottom: `1px solid ${cores.cardBorda}`, padding: '12px 20px', display: 'flex', alignItems: 'center', gap: 12 }}>
-        <a href="/cliente" aria-label="Voltar" style={{ color: cores.navy, display: 'flex' }}>
-          <ArrowLeft size={20} />
+        {/* Mesmo botão voltar do cardápio: círculo discreto 40px, fundo suave, seta fina. */}
+        <a href="/cliente" aria-label="Voltar" style={{ color: cores.textoSecundario, display: 'grid', placeItems: 'center', width: 40, height: 40, flex: 'none', borderRadius: '50%', background: 'color-mix(in srgb, var(--foreground) 7%, transparent)' }}>
+          <ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" />
         </a>
         <div style={{ fontSize: 15, fontWeight: 700 }}>{jornada?.textos.tituloTrilha ?? 'Jornada do Chef'}</div>
       </div>

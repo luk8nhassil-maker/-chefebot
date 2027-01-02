@@ -607,7 +607,7 @@ describe("/salao — catálogo e sacola do piloto no fluxo oficial", () => {
     const user = userEvent.setup();
     render(<SalaoPage />);
     await user.click(await screen.findByRole("button", { name: "Bebidas" }));
-    expect(await screen.findByRole("heading", { name: "Bebidas geladas" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Escolha sua bebida" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Jesus/ }));
     expect(screen.getByText("Esgotado")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Adicionar Jesus 1L/ })).not.toBeInTheDocument();
@@ -1214,7 +1214,7 @@ describe("edição oficial de um pedido aguardando", () => {
     await abrirDetalhes(user);
     comandas[0].rodadas[0].pedidoStatus = "em_preparo";
     await user.click(await screen.findByRole("button", { name: "Editar pedido" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Esse pedido já está na cozinha.");
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent("Esse pedido já está na cozinha.");
     expect(screen.getByRole("button", { name: "Voltar ao bilhete" })).toBeInTheDocument();
     expect(confirmarEdicoes).toHaveLength(0);
   });

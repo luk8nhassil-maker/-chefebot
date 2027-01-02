@@ -117,6 +117,20 @@ describe("PATCH /api/orders — bloqueio durante edição do cliente", () => {
     expect(res.status).toBe(409);
   });
 
+  test("painel não manda pra entrega enquanto o cliente edita só o pagamento no Preparando", async () => {
+    seedPedido({
+      status: "em_preparo",
+      editStatus: "editing",
+      editMode: "pagamento",
+      editSessionId: "sessao-cliente",
+      editExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const res = await PATCH(patchRequest({ id: "ped_edicao_1", status: "saiu_entrega", silent: true }));
+    expect(res.status).toBe(409);
+    const pedidos = redisStore.get("pedidos") as Array<Record<string, unknown>>;
+    expect(pedidos[0].status).toBe("em_preparo");
+  });
+
   test("adiar pedido antigo grava o reaviso e não produz um segundo aceite", async () => {
     const id = String(Date.now() - 48 * 60 * 60_000);
     seedPedido({ id, pagamento: "Dinheiro", tipoEntrega: "pickup" });
@@ -185,5 +199,35 @@ describe("pedido pago do Salão não é removido durante o preparo", () => {
     expect(redisStore.get("pedidos")).toEqual([original]);
     await expect(PATCH(patchRequest({ id: original.id, status: "saiu_entrega", silent: true }))).resolves.toMatchObject({ status: 200 });
     expect(redisStore.get("pedidos")).toMatchObject([{ status: "saiu_entrega", pagamento: "Cartão" }]);
+  });
+});
+
+describe("DELETE /api/orders — exclusão durante edição do cliente", () => {
+  test("rejeita excluir com 409 enquanto o cliente edita e mantém o pedido", async () => {
+    seedPedido({
+      editStatus: "editing",
+      editSessionId: "sessao-cliente",
+      editExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+    });
+    const res = await DELETE(new NextRequest("http://localhost/api/orders?id=ped_edicao_1", {
+      method: "DELETE", headers: { cookie: "auth-token=token-admin" },
+    }));
+    expect(res.status).toBe(409);
+    const data = await res.json();
+    expect(data.code).toBe("cliente_editando");
+    expect(redisStore.get("pedidos")).toHaveLength(1);
+  });
+
+  test("lock expirado não trava a exclusão", async () => {
+    seedPedido({
+      editStatus: "editing",
+      editSessionId: "sessao-velha",
+      editExpiresAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const res = await DELETE(new NextRequest("http://localhost/api/orders?id=ped_edicao_1", {
+      method: "DELETE", headers: { cookie: "auth-token=token-admin" },
+    }));
+    expect(res.status).toBe(200);
+    expect(redisStore.get("pedidos")).toHaveLength(0);
   });
 });

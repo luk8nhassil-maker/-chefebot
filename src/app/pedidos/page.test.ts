@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf-8").replace(/\r\n/g, "\n");
 
 // Corpo do useEffect de auto-verificação, isolado para os testes de cadência.
-const inicioEfeitoMarcador = "useEffect(() => {\n    if (!isAdmin || loading) return";
+const inicioEfeitoMarcador = "useEffect(() => {\n    if (previaFicticia || !isAdmin || loading) return";
 const corpoEfeito = fonte.slice(
   fonte.indexOf(inicioEfeitoMarcador),
   fonte.indexOf("}, [isAdmin, loading])") + "}, [isAdmin, loading])".length
@@ -308,5 +308,43 @@ describe("/pedidos — controle do WhatsApp exige interação explícita", () =>
   test("toggle envia a origem identificada sem perder o botão operacional", () => {
     expect(fonte).toContain("<ControleWhatsAppPedidos onRoboNovo={aoSaberRoboNovo} />");
     expect(fonte).not.toContain('fetch("/api/bot-status"');
+  });
+});
+
+describe("/pedidos — prévia fictícia local sem login", () => {
+  test("prévia semeia pedidos fictícios e nunca carrega da API", () => {
+    expect(fonte).toContain("previaFicticiaLocalNaUrlAtual()");
+    expect(fonte).toContain("pedidosPainelPreviaFicticia() as Pedido[]");
+    const completa = fonte.slice(fonte.indexOf("const carregarPedidosCompleto"), fonte.indexOf("const carregarPedidos ="));
+    expect(completa).toContain("if (previaFicticia) return");
+    expect(completa.indexOf("if (previaFicticia) return")).toBeLessThan(completa.indexOf('fetch("/api/orders?operacional=true"'));
+    // Sem prévia, não autenticado continua indo para o login real.
+    expect(fonte).toContain('router.push("/login?callbackUrl=/pedidos")');
+  });
+
+  test("ações e robô/WhatsApp ficam bloqueados na prévia", () => {
+    expect(fonte).toContain("{!previaFicticia && <ControleWhatsAppPedidos");
+    expect(fonte).toContain("{!previaFicticia && <RoboNovoModal />}");
+    expect(fonte).toContain("{!previaFicticia && <AtualizacaoAutomatica />}");
+    expect(fonte).toContain("{!previaFicticia && limpezaOperacionalAtiva()");
+    const avancar = fonte.slice(fonte.indexOf("const avancarStatus"), fonte.indexOf("async function carregarEntregadores"));
+    expect(avancar).toContain("if (previaFicticia)");
+    expect(avancar.indexOf("if (previaFicticia)")).toBeLessThan(avancar.indexOf('fetch("/api/orders"'));
+  });
+
+  test("sem banner/nome de prévia fictícia na tela do painel", () => {
+    expect(fonte).not.toContain("AVISO_PREVIA_FICTICIA");
+  });
+});
+
+describe("/pedidos — cancelado em vermelho suave (main PR #680, layout local preservado)", () => {
+  test("cancelado é informação: cor suave comum, zero na cor normal, botão de cancelar segue danger", () => {
+    expect(fonte).toContain('import { COR_CANCELADO } from "@/lib/corCancelado"');
+    expect(fonte).toContain("cancelado:    { accent: COR_CANCELADO.texto");
+    expect(fonte).toContain("cardBg: COR_CANCELADO.fundo");
+    expect(fonte).toContain('btnBg: "var(--danger)"');
+    expect(fonte).toContain('const semCancelados = cancelados && s.count === 0');
+    expect(fonte).toContain('color: semCancelados ? "var(--foreground-secondary)" : sc.accent');
+    expect(fonte).toContain("if (isCanceled) rowBorder = COR_CANCELADO.borda");
   });
 });

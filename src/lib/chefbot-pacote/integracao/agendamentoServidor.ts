@@ -15,6 +15,8 @@ export async function configAgendamentoLoja(
   const horario = lerHorario(config);
   const excecoes = new Map(controles.excecoes.map((e) => [e.data, e]));
   return {
+    // Mesmo horizonte do modal aprovado: mês seguinte inteiro (62d).
+    horizonteMaxDias: 62,
     horarioDaLoja: (diaISO) => {
       if (!horario) return null;
       const excecao = excecoes.get(diaISO);

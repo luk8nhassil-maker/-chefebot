@@ -37,6 +37,7 @@ import {
   tokensIguais,
   lockEdicaoAtivo,
   pedidoAguardandoAceite,
+  pedidoEmPreparo,
   pagamentoJaConfirmado,
 } from "@/lib/pedidoEdicao";
 
@@ -52,6 +53,7 @@ type SalvarEdicaoBody = {
   referencia?: string;
   pagamento?: string;
   troco?: string;
+  somentePagamento?: boolean;
   observacao?: string;
 };
 
@@ -80,7 +82,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const statusToken = (body.statusToken || "").trim();
   const editSessionId = (body.editSessionId || "").trim();
-  if (!id || !statusToken || !editSessionId || !Array.isArray(body.itens) || body.itens.length === 0) {
+  // Só pagamento (Preparando) não manda itens: quem decide o modo é a
+  // sessão gravada no servidor, nunca esta flag sozinha.
+  if (!id || !statusToken || !editSessionId || (!body.somentePagamento && (!Array.isArray(body.itens) || body.itens.length === 0))) {
     return NextResponse.json({ ok: false, error: "Pedido inválido" }, { status: 400 });
   }
   if (!body.pagamento || !body.pagamento.trim()) {
@@ -95,7 +99,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (temDinheiroNoPagamento(pagamento) && !body.troco?.trim()) {
     return NextResponse.json({ ok: false, error: "Troco obrigatorio para dinheiro" }, { status: 400 });
   }
-  if (body.tipoEntrega === "delivery" && (!body.bairro?.trim() || !body.rua?.trim() || !body.numero?.trim())) {
+  if (!body.somentePagamento && body.tipoEntrega === "delivery" && (!body.bairro?.trim() || !body.rua?.trim() || !body.numero?.trim())) {
     return NextResponse.json({ ok: false, error: "Endereco obrigatorio para entrega" }, { status: 400 });
   }
 
@@ -131,12 +135,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       });
     }
 
+    const modoPagamento = pedido.editMode === "pagamento";
+    if (body.somentePagamento && !modoPagamento) {
+      return NextResponse.json(
+        { ok: false, error: "Sessão de edição inválida. Toque em Editar pedido novamente." },
+        { status: 409 }
+      );
+    }
     if (pedido.premioRankingId || body.itens?.some((item) => item.premioRankingId)) {
       return NextResponse.json({ ok: false, error: "Pedido com prêmio não pode ser editado. Cancele antes da entrega para restaurar o mesmo direito." }, { status: 409 });
     }
-    if (!pedidoAguardandoAceite(pedido)) {
+    if (modoPagamento ? !pedidoEmPreparo(pedido) : !pedidoAguardandoAceite(pedido)) {
       return NextResponse.json(
-        { ok: false, error: "Este pedido já foi aceito pela loja e não pode mais ser alterado." },
+        { ok: false, error: modoPagamento ? "Só dá para trocar o pagamento enquanto o pedido está sendo preparado." : "Este pedido já foi aceito pela loja e não pode mais ser alterado." },
         { status: 409 }
       );
     }
@@ -166,163 +177,188 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       );
     }
 
-    const menu = await getMENUDinamico({ incluirMapaEntrega: body.tipoEntrega === "delivery" });
-
-    const temPromo = body.itens.some((item) => item.kind === "promo");
-    const promos = temPromo ? ((await redis.get<Promocao[]>(PROMOS_KEY)) || []) : [];
-    const esgotadosPromo = temPromo ? (await obterEsgotadosEfetivos(menu)) : [];
-    const catalogoPromo = temPromo ? catalogoDoMenu(menu as never) : [];
-    const promoUnitPrice = makePromoUnitPrice({
-      promos,
-      esgotadosPromo,
-      dentroDaJanela,
-      promocaoIndisponivel,
-      precoFinalPromocao: (promo) => precoFinalPromocao(promo, catalogoPromo),
-    });
-
-    // Itens com seleção estruturada por ID (Fase 2/6 — catálogo/motor nativo
-    // de pizza e dos demais produtos configuráveis): resolvidos por
-    // @/lib/pricing/pizzaEngine / @/lib/catalog/simpleProducts, nunca por
-    // officialUnitPrice/name-detail às cegas. Um item reconhecido aqui como
-    // "novo formato" (tem pizzaSelection ou simpleSelection) que falhe a
-    // validação é definitivo — NUNCA cai para o caminho legado abaixo.
-    // `esgotados` é lido FRESCO do Redis (compartilhado pelos dois
-    // catálogos) sempre que algum item precisa dele — um sabor/produto que
-    // esgota entre a montagem da edição e o salvamento é pego aqui.
-    const temSelecaoPizzaEstruturada = body.itens.some((item) => temSelecaoEstruturada(item));
-    const temSelecaoSimplesEstruturadaAlgumItem = body.itens.some((item) => temSelecaoSimplesEstruturada(item));
-    const precisaCatalogoEstruturado = temSelecaoPizzaEstruturada || temSelecaoSimplesEstruturadaAlgumItem;
-    const [esgotadosLegado, estoqueItens] = precisaCatalogoEstruturado
-      ? await Promise.all([obterEsgotadosLegado(), obterEstoqueItens()])
-      : [[], {}];
-    const esgotadosIds = Object.values(estoqueItens).filter((item) => item.esgotado).map((item) => item.id);
-    const pizzaCatalog = temSelecaoPizzaEstruturada ? buildPizzaCatalog(menu, esgotadosLegado, esgotadosIds) : null;
-    const simpleCatalog = temSelecaoSimplesEstruturadaAlgumItem ? buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds) : null;
-
-    let itensValidados: { itemCanonico: ItemApp; linha: string; unitPrice: number | null; qty: number; motivo?: string }[];
-    try {
-      itensValidados = body.itens.map((item) => {
-        // Fail-closed (hardening pós-auditoria, 5ª rodada): pizzaSelection
-        // E simpleSelection juntas no mesmo item nunca são resolvidas por
-        // precedência silenciosa — o item inteiro é rejeitado ANTES de
-        // qualquer resolver ser escolhido.
-        if (temSelecaoDupla(item)) {
-          return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: "Seleção dupla (pizzaSelection e simpleSelection juntas)" };
-        }
-        if (temSelecaoEstruturada(item)) {
-          const resolvido = resolverItemComSelecaoEstruturada(item, pizzaCatalog!);
-          if (!resolvido.ok) return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: resolvido.error };
-          return {
-            itemCanonico: resolvido.item,
-            linha: formatItem(resolvido.item),
-            unitPrice: resolvido.item.price,
-            qty: item.qty,
-          };
-        }
-        // Itens simples com seleção estruturada por ID (Fase 6 — Calzone,
-        // Mini-Pizza, Macarronada, sucos): mesma regra da pizza acima —
-        // reconhecido pela presença de `simpleSelection`, e uma falha aqui é
-        // definitiva (nunca cai para o legado abaixo).
-        if (temSelecaoSimplesEstruturada(item)) {
-          const resolvido = resolverItemComSelecaoSimplesEstruturada(item, simpleCatalog!);
-          if (!resolvido.ok) return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: resolvido.error };
-          return {
-            itemCanonico: resolvido.item,
-            linha: formatItem(resolvido.item),
-            unitPrice: resolvido.item.price,
-            qty: item.qty,
-          };
-        }
-        const unitPriceLegado = item.kind === "promo" ? promoUnitPrice(item) : officialUnitPrice(item, menu as MenuPedidoApp);
-        return {
-          itemCanonico: item,
-          linha: formatItem(item),
-          unitPrice: unitPriceLegado,
-          qty: item.qty,
-          ...(unitPriceLegado === null ? { motivo: "Item legado (name/detail) não reconhecido no cardápio atual" } : {}),
-        };
-      });
-    } catch (err) {
-      // Hardening (hotfix "Item inválido" mascarado, ver POST /api/pedido-app):
-      // loga a causa real para diagnóstico; a resposta ao cliente continua genérica.
-      console.error("[ChefeBot] Erro inesperado ao resolver itens da edição do pedido:", err instanceof Error ? err.message : err);
-      return NextResponse.json({ ok: false, error: "Item inválido" }, { status: 400 });
-    }
-    const itemInvalido = itensValidados.find((item) => item.unitPrice === null);
-    if (itemInvalido) {
-      console.error("[ChefeBot] Item de edição de pedido rejeitado:", itemInvalido.motivo ?? "motivo não capturado");
-      return NextResponse.json({ ok: false, error: "Item inválido", motivo: itemInvalido.motivo }, { status: 400 });
-    }
-    const itensCanonicos = itensValidados.map((item) => item.itemCanonico);
-    const itens = itensValidados.map((item) => item.linha);
-    const subtotal = itensValidados.reduce((s, item) => s + item.unitPrice! * item.qty, 0);
-
-    // Desconto de fidelidade (resgate) já foi validado e debitado na criação
-    // do pedido — a edição preserva o valor concedido, nunca revalida a
-    // reserva de novo (ela já foi consumida e não existe mais como "reservado").
-    const descontoFidelidade = pedido.descontoFidelidade || 0;
-    const subtotalComDesconto = Math.max(0, subtotal - descontoFidelidade);
-    if (body.tipoEntrega === "delivery" && !menu.neighborhoods.some(
-      n => n.name.toLowerCase().trim() === body.bairro?.toLowerCase().trim() && Number.isFinite(n.fee) && n.fee >= 0,
-    )) return NextResponse.json({ ok: false, error: "Bairro não atendido. Confira o endereço." }, { status: 422 });
-    const taxa = computeTaxaApp(body.tipoEntrega || "retirada", body.bairro, menu.neighborhoods as Array<{ name: string; fee: number }>);
-    const total = subtotalComDesconto + taxa;
-
-    // Fase 3 — snapshot oficial estruturado (aditivo), recalculado do zero a
-    // cada edição salva (nunca reaproveita o snapshot anterior, que ficaria
-    // inconsistente com os novos itens/total). Sem a complexidade de
-    // idempotência da criação (esta rota não tem attempt de retry) — os
-    // valores já são sempre os finais aqui.
-    //
-    // Desconto efetivo = subtotal - subtotalComDesconto (a MESMA derivação
-    // acima), nunca o descontoFidelidade cru: se os itens editados
-    // encolheram o subtotal abaixo do desconto concedido na criação,
-    // subtotalComDesconto já é clampado em 0 (nunca fica negativo) — usar
-    // descontoFidelidade cru aqui quebraria
-    // subtotalCents - descontoCents + taxaCents === totalCents.
-    const descontoEfetivo = subtotal - subtotalComDesconto;
-    const itensBody = body.itens;
-    const snapshotOficial = construirSnapshotOficial({
-      itens: itensValidados.map((item, i) =>
-        construirSnapshotItem({
-          kind: item.itemCanonico.kind,
-          nome: item.itemCanonico.name,
-          detalhe: item.itemCanonico.detail,
-          quantidade: item.qty,
-          precoUnitarioReais: item.unitPrice!,
-          selecao: itensBody[i].pizzaSelection ?? itensBody[i].simpleSelection,
-        })
-      ),
-      subtotalReais: subtotal,
-      descontoReais: descontoEfetivo,
-      taxaReais: taxa,
-      tipoEntrega: body.tipoEntrega || "retirada",
-      bairro: body.bairro,
-      pagamento,
-      criadoEm: new Date().toISOString(),
-    });
-
-    // Invariante do pagamento composto: a soma das partes é revalidada contra
-    // o total RECALCULADO agora, nunca contra o que foi gravado na criação.
-    // Alterar itens muda o total, e um pagamento misto que fechava antes pode
-    // deixar de fechar — sem esta checagem a loja receberia Pix + dinheiro
-    // somando um valor diferente do pedido.
-    if (!pagamentoAindaValido(pagamento, total)) {
-      return NextResponse.json(
-        { ok: false, error: "A divisão entre Pix e dinheiro não fecha com o novo total do pedido. Ajuste os valores antes de salvar." },
-        { status: 400 }
-      );
-    }
-
-    if (temDinheiroNoPagamento(pagamento) && body.troco?.trim() && !/sem\s*troco/i.test(body.troco)) {
-      const valorTroco = parseFloat(body.troco.replace(",", ".").replace(/[^0-9.]/g, ""));
-      const baseTroco = valorDinheiroEsperado(pagamento, total);
-      if (isNaN(valorTroco) || valorTroco < baseTroco) {
-        return NextResponse.json({ ok: false, error: "Valor de troco insuficiente para a parte em dinheiro" }, { status: 400 });
+    const itensBodyReq = body.itens ?? [];
+    // No modo pagamento nada do pedido é recalculado a partir do cliente:
+    // total/itens/endereço são os do servidor; só pagamento e troco mudam.
+    // Misto e troco são revalidados contra esse total do servidor.
+    let total = pedido.total;
+    let itens = pedido.itens;
+    let itensCanonicos = pedido.itensDetalhados || [];
+    let snapshotOficial = pedido.snapshotOficial ? { ...pedido.snapshotOficial, pagamento } : undefined;
+    let taxa = pedido.taxaEntrega || 0;
+    let endereco = pedido.endereco;
+    if (modoPagamento) {
+      if (!pagamentoAindaValido(pagamento, total)) {
+        return NextResponse.json(
+          { ok: false, error: "A divisão entre Pix e dinheiro não fecha com o total do pedido. Ajuste os valores antes de salvar." },
+          { status: 400 }
+        );
       }
-    }
+      if (temDinheiroNoPagamento(pagamento) && body.troco?.trim() && !/sem\s*troco/i.test(body.troco)) {
+        const valorTroco = parseFloat(body.troco.replace(",", ".").replace(/[^0-9.]/g, ""));
+        if (isNaN(valorTroco) || valorTroco < valorDinheiroEsperado(pagamento, total)) {
+          return NextResponse.json({ ok: false, error: "Valor de troco insuficiente para a parte em dinheiro" }, { status: 400 });
+        }
+      }
+    } else {
+      const menu = await getMENUDinamico({ incluirMapaEntrega: body.tipoEntrega === "delivery" });
 
-    const endereco = buildEnderecoApp({ tipoEntrega: body.tipoEntrega || "retirada", rua: body.rua, numero: body.numero, bairro: body.bairro });
+      const temPromo = itensBodyReq.some((item) => item.kind === "promo");
+      const promos = temPromo ? ((await redis.get<Promocao[]>(PROMOS_KEY)) || []) : [];
+      const esgotadosPromo = temPromo ? (await obterEsgotadosEfetivos(menu)) : [];
+      const catalogoPromo = temPromo ? catalogoDoMenu(menu as never) : [];
+      const promoUnitPrice = makePromoUnitPrice({
+        promos,
+        esgotadosPromo,
+        dentroDaJanela,
+        promocaoIndisponivel,
+        precoFinalPromocao: (promo) => precoFinalPromocao(promo, catalogoPromo),
+      });
+
+      // Itens com seleção estruturada por ID (Fase 2/6 — catálogo/motor nativo
+      // de pizza e dos demais produtos configuráveis): resolvidos por
+      // @/lib/pricing/pizzaEngine / @/lib/catalog/simpleProducts, nunca por
+      // officialUnitPrice/name-detail às cegas. Um item reconhecido aqui como
+      // "novo formato" (tem pizzaSelection ou simpleSelection) que falhe a
+      // validação é definitivo — NUNCA cai para o caminho legado abaixo.
+      // `esgotados` é lido FRESCO do Redis (compartilhado pelos dois
+      // catálogos) sempre que algum item precisa dele — um sabor/produto que
+      // esgota entre a montagem da edição e o salvamento é pego aqui.
+      const temSelecaoPizzaEstruturada = itensBodyReq.some((item) => temSelecaoEstruturada(item));
+      const temSelecaoSimplesEstruturadaAlgumItem = itensBodyReq.some((item) => temSelecaoSimplesEstruturada(item));
+      const precisaCatalogoEstruturado = temSelecaoPizzaEstruturada || temSelecaoSimplesEstruturadaAlgumItem;
+      const [esgotadosLegado, estoqueItens] = precisaCatalogoEstruturado
+        ? await Promise.all([obterEsgotadosLegado(), obterEstoqueItens()])
+        : [[], {}];
+      const esgotadosIds = Object.values(estoqueItens).filter((item) => item.esgotado).map((item) => item.id);
+      const pizzaCatalog = temSelecaoPizzaEstruturada ? buildPizzaCatalog(menu, esgotadosLegado, esgotadosIds) : null;
+      const simpleCatalog = temSelecaoSimplesEstruturadaAlgumItem ? buildSimpleCatalog(menu, esgotadosLegado, esgotadosIds) : null;
+
+      let itensValidados: { itemCanonico: ItemApp; linha: string; unitPrice: number | null; qty: number; motivo?: string }[];
+      try {
+        itensValidados = itensBodyReq.map((item) => {
+          // Fail-closed (hardening pós-auditoria, 5ª rodada): pizzaSelection
+          // E simpleSelection juntas no mesmo item nunca são resolvidas por
+          // precedência silenciosa — o item inteiro é rejeitado ANTES de
+          // qualquer resolver ser escolhido.
+          if (temSelecaoDupla(item)) {
+            return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: "Seleção dupla (pizzaSelection e simpleSelection juntas)" };
+          }
+          if (temSelecaoEstruturada(item)) {
+            const resolvido = resolverItemComSelecaoEstruturada(item, pizzaCatalog!);
+            if (!resolvido.ok) return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: resolvido.error };
+            return {
+              itemCanonico: resolvido.item,
+              linha: formatItem(resolvido.item),
+              unitPrice: resolvido.item.price,
+              qty: item.qty,
+            };
+          }
+          // Itens simples com seleção estruturada por ID (Fase 6 — Calzone,
+          // Mini-Pizza, Macarronada, sucos): mesma regra da pizza acima —
+          // reconhecido pela presença de `simpleSelection`, e uma falha aqui é
+          // definitiva (nunca cai para o legado abaixo).
+          if (temSelecaoSimplesEstruturada(item)) {
+            const resolvido = resolverItemComSelecaoSimplesEstruturada(item, simpleCatalog!);
+            if (!resolvido.ok) return { itemCanonico: item, linha: "", unitPrice: null, qty: item.qty, motivo: resolvido.error };
+            return {
+              itemCanonico: resolvido.item,
+              linha: formatItem(resolvido.item),
+              unitPrice: resolvido.item.price,
+              qty: item.qty,
+            };
+          }
+          const unitPriceLegado = item.kind === "promo" ? promoUnitPrice(item) : officialUnitPrice(item, menu as MenuPedidoApp);
+          return {
+            itemCanonico: item,
+            linha: formatItem(item),
+            unitPrice: unitPriceLegado,
+            qty: item.qty,
+            ...(unitPriceLegado === null ? { motivo: "Item legado (name/detail) não reconhecido no cardápio atual" } : {}),
+          };
+        });
+      } catch (err) {
+        // Hardening (hotfix "Item inválido" mascarado, ver POST /api/pedido-app):
+        // loga a causa real para diagnóstico; a resposta ao cliente continua genérica.
+        console.error("[ChefeBot] Erro inesperado ao resolver itens da edição do pedido:", err instanceof Error ? err.message : err);
+        return NextResponse.json({ ok: false, error: "Item inválido" }, { status: 400 });
+      }
+      const itemInvalido = itensValidados.find((item) => item.unitPrice === null);
+      if (itemInvalido) {
+        console.error("[ChefeBot] Item de edição de pedido rejeitado:", itemInvalido.motivo ?? "motivo não capturado");
+        return NextResponse.json({ ok: false, error: "Item inválido", motivo: itemInvalido.motivo }, { status: 400 });
+      }
+      itensCanonicos = itensValidados.map((item) => item.itemCanonico);
+      itens = itensValidados.map((item) => item.linha);
+      const subtotal = itensValidados.reduce((s, item) => s + item.unitPrice! * item.qty, 0);
+
+      // Desconto de fidelidade (resgate) já foi validado e debitado na criação
+      // do pedido — a edição preserva o valor concedido, nunca revalida a
+      // reserva de novo (ela já foi consumida e não existe mais como "reservado").
+      const descontoFidelidade = pedido.descontoFidelidade || 0;
+      const subtotalComDesconto = Math.max(0, subtotal - descontoFidelidade);
+      if (body.tipoEntrega === "delivery" && !menu.neighborhoods.some(
+        n => n.name.toLowerCase().trim() === body.bairro?.toLowerCase().trim() && Number.isFinite(n.fee) && n.fee >= 0,
+      )) return NextResponse.json({ ok: false, error: "Bairro não atendido. Confira o endereço." }, { status: 422 });
+      taxa = computeTaxaApp(body.tipoEntrega || "retirada", body.bairro, menu.neighborhoods as Array<{ name: string; fee: number }>);
+      total = subtotalComDesconto + taxa;
+
+      // Fase 3 — snapshot oficial estruturado (aditivo), recalculado do zero a
+      // cada edição salva (nunca reaproveita o snapshot anterior, que ficaria
+      // inconsistente com os novos itens/total). Sem a complexidade de
+      // idempotência da criação (esta rota não tem attempt de retry) — os
+      // valores já são sempre os finais aqui.
+      //
+      // Desconto efetivo = subtotal - subtotalComDesconto (a MESMA derivação
+      // acima), nunca o descontoFidelidade cru: se os itens editados
+      // encolheram o subtotal abaixo do desconto concedido na criação,
+      // subtotalComDesconto já é clampado em 0 (nunca fica negativo) — usar
+      // descontoFidelidade cru aqui quebraria
+      // subtotalCents - descontoCents + taxaCents === totalCents.
+      const descontoEfetivo = subtotal - subtotalComDesconto;
+      const itensBody = itensBodyReq;
+      snapshotOficial = construirSnapshotOficial({
+        itens: itensValidados.map((item, i) =>
+          construirSnapshotItem({
+            kind: item.itemCanonico.kind,
+            nome: item.itemCanonico.name,
+            detalhe: item.itemCanonico.detail,
+            quantidade: item.qty,
+            precoUnitarioReais: item.unitPrice!,
+            selecao: itensBody[i].pizzaSelection ?? itensBody[i].simpleSelection,
+          })
+        ),
+        subtotalReais: subtotal,
+        descontoReais: descontoEfetivo,
+        taxaReais: taxa,
+        tipoEntrega: body.tipoEntrega || "retirada",
+        bairro: body.bairro,
+        pagamento,
+        criadoEm: new Date().toISOString(),
+      });
+
+      // Invariante do pagamento composto: a soma das partes é revalidada contra
+      // o total RECALCULADO agora, nunca contra o que foi gravado na criação.
+      // Alterar itens muda o total, e um pagamento misto que fechava antes pode
+      // deixar de fechar — sem esta checagem a loja receberia Pix + dinheiro
+      // somando um valor diferente do pedido.
+      if (!pagamentoAindaValido(pagamento, total)) {
+        return NextResponse.json(
+          { ok: false, error: "A divisão entre Pix e dinheiro não fecha com o novo total do pedido. Ajuste os valores antes de salvar." },
+          { status: 400 }
+        );
+      }
+
+      if (temDinheiroNoPagamento(pagamento) && body.troco?.trim() && !/sem\s*troco/i.test(body.troco)) {
+        const valorTroco = parseFloat(body.troco.replace(",", ".").replace(/[^0-9.]/g, ""));
+        const baseTroco = valorDinheiroEsperado(pagamento, total);
+        if (isNaN(valorTroco) || valorTroco < baseTroco) {
+          return NextResponse.json({ ok: false, error: "Valor de troco insuficiente para a parte em dinheiro" }, { status: 400 });
+        }
+      }
+
+      endereco = buildEnderecoApp({ tipoEntrega: body.tipoEntrega || "retirada", rua: body.rua, numero: body.numero, bairro: body.bairro });
+    }
 
     // --- Pix: nunca deixa a cobrança antiga confirmar a revisão nova ---
     // Comparação sempre entre formas canônicas: um pedido antigo gravado com
@@ -382,28 +418,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         troco: pedido.troco,
         observacao: pedido.observacao,
       },
-      { itens, total, pagamento, tipoEntrega: body.tipoEntrega, endereco, troco: body.troco, observacao: body.observacao }
+      modoPagamento
+        ? { itens: pedido.itens, total: pedido.total, pagamento, tipoEntrega: pedido.tipoEntrega, endereco: pedido.endereco, troco: body.troco, observacao: pedido.observacao }
+        : { itens, total, pagamento, tipoEntrega: body.tipoEntrega, endereco, troco: body.troco, observacao: body.observacao }
     );
 
     const agora = new Date().toISOString();
     const novaRevisao = revisaoAtual + 1;
-    const camposAtualizados: Partial<PedidoRedis> = {
-      itens,
-      itensDetalhados: itensCanonicos,
-      snapshotOficial,
-      total,
-      ...(taxa ? { taxaEntrega: taxa } : { taxaEntrega: undefined }),
-      endereco,
-      ...(body.tipoEntrega ? { tipoEntrega: body.tipoEntrega } : {}),
-      ...(body.tipoEntrega === "delivery" ? { bairro: body.bairro, rua: body.rua, enderecoNumero: body.numero } : { bairro: undefined, rua: undefined, enderecoNumero: undefined }),
-      ...(body.referencia ? { referencia: body.referencia } : { referencia: undefined }),
+    const camposBase: Partial<PedidoRedis> = {
       pagamento,
       ...(body.troco ? { troco: body.troco } : { troco: undefined }),
-      ...(body.observacao ? { observacao: body.observacao } : { observacao: undefined }),
       pix: novoPix,
+      // Pix novo/pendente nunca nasce confirmado: só confirma quando cair.
+      ...(novoTemPix ? { pixConfirmado: false } : {}),
       pixSubstituido,
       revision: novaRevisao,
       editStatus: "edited",
+      editMode: undefined,
       editSessionId: undefined,
       editStartedAt: undefined,
       editExpiresAt: undefined,
@@ -412,6 +443,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       editedBy: "cliente",
       changesSummary,
     };
+    const camposAtualizados: Partial<PedidoRedis> = modoPagamento
+      ? {
+          ...camposBase,
+          ...(snapshotOficial ? { snapshotOficial } : {}),
+        }
+      : {
+          ...camposBase,
+          itens,
+          itensDetalhados: itensCanonicos,
+          snapshotOficial,
+          total,
+          ...(taxa ? { taxaEntrega: taxa } : { taxaEntrega: undefined }),
+          endereco,
+          ...(body.tipoEntrega ? { tipoEntrega: body.tipoEntrega } : {}),
+          ...(body.tipoEntrega === "delivery" ? { bairro: body.bairro, rua: body.rua, enderecoNumero: body.numero } : { bairro: undefined, rua: undefined, enderecoNumero: undefined }),
+          ...(body.referencia ? { referencia: body.referencia } : { referencia: undefined }),
+          ...(body.observacao ? { observacao: body.observacao } : { observacao: undefined }),
+        };
 
     // Pix já foi preparado acima (chamada externa ao Mercado Pago, fora de
     // qualquer lock). Daqui pra frente: protegido pelo lock GLOBAL de
@@ -425,7 +474,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         return { persistir: false, resultado: { tipo: "nao_encontrado" } };
       }
       const pedidoFresco = pedidosFrescos[indexFresco];
-      if (pedidoFresco.editStatus !== "editing" || pedidoFresco.editSessionId !== editSessionId) {
+      if (pedidoFresco.editStatus !== "editing" || pedidoFresco.editSessionId !== editSessionId || (pedidoFresco.editMode === "pagamento") !== modoPagamento) {
+        return { persistir: false, resultado: { tipo: "sessao_invalida" } };
+      }
+      if (modoPagamento ? !pedidoEmPreparo(pedidoFresco) : !pedidoAguardandoAceite(pedidoFresco)) {
         return { persistir: false, resultado: { tipo: "sessao_invalida" } };
       }
       if (!lockEdicaoAtivo(pedidoFresco)) {
@@ -480,6 +532,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       statusToken: atualizado.statusToken,
       revision: novaRevisao,
       changesSummary,
+      editMode: modoPagamento ? "pagamento" : "completo",
+      pixPendente: novoTemPix && !pagamentoJaConfirmado(atualizado),
       pixSubstituido: pixSubstituido.length > 0,
       ...(pixCliente ? { pix: pixCliente } : {}),
     });

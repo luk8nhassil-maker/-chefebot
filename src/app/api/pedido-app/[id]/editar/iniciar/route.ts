@@ -10,25 +10,28 @@ import {
   lockEdicaoAtivo,
   limparEdicaoExpiradaSeNecessario,
   pedidoAguardandoAceite,
+  pedidoEmPreparo,
   pagamentoJaConfirmado,
 } from "@/lib/pedidoEdicao";
 
 type ResultadoIniciarEdicao =
   | { tipo: "nao_encontrado" }
   | { tipo: "ja_aceito" }
+  | { tipo: "nao_preparando" }
   | { tipo: "pagamento_confirmado" }
   | { tipo: "lock_ativo" }
   | { tipo: "ok"; pedido: PedidoRedis; editSessionId: string; editExpiresAt: string }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  let body: { statusToken?: string };
+  let body: { statusToken?: string; somentePagamento?: boolean };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ ok: false, error: "Payload inválido" }, { status: 400 });
   }
   const statusToken = (body.statusToken || "").trim();
+  const somentePagamento = body.somentePagamento === true;
   if (!id || !statusToken) {
     return NextResponse.json({ ok: false, error: "id e statusToken obrigatórios" }, { status: 400 });
   }
@@ -56,7 +59,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (limpeza.mudou) pedido = limpeza.pedido;
 
       const comLimpezaSeMudou = (
-        tipo: "ja_aceito" | "pagamento_confirmado" | "lock_ativo"
+        tipo: "ja_aceito" | "nao_preparando" | "pagamento_confirmado" | "lock_ativo"
       ): ResultadoMutacaoPedidos<PedidoRedis, ResultadoIniciarEdicao> => {
         if (!limpeza.mudou) return { persistir: false, resultado: { tipo } };
         const atualizados = [...pedidosFrescos];
@@ -64,7 +67,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         return { persistir: true, pedidos: atualizados, resultado: { tipo } };
       };
 
-      if (!pedidoAguardandoAceite(pedido)) return comLimpezaSeMudou("ja_aceito");
+      // Só pagamento é a janela do Preparando; edição completa continua
+      // só antes do aceite. Um modo nunca abre a janela do outro.
+      if (somentePagamento) {
+        if (!pedidoEmPreparo(pedido)) return comLimpezaSeMudou("nao_preparando");
+      } else if (!pedidoAguardandoAceite(pedido)) return comLimpezaSeMudou("ja_aceito");
       if (pagamentoJaConfirmado(pedido)) return comLimpezaSeMudou("pagamento_confirmado");
       if (lockEdicaoAtivo(pedido)) return comLimpezaSeMudou("lock_ativo");
 
@@ -74,6 +81,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const atualizado: PedidoRedis = {
         ...pedido,
         editStatus: "editing",
+        editMode: somentePagamento ? "pagamento" : "completo",
         editSessionId,
         editStartedAt: new Date(agora).toISOString(),
         editExpiresAt,
@@ -96,6 +104,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         { status: 409 }
       );
     }
+    if (resultado.tipo === "nao_preparando") {
+      return NextResponse.json(
+        { ok: false, error: "Só dá para trocar o pagamento enquanto o pedido está sendo preparado." },
+        { status: 409 }
+      );
+    }
     if (resultado.tipo === "pagamento_confirmado") {
       return NextResponse.json(
         { ok: false, error: "O pagamento deste pedido já foi confirmado. Para alterar o pedido, fale diretamente com a loja." },
@@ -112,12 +126,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { pedido: atualizado, editSessionId, editExpiresAt } = resultado;
     return NextResponse.json({
       ok: true,
+      editMode: somentePagamento ? "pagamento" : "completo",
       editSessionId,
       revision: atualizado.revision ?? 1,
       editExpiresAt,
       pedido: {
         id: atualizado.id,
         numero: atualizado.numero,
+        status: atualizado.status,
         cliente: atualizado.cliente,
         telefone: atualizado.telefone,
         itens: atualizado.itens,

@@ -27,6 +27,8 @@ export type PedidoClienteFonte = {
   isArchived?: boolean;
   entregador?: { id: string };
   endereco?: string;
+  /** Saiu pelo endereço, sem motoboy acionado pelo link/pino. */
+  saidaSemPino?: true;
 };
 
 // Resumo público retornado pela API — nunca inclui telefone, clienteId,
@@ -47,6 +49,8 @@ export type PedidoClienteResumo = {
   isArchived?: boolean;
   rotaAoVivo?: true;
   rotaIniciada?: true;
+  /** Saiu sem motoboy acionado/sem pino: mapa abre aguardando localização. */
+  mapaAguardandoLocalizacao?: true;
 };
 
 // ==================== Telefone brasileiro canônico ====================

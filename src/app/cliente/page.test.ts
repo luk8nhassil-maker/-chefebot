@@ -12,7 +12,13 @@ const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url))
 describe("/cliente — Área do Cliente renomeada para Pontos", () => {
   test("usa o menu inferior compartilhado, marcando Pontos como ativo", () => {
     expect(fonte).toContain("import ClientBottomNav from '@/components/ClientBottomNav'");
-    expect(fonte).toMatch(/<ClientBottomNav[^>]*active="pontos"/);
+    expect(fonte).toContain("active={veioDosBilhetes ? 'pedido' : 'pontos'}");
+    expect(fonte).toContain('Meus bilhetes');
+    expect(fonte).toContain('Confirme seu WhatsApp. Só os seus bilhetes aparecem aqui.');
+    expect(fonte).toContain('Neste celular, você confirma uma vez só.');
+    expect(fonte).toContain('Digite o código de 6 dígitos do seu WhatsApp.');
+    expect(fonte).not.toContain('Enviamos um código de 6 dígitos');
+    expect(fonte).toContain('<Receipt size={22} color={cores.navy} />'); 
   });
 
   test("título é 'Minha fidelidade', nunca 'Sua fidelidade'", () => {
@@ -74,6 +80,15 @@ describe("/cliente — Área do Cliente renomeada para Pontos", () => {
     const usos = fonte.match(/nextPermitidoAtual\(\)/g) ?? [];
     expect(usos.length).toBeGreaterThanOrEqual(2);
   });
+
+  test("confirmou o codigo vindo dos Bilhetes: abre os bilhetes direto, sem etapa de nome", () => {
+    const bloco = fonte.slice(fonte.indexOf('async function confirmarCodigo'), fonte.indexOf('async function salvarNome'));
+    const destino = bloco.indexOf('const destino = nextPermitidoAtual()');
+    const nome = bloco.indexOf("setStep('nome')");
+    expect(destino).toBeGreaterThan(-1);
+    expect(bloco).toContain('if (destino) { window.location.href = destino; return }');
+    expect(destino).toBeLessThan(nome);
+  });
 });
 
 describe("/cliente — Perfil 3.0: número reconhecido pelo link do WhatsApp", () => {
@@ -120,7 +135,7 @@ describe("/cliente — Perfil 3.0: número reconhecido pelo link do WhatsApp", (
 
   test("tela de código: copy, reenvio com contador e troca de número", () => {
     expect(fonte).toContain("Confira seu WhatsApp");
-    expect(fonte).toContain("Enviamos um código para o número final ${waFinal}.");
+    expect(fonte).toContain("Digite o código do WhatsApp final ${waFinal}.");
     expect(fonte).toContain("Confirmar código");
     expect(fonte).toContain("Reenviar código em ${reenvioEm}s");
     expect(fonte).toContain("'Reenviar código'");

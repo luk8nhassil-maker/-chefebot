@@ -109,18 +109,17 @@ describe("PixPendenteBar — [bloqueio 1] posicionamento fixo acima do ClientBot
   });
 });
 
-describe("PixPendenteBar — refino visual glass (só camada visual, mesmo comportamento)", () => {
+describe("PixPendenteBar — visual sólido sem vidro (Lucas, 2027-01-01)", () => {
   const pendente = { pedidoId: "p1", statusToken: "tok-123", numero: 4821, valorPix: 89.9 };
 
-  test("aplica blur + saturate reais via backdrop-filter (com prefixo -webkit- para Safari/iOS)", () => {
+  test("sem vidro: nenhum desfoque de fundo", () => {
     const html = renderToStaticMarkup(<PixPendenteBar pendente={pendente} />);
-    expect(html).toMatch(/backdrop-filter:blur\(\d+px\) saturate\(\d+%\)/);
-    expect(html).toMatch(/-webkit-backdrop-filter:blur\(\d+px\) saturate\(\d+%\)/);
+    expect(html).not.toContain("backdrop-filter");
   });
 
-  test("fundo translúcido controlado (não transparente demais, não vidro branco leitoso) — deriva de --secondary via color-mix", () => {
+  test("fundo sólido --secondary, sem transparência de vidro", () => {
     const html = renderToStaticMarkup(<PixPendenteBar pendente={pendente} />);
-    expect(html).toMatch(/\.pix-pendente-bar\{[^}]*background:color-mix\(in srgb, var\(--secondary\) \d+%, transparent\)/);
+    expect(html).toMatch(/\.pix-pendente-bar\{[^}]*background:var\(--secondary\);/);
   });
 
   test("borda sutil clara e sombra suave para separar do conteúdo atrás", () => {
@@ -141,7 +140,7 @@ describe("PixPendenteBar — refino visual glass (só camada visual, mesmo compo
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}/);
   });
 
-  test("CTA continua com o maior contraste/destaque — cor sólida da marca, não participa do glass", () => {
+  test("CTA continua com o maior contraste/destaque — cor sólida da marca", () => {
     const html = renderToStaticMarkup(<PixPendenteBar pendente={pendente} />);
     expect(html).toMatch(/\.pix-pendente-bar-cta\{[^}]*background:var\(--primary\)/);
     expect(html).toMatch(/\.pix-pendente-bar-cta\{[^}]*color:var\(--primary-foreground\)/);
@@ -189,10 +188,10 @@ describe("PixPendenteBar — correção: cantos superiores arredondados, inferio
     expect(html).toMatch(/\.pix-pendente-bar\{[^}]*border-radius:20px/);
   });
 
-  test("[caso 19] glass (blur/saturate/cor) continua intacto junto com o novo raio", () => {
+  test("[caso 19] fundo sólido sem vidro continua junto com o novo raio", () => {
     const html = renderToStaticMarkup(<PixPendenteBar pendente={pendente} />);
-    expect(html).toMatch(/backdrop-filter:blur\(20px\) saturate\(160%\)/);
-    expect(html).toMatch(/\.pix-pendente-bar\{[^}]*background:color-mix\(in srgb, var\(--secondary\) 86%, transparent\)/);
+    expect(html).not.toContain("backdrop-filter");
+    expect(html).toMatch(/\.pix-pendente-bar\{[^}]*background:var\(--secondary\);/);
   });
 
   test("[caso 22] o novo raio não altera a altura real exportada da barra", () => {

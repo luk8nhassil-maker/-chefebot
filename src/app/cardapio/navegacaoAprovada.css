@@ -1,16 +1,16 @@
 /* Minami reference: compact floating capsule with a stable selection circle.
    Use the Chefe surface, text and primary tokens already used by ClientBottomNav. */
 body:has(.wrap-cliente-visual) nav.cbn-nav{
-  width:min(calc(100% - 16px),clamp(224px,72vw,300px));
+  width:min(calc(100% - 16px),192px);
   padding:0 0 calc(env(safe-area-inset-bottom) + 14px);
 }
 body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner{
-  --pilot-tab-diameter:52px;
-  justify-content:space-between;
-  gap:0;
-  padding:4px;
+  --pilot-tab-diameter:48px;
+  justify-content:center;
+  gap:4px;
+  padding:6px;
   min-height:0;
-  box-shadow:0 6px 18px rgba(0,0,0,.12),0 1px 4px rgba(0,0,0,.08);
+  box-shadow:0 6px 18px rgba(51,46,41,.12),0 1px 4px rgba(51,46,41,.08);
 }
 body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item{
   flex:0 0 var(--pilot-tab-diameter);
@@ -47,57 +47,12 @@ body:has(.wrap-cliente-visual):has(nav.cbn-nav) .delivery-cta-bar.stacked{
   body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item:active{transform:none}
 }
 
-/* Web glass preview. Use the existing theme surface for its tint and keep
-   all fills on icons/selected states unchanged. */
-@supports (((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))) and (background:color-mix(in srgb, white, transparent))){
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner{
-    background:color-mix(in srgb,var(--surface) 70%,transparent);
-    -webkit-backdrop-filter:blur(22px) saturate(150%);
-    backdrop-filter:blur(22px) saturate(150%);
-    border-color:rgba(var(--overlay-rgb),.12);
-    box-shadow:
-      inset 0 1px 1px rgba(255,255,255,.72),
-      inset 0 -1px 1px rgba(255,255,255,.36),
-      0 9px 22px rgba(0,0,0,.12),0 1px 4px rgba(0,0,0,.08);
-  }
-  html[data-theme="dark"] body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner{
-    background:color-mix(in srgb,var(--surface) 79%,transparent);
-    box-shadow:
-      inset 0 1px 1px rgba(255,255,255,.23),
-      inset 0 -1px 1px rgba(255,255,255,.11),
-      0 9px 22px rgba(0,0,0,.27),0 1px 4px rgba(0,0,0,.13);
-  }
-}
-@media (prefers-reduced-transparency:reduce), (forced-colors:active){
-  html body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner{
-    background:var(--surface);
-    -webkit-backdrop-filter:none;
-    backdrop-filter:none;
-  }
-}
-
-/* One shared selection, independent of the four tap targets. A browser
-   without :has() retains the original per-tab yellow circle. */
-@supports selector(.cbn-nav-inner:has(>.cbn-item.active)){
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner{position:relative;isolation:isolate}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item{position:relative;z-index:1}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner:has(>.cbn-item:nth-child(2).active){--pilot-tab-index:1}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner:has(>.cbn-item:nth-child(3).active){--pilot-tab-index:2}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner:has(>.cbn-item:nth-child(4).active){--pilot-tab-index:3}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner::before{
-    content:"";position:absolute;z-index:0;pointer-events:none;
-    inset-block-start:50%;
-    left:calc(4px + (100% - 8px - var(--pilot-tab-diameter)) * var(--pilot-tab-index,0) / 3);
-    width:var(--pilot-tab-diameter);height:var(--pilot-tab-diameter);
-    transform:translateY(-50%);border-radius:50%;
-    background:var(--primary);opacity:0;
-    transition:left .28s cubic-bezier(.2,.78,.25,1),opacity .14s ease;
-  }
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner:has(>.cbn-item.active)::before{opacity:1}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item.active .cbn-icon-circle{background:transparent}
-  @media(prefers-reduced-motion:reduce){
-    body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-nav-inner::before{transition:none}
-  }
+/* Menu inferior sólido, sem vidro (Lucas, 2027-01-01): jeito antigo clean. */
+/* Seleção no próprio círculo do ícone ativo: centro exato por construção,
+   sem indicador deslizante calculado por posição (que deslocava com 3 itens). */
+body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item.active .cbn-icon-circle{
+  background:var(--primary);
+  color:var(--primary-foreground);
 }
 
 /* Animação do ícone selecionado, sem mover o círculo ou o alvo de toque. */
@@ -109,7 +64,6 @@ body:has(.wrap-cliente-visual):has(nav.cbn-nav) .delivery-cta-bar.stacked{
   body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item:nth-child(1){--pilot-icon-motion:pilot-icon-home}
   body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item:nth-child(2){--pilot-icon-motion:pilot-icon-cart}
   body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item:nth-child(3){--pilot-icon-motion:pilot-icon-order}
-  body:has(.wrap-cliente-visual) nav.cbn-nav .cbn-item:nth-child(4){--pilot-icon-motion:pilot-icon-points}
 }
 @keyframes pilot-icon-home{
   0%,100%{transform:translateY(0) scale(1)}
@@ -134,7 +88,7 @@ body:has(.wrap-cliente-visual):has(nav.cbn-nav) .delivery-cta-bar.stacked{
 
 
 body:has(.wrap-cliente-visual) .pix-pendente-bar {bottom:calc(81px + env(safe-area-inset-bottom));}
-body:has(.wrap-cliente-visual) nav.cbn-nav{min-width:min(calc(100vw - 16px), 228px)}
+body:has(.wrap-cliente-visual) nav.cbn-nav{min-width:min(calc(100vw - 16px), 192px)}
 body .wrap-cliente-visual > main > .screen.active:not(.pilot-border-screen){animation:chefe-cliente-visible 130ms ease-out;}
 @keyframes chefe-cliente-visible{from{opacity:.91}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){body .wrap-cliente-visual > main > .screen.active{animation:none}}

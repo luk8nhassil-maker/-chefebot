@@ -60,6 +60,14 @@ describe("/pedido/pagamento/[token] — tela persistente de retomada do Pix", ()
     expect(fonte).toMatch(/res\.status === 404[\s\S]{0,120}limparReferenciaPixPendente/);
   });
 
+  test("Pix puro aguardando tem voltar universal no topo pra corrigir/trocar forma; misto/pago não", () => {
+    expect(fonte).toContain("estado === 'aguardando' && !divisao.isHibrido && dados.id && token");
+    expect(fonte).toContain('className="pix-voltar-link" aria-label="Voltar"');
+    expect(fonte).toContain('<ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" />');
+    expect(fonte).not.toContain('className="pix-editar-link"');
+    expect(fonte).not.toContain("Editar pedido ou trocar pagamento");
+  });
+
   test("menu inferior sempre visível, sem aba destacada (não é nenhuma das 4 abas fixas)", () => {
     expect(fonte).toContain('<ClientBottomNav active={null}');
   });
