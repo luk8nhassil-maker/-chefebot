@@ -43,8 +43,8 @@ it('reabre o bilhete exato e retira o atalho quando o pedido é concluído',asyn
  expect(screen.queryByRole('button',{name:'Ver bilhete, entrega em rota'})).toBeNull()
 })
 
-it('saiu sem motoboy acionado diz A caminho, sem esperar entregador nem oferecer mapa',async()=>{
- const semMapa:PedidoClienteResumo={id:'1004',numero:4,status:'saiu_entrega',tipoEntrega:'delivery',semMapa:true,itens:['Pizza'],total:60}
+it('saiu sem motoboy acionado diz A caminho e oferece o mapa aguardando localização',async()=>{
+ const semMapa:PedidoClienteResumo={id:'1004',numero:4,status:'saiu_entrega',tipoEntrega:'delivery',mapaAguardandoLocalizacao:true,itens:['Pizza'],total:60}
  api.mockResolvedValue(Response.json({pedidos:[semMapa]}))
  render(<Page/>)
  expect(await screen.findByText('A caminho')).toBeInTheDocument()
@@ -53,6 +53,7 @@ it('saiu sem motoboy acionado diz A caminho, sem esperar entregador nem oferecer
  const dialog=await screen.findByRole('dialog',{name:'Bilhete do pedido'})
  expect(within(dialog).getByRole('status')).toHaveTextContent('A caminho')
  expect(within(dialog).queryByRole('link',{name:'Acompanhar em tempo real'})).toBeNull()
+ expect(within(dialog).getByRole('link',{name:'Acompanhar no mapa'})).toHaveAttribute('href','/rastrear/1004')
 })
 
 it('pedido no preparo não oferece mapa e número fora da sessão não abre modal',async()=>{

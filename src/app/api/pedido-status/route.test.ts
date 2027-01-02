@@ -87,11 +87,13 @@ describe('status de acompanhamento privado', () => {
     const semPino = await (await lerComToken()).json()
     expect(semPino.status).toBe('saiu_entrega')
     expect(semPino).not.toHaveProperty('semMotoboyEscolhido')
-    // Motoboy escolhido e ainda não começou: também sem o aviso.
-    mock.get.mockResolvedValueOnce([pedido])
-    expect(await (await lerComToken()).json()).not.toHaveProperty('semMotoboyEscolhido')
     // Nenhum dos dois consulta fila/GPS: não há rota para confirmar.
     expect(mock.mget).not.toHaveBeenCalled()
+    // Motoboy escolhido e ainda não começou: também sem o aviso
+    // (esse sim consulta a fila/GPS para não anunciar saída antes da hora).
+    mock.get.mockResolvedValueOnce([pedido])
+    expect(await (await lerComToken()).json()).not.toHaveProperty('semMotoboyEscolhido')
+    expect(mock.mget).toHaveBeenCalledTimes(1)
   })
 
   it('entregue devolve itens para repetir, sem presente/prêmio; antes de entregar, não', async () => {

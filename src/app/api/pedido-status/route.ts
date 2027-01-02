@@ -129,7 +129,7 @@ export async function GET(req: NextRequest) {
         const [fila, rota] = await redis.mget<[PedidoEntregador[] | null, RotaGpsAtiva | null]>(
           `entregador:pedidos:${entregadorId}`, chaveRotaGpsAtiva(entregadorId),
         )
-        if (rotaCorresponde(rota, p.id) && fila?.some(item => item.pedidoId === p.id && item.status === 'em_rota')) status = p.status
+        if (rotaCorresponde(rota, p.id) && fila?.some(item => item.pedidoId === p.id && item.status === 'em_rota')) status = p.status ?? status
       } catch { /* Sem confirmação de rota, não anuncie saída. */ }
     }
 

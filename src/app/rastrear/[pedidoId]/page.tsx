@@ -91,7 +91,7 @@ type PedidoStatus = {
 function itensDoCard(pedido: PedidoStatus): ItemCard[] {
   if (pedido.itensCard?.length) return pedido.itensCard
   return pedido.itens.map(texto => {
-    const comQtd = texto.trim().match(/^(\d+)\s*[x×]\s*(.+)$/s)
+    const comQtd = texto.trim().match(/^(\d+)\s*[x×]\s*([\s\S]+)$/)
     const qty = comQtd ? Number(comQtd[1]) : 1
     let resto = (comQtd ? comQtd[2] : texto).trim()
     let detail = ''
@@ -621,7 +621,7 @@ export default function RastrearPage({ params }: PageProps) {
                 {i > 0 && <span style={{ color: 'var(--foreground-secondary)', fontWeight: 400 }}> · </span>}
                 <span style={parte.pago
                   ? { color: 'var(--success)', fontWeight: 800 }
-                  : { color: 'var(--attention-text, #b45309)', fontWeight: 400 }}>{parte.texto}</span>
+                  : { color: 'var(--attention-text)', fontWeight: 400 }}>{parte.texto}</span>
               </span>
             ))}
           </div>
@@ -671,7 +671,7 @@ export default function RastrearPage({ params }: PageProps) {
   return (
     <div className={`chefe-track wrap-cliente-visual${telaMotoboy ? ' chefe-track-motoboy' : ''}`} style={{ background: 'var(--background)', minHeight: '100dvh', fontFamily: 'Archivo, sans-serif', color: 'var(--foreground)', display: 'flex', flexDirection: 'column' }}>
       <header className="chefe-track-head">
-        <a className="chefe-track-back" href="/cliente/pedidos" aria-label="Voltar aos bilhetes"><ChevronLeft size={27} aria-hidden="true" /></a>
+        <a className="chefe-track-back" href="/cliente/pedidos" aria-label="Voltar aos bilhetes"><ChevronLeft size={20} strokeWidth={1.8} aria-hidden="true" /></a>
         <h1>{pedidoStatus?.pagamento?.ver_pedido || pedidoStatus?.status === 'entregue' ? 'Ver pedido' : pedidoStatus?.numero ? `Pedido #${pedidoStatus.numero}` : 'Acompanhar pedido'}</h1>
       </header>
 

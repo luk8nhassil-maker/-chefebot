@@ -51,7 +51,7 @@ vi.mock("@/lib/numeracao", () => ({
 vi.mock("@/lib/clienteAuth", () => ({
   CLIENTE_COOKIE: "cliente-token",
   verificarTokenCliente: vi.fn(async (token: string) => {
-    if (token === "token-cliente-logado") return { clienteId: "cli_pontos", telefone: "11900000001" };
+    if (token === "token-cliente-logado") return { clienteId: "cli_pontos", telefone: "86999998888" };
     return null;
   }),
 }));

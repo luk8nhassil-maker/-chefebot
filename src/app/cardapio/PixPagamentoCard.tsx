@@ -136,10 +136,6 @@ export default function PixPagamentoCard({
         <div className={`pix-alerta ${pago || confirmadoNaHora ? "pago" : ""} ${pendente ? "pendente" : ""}`} role="status" aria-live="polite">
           {pedidoConfirmado ? (
             <IconePedidoConfirmadoClay />
-          ) : formaPagamento === "dinheiro" ? (
-            <span className="pix-forma-icone pix-forma-dinheiro" aria-hidden="true"><IconeDinheiro size={36} /></span>
-          ) : formaPagamento === "cartao" ? (
-            <span className="pix-forma-icone pix-forma-cartao" aria-hidden="true"><IconeCartao size={36} /></span>
           ) : formaPagamento === "misto" ? (
             // Misto faltando o Pix: sem confete de confirmado — logo
             // oficial do Pix no topo, igual ao Pix puro pendente.

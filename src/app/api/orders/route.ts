@@ -1044,12 +1044,13 @@ export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const id = searchParams.get('id')
 
-  const bloqueioExclusao = await mutarPedidos<Pedido, 'reserva_entregador' | 'salao_pago' | null>((pedidosFrescos) => {
+  const bloqueioExclusao = await mutarPedidos<Pedido, 'reserva_entregador' | 'salao_pago' | 'cliente_editando' | null>((pedidosFrescos) => {
     // Exclusão explícita por id mantém a semântica histórica da rota. O botão
     // "Limpar histórico", porém, chama DELETE sem id e NUNCA mais pode apagar
     // vendas concluídas: apenas as tira da área operacional via soft-archive.
     if (id) {
       const pedido = pedidosFrescos.find(p => p.id === id)
+      if (pedido && lockEdicaoAtivo(pedido)) return { persistir: false, resultado: 'cliente_editando' }
       if (pedido && pedidoSalaoPago(pedido)) return { persistir: false, resultado: 'salao_pago' }
       if (pedido && pedidoReservadoPeloEntregador(pedido)) return { persistir: false, resultado: 'reserva_entregador' }
       return {
@@ -1077,6 +1078,7 @@ export async function DELETE(req: NextRequest) {
       ? { persistir: true, pedidos: atualizados, resultado: null }
       : { persistir: false, resultado: null }
   })
+  if (bloqueioExclusao === 'cliente_editando') return NextResponse.json({ error: 'O cliente está editando este pedido. Aguarde ele concluir ou o tempo de edição expirar.', code: bloqueioExclusao }, { status: 409 })
   if (bloqueioExclusao === 'reserva_entregador') return NextResponse.json({ error: 'O motoboy já pegou esse pedido.', code: bloqueioExclusao }, { status: 409 })
   if (bloqueioExclusao === 'salao_pago') return NextResponse.json({ error: 'A comanda está paga. Use Excluir da tela no Salão para preservar a venda.', code: bloqueioExclusao }, { status: 409 })
   return NextResponse.json({ ok: true })

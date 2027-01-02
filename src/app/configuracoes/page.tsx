@@ -664,7 +664,7 @@ export default function ConfiguracoesPage() {
                         </span>
                       </div>
                     </div>
-                    <button type="button" onClick={() => router.push(previaFicticia ? '/configuracoes/nota-fiscal?previa=ficticia&de=admin-mais' : '/configuracoes/nota-fiscal')}
+                    <button type="button" onClick={() => { if (previaFicticia) router.push('/configuracoes/nota-fiscal?previa=ficticia&de=admin-mais'); else router.push('/configuracoes/nota-fiscal'); }}
                       style={{ minHeight: 48, borderRadius: 12, background: ACCENT,
                         color: 'var(--primary-foreground)', border: 'none',
                         fontWeight: 800, fontSize: 14, cursor: 'pointer', fontFamily: FONT }}>

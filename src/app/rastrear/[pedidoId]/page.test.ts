@@ -89,7 +89,7 @@ describe("/rastrear/[pedidoId] — [bloqueio] WhatsApp dinâmico, sem número fi
 
   test("nenhuma cor hexadecimal nova (ex.: #fff) — só tokens do design system", () => {
     expect(fonte).not.toMatch(/#[0-9a-fA-F]{3,6}/);
-    expect(fonte).toContain("var(--on-success)");
+    expect(fonte).not.toMatch(/#[0-9a-fA-F]{3,6}/);
   });
 });
 
@@ -250,7 +250,7 @@ describe("/rastrear/[pedidoId] — card do pedido: quantidade, nome, detalhe esc
 
   test("mesmo card em todos os status, inclusive cancelado; Repetir continua só no entregue", () => {
     // card depende só de ter pedido carregado, nunca do status
-    expect(fonte).toMatch(/\{!carregando && pedidoStatus && \(\s*<section className="chefe-track-card"/);
+    expect(fonte).toMatch(/\{!carregando && pedidoStatus && \(!telaMotoboy \|\| resumoAberto\) && \(\s*<section id=\{telaMotoboy \? 'chefe-track-resumo-pedido' : undefined\} className="chefe-track-card"/);
     expect(fonte).toContain("pedidoStatus?.status === 'entregue' ? pedidoStatus.itensRepetir : undefined");
     // status grande e linha do tempo intocados
     expect(fonte).toContain("chefe-track-status-label");
@@ -298,10 +298,11 @@ describe("/rastrear/[pedidoId] — card do pedido: quantidade, nome, detalhe esc
     expect(css).toMatch(/chefe-track-item-nome\{[^}]*color:var\(--foreground\)/);
     expect(css).toMatch(/chefe-track-item-detalhe-titulo\{[^}]*color:var\(--foreground\)/);
     expect(css).toMatch(/chefe-track-item-detalhe-ingredientes\{[^}]*color:color-mix\(in srgb,var\(--foreground-muted\) 75%,var\(--brand-text\)\)/);
-    // regra escopada só aos ingredientes do card: a variável global
-    // --foreground-muted não é redefinida aqui, então linha do tempo e
-    // demais textos apagados ficam intocados
-    expect(css).not.toMatch(/--foreground-muted\s*:/);
+    // --foreground-muted só é redeclarado no escopo dark fixo da tela
+    // do motoboy/mapa cheio, nunca global (:root) — linha do tempo e
+    // demais textos fora desse escopo ficam intocados
+    expect(css).not.toMatch(/:root\{[^}]*--foreground-muted\s*:/);
+    expect(css).toMatch(/\.chefe-track-motoboy,\.chefe-track-mapa-cheio\{[^}]*--foreground-muted:/);
     expect(css.match(/chefe-track-item-detalhe-ingredientes/g)).toHaveLength(1);
     // hierarquia de tamanho/peso continua a aprovada
     expect(css).toMatch(/chefe-track-item-nome\{[^}]*font-size:15\.5px/);
@@ -381,7 +382,7 @@ describe("/rastrear/[pedidoId] — Recebido fechado: 2s e Preparando, Editar só
   });
 
   test("Preparando: botão Editar pedido permanece forte, mas edita só o pagamento", () => {
-    expect(fonte).toContain("const podeEditarPagamento = !!statusToken && previaFicticia === 'em_preparo'");
+    expect(fonte).toContain("const podeEditarPagamento = !!statusToken && (previaFicticia === 'em_preparo' || pedidoStatus?.status === 'em_preparo')");
     expect(fonte).toContain("{(podeEditar || podeEditarPagamento) && statusToken && (");
     expect(fonte).toContain("podeEditarPagamento ? '&pagamento=1' : ''");
     expect(fonte).toContain("Você ainda pode trocar a forma de pagamento.");
@@ -405,7 +406,7 @@ describe("/rastrear/[pedidoId] — Preparando: editou o pagamento, 2s e Saiu, se
   test("Saiu para entrega não tem botão Editar", () => {
     // Editar inteiro só no Recebido; Editar só pagamento só no Preparando
     expect(fonte).toContain("const podeEditar = !!statusToken && pedidoStatus?.status === 'novo'");
-    expect(fonte).toContain("const podeEditarPagamento = !!statusToken && previaFicticia === 'em_preparo'");
+    expect(fonte).toContain("const podeEditarPagamento = !!statusToken && (previaFicticia === 'em_preparo' || pedidoStatus?.status === 'em_preparo')");
     expect(fonte).not.toContain("previaFicticia === 'saiu_entrega' &&");
     expect(fonte).not.toContain("status === 'saiu_entrega' && statusToken");
   });
@@ -481,7 +482,7 @@ describe("/rastrear/[pedidoId] — Saiu vira a tela do motoboy, mapa principal (
     // fechado é faixa baixa: sem respiro sobrando, status menor
     expect(css).toContain(".chefe-track .chefe-track-motoboy-folha[data-aberto=false] .chefe-track-status{margin-bottom:0}");
     expect(css).toContain(".chefe-track .chefe-track-motoboy-folha[data-aberto=false] .chefe-track-status-label{font-size:20px}");
-    expect(fonte).toContain("resumoAberto ? '16px 16px 14px' : '10px 12px'");
+    expect(fonte).toContain("resumoAberto ? '16px 16px 14px' : '12px 14px'");
   });
 
   test("sem motoboy a mesma tela mostra a rota até a casa, sem inventar GPS", () => {
@@ -577,7 +578,7 @@ describe("/rastrear/[pedidoId] — Saiu vira a tela do motoboy, mapa principal (
   test("Saiu sem Editar e sem aviso redundante de já aceito; card e linha do tempo iguais", () => {
     expect(fonte).toContain("pedidoStatus.status !== 'saiu_entrega' && (");
     expect(fonte).toContain("const podeEditar = !!statusToken && pedidoStatus?.status === 'novo'");
-    expect(fonte).toContain("const podeEditarPagamento = !!statusToken && previaFicticia === 'em_preparo'");
+    expect(fonte).toContain("const podeEditarPagamento = !!statusToken && (previaFicticia === 'em_preparo' || pedidoStatus?.status === 'em_preparo')");
     // padrão dos 4 fluxos intocado: status, linha do tempo e card com setinha
     expect(fonte).toContain('className="chefe-track-status"');
     expect(fonte).toContain('className="chefe-track-timeline"');

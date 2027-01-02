@@ -18,7 +18,7 @@ describe("/cliente — Área do Cliente renomeada para Pontos", () => {
     expect(fonte).toContain('Neste celular, você confirma uma vez só.');
     expect(fonte).toContain('Digite o código de 6 dígitos do seu WhatsApp.');
     expect(fonte).not.toContain('Enviamos um código de 6 dígitos');
-    expect(fonte).toContain('<Receipt size={30} color={cores.amarelo} />'); 
+    expect(fonte).toContain('<Receipt size={22} color={cores.navy} />'); 
   });
 
   test("título é 'Minha fidelidade', nunca 'Sua fidelidade'", () => {
@@ -135,7 +135,7 @@ describe("/cliente — Perfil 3.0: número reconhecido pelo link do WhatsApp", (
 
   test("tela de código: copy, reenvio com contador e troca de número", () => {
     expect(fonte).toContain("Confira seu WhatsApp");
-    expect(fonte).toContain("Enviamos um código para o número final ${waFinal}.");
+    expect(fonte).toContain("Digite o código do WhatsApp final ${waFinal}.");
     expect(fonte).toContain("Confirmar código");
     expect(fonte).toContain("Reenviar código em ${reenvioEm}s");
     expect(fonte).toContain("'Reenviar código'");

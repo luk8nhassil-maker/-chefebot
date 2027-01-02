@@ -43,11 +43,12 @@ describe("sem vidro, jeito antigo clean", () => {
   });
   it("topo do cardápio sólido, status colado dentro dele sem espaço", () => {
     expect(arquivos.cardapio).toContain(".header-min{padding:12px 20px;position:sticky;top:0;z-index:41;background:var(--surface)}");
-    expect(arquivos.cardapio.indexOf('className="header-min"')).toBeLessThan(
-      arquivos.cardapio.indexOf('className="pilot-shop-status-row"'),
-    );
-    expect(arquivos.cardapio.indexOf('className="pilot-shop-status-row"')).toBeLessThan(
-      arquivos.cardapio.indexOf("</header>"),
+    const inicioTopo = arquivos.cardapio.indexOf('className="header-min"');
+    const statusNoTopo = arquivos.cardapio.indexOf('className="pilot-shop-status-row"', inicioTopo);
+    expect(inicioTopo).toBeGreaterThan(-1);
+    expect(statusNoTopo).toBeGreaterThan(inicioTopo);
+    expect(statusNoTopo).toBeLessThan(
+      arquivos.cardapio.indexOf("</header>", inicioTopo),
     );
     expect(arquivos.inicio).toContain(".header-min > .pilot-shop-status-row");
     expect(arquivos.inicio).not.toContain("top:59px");

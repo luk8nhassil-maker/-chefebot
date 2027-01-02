@@ -73,6 +73,8 @@ import {
 import { getBehaviorSessionId, installBehaviorPageExitTracking, trackBehavior } from "@/lib/behaviorClient";
 
 
+type EsgMetadata = Record<string, { desde: string; ultimaRevisao?: string }>
+
 export type MenuType = {
   sizes: { code: string; label: string; price: number }[];
   saltyFlavors: string[];

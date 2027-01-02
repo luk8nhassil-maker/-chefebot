@@ -24,7 +24,7 @@ describe("FluxoReceber (componente isolado)", () => {
     fireEvent.click(screen.getByText("Agendamento"));
     expect(screen.getByText("Agendar pra quando?")).toBeTruthy();
     // Feriado 01/01 aparece desligado no calendário.
-    const feriado = screen.getByText(/01\/01/) as HTMLButtonElement;
+    const feriado = screen.getByText(/01\/01/).closest("button") as HTMLButtonElement;
     expect(feriado.disabled).toBe(true);
   });
 
@@ -118,7 +118,7 @@ describe("auditoria: picker voltar/pronto/feriado-madrugada/revalidar (itens 4 e
     };
     render(<FluxoReceber config={madrugada} agoraISO={AGORA} onPronto={vi.fn()} />);
     fireEvent.click(screen.getByText("Agendamento"));
-    const chip = screen.getByText(/02\/01/) as HTMLButtonElement;
+    const chip = screen.getByText(/02\/01/).closest("button") as HTMLButtonElement;
     expect(chip.disabled).toBe(false);
     fireEvent.click(chip);
     expect(screen.getByText("00:00")).toBeTruthy();
@@ -162,7 +162,7 @@ describe("modal UX sênior (minimalista, Lucas 2027-01-01)", () => {
   it("nada aparece do nada: dia, hora, resumo e confirmar desde a abertura, só acendem", () => {
     const onConfirmar = vi.fn();
     render(
-      <CalendarioAgendamento minimalista config={config} agoraISO={AGORA} onConfirmar={onConfirmar} onVoltar={vi.fn()} />,
+      <CalendarioAgendamento minimalista config={config} agoraISO="2027-01-01T18:00:00.000Z" onConfirmar={onConfirmar} onVoltar={vi.fn()} />,
     );
     // Abertura: primeiro dia aberto já escolhido, horas já na tela,
     // resumo no lugar pedindo a hora, confirmar apagado com nome fixo.
@@ -249,7 +249,7 @@ describe("modal UX sênior (minimalista, Lucas 2027-01-01)", () => {
 
   it("todos os meses na fileira: próximo mês inteiro e mês do topo troca rolando", () => {
     render(
-      <CalendarioAgendamento minimalista config={config} agoraISO={AGORA} onConfirmar={vi.fn()} onVoltar={vi.fn()} />,
+      <CalendarioAgendamento minimalista config={config} agoraISO="2027-01-01T18:00:00.000Z" onConfirmar={vi.fn()} onVoltar={vi.fn()} />,
     );
     // Horizonte padrão cobre o mês seguinte inteiro (28/02 existe) e a
     // virada de mês tem divisória com o nome do mês.
@@ -277,7 +277,7 @@ describe("modal UX sênior (minimalista, Lucas 2027-01-01)", () => {
 
   it("trocar reserva: dia/hora voltam escolhidos, confirmar aceso", () => {
     render(
-      <CalendarioAgendamento minimalista config={config} agoraISO={AGORA} inicialISO="2027-01-02T22:30:00.000Z" onConfirmar={vi.fn()} onVoltar={vi.fn()} />,
+      <CalendarioAgendamento minimalista config={config} agoraISO="2027-01-01T18:00:00.000Z" inicialISO="2027-01-02T22:30:00.000Z" onConfirmar={vi.fn()} onVoltar={vi.fn()} />,
     );
     expect(screen.getByText("Sua reserva")).toBeTruthy();
     expect((screen.getByText("Continuar") as HTMLButtonElement).disabled).toBe(false);

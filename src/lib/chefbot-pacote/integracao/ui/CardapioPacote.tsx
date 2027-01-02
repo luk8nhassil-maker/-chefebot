@@ -235,6 +235,8 @@ export function AgendamentoCheckout({
   const fim = fimBruto <= inicio ? fimBruto + 24 : fimBruto;
   const config: ConfigAgendamento = {
     horarioDaLoja: () => ({ inicioMin: inicio * 60, fimMin: fim * 60 }),
+    // Mesmo horizonte do modal aprovado e do servidor: mês seguinte inteiro.
+    horizonteMaxDias: 62,
   };
   const fechar = () => { setAberto(false); setIsoConfirmado(null); onFechar?.(); };
 

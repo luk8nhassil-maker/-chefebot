@@ -30,7 +30,7 @@
 .resumoCorridas dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.resumoCorridas dt,.resumoCorridas p{font-size:12px;color:var(--foreground-secondary)}.resumoCorridas dd{margin:4px 0 0;font-size:clamp(16px,6vw,28px);line-height:1.1;font-weight:780}
 .periodos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--background);border-radius:10px}.periodos button{min-height:44px;border:0;border-radius:8px;color:var(--foreground);background:transparent}.periodos button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground);font-weight:750}
 .menu{position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:50;pointer-events:none;padding:0 0 calc(env(safe-area-inset-bottom) + 14px);width:min(calc(100% - 16px),clamp(116px,40vw,154px))}
-.menu>div{pointer-events:auto;display:flex;justify-content:space-between;gap:0;padding:4px;border:1px solid var(--surface-secondary);border-radius:999px;background:var(--surface);background:color-mix(in srgb,var(--surface) 74%,transparent);backdrop-filter:blur(22px) saturate(150%);box-shadow:0 6px 18px #0002}
+.menu>div{pointer-events:auto;display:flex;justify-content:space-between;gap:0;padding:4px;border:1px solid var(--surface-secondary);border-radius:999px;background:var(--surface);box-shadow:0 6px 18px #0002}
 .menu button{display:grid;place-items:center;width:52px;height:52px;border:0;border-radius:50%;background:none;color:var(--foreground-secondary);cursor:pointer}.menu button[aria-current=page]{background:var(--primary);color:var(--primary-foreground)}
 .menu svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 

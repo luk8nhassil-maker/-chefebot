@@ -65,6 +65,9 @@
   --secondary-hover: #4a443d;
   --secondary-foreground: #ffffff;
 
+  /* Pix: verde-água padrão do pagamento (Lucas), mesmo tom do bilhete. */
+  --pag-pix: #079b8d;
+
   /* Status — cor sólida (ícones, dots, indicadores) */
   --success: #16a34a;
   --danger: #dc2626;
@@ -158,6 +161,7 @@
   --secondary: #4a443d;
   --secondary-hover: #5a5249;
   --secondary-foreground: #ffffff;
+  --pag-pix: #25c2b2;
 
   --success: #22c55e;
   --danger: #ef4444;

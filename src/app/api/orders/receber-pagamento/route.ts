@@ -3,6 +3,7 @@ import { verifyToken } from '@/lib/auth'
 import { mutarPedidos } from '@/lib/pedidosConcorrencia'
 import { limparEdicaoExpiradaSeNecessario, lockEdicaoAtivo, type EditStatus } from '@/lib/pedidoEdicao'
 import { avaliarPagamentoTotalPedido } from '@/lib/pagamentoTotalPedido'
+import type { PixMetadata } from '@/lib/pix'
 
 // Marcar dinheiro/cartão como recebido no painel (Lucas, 2027-01-01): é a
 // marca real que faz pago_total/ver_pedido virarem verdade no status do
@@ -20,7 +21,7 @@ type Pedido = {
   pagamento?: string
   tipoEntrega?: string
   pixConfirmado?: boolean
-  pix?: { status?: string }
+  pix?: PixMetadata
   dinheiroRecebidoEm?: string
   cartaoRecebidoEm?: string
   salaoPagamentoConfirmadoEm?: string

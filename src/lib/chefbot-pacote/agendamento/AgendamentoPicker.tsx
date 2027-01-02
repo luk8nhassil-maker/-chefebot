@@ -216,15 +216,24 @@ export function CalendarioAgendamento({
   onConfirmar: (agendadoParaISO: string) => void;
   onVoltar: () => void;
 }) {
-  // Relógio efetivo = o mais tarde entre o injetado (teste) e o real:
-  // se a integração passar um agoraISO velho, ele não congela a tela.
+  // Relógio injetado (só teste; produção não passa agoraISO) manda:
+  // misturar com o relógio real fazia o calendário pular para "hoje"
+  // de verdade e os testes com data fixa quebrarem no dia seguinte.
   const relogio = () => {
-    const real = Date.now();
     const injetado = agoraISO ? Date.parse(agoraISO) : NaN;
-    return new Date(Number.isFinite(injetado) ? Math.max(real, injetado) : real).toISOString();
+    return new Date(Number.isFinite(injetado) ? injetado : Date.now()).toISOString();
   };
   const [agora, setAgora] = useState(relogio);
-  const dias = useMemo(() => diasDoCalendario(agora, config), [agora, config]);
+  // Modal aprovado (Lucas, 2027-01-01): fileira cobre o mês seguinte
+  // inteiro, com selo "próximo mês" — horizonte curto (14d) escondia
+  // o mês seguinte. Cliente e servidor usam o mesmo horizonte (62d).
+  const configEfetiva = useMemo(
+    () => minimalista
+      ? { ...config, horizonteMaxDias: Math.max(config.horizonteMaxDias ?? 0, 62) }
+      : config,
+    [config, minimalista],
+  );
+  const dias = useMemo(() => diasDoCalendario(agora, configEfetiva), [agora, configEfetiva]);
   const primeiroAberto = dias.find((d) => d.aberto)?.diaISO ?? dias[0]?.diaISO;
   const diaInicial = inicialISO ? diaISOLocal(Date.parse(inicialISO)) : undefined;
   // UX sênior (Lucas, 2027-01-01): nada aparece do nada. O primeiro dia
@@ -292,8 +301,8 @@ export function CalendarioAgendamento({
   }, []);
 
   const horarios = useMemo(
-    () => (diaEscolhido ? horariosDoDia(diaEscolhido, agora, config) : []),
-    [diaEscolhido, agora, config],
+    () => (diaEscolhido ? horariosDoDia(diaEscolhido, agora, configEfetiva) : []),
+    [diaEscolhido, agora, configEfetiva],
   );
 
   const diaSel = dias.find((d) => d.diaISO === diaEscolhido);
@@ -342,7 +351,7 @@ export function CalendarioAgendamento({
       <div ref={fileiraDias} role="group" aria-label="Dia"
         onScroll={minimalista ? atualizarMesRolagem : undefined}
         onPointerDown={comecarArrasto} onPointerMove={moverArrasto} onPointerUp={terminarArrasto} onPointerCancel={terminarArrasto}
-        onClickCapture={(e) => { if (Date.now() - segurarClique.current < 250) { e.preventDefault(); e.stopPropagation(); } }}
+        onClickCapture={(e) => { if (segurarClique.current && Date.now() - segurarClique.current < 1000) { segurarClique.current = 0; e.preventDefault(); e.stopPropagation(); } }}
         onWheel={(e) => { const el = fileiraDias.current; if (minimalista && el && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}
         style={{ display: "flex", gap: 8, overflowX: "auto", overflowY: "hidden", padding: minimalista ? "2px 2px 6px" : "2px 2px 10px", scrollbarWidth: "none", ...(minimalista ? { cursor: arrastando ? "grabbing" : "grab", touchAction: "pan-x", overscrollBehaviorX: "contain", WebkitOverflowScrolling: "touch", userSelect: "none" } : {}) }}>
         {dias.map((dia, indice) => {
@@ -370,7 +379,7 @@ export function CalendarioAgendamento({
             <Fragment key={dia.diaISO}>
             {virouMes && <span aria-hidden="true" style={{ flex: "0 0 auto", alignSelf: "stretch", display: "grid", placeItems: "center", writingMode: "vertical-rl", transform: "rotate(180deg)", background: "#dff3ee", color: "#24705f", borderRadius: 999, fontSize: 11, fontWeight: 600, letterSpacing: ".12em", textTransform: "uppercase", padding: "8px 3px" }}>{nomeMes}</span>}
             <button data-dia={dia.diaISO} type="button" disabled={!dia.aberto} aria-pressed={sel} aria-label={minimalista ? rotuloDia(dia.diaISO) : undefined} title={dia.motivoFechado ?? undefined}
-              style={minimalista ? { flex: "0 0 66px", minHeight: 80, borderRadius: 16, border: `1px solid ${sel ? (fimDeSemana ? "#e0785f" : corFaixa) : mesSeguinte ? "color-mix(in srgb, #2fa38a 24%, transparent)" : "color-mix(in srgb, var(--text, #332e29) 8%, transparent)"}`, background: sel ? `color-mix(in srgb, ${corFaixa} 22%, ${cores.cartao})` : mesSeguinte ? `color-mix(in srgb, #2fa38a 9%, ${cores.cartao})` : cores.cartao, color: cores.texto, cursor: dia.aberto ? "pointer" : "not-allowed", opacity: dia.aberto ? 1 : .45, padding: 0, overflow: "hidden", transform: sel ? "translateY(-2px)" : "none", boxShadow: sel ? (fimDeSemana ? "0 12px 26px rgba(224,120,95,.32)" : "0 12px 26px rgba(85,99,232,.28)") : "none", transition: "background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease", fontFamily: "inherit" } : { flex: "0 0 72px", minHeight: 68, borderRadius: 16, border: `2px solid ${sel ? cores.destaque : cores.borda}`, background: sel ? "#ffe9b8" : cores.fundo, color: !dia.aberto ? cores.desligado : sel ? "#332e29" : cores.texto, cursor: dia.aberto ? "pointer" : "not-allowed", opacity: dia.aberto ? 1 : .55, padding: "9px 4px", boxShadow: sel ? "0 6px 16px rgba(255,176,32,.28)" : "none" }}
+              style={minimalista ? { flex: "0 0 66px", minHeight: 80, borderRadius: 16, borderWidth: 1, borderStyle: "solid", borderColor: sel ? (fimDeSemana ? "#e0785f" : corFaixa) : mesSeguinte ? "color-mix(in srgb, #2fa38a 24%, transparent)" : "color-mix(in srgb, var(--text, #332e29) 8%, transparent)", background: sel ? `color-mix(in srgb, ${corFaixa} 22%, ${cores.cartao})` : mesSeguinte ? `color-mix(in srgb, #2fa38a 9%, ${cores.cartao})` : cores.cartao, color: cores.texto, cursor: dia.aberto ? "pointer" : "not-allowed", opacity: dia.aberto ? 1 : .45, padding: 0, overflow: "hidden", transform: sel ? "translateY(-2px)" : "none", boxShadow: sel ? (fimDeSemana ? "0 12px 26px rgba(224,120,95,.32)" : "0 12px 26px rgba(85,99,232,.28)") : "none", transition: "background .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease", fontFamily: "inherit" } : { flex: "0 0 72px", minHeight: 68, borderRadius: 16, border: `2px solid ${sel ? cores.destaque : cores.borda}`, background: sel ? "#ffe9b8" : cores.fundo, color: !dia.aberto ? cores.desligado : sel ? "#332e29" : cores.texto, cursor: dia.aberto ? "pointer" : "not-allowed", opacity: dia.aberto ? 1 : .55, padding: "9px 4px", boxShadow: sel ? "0 6px 16px rgba(255,176,32,.28)" : "none" }}
               onClick={() => { setDiaEscolhido(dia.diaISO); setHoraEscolhida(null); setErro(null); }}>
               <span style={minimalista ? { display: "block", background: corFaixa, color: fimDeSemana ? (sel ? "#8f3524" : "#c46552") : sel ? "#fff" : "color-mix(in srgb, var(--text, #332e29) 55%, #5563e8)", fontSize: 11.5, fontWeight: sel ? 650 : 500, letterSpacing: ".04em", textTransform: "uppercase", padding: "7px 2px 6px", transition: "background .18s ease, color .18s ease" } : { display: "block", fontSize: 12, fontWeight: 750, textTransform: "capitalize" }}>{partes[0]?.replace(".", "")}</span>
               <span style={minimalista ? { display: "block", color: corNumero, fontSize: 25, lineHeight: 1.15, fontWeight: sel ? 700 : 450, letterSpacing: "-.02em", padding: "8px 2px 1px", transition: "color .18s ease" } : { display: "block", fontSize: 17, fontWeight: 900, marginTop: 4 }}>{minimalista ? String(Number(dia.diaISO.slice(8, 10))) : partes[1] ?? rotuloDia(dia.diaISO)}</span>
@@ -414,7 +423,7 @@ export function CalendarioAgendamento({
       {erro && <p role="alert" style={{ color: "#9a3412", background: "#fff1e8", border: "1px solid #f3c2a8", borderRadius: 14, fontSize: 14.5, fontWeight: 700, lineHeight: 1.45, margin: "0 0 12px", padding: "12px 14px" }}>{erro}</p>}
 
       <button type="button" disabled={!horaEscolhida} style={minimalista ? { width: "100%", minHeight: 58, borderRadius: 999, border: "none", background: horaEscolhida ? "linear-gradient(180deg, #ffb93a, #ffa812)" : "color-mix(in srgb, var(--text, #332e29) 8%, transparent)", color: horaEscolhida ? "#332e29" : cores.desligado, fontSize: 16.5, fontWeight: 650, letterSpacing: "-.01em", cursor: horaEscolhida ? "pointer" : "not-allowed", boxShadow: horaEscolhida ? "0 14px 30px rgba(255,168,18,.38)" : "none", padding: "10px 14px", transition: "background .18s ease, color .18s ease, box-shadow .18s ease", fontFamily: "inherit" } : { width: "100%", minHeight: 56, borderRadius: 16, border: "none", background: horaEscolhida ? cores.destaque : cores.fundo, color: horaEscolhida ? "#332e29" : cores.desligado, fontSize: 16.5, fontWeight: 900, cursor: horaEscolhida ? "pointer" : "not-allowed", boxShadow: horaEscolhida ? "0 8px 20px rgba(255,176,32,.35)" : "none", padding: "10px 14px" }}
-        onClick={() => { if (!horaEscolhida) return; const agoraDoClique = relogio(); const validacao = validarAgendamento(horaEscolhida, agoraDoClique, config); if (!validacao.ok) { setErro(validacao.mensagem); setHoraEscolhida(null); setAgora(agoraDoClique); return; } onConfirmar(validacao.agendadoParaISO); }}>
+        onClick={() => { if (!horaEscolhida) return; const agoraDoClique = relogio(); const validacao = validarAgendamento(horaEscolhida, agoraDoClique, configEfetiva); if (!validacao.ok) { setErro(validacao.mensagem); setHoraEscolhida(null); setAgora(agoraDoClique); return; } onConfirmar(validacao.agendadoParaISO); }}>
         {minimalista ? "Continuar" : horaEscolhida ? `Agendar para ${rotuloDataHora(Date.parse(horaEscolhida))}` : "Escolha um horário"}
       </button>
       {!minimalista && <button type="button" onClick={onVoltar} style={{ ...estiloVoltar, border: "none", minHeight: 46, marginTop: 4, color: cores.textoSuave, fontSize: 14.5 }}>Voltar</button>}

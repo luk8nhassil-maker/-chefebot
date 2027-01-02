@@ -73,9 +73,8 @@ export default function PanelShell({
       if (cookie) {
         let decoded = decodeURIComponent(cookie.slice("auth-user=".length))
         if (decoded.startsWith("%7B")) decoded = decodeURIComponent(decoded)
-        const role = JSON.parse(decoded)?.role
-        admin = role === "admin"
-        podeGestao = role === "admin" || role === "dev"
+        admin = JSON.parse(decoded)?.role === "admin"
+        podeGestao = admin || JSON.parse(decoded)?.role === "dev"
       }
     } catch {
       // Cookie ausente ou inválido: não mostrar o atalho.

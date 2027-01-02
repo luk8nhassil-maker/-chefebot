@@ -51,4 +51,6 @@ export interface LocalizacaoEntregador {
 
 export type LocalizacaoPublica = Omit<LocalizacaoEntregador, "entregadorId" | "sessaoGpsId"> & {
   destino?: { lat: number; lng: number }
+  /** Rota até a casa sem motoboy acionado: sem GPS inventado. */
+  rotaSemMotoboy?: true
 }

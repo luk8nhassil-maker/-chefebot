@@ -14,8 +14,8 @@ const fonte = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url))
 const fontePixCard = readFileSync(fileURLToPath(new URL("./PixPagamentoCard.tsx", import.meta.url)), "utf-8").replace(/\r\n/g, "\n");
 const fonteCombinada = `${fonte}\n${fontePixCard}`;
 const blocoPixFinal = fonte.slice(
-  fonte.indexOf("{isPagamentoPix && ("),
-  fonte.indexOf("{!isPagamentoPix && isDinheiroPuro")
+  fonte.indexOf("{!premioSemCobranca && (isPagamentoPix || isDinheiroPuro || isCartaoPuro) && ("),
+  fonte.indexOf("{acompanharPedidoVisivel && (")
 );
 
 describe("/cardapio (PublicCardapio) — menu inferior unificado com /cliente e /rastrear", () => {
@@ -47,7 +47,7 @@ describe("/cardapio (PublicCardapio) — menu inferior unificado com /cliente e 
   });
 
   test("edição de pedido (main) não depende do banner removido — usa pedidoConfirmado.statusToken na tela sc-done", () => {
-    expect(fonte).toMatch(/href=\{`\/pedido\/editar\/\$\{pedidoConfirmado\.id\}\?token=\$\{encodeURIComponent\(pedidoConfirmado\.statusToken\)\}`\}/);
+    expect(fonte).toContain('window.location.href = `/pedido/editar/${pedidoConfirmado.id}?token=${encodeURIComponent(pedidoConfirmado.statusToken || \"\")}`');
     expect(fonte).not.toContain("Editar pedido");
   });
 
@@ -332,7 +332,7 @@ describe("/cardapio (PublicCardapio) - card Pix premium (aguardando pagamento)",
     expect(blocoPixFinal).toContain("statusLabel={PIX_STATUS_LABEL[statusPixCliente]}");
     expect(blocoPixFinal).toContain("pedidoNumero={pedidoConfirmado.numero}");
     expect(blocoPixFinal).toContain("pedidoTotal={pedidoConfirmado.total}");
-    expect(blocoPixFinal).toContain("pixPedido={pixPedido}");
+    expect(blocoPixFinal).toContain("formaPagamento={formaPagamentoBilhete}");
     expect(blocoPixFinal).toContain("pixCodigoCopiaECola={pixCodigoCopiaECola}");
     expect(blocoPixFinal).toContain("temPixCopiaECola={temPixCopiaECola}");
     expect(blocoPixFinal).toContain("isHibrido={isHibrido}");
@@ -350,20 +350,19 @@ describe("/cardapio (PublicCardapio) - card Pix premium (aguardando pagamento)",
 
   test("Pix pendente: sem check verde nem 'Pedido recebido' no topo; topo é o aviso de pagamento", () => {
     // Check+título só quando pago (ou fora do Pix): pendente não pode ler "acabou".
-    expect(fonte).toContain('{(!isPagamentoPix || statusPixCliente === "pago") && (');
-    expect(fonte).toContain('className={`check ${isPagamentoPix ? "check-compact" : ""}`}');
+    // Bilhete é a tela final: check/título antigos só no prêmio sem cobrança.
+    expect(fonte).toContain('{premioSemCobranca && (');
+    expect(fonte).toContain('<div className="check">{ICONS.check}</div>');
     const pixCard = readFileSync(fileURLToPath(new URL("./PixPagamentoCard.tsx", import.meta.url)), "utf-8");
     expect(pixCard).toContain('"Só falta pagar"');
     expect(pixCard).not.toContain('"Aguardando pagamento"');
     expect(pixCard).toContain("Só depois vai pra cozinha.");
     expect(pixCard).toContain("A confirmação aparece aqui sozinha.");
-    expect(fonte).toContain('className={isPagamentoPix ? "success-h2-compact" : ""}');
-    expect(fonte).toContain(".check.check-compact{");
-    expect(fonte).toContain(".success-h2-compact{");
+    expect(fonte).not.toContain('className={isPagamentoPix ? "success-h2-compact" : ""}');
   });
 
   test("mantem o CTA principal: Acompanhar a caminho, Ver pedido entregue/tudo pago", () => {
-    expect(fonte).toContain('className="btn btn-icon"');
+    expect(fonte).toContain('className="btn btn-icon acompanhar-pedido-btn"');
     expect(fonte).toContain('{verPedido ? "Ver pedido" : "Acompanhar pedido"}');
   });
 });
@@ -1214,7 +1213,7 @@ describe("PixPagamentoCard — card premium do Pix dinâmico (QR, copia-e-cola, 
   });
 
   test("Pix aprovado mantém uma instrução, marca e estado de revisão, sem nome/chave", () => {
-    expect(fontePixCard).toContain('/cardapio/ilustracoes/pagamento/pix.svg');
+    expect(fontePixCard).toContain('/cardapio/ilustracoes/pagamento/pix-oficial.png');
     expect(fontePixCard).toContain("Copie e pague no app do banco. ");
     expect(fontePixCard).toContain("O código Pix ainda não foi gerado. ");
     expect(fontePixCard).toContain("Só vai pra cozinha após a confirmação.");
@@ -1324,9 +1323,9 @@ describe("/cardapio (PublicCardapio) — acessibilidade por teclado dos cartões
   });
 
   test("cartões de entrega (delivery/retirada/consumo local) ganham Enter/Espaço sem duplicar a lógica de seleção", () => {
-    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); selecionarDelivery(); } }}');
-    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("retirada"); setBairroIdx(""); setErroEntrega(""); } }}');
-    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); setDelType("dine_in"); setBairroIdx(""); setErroEntrega(""); } }}');
+    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("delivery"); } }}');
+    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("retirada"); } }}');
+    expect(fonte).toContain('onKeyDown={(e) => { if (isActivateKey(e)) { e.preventDefault(); escolherReceber("dine_in"); } }}');
   });
 
   test("foco visível nos cartões usa token de marca já existente — nenhuma cor nova", () => {
@@ -1527,7 +1526,7 @@ describe("endereço em card isolado", () => {
   test("ao escolher Delivery, mostra uma única ação e deixa Casa dentro do formulário", () => {
     expect(fonte).toContain('const enderecoIsolado = screen === "sc-delivery" && delType === "delivery";');
     expect(fonte).toContain('{screen !== "sc-start" && !enderecoIsolado && !(screen === "sc-cart" && cart.length === 0) && (');
-    expect(fonte).toContain('onClick={selecionarDelivery}');
+    expect(fonte).toContain('onClick={() => escolherReceber("delivery")}');
     expect(fonte).toContain('className="checkout-endereco-voltar" onClick={voltarEndereco}');
     const escolha = fonte.split('{pedeLocalizacao ? (')[1]?.split('checkout-localizacao--formulario')[0] ?? '';
     expect(escolha).toContain('{gpsEstrito && oferecerPinoManual && gpsModal==="fechado" && <button');
@@ -1838,9 +1837,8 @@ describe("Botão voltar reaproveitado", () => {
     expect(fontePixCard).toContain('pagoTotal || pagoPuro ? "Pagamento confirmado"');
     expect(fontePixCard).toContain('Pago no cartão.');
     expect(fontePixCard).toContain('pix-linha-cartao ${pago ? "pix-linha-leve" : ""}');
-    expect(fonte).toContain('.pilot-pix.pix-bilhete-cartao .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}');
     const visualCartao = readFileSync(fileURLToPath(new URL("./pixVisualAprovado.css", import.meta.url)), "utf-8");
-    expect(visualCartao).toContain('.pilot-pix.pix-bilhete-cartao .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}');
+    expect(visualCartao).toContain('.pilot-pix.pix-bilhete-cartao .pix-linha-leve,.pilot-pix.pix-bilhete-dinheiro .pix-linha-leve{font-size:12.5px;color:var(--text-sub)}');
     // REGRA UNIVERSAL do confirmado (Lucas): todo confirmado usa o
     // mesmo card verde do cartao confirmado, exatamente como esta —
     // veu verde no bilhete, titulo verde e icone de dentro verde,
@@ -2022,7 +2020,7 @@ describe("Botão voltar reaproveitado", () => {
     expect(fontePixCard).toContain('formaPagamento === "pix" && pago && <Image className="pix-pago-marca"');
     expect(visual).toContain(".pix-pago-marca{display:block;width:50px;height:auto;margin:4px auto 0;object-fit:contain}");
     expect(fonte).toContain(".pix-pago-marca{display:block;width:50px;height:auto;margin:4px auto 0;object-fit:contain}");
-    expect(fontePixCard).toContain('pix-linha pix-linha-dinheiro ${pago ? "" : "pix-linha-leve"}');
+    expect(fontePixCard).toContain('pix-linha pix-linha-dinheiro ${pago && !pagoTotal ? "pix-linha-falta-calma" : "pix-linha-leve"}');
     // Sem caixa no Pix (clean, Lucas): logo solta forte; so dinheiro mantem caixinha.
     expect(visual).toContain(".pix-bilhete-misto .pix-linha-pix .pix-linha-icone{background:none;border:0}");
     expect(fonte).toContain(".pix-bilhete-misto .pix-linha-pix .pix-linha-icone{background:none;border:0}");
@@ -2187,7 +2185,6 @@ describe("Botão voltar reaproveitado", () => {
     expect(fonte).toContain('const verPedido = statusPedidoConfirmado === "entregue" || (pagamentoTodoConfirmado && !premioSemCobranca && formaPagamentoBilhete !== "pix");');
     expect(fonte).toContain('{verPedido ? "Ver pedido" : "Acompanhar pedido"}');
     expect(fonte).toContain('{verPedido ? <Receipt size={21}'); 
-    expect(fonte).not.toContain('formaPagamentoBilhete === "dinheiro" || formaPagamentoBilhete === "cartao" || statusPixCliente === "pago"');
     // Prévia todo-pago nasce com painel confirmado; as outras, novo.
     expect(fonte).toContain('setStatusPedidoConfirmado(exemplo === "pixpago" || exemplo === "cartaopago" || exemplo === "mistototal" ? "em_preparo" : "novo");');
     // Polling não para no Pix pago: aceite do painel (e dinheiro

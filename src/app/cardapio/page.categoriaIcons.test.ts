@@ -8,6 +8,7 @@ import { join } from "path";
 // router, tema etc.). Falha se qualquer um dos 5 botões voltar a usar um
 // emoji funcional como ícone de categoria.
 const fonte = readFileSync(join(__dirname, "page.tsx"), "utf8");
+const utilidades = readFileSync(join(__dirname, "cardapioUtilidades.ts"), "utf8");
 
 const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 
@@ -43,7 +44,8 @@ describe("categorias da home do cardápio não usam emoji como ícone de navega�
   });
 
   test("CATEGORIA_ICON mapeia as 5 categorias para componentes lucide-react importados", () => {
-    expect(fonte).toMatch(/import \{[^}]*Pizza,[^}]*Sandwich,[^}]*Soup,[^}]*CupSoda,[^}]*GlassWater[^}]*\} from "lucide-react"/);
-    expect(fonte).toMatch(/const CATEGORIA_ICON = \{\s*pizza: Pizza,\s*lanche: Sandwich,\s*macarronada: Soup,\s*bebidas: CupSoda,\s*sucos: GlassWater,/);
+    expect(utilidades).toMatch(/import \{[^}]*Pizza,[^}]*Sandwich,[^}]*Soup,[^}]*CupSoda,[^}]*GlassWater[^}]*\} from "lucide-react"/);
+    expect(utilidades).toMatch(/CATEGORIA_ICON = \{\s*pizza: Pizza,\s*lanche: Sandwich,\s*macarronada: Soup,\s*bebidas: CupSoda,\s*sucos: GlassWater,/);
+    expect(fonte).toContain('CATEGORIA_ICON,');
   });
 });

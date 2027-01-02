@@ -5,6 +5,7 @@ import Page from './page'
 
 const f=vi.hoisted(()=>({gps:vi.fn()}))
 vi.mock('next/dynamic',()=>({default:()=>()=> <div aria-label="Mapa fictício da entrega"/>}))
+vi.mock('next/navigation',()=>({useRouter:()=>({push:vi.fn()})}))
 vi.mock('@/lib/clienteSessaoFront',()=>({ fetchCliente:f.gps }))
 vi.mock('@/components/ConfirmarDestinoEntrega',()=>({default:()=>null}))
 vi.mock('@/components/PixPendenteBar',()=>({default:()=>null,usePixPendente:()=>({pendente:null})}))
@@ -27,7 +28,7 @@ it('abre mapa limpo e volta ao bilhete exato no histórico',async()=>{
 })
 it('sem posição recente mostra espera e não inventa mapa',async()=>{
  setup('/rastrear/1003?mapa=1&origem=bilhetes',false)
- expect(await screen.findByText('Aguardando a localização do entregador.')).toBeInTheDocument()
+ expect(await screen.findByText('Aguardando a localização da entrega.')).toBeInTheDocument()
  expect(screen.queryByLabelText('Mapa fictício da entrega')).toBeNull()
 })
 it('o WhatsApp abre a tela cheia e mantém o acesso no fragmento ao voltar',async()=>{
