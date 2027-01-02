@@ -1,6 +1,9 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { AtualizarLink, Barras, Bloco, botao, Detalhes, Faixa, lista, muted, Numeros, Painel, TelaSimples, texto } from '@/components/TelaSimples';
+import { AtualizarLink, Barras, Bloco, botao, Detalhes, Faixa, lista, muted, Numeros, Painel, panel, TelaSimples, texto } from '@/components/TelaSimples';
+import { Abre, LinkAqui } from '@/components/TelaAqui';
+import TelaServidor from '../../_painel/TelaServidor';
+import { abrirMapa } from '../mapa-colaborativo/abrirAqui';
 import { verifyToken } from '@/lib/auth';
 import { analyticsLocalizacaoAtivo } from '@/lib/localizacaoCheckoutToken';
 import { lerLocalizacaoCheckout } from '@/lib/localizacaoCheckoutStore';
@@ -33,8 +36,8 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
 
   return <TelaSimples nome="Analytics de localização" pergunta="Na hora do pedido, os clientes conseguem marcar o lugar da entrega?">
     <nav aria-label="Período" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-      {PERIODOS.map(p => <a key={p.dias} href={`?periodo=${p.dias}`} aria-current={dias === p.dias ? 'page' : undefined}
-        style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', ...(dias === p.dias && { background: 'var(--foreground)', color: 'var(--surface)' }) }}>{p.nome}</a>)}
+      {PERIODOS.map(p => <LinkAqui key={p.dias} href={`?periodo=${p.dias}`} aria-current={dias === p.dias ? 'page' : undefined}
+        style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', ...(dias === p.dias && { background: 'var(--foreground)', color: 'var(--surface)' }) }}>{p.nome}</LinkAqui>)}
     </nav>
     {r
       ? <Faixa rotulo="Resumo da localização" nivel="neutro" titulo={r.titulo} acao={r.frase}>
@@ -63,6 +66,12 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
       </Painel>
     </>}
 
+    <section aria-label="Ruas que os clientes sugeriram" style={{ ...panel, padding: '4px 18px', marginBottom: 12 }}>
+      <Abre tela={{ href: '/dev/analytics/mapa-colaborativo', texto: 'Abrir em tela cheia' }} linha={<span style={{ display: 'block', padding: '12px 0', fontSize: 15, fontWeight: 700 }}>Ruas que os clientes sugeriram</span>}>
+        <TelaServidor montar={abrirMapa} caminho="/dev/analytics/mapa-colaborativo" />
+      </Abre>
+    </section>
+
     <Detalhes>
       <Bloco nome="O que esta tela mostra">
         <p style={texto}>Conta visitas, não pessoas: quem volta outro dia conta de novo. Não entram retirada, salão e quem usou a casa já salva. Nada aqui guarda nome, telefone, endereço ou o lugar do cliente. Os dias seguem o horário do Maranhão.</p>
@@ -75,9 +84,6 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
           </li>)}</ul>
         </Bloco>}
       </>}
-      <Bloco nome="Ruas que os clientes sugeriram">
-        <p style={texto}><a href="/dev/analytics/mapa-colaborativo" style={{ color: 'var(--info-text)', fontWeight: 700 }}>Abrir o mapa colaborativo</a></p>
-      </Bloco>
     </Detalhes>
 
     <div style={{ marginTop: 12 }}><Detalhes nome="Ver a contagem antiga">

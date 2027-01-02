@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
 import SinalWhatsapp from "@/components/SinalWhatsapp";
+import { TelaSimples, useDentro } from "@/components/TelaAqui";
 import type { Aparelho, LinhaEntrega, ResumoEntrega } from "@/lib/entregaWhatsapp";
 
 const card = { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 16, padding: 18 };
@@ -20,6 +20,7 @@ function somar(dia: ResumoEntrega): LinhaEntrega {
 }
 
 export default function EntregaWhatsappClient() {
+  const dentro = useDentro();
   const [dias, setDias] = useState<ResumoEntrega[] | null>(null);
   const [erro, setErro] = useState("");
 
@@ -49,17 +50,9 @@ export default function EntregaWhatsappClient() {
   const anteriores = (dias ?? []).slice(1).filter((d) => somar(d).enviadas > 0);
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--background)", color: "var(--foreground)", fontFamily: "'Archivo', sans-serif" }}>
-      <main style={{ maxWidth: 760, margin: "0 auto", padding: "28px 18px 64px" }}>
-        <a href="/dev" style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--foreground-secondary)", textDecoration: "none", fontSize: 13 }}>
-          <ArrowLeft size={15} /> Área Dev
-        </a>
-        <h1 style={{ fontSize: 20, fontWeight: 700, margin: "18px 0 4px" }}>Entrega do WhatsApp</h1>
-        <p style={{ color: "var(--foreground-secondary)", fontSize: 13, margin: "0 0 18px", lineHeight: 1.5 }}>
-          As mensagens do robô estão chegando no celular do cliente?
-        </p>
-
-        <div style={{ margin: "0 -12px" }}><SinalWhatsapp sempreAberto /></div>
+    <TelaSimples nome="Entrega do WhatsApp" pergunta="As mensagens do robô estão chegando no celular do cliente?">
+        {/* Dentro de outra tela, a situação do WhatsApp já aparece logo acima. */}
+        {!dentro && <div style={{ margin: "0 -12px" }}><SinalWhatsapp sempreAberto /></div>}
         {erro && <p role="alert" style={{ ...card, color: "var(--danger)", marginBottom: 14 }}>{erro}</p>}
         {!dias && !erro && <p style={card}>Carregando…</p>}
 
@@ -111,7 +104,6 @@ export default function EntregaWhatsappClient() {
             )}
           </>
         )}
-      </main>
-    </div>
+    </TelaSimples>
   );
 }
