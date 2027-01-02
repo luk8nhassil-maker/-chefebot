@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Info } from 'lucide-react'
 import type { Nivel } from '@/lib/sinalWhatsapp'
+import { COR_CANCELADO } from '@/lib/corCancelado'
 
 // Peças das telas de acompanhamento: pergunta no topo, faixa com a resposta,
 // lista curta e detalhes fechados. Só desenham; quem decide é src/lib/resumo*.
@@ -121,9 +122,9 @@ export function Painel({ nome, children }: { nome: string; children: ReactNode }
 /** `perda` pinta a linha de vermelho suave: dá para achar sem parecer alarme. */
 export function Numeros({ linhas }: { linhas: Array<{ nome: string; valor: number; texto: string; perda?: boolean }> }) {
   return <ul style={lista}>
-    {linhas.map(c => <li key={c.nome} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 0', fontSize: 14, lineHeight: 1.45, ...(c.perda && { margin: '0 -10px', padding: '8px 10px', borderRadius: 10, background: 'var(--danger-surface)' }) }}>
-      <strong style={{ ...(c.perda && { color: 'var(--danger-text)' }), fontSize: 24, fontWeight: 800, minWidth: 44, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{c.valor.toLocaleString('pt-BR')}</strong>
-      <span style={{ minWidth: 0 }}><strong style={{ display: 'block', ...(c.perda && { color: 'var(--danger-text)' }) }}>{c.nome}</strong><span style={{ color: muted }}>{c.texto}</span></span>
+    {linhas.map(c => <li key={c.nome} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 0', fontSize: 14, lineHeight: 1.45, ...(c.perda && { margin: '0 -10px', padding: '8px 10px', borderRadius: 10, background: COR_CANCELADO.fundo }) }}>
+      <strong style={{ ...(c.perda && { color: COR_CANCELADO.texto }), fontSize: 24, fontWeight: 800, minWidth: 44, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{c.valor.toLocaleString('pt-BR')}</strong>
+      <span style={{ minWidth: 0 }}><strong style={{ display: 'block', ...(c.perda && { color: COR_CANCELADO.texto }) }}>{c.nome}</strong><span style={{ color: muted }}>{c.texto}</span></span>
     </li>)}
   </ul>
 }

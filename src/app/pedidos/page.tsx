@@ -1,6 +1,7 @@
 "use client"
 import MapaEntregasAtendimento, { useMapaEntregasAtendimento } from "./MapaEntregasAtendimento";
 import { PAGAMENTO_SALAO_EM_ABERTO } from "@/lib/salaoCozinhaAutomatica"
+import { COR_CANCELADO } from "@/lib/corCancelado"
 import { useEffect, useEffectEvent, useState, useRef, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
 import { leituraComPrazo } from "./leituraComPrazo"
@@ -396,7 +397,8 @@ const STATUS_COLOR: Record<Status, { accent: string; accentSoft: string; accentB
   em_preparo:   { accent: "var(--primary)", accentSoft: "var(--primary)", accentBg: "color-mix(in srgb, var(--primary) 12%, transparent)", accentBorder: "color-mix(in srgb, var(--primary) 45%, transparent)", cardBg: "linear-gradient(180deg,color-mix(in srgb, var(--primary) 10%, transparent),color-mix(in srgb, var(--primary) 2%, transparent) 30%,var(--background) 65%)",  cardBorder: "1.5px solid color-mix(in srgb, var(--primary) 40%, transparent)",  glow: "cbGlowY", btnBg: "var(--primary)",                              btnFg: "var(--background)", label: "Fazendo" },
   saiu_entrega: { accent: "var(--info)", accentSoft: "var(--info)", accentBg: "color-mix(in srgb, var(--info) 12%, transparent)",  accentBorder: "color-mix(in srgb, var(--info) 45%, transparent)",  cardBg: "linear-gradient(180deg,color-mix(in srgb, var(--info) 10%, transparent),color-mix(in srgb, var(--info) 2%, transparent) 30%,var(--info-soft) 65%)",  cardBorder: "1.5px solid color-mix(in srgb, var(--info) 40%, transparent)",  glow: "cbGlowB", btnBg: "var(--info)",                              btnFg: "var(--background)", label: "Na rua" },
   entregue:     { accent: "var(--success)", accentSoft: "var(--success)", accentBg: "color-mix(in srgb, var(--success) 12%, transparent)",   accentBorder: "color-mix(in srgb, var(--success) 40%, transparent)",    cardBg: "linear-gradient(180deg,color-mix(in srgb, var(--success) 10%, transparent),color-mix(in srgb, var(--success) 2%, transparent) 30%,var(--success-soft) 65%)",    cardBorder: "1.5px solid color-mix(in srgb, var(--success) 35%, transparent)",  glow: "cbGlowG", btnBg: "var(--success)",                              btnFg: "var(--background)", label: "Entregue" },
-  cancelado:    { accent: "var(--danger)", accentSoft: "var(--danger)", accentBg: "color-mix(in srgb, var(--danger) 12%, transparent)",   accentBorder: "color-mix(in srgb, var(--danger) 45%, transparent)",   cardBg: "linear-gradient(180deg,color-mix(in srgb, var(--danger) 10%, transparent),color-mix(in srgb, var(--danger) 2%, transparent) 30%,var(--danger-soft) 65%)",   cardBorder: "1.5px solid color-mix(in srgb, var(--danger) 40%, transparent)",   glow: "cbGlowR", btnBg: "var(--danger)",                              btnFg: "var(--foreground)",    label: "Cancelado" },
+  // Cancelado é informação, não alarme: vermelho suave da regra comum.
+  cancelado:    { accent: COR_CANCELADO.texto, accentSoft: COR_CANCELADO.texto, accentBg: COR_CANCELADO.fundo, accentBorder: COR_CANCELADO.borda, cardBg: COR_CANCELADO.fundo, cardBorder: `1.5px solid ${COR_CANCELADO.borda}`, glow: "cbGlowR", btnBg: "var(--danger)", btnFg: "var(--foreground)", label: "Cancelado" },
 }
 
 function getItemIcon(item: string): string {
@@ -2395,8 +2397,10 @@ export default function PedidosPage() {
             {steps.map((s) => {
               const sc = STATUS_COLOR[s.key]
               const ativo = filtro === s.key
+              const cancelados = s.key === "cancelado"
+              const semCancelados = cancelados && s.count === 0
               return <button key={s.key} type="button" onClick={() => setFiltro(s.key)} aria-pressed={ativo}
-                style={{ color: sc.accent, background: ativo ? sc.accentBg : "var(--surface-secondary)" }}>
+                style={{ color: semCancelados ? "var(--foreground-secondary)" : sc.accent, background: !semCancelados && (ativo || cancelados) ? sc.accentBg : "var(--surface-secondary)" }}>
                 {s.stepLabel}<b>{s.count}</b>
               </button>
             })}
@@ -2842,7 +2846,7 @@ export default function PedidosPage() {
             if (pedido.escalonado) rowBorder = "color-mix(in srgb, var(--danger) 70%, transparent)"
             if (pedido.cancelamentoSolicitado) rowBorder = "color-mix(in srgb, var(--danger) 50%, transparent)"
             if (isDone) rowBorder = "color-mix(in srgb, var(--success) 30%, transparent)"
-            if (isCanceled) rowBorder = "color-mix(in srgb, var(--danger) 20%, transparent)"
+            if (isCanceled) rowBorder = COR_CANCELADO.borda
 
             let rowAnim = `cbCardIn .35s ease both`
             if (flashId === pedido.id) rowAnim = "cbFlash .7s ease"

@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useCallback, useMemo, type CSSProperties } from "react";
 import { linhaAceitaContador, mesmaLinhaContavel, produtoAceitaContador } from "./contadorSacola";
+import { COR_CANCELADO } from "@/lib/corCancelado";
 import { Pizza, Sandwich, Soup, CupSoda, GlassWater, Zap, Banknote, CreditCard, Shuffle, Wallet, Bike, Store, UtensilsCrossed, Sun, Moon, Receipt, Gift, Pencil, Plus, Minus, Clock, ChevronRight, ChevronLeft, Sparkles, Beef, Croissant, Milk, Search, PartyPopper, MapPin, House, Check } from "lucide-react";
 import type { AgendaEconomicaCliente } from "@/lib/expedienteEconomicoCliente";
 import type { EventoLocalizacaoCheckout } from "@/lib/localizacaoCheckoutMetricas";
@@ -4234,7 +4235,7 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
                       <>
                         <div className="pedido-pill">Pedido #{pedidoConfirmado.numero}</div>
                         {statusPedidoConfirmado !== "novo" && (
-                          <p style={{ color: "var(--brand-text)", fontSize: 13, fontWeight: 800, margin: "-10px 0 4px" }}>{STATUS_PEDIDO_LABEL[statusPedidoConfirmado]}</p>
+                          <p style={{ color: statusPedidoConfirmado === "cancelado" ? COR_CANCELADO.texto : "var(--brand-text)", fontSize: 13, fontWeight: 800, margin: "-10px 0 4px" }}>{STATUS_PEDIDO_LABEL[statusPedidoConfirmado]}</p>
                         )}
                         <div className="ticket-card">
                           <div className="ticket-stub">

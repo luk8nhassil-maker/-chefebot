@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import dynamic from 'next/dynamic'
 import { ChevronLeft } from 'lucide-react'
+import { COR_CANCELADO } from '@/lib/corCancelado'
 import './acompanharAprovado.css'
 import '../../cardapio/navegacaoAprovada.css'
 import type { LocalizacaoPublica } from '@/types/entregador'
@@ -75,7 +76,7 @@ function getInfoStatus(status: string, tipoEntrega: string): InfoStatus {
       em_preparo:    { emoji: '👨‍🍳', label: 'Em preparo',            desc: 'Estamos fazendo seu pedido com carinho!',   color: 'var(--brand-text)' },
       saiu_entrega:  { emoji: '✅', label: 'Pronto para retirada',  desc: 'Pode vir buscar — está te esperando!',      color: 'var(--success)' },
       entregue:      { emoji: '✓',  label: 'Retirado',              desc: 'Bom apetite!',                              color: 'var(--success)' },
-      cancelado:     { emoji: '✗',  label: 'Cancelado',             desc: 'Entre em contato com a pizzaria.',           color: 'var(--danger)' },
+      cancelado:     { emoji: '✗',  label: 'Cancelado',             desc: 'Entre em contato com a pizzaria.',           color: COR_CANCELADO.texto },
     }
     return map[status] ?? { emoji: '⏳', label: 'Pedido recebido', desc: 'Aguardando confirmação.', color: 'var(--foreground-secondary)' }
   }
@@ -87,7 +88,7 @@ function getInfoStatus(status: string, tipoEntrega: string): InfoStatus {
     aguardando_entregador: { emoji: '🕒', label: 'Aguardando entregador', desc: 'A entrega ainda não começou.', color: 'var(--foreground-secondary)' },
     saiu_entrega: { emoji: '🛵', label: 'A caminho',        desc: 'Seu pedido está na rua!',                   color: 'var(--brand-text)' },
     entregue:     { emoji: '✓',  label: 'Entregue',         desc: 'Bom apetite!',                              color: 'var(--success)' },
-    cancelado:    { emoji: '✗',  label: 'Cancelado',        desc: 'Entre em contato com a pizzaria.',           color: 'var(--danger)' },
+    cancelado:    { emoji: '✗',  label: 'Cancelado',        desc: 'Entre em contato com a pizzaria.',           color: COR_CANCELADO.texto },
   }
   return map[status] ?? { emoji: '⏳', label: 'Pedido recebido', desc: 'Aguardando confirmação.', color: 'var(--foreground-secondary)' }
 }
