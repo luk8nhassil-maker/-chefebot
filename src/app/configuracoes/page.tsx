@@ -572,7 +572,7 @@ export default function ConfiguracoesPage() {
         <div style={{
           position: 'sticky',
           top: 0,
-          zIndex: 100,
+          zIndex: 90,
           background: 'var(--surface)',
           borderBottom: '1px solid var(--surface-secondary)',
           paddingTop: 'calc(env(safe-area-inset-top) + 14px)',

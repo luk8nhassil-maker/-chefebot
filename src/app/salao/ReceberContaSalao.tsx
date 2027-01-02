@@ -190,7 +190,7 @@ export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirad
           {onExcluirDaTela && <button type="button" onClick={() => {
             if (window.confirm("Tirar o bilhete desta tela? A venda continua no caixa.")) onExcluirDaTela()
           }}>Excluir da tela</button>}
-          <button onClick={onFechada ?? onVoltar} style={{ height: 50, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--background)", fontWeight: 900, fontFamily: FONT, cursor: "pointer" }}>{dentroDoBilhete ? "Voltar às comandas" : "Voltar ao Salão"}</button>
+          <button onClick={onFechada ?? onVoltar} style={{ height: 50, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--primary-foreground)", fontWeight: 900, fontFamily: FONT, cursor: "pointer" }}>{dentroDoBilhete ? "Voltar às comandas" : "Voltar ao Salão"}</button>
         </section>
       </Container>
     )
@@ -202,7 +202,7 @@ export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirad
         <section style={{ width: "100%", maxWidth: 430, display: "grid", gap: 12, textAlign: "center" }}>
           <CircleAlert size={38} style={{ margin: "0 auto" }} />
           <strong role="alert">{erro || "Comanda não encontrada."}</strong>
-          <button type="button" onClick={tentarCarregar} style={{ height: 48, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--background)", fontWeight: 900 }}>Tentar novamente</button>
+          <button type="button" onClick={tentarCarregar} style={{ height: 48, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--primary-foreground)", fontWeight: 900 }}>Tentar novamente</button>
           <button onClick={() => onVoltar()} style={{ height: 48, borderRadius: 12, border: "1px solid var(--border)", background: "var(--surface)", color: "var(--foreground)", fontWeight: 900, fontFamily: FONT, cursor: "pointer" }}>{dentroDoBilhete ? "Voltar ao bilhete" : "Voltar ao Salão"}</button>
         </section>
       </Container>
@@ -247,7 +247,7 @@ export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirad
                       disabled={!contaPronta || processando}
                       style={dentroDoBilhete ? undefined : { minHeight: 48, padding: "8px 10px", borderRadius: 12, border: selecionada ? "2px solid var(--primary)" : "1px solid var(--border)", background: selecionada ? "var(--primary-soft)" : "var(--background)", color: "var(--foreground)", fontWeight: 900, fontFamily: FONT, cursor: "pointer" }}
                     >
-                      {forma}
+                      {forma === "Cartao" ? "Cartão" : forma}
                     </button>
                   )
                 })}
@@ -273,7 +273,7 @@ export default function ReceberContaSalao({ comandaId, onVoltar, onSessaoExpirad
             {erro && pagamentos.length === 0 && !emFechamento && <button type="button" onClick={tentarCarregar} disabled={processando} className={dentroDoBilhete ? "sl-button" : undefined}>Atualizar formas de pagamento</button>}
             {!contaPronta && <p style={{ margin: 0, color: "var(--attention-text)", fontSize: 12.5, fontWeight: 800 }}>Peça a conta antes de receber o pagamento.</p>}
 
-            <button disabled={!podeConfirmar || processando} onClick={() => void confirmarPagamento()} style={{ height: 52, border: 0, borderRadius: 12, background: podeConfirmar ? "var(--primary)" : "var(--border)", color: "var(--background)", fontWeight: 900, fontFamily: FONT, cursor: podeConfirmar ? "pointer" : "not-allowed", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+            <button disabled={!podeConfirmar || processando} onClick={() => void confirmarPagamento()} style={{ height: 52, border: 0, borderRadius: 12, background: podeConfirmar ? "var(--primary)" : "var(--border)", color: "var(--primary-foreground)", fontWeight: 900, fontFamily: FONT, cursor: podeConfirmar ? "pointer" : "not-allowed", display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
               <Banknote size={18} /> {processando ? "Confirmando…" : emFechamento ? "Retomar fechamento" : `Receber ${moeda(comanda.totalAtivoCentavos)} e fechar comanda`}
             </button>
           </div>

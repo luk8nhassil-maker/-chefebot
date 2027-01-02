@@ -4517,9 +4517,11 @@ export function PublicCardapio({ menu, atualizarMenu }: { menu: MenuType; atuali
       {showBottomNav && (
         <ClientBottomNav
           active={tabAtivaCardapio(screen)}
-          cartCount={cartCount}
-          onInicioClick={() => go("sc-start")}
-          onSacolaClick={() => go("sc-cart")}
+          // Pedido já feito: a sacola dele não volta por aqui, senão o
+          // cliente fecharia a mesma compra duas vezes.
+          cartCount={screen === "sc-done" ? 0 : cartCount}
+          onInicioClick={() => (screen === "sc-done" ? resetAll() : go("sc-start"))}
+          onSacolaClick={() => { if (screen === "sc-done") resetAll(); go("sc-cart"); }}
           pixPendente={!!pixPendente}
         />
       )}

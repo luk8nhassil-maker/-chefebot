@@ -2316,11 +2316,21 @@ export default function PedidosPage() {
         }
         .ps-content:has(.cb-chat-mode) { display:flex; flex-direction:column; height:100svh; min-height:0; overflow:hidden; }
         .ps-content:has(.cb-chat-mode) .cb-header { flex-shrink:0; }
+        /* Com a altura travada, mapa, WhatsApp e números empurravam a lista
+           para fora da tela e a atendente ficava presa. */
+        .ps-content:has(.cb-chat-mode) .cb-header > :is(a,section,details) { display:none; }
         .cb-chat-root { display:flex; flex:1; min-height:0; overflow:hidden; }
         .cb-chat-left { display:flex; flex-direction:column; overflow:hidden; width:100%; }
         .cb-chat-left-inner { flex:1; overflow-y:auto; }
         .cb-chat-right { display:none; flex-direction:column; flex:1; overflow:hidden; min-height:0; }
         .cb-chat-right.cb-mob-visible { display:flex; }
+        /* No celular a conversa aberta toma o lugar da lista; "voltar" traz a lista. */
+        @media (max-width: 767px) {
+          .cb-chat-left.cb-mob-hidden { display:none; }
+          .cb-chat-topo { flex-wrap:wrap; }
+          .cb-chat-topo > div:nth-of-type(2) { flex-basis:60% !important; }
+          .ps-content:has(.cb-mob-visible) :is(.cb-header,.po-controles) { display:none; }
+        }
         .cb-mob-back { display:inline-flex; }
         .cb-chat-msg-area { flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:6px; }
         .cb-chat-msg-area::-webkit-scrollbar { width:4px; }
@@ -2338,7 +2348,7 @@ export default function PedidosPage() {
         @keyframes cb-pulse-nova-msg { 0%,100%{background:color-mix(in srgb, var(--success) 4%, transparent)} 50%{background:color-mix(in srgb, var(--success) 11%, transparent)} }
         .cb-chat-item.cb-chat-item-nova-msg { animation:cb-pulse-nova-msg 1.8s ease-in-out infinite; border-left:3px solid var(--success); padding-left:11px; }
         .cb-chat-item.cb-chat-item-nova-msg:hover { background:color-mix(in srgb, var(--success) 9%, transparent) !important; }
-        .cb-assumir-btn { background:var(--primary); color:var(--background); border:none; border-radius:5px; padding:3px 8px; font-size:9px; font-weight:900; cursor:pointer; white-space:nowrap; flex-shrink:0; line-height:1.4; }
+        .cb-assumir-btn { background:var(--primary); color:var(--primary-foreground); border:none; border-radius:5px; padding:3px 8px; font-size:9px; font-weight:900; cursor:pointer; white-space:nowrap; flex-shrink:0; line-height:1.4; }
         .cb-assumir-btn:hover { background:var(--primary); }
         .cb-assumir-btn:disabled { opacity:.65; cursor:default; }
         .cb-chat-textarea { width:100%; background:var(--background); border:1px solid var(--surface-secondary); border-radius:10px; padding:9px 12px; color:var(--foreground); font-size:13px; resize:none; font-family:inherit; outline:none; box-sizing:border-box; line-height:1.4; }
@@ -2426,7 +2436,7 @@ export default function PedidosPage() {
                 onClick={abrirNovoPedido}
                 disabled={carregandoMenu}
                 title="Montar um pedido de telefone ou balcão"
-                style={{ fontSize: 11, fontWeight: 900, color: "var(--background)", background: "var(--primary)", border: "1px solid var(--primary)", padding: "6px 12px", borderRadius: 16, cursor: carregandoMenu ? "default" : "pointer", opacity: carregandoMenu ? 0.6 : 1 }}
+                style={{ fontSize: 11, fontWeight: 900, color: "var(--primary-foreground)", background: "var(--primary)", border: "1px solid var(--primary)", padding: "6px 12px", borderRadius: 16, cursor: carregandoMenu ? "default" : "pointer", opacity: carregandoMenu ? 0.6 : 1 }}
               >
                 {carregandoMenu ? "Abrindo…" : "+ Novo pedido"}
               </button>
@@ -2703,7 +2713,7 @@ export default function PedidosPage() {
                 return (
                   <>
                     {/* Header da conversa */}
-                    <div style={{ padding: "10px 12px", borderBottom: "1px solid var(--background)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0, background: "var(--background)" }}>
+                    <div className="cb-chat-topo" style={{ padding: "10px 12px", borderBottom: "1px solid var(--background)", display: "flex", alignItems: "center", gap: 8, flexShrink: 0, background: "var(--background)" }}>
                       <button className="cb-mob-back" onClick={() => setSessaoAtiva(null)} style={{ background: "none", border: "none", color: "var(--brand-text)", fontSize: 20, lineHeight: 1, padding: "0 4px", cursor: "pointer", flexShrink: 0 }}>←</button>
                       <div style={{ width: 34, height: 34, borderRadius: "50%", flexShrink: 0, background: s.manual ? "color-mix(in srgb, var(--danger) 13%, transparent)" : s.postOrderPriority ? "color-mix(in srgb, var(--primary) 13%, transparent)" : "color-mix(in srgb, var(--primary) 10%, transparent)", border: `1.5px solid ${s.manual ? "color-mix(in srgb, var(--danger) 30%, transparent)" : s.postOrderPriority ? "color-mix(in srgb, var(--primary) 30%, transparent)" : "color-mix(in srgb, var(--primary) 25%, transparent)"}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 900, color: s.manual ? "var(--danger)" : s.postOrderPriority ? "var(--brand-text)" : "var(--brand-text)" }}>
                         {initial}
@@ -2948,6 +2958,9 @@ export default function PedidosPage() {
             if (pedido.cancelamentoSolicitado) rowBorder = "color-mix(in srgb, var(--danger) 50%, transparent)"
             if (isDone) rowBorder = "color-mix(in srgb, var(--success) 30%, transparent)"
             if (isCanceled) rowBorder = COR_CANCELADO.borda
+            const bordaLinha = familiaSalao
+              ? "1.5px solid color-mix(in srgb, var(--primary) 34%, transparent)"
+              : `1px solid ${pedido.id === detailId || pedido.escalonado || pedido.cancelamentoSolicitado ? rowBorder : "transparent"}`
 
             let rowAnim = `cbCardIn .35s ease both`
             if (flashId === pedido.id) rowAnim = "cbFlash .7s ease"
@@ -2997,12 +3010,11 @@ export default function PedidosPage() {
                 onClick={() => setDetailId(pedido.id === detailId ? null : pedido.id)}
                 style={{
                   background: isSelected ? "var(--background)" : "var(--background)",
-                  border: familiaSalao ? "none" : `1px solid ${isSelected || pedido.escalonado || pedido.cancelamentoSolicitado ? rowBorder : "transparent"}`,
                   boxShadow: familiaSalao ? undefined : "0 3px 14px rgba(var(--overlay-rgb), .09)",
-                  borderLeft: familiaSalao ? "1.5px solid color-mix(in srgb, var(--primary) 34%, transparent)" : undefined,
-                  borderRight: familiaSalao ? "1.5px solid color-mix(in srgb, var(--primary) 34%, transparent)" : undefined,
-                  borderTop: familiaSalao ? "1px solid var(--surface-secondary)" : undefined,
-                  borderBottom: familiaSalao && (!ultimaDaFamilia || !!alvoAcaoFamilia) ? "none" : (familiaSalao ? "1.5px solid color-mix(in srgb, var(--primary) 34%, transparent)" : undefined),
+                  // Um lado por vez: misturar "border" com "borderBottom" deixa borda errada ao trocar de estado.
+                  borderLeft: bordaLinha, borderRight: bordaLinha,
+                  borderTop: familiaSalao ? "1px solid var(--surface-secondary)" : bordaLinha,
+                  borderBottom: familiaSalao && (!ultimaDaFamilia || !!alvoAcaoFamilia) ? "none" : bordaLinha,
                   borderRadius: familiaSalao
                     ? (ultimaDaFamilia && !alvoAcaoFamilia ? "0 0 14px 14px" : 0)
                     : 14,
@@ -3237,7 +3249,7 @@ export default function PedidosPage() {
                 <button
                   onClick={salvarEdicaoPagamento}
                   disabled={salvandoEdicaoPagamento || !formEditarPagamento.pagamento.trim() || (dinheiroSelecionado && !formEditarPagamento.troco.trim())}
-                  style={{ flex: 2, height: 46, border: "none", borderRadius: 12, background: "var(--primary)", color: "var(--background)", fontSize: 14, fontWeight: 900, opacity: (salvandoEdicaoPagamento || !formEditarPagamento.pagamento.trim() || (dinheiroSelecionado && !formEditarPagamento.troco.trim())) ? 0.5 : 1 }}
+                  style={{ flex: 2, height: 46, border: "none", borderRadius: 12, background: "var(--primary)", color: "var(--primary-foreground)", fontSize: 14, fontWeight: 900, opacity: (salvandoEdicaoPagamento || !formEditarPagamento.pagamento.trim() || (dinheiroSelecionado && !formEditarPagamento.troco.trim())) ? 0.5 : 1 }}
                 >
                   {salvandoEdicaoPagamento ? "Salvando..." : "Salvar"}
                 </button>

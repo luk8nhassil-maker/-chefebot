@@ -77,7 +77,7 @@ export default function SalaoLoginPage() {
           <>
             <p>Abra o Salão neste celular. Não é preciso entrar com uma conta.</p>
             {erro && <p role="alert">{erro}</p>}
-            <button type="button" disabled={abrindo} onClick={() => void abrirConvite()} style={{ minHeight: 46, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--background)", fontWeight: 900 }}>
+            <button type="button" disabled={abrindo} onClick={() => void abrirConvite()} style={{ minHeight: 46, border: 0, borderRadius: 12, background: "var(--primary)", color: "var(--primary-foreground)", fontWeight: 900 }}>
               {abrindo ? "Abrindo…" : "Abrir Salão"}
             </button>
           </>
@@ -92,7 +92,7 @@ export default function SalaoLoginPage() {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              style={{ height: 46, border: "none", borderRadius: 12, background: "var(--primary)", color: "var(--background)", fontSize: 14, fontWeight: 900, cursor: "pointer" }}
+              style={{ height: 46, border: "none", borderRadius: 12, background: "var(--primary)", color: "var(--primary-foreground)", fontSize: 14, fontWeight: 900, cursor: "pointer" }}
             >
               Tentar de novo
             </button>
