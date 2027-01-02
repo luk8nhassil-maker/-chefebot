@@ -1,5 +1,6 @@
 "use client";
 
+import { ritmoPainel } from "@/lib/ritmoPainel";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
@@ -91,7 +92,8 @@ export default function AssinaturaChefeBotGate() {
   useEffect(() => {
     if (!ativo) return;
     const inicial = window.setTimeout(() => void carregar(), 0);
-    const timer = window.setInterval(() => void carregar(), 15_000);
+    const deveConsultar = ritmoPainel.criarFiltro();
+    const timer = window.setInterval(() => { if (deveConsultar()) void carregar(); }, 15_000);
     const onFocus = () => void carregar();
     window.addEventListener("focus", onFocus);
     return () => {

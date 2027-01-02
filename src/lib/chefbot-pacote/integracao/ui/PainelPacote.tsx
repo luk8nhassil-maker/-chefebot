@@ -9,6 +9,7 @@
 // Aqui fica só o botão de avisos agrupados da atendente.
 
 import { useCallback, useEffect, useState } from "react";
+import { ritmoPainel } from "@/lib/ritmoPainel";
 import {
   AvisosAtendente,
   type Aviso,
@@ -37,7 +38,8 @@ export function PainelPacote() {
 
   useEffect(() => {
     void carregar();
-    const timer = setInterval(() => void carregar(), 5_000);
+    const deveConsultar = ritmoPainel.criarFiltro();
+    const timer = setInterval(() => { if (deveConsultar()) void carregar(); }, 5_000);
     return () => clearInterval(timer);
   }, [carregar]);
 

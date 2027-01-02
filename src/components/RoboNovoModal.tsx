@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { ritmoPainel } from "@/lib/ritmoPainel";
 
 export const ROBO_NOVO_SEGUNDOS = 15;
 const CHAVE_VISTO = "robo-novo-modal-visto";
@@ -55,7 +56,9 @@ export default function RoboNovoModal({ segundos = ROBO_NOVO_SEGUNDOS }: { segun
   // Sincroniza com o botão Ativar/Pausar do card WhatsApp.
   useEffect(() => {
     if (fase !== "ativo" && fase !== "oculto") return;
+    const deveConsultar = ritmoPainel.criarFiltro();
     const t = setInterval(() => {
+      if (!deveConsultar()) return;
       void lerRoboNovo().then((ativo) => {
         if (ativo === true) setFase("ativo");
         else if (ativo === false) setFase("oculto");

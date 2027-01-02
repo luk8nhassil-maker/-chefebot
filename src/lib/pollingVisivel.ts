@@ -14,6 +14,9 @@ type AmbientePolling = {
 export type OpcoesPollingVisivel = {
   executar: () => void | Promise<void>;
   intervaloMs: number;
+  /** Espera usada enquanto `emRitmoLento` responder true. */
+  intervaloLentoMs?: number;
+  emRitmoLento?: () => boolean;
   pausarOculto?: boolean;
   executarAoIniciar?: boolean;
   ambiente?: AmbientePolling;
@@ -76,7 +79,10 @@ export function iniciarPollingVisivel(opcoes: OpcoesPollingVisivel): () => void 
       emExecucao = false;
       if (cancelado || estaOculto()) return;
       const duracao = Math.max(0, agora() - iniciouEm);
-      agendar(Math.max(0, opcoes.intervaloMs - duracao));
+      const intervalo = opcoes.intervaloLentoMs && opcoes.emRitmoLento?.()
+        ? opcoes.intervaloLentoMs
+        : opcoes.intervaloMs;
+      agendar(Math.max(0, intervalo - duracao));
     }
   };
 
