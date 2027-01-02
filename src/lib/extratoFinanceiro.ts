@@ -1,4 +1,5 @@
 import { FUSO_EXPEDIENTE } from './expedienteOperacional'
+import type { Periodo } from './periodo'
 
 export type CustoFinanceiro = {
   id: string
@@ -28,9 +29,11 @@ export type ExtratoFinanceiro = {
   pedidos: VendaExtrato[]
   status: StatusMesFinanceiro
   faturamento: number
+  /** Só no Ano: total vendido por mês ("2027-01"), no lugar da lista de pedidos. */
+  vendasPorMes?: Record<string, number>
 }
 
-export type PeriodoFinanceiro = 'hoje' | 'semana' | 'mes'
+export type PeriodoFinanceiro = Periodo
 
 const formatoData = new Intl.DateTimeFormat('pt-BR', { timeZone: FUSO_EXPEDIENTE })
 

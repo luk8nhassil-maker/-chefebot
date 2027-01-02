@@ -42,3 +42,15 @@ it("não exibe erro como 'nenhum pedido'; permite tentar novamente", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }))
   expect(await screen.findByText("Nenhum pedido encontrado.")).toBeTruthy()
 })
+
+it("filtro de período: manda o período, avisa quando não acha e volta com Tudo", async () => {
+  const fetcher = vi.fn(async (_url: string, _opcoes: RequestInit) => new Response(JSON.stringify({ resultados: [], proximo: null })))
+  vi.stubGlobal("fetch", fetcher)
+  render(<BuscaHistoricoPedidos busca="Ana" abrirPedido={vi.fn()} abertoId={null} />)
+  expect(screen.getByRole("button", { name: "Tudo" }).getAttribute("aria-pressed")).toBe("true")
+  fireEvent.click(screen.getByRole("button", { name: "Mês" }))
+  expect(await screen.findByText(/Nenhum pedido encontrado nos últimos 30 dias/)).toBeTruthy()
+  expect(JSON.parse(String(fetcher.mock.lastCall?.[1].body))).toEqual({ consulta: "Ana", deslocamento: 0, periodo: "mes" })
+  fireEvent.click(screen.getByRole("button", { name: "Tudo" }))
+  expect(await screen.findByText("Nenhum pedido encontrado.")).toBeTruthy()
+})

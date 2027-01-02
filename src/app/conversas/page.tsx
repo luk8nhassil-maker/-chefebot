@@ -4,6 +4,8 @@ import ConfirmDialog from '@/components/ConfirmDialog'
 import { useRouter } from "next/navigation"
 import PanelShell from "@/components/PanelShell"
 import { buscaConversa, combinaContato, dadosRascunho, idPedidoExato, telefoneBrasil, textoAudio } from "./operacao"
+import { FiltroPeriodo } from "@/components/TelaSimples"
+import { inicioDoPeriodo, PERIODOS, type Periodo } from "@/lib/periodo"
 
 type StatusConversa = 'aguardando' | 'humano' | 'robo' | 'finalizado'
 
@@ -168,6 +170,7 @@ export default function ConversasPage() {
   const [resumoPedido, setResumoPedido] = useState<{ phone: string; resultado?: NonNullable<ReturnType<typeof dadosRascunho>>; erro?: string } | null>(null)
   const [pedidoVinculado, setPedidoVinculado] = useState<string | null>(null)
   const linkConsumido = useRef(false)
+  const [periodo, setPeriodo] = useState<Periodo | null>(null)
   const buscaRef = useRef<HTMLInputElement>(null)
   const consultaResumo = useRef<AbortController | null>(null)
   const emAcao = useRef(false)
@@ -532,7 +535,9 @@ export default function ConversasPage() {
       }
     : null
 
-  const recentesBusca = conversasRecentes.filter(c => (filtroInbox === "todas" || c.status === filtroInbox) && buscaConversa(c.nome, c.phone, busca))
+  // Vale a última mensagem da conversa, que é a data guardada na lista.
+  const desde = periodo ? inicioDoPeriodo(periodo) : 0
+  const recentesBusca = conversasRecentes.filter(c => (!desde || c.ultimaTs >= desde) && (filtroInbox === "todas" || c.status === filtroInbox) && buscaConversa(c.nome, c.phone, busca))
   const resumoStatus: Record<StatusConversa, string> = {
     aguardando: "Aguardando alguém da equipe assumir.",
     humano: "A equipe está cuidando da conversa.",
@@ -987,7 +992,8 @@ export default function ConversasPage() {
                   </button>
                 ))}
               </div>
-              <p className="cv-filtro-desc">{filtroInbox === "todas" ? "Todas as conversas, com a fila primeiro." : resumoStatus[filtroInbox]}</p>
+              <div style={{ marginTop: 10 }}><FiltroPeriodo atual={periodo} aoEscolher={setPeriodo} aoVerTudo={() => setPeriodo(null)} /></div>
+              <p className="cv-filtro-desc">{filtroInbox === "todas" ? "Todas as conversas, com a fila primeiro." : resumoStatus[filtroInbox]}{periodo && ` Com mensagem ${PERIODOS[periodo].texto}.`}</p>
               {falhaInbox && <p role="status" className="cv-filtro-desc">Não foi possível atualizar a caixa. Tentando novamente…</p>}
 
               {/* Compact metrics */}
@@ -1033,8 +1039,10 @@ export default function ConversasPage() {
                   {busca ? (
                     <>
                       <div style={{ fontSize: 26, marginBottom: 8 }}>🔍</div>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: "var(--foreground-secondary)" }}>Nenhum resultado para &quot;{busca}&quot;</div>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: "var(--foreground-secondary)" }}>Nenhum resultado para &quot;{busca}&quot;{periodo && ` ${PERIODOS[periodo].texto}`}</div>
                     </>
+                  ) : periodo ? (
+                    <div style={{ fontSize: 13, fontWeight: 800, color: "var(--foreground-secondary)" }}>Nenhuma conversa {PERIODOS[periodo].texto}. Toque em Tudo para ver as outras.</div>
                   ) : (
                     <>
                       <div style={{ fontSize: 30, marginBottom: 10 }}>✅</div>

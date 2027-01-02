@@ -1,6 +1,7 @@
 import { chaveExpedienteDoPedido, chaveExpedienteOperacional } from "./expedienteOperacional";
+import { PERIODOS, type Periodo } from "./periodo";
 
-export type PeriodoDashboard = "ontem" | "hoje" | "semana" | "personalizado";
+export type PeriodoDashboard = "ontem" | Periodo | "personalizado";
 
 export type PedidoDashboardTemporal = {
   id?: string;
@@ -65,6 +66,11 @@ export function chaveOperacionalPedidoDashboard(
   return chavePorDataLegada(pedido) ?? chaveExpedienteDoPedido(pedido, agora);
 }
 
+/** Primeiro expediente do período, contando o de hoje. */
+export function inicioPeriodoPedidos(periodo: Periodo, agora: number = Date.now()): string {
+  return deslocarChave(chaveExpedienteOperacional(agora), 1 - PERIODOS[periodo].dias)!;
+}
+
 /**
  * Filtro único do Dashboard. "Hoje" segue o mesmo expediente da operação:
  * a virada é às 03:00 em America/Sao_Paulo, não à meia-noite.
@@ -80,19 +86,16 @@ export function filtrarPedidosPorPeriodoDashboard<T extends PedidoDashboardTempo
 
   const hoje = chaveExpedienteOperacional(agora);
   const ontem = deslocarChave(hoje, -1);
-  const inicioSemana = deslocarChave(hoje, -6);
 
   return pedidos.filter((pedido) => {
     const chave = chaveOperacionalPedidoDashboard(pedido, agora);
     if (!chave) return false;
 
-    if (periodo === "hoje") return chave === hoje;
     if (periodo === "ontem") return ontem !== null && chave === ontem;
-    if (periodo === "semana") return inicioSemana !== null && chave >= inicioSemana && chave <= hoje;
     if (periodo === "personalizado") {
       if (!chaveValida(dataInicio) || !chaveValida(dataFim)) return false;
       return chave >= dataInicio && chave <= dataFim;
     }
-    return true;
+    return chave >= inicioPeriodoPedidos(periodo, agora) && chave <= hoje;
   });
 }

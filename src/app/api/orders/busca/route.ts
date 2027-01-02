@@ -5,6 +5,7 @@ import { pedidoReservadoPeloEntregador } from '@/lib/pedidosPainelOperacional'
 import { lerComRetry } from '@/lib/datastoreRetry'
 import { sanitizarPedidoPixResposta } from '@/lib/pix'
 import { sanitizarPedidoParaPainel, type PedidoComEdicao } from '@/lib/pedidoEdicao'
+import { lerPeriodo } from '@/lib/periodo'
 import { buscarPedidosPainel, consultaPedidoValida, MAX_CONSULTA_PEDIDOS, type PedidoFonteBusca } from '@/lib/buscaPedidosPainel'
 
 const headers = { 'Cache-Control': 'private, no-store' }
@@ -50,15 +51,16 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const { consulta, deslocamento = 0 } = corpo as Record<string, unknown>
+  const { consulta, deslocamento = 0, periodo = null } = corpo as Record<string, unknown>
   if (typeof consulta !== 'string' || consulta.length > MAX_CONSULTA_PEDIDOS || !consultaPedidoValida(consulta) ||
-      typeof deslocamento !== 'number' || !Number.isSafeInteger(deslocamento) || deslocamento < 0) {
+      typeof deslocamento !== 'number' || !Number.isSafeInteger(deslocamento) || deslocamento < 0 ||
+      (periodo !== null && lerPeriodo(periodo, null) === null)) {
     return responder({ erro: 'Digite um nome, telefone, bairro ou número do pedido.' }, 400)
   }
   try {
     const pedidos = await lerPedidos()
     if (pedidos != null && !Array.isArray(pedidos)) throw new Error('Formato do histórico inválido')
-    return responder(buscarPedidosPainel((pedidos ?? []).filter(p => !pedidoReservadoPeloEntregador(p)), consulta, deslocamento))
+    return responder(buscarPedidosPainel((pedidos ?? []).filter(p => !pedidoReservadoPeloEntregador(p)), consulta, deslocamento, lerPeriodo(periodo, null)))
   } catch {
     return responder({ erro: 'Não consegui buscar os pedidos. Tente de novo.' }, 503)
   }

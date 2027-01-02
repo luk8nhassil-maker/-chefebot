@@ -254,6 +254,31 @@ describe("extrato financeiro compartilhado", () => {
     }
   })
 
+  it("o ano soma por mês, sem mandar a lista de pedidos, e deixa de fora o que passou de 365 dias", async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2027-01-02T15:00:00Z"))
+      verifyTokenMock.mockResolvedValue({ role: "financeiro" })
+      store.set("custos:2026-10", [custo])
+      store.set("pedidos", [
+        { id: "velho", status: "entregue", data: "02/01/2026", total: 900 },
+        { id: "a", status: "entregue", data: "03/01/2026", total: 10 },
+        { id: "b", status: "entregue", data: "31/10/2026", total: 15.1 },
+        { id: "c", status: "entregue", data: "30/10/2026", total: 15.2 },
+        { id: "d", status: "cancelado", data: "01/01/2027", total: 70 },
+      ])
+      const extrato = await (await GET(reqGET("?mes=2027-01&extrato=ano"))).json()
+      expect(extrato.faturamento).toBe(40.3)
+      expect(extrato.pedidos).toEqual([])
+      expect(extrato.custos).toEqual([custo])
+      expect(Object.keys(extrato.vendasPorMes)).toHaveLength(13)
+      expect(extrato.vendasPorMes).toMatchObject({ "2026-01": 10, "2026-10": 30.3, "2027-01": 0 })
+      expect((await GET(reqGET("?mes=2027-01&extrato=seculo"))).status).toBe(400)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("rejeita mês inválido e perfil operacional sem ler os dados", async () => {
     verifyTokenMock.mockResolvedValue({ role: "financeiro" })
     expect((await GET(reqGET("?mes=2026-13&extrato=mes"))).status).toBe(400)
