@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Info } from 'lucide-react'
 import type { Nivel } from '@/lib/sinalWhatsapp'
 import { COR_CANCELADO } from '@/lib/corCancelado'
+import { PERIODOS, TODOS_PERIODOS, type Periodo } from '@/lib/periodo'
 import { Abre, LinkAqui } from './TelaAqui'
 
 export { TelaSimples } from './TelaAqui'
@@ -90,6 +91,24 @@ export function AtualizarLink({ em, href }: { em: number | null; href: string })
   return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '0 0 18px' }}>
     <span style={{ fontSize: 13, color: muted }}>{em ? `Atualizado às ${hora(em)}` : ''}</span>
     <LinkAqui href={href} style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Atualizar</LinkAqui>
+  </div>
+}
+
+/**
+ * Botões de período, iguais em todas as telas. Com `href` viram links, para
+ * páginas montadas no servidor.
+ */
+export function FiltroPeriodo({ atual, opcoes = TODOS_PERIODOS, aoEscolher, href }: {
+  atual: Periodo; opcoes?: readonly Periodo[]; aoEscolher?: (p: Periodo) => void; href?: (p: Periodo) => string
+}) {
+  const estilo = (p: Periodo): CSSProperties => ({
+    ...botao, flex: '1 1 auto', padding: '0 5px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', cursor: 'pointer',
+    ...(p === atual && { background: 'var(--foreground)', color: 'var(--surface)' }),
+  })
+  return <div role="group" aria-label="Período" style={{ display: 'flex', flexWrap: 'wrap', gap: 4, maxWidth: 440, marginBottom: 14 }}>
+    {opcoes.map(p => href
+      ? <LinkAqui key={p} href={href(p)} aria-current={p === atual ? 'page' : undefined} style={estilo(p)}>{PERIODOS[p].nome}</LinkAqui>
+      : <button key={p} type="button" aria-pressed={p === atual} onClick={() => aoEscolher?.(p)} style={estilo(p)}>{PERIODOS[p].nome}</button>)}
   </div>
 }
 

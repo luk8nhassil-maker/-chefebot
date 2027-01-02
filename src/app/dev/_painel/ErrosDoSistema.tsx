@@ -1,7 +1,8 @@
 'use client'
 import { useState } from 'react'
 import { AlertTriangle, Clock, Info } from 'lucide-react'
-import { border, botao, dataHora, lista, muted, texto } from '@/components/TelaSimples'
+import { border, botao, FiltroPeriodo, dataHora, lista, muted, texto } from '@/components/TelaSimples'
+import { inicioDoPeriodo, type Periodo } from '@/lib/periodo'
 import { juntarLogs, type Leitura, type LogJunto, type LogSistema } from '@/lib/resumoVisaoGeral'
 
 const NIVEL = {
@@ -11,6 +12,7 @@ const NIVEL = {
 }
 
 export default function ErrosDoSistema({ logs, aoMudar, tentarDeNovo }: { logs: Leitura<LogSistema[]>; aoMudar: (l: LogSistema[]) => void; tentarDeNovo: () => void }) {
+  const [periodo, setPeriodo] = useState<Periodo>('semana')
   const [pedir, setPedir] = useState(false)
   const [limpando, setLimpando] = useState(false)
   const [mensagem, setMensagem] = useState('')
@@ -29,7 +31,7 @@ export default function ErrosDoSistema({ logs, aoMudar, tentarDeNovo }: { logs: 
     setPedir(false); setLimpando(false)
   }
 
-  const juntos = juntarLogs(logs ?? [])
+  const juntos = juntarLogs((logs ?? []).filter(l => periodo === 'semana' || Date.parse(l.data) >= inicioDoPeriodo(periodo)))
   const importantes = juntos.filter(l => l.nivel !== 'info')
   const outras = juntos.filter(l => l.nivel === 'info')
 
@@ -40,7 +42,8 @@ export default function ErrosDoSistema({ logs, aoMudar, tentarDeNovo }: { logs: 
       : logs === null ? <p role="status" style={texto}>Não consegui ler os erros. <button type="button" onClick={tentarDeNovo} style={{ ...botao, marginLeft: 8, cursor: 'pointer' }}>Tentar de novo</button></p>
       : logs.length === 0 ? <p style={texto}>Nada anotado.</p>
       : <>
-        {importantes.length ? <Lista logs={importantes} /> : <p style={texto}>Nenhum erro nem aviso nesta lista.</p>}
+        <FiltroPeriodo atual={periodo} opcoes={['hoje', 'semana']} aoEscolher={setPeriodo} />
+        {importantes.length ? <Lista logs={importantes} /> : <p style={texto}>{periodo === 'hoje' ? 'Nenhum erro nem aviso hoje.' : 'Nenhum erro nem aviso nesta lista.'}</p>}
         {outras.length > 0 && <details style={{ borderTop: border, marginTop: 4 }}>
           <summary style={{ cursor: 'pointer', padding: '13px 0', fontSize: 15, fontWeight: 700 }}>Outras anotações, sem problema</summary>
           <Lista logs={outras} />

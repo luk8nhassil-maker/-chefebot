@@ -1,3 +1,4 @@
+import { TTL_CONTAGEM_SEG } from "./periodo";
 import { redis } from "./redis";
 
 // Monitor de ENTREGA das mensagens do robô, separado por tipo de celular.
@@ -17,7 +18,6 @@ export const APARELHOS: readonly Aparelho[] = ["android", "iphone", "outro", "de
 
 const TTL_APARELHO = 90 * 24 * 60 * 60;
 const TTL_MENSAGEM = 3 * 24 * 60 * 60;
-const TTL_DIA = 30 * 24 * 60 * 60;
 /** Depois disso, sem entrega, a mensagem entra como "não chegou ainda". */
 export const ESPERA_ENTREGA_MS = 10 * 60 * 1000;
 const STATUS_ENTREGUE = new Set(["DELIVERY_ACK", "READ", "PLAYED"]);
@@ -86,7 +86,7 @@ export async function registrarEnvioParaEntrega(phone: string, messageId: string
       redis.zadd(CHAVE_RECENTES, { score: agora, member: `${aparelho}:${messageId}` }),
       redis.zremrangebyscore(CHAVE_RECENTES, 0, agora - JANELA_RECENTES_MS),
       redis.hincrby(chaveDia(envio.dia), `${aparelho}:enviadas`, 1),
-      redis.expire(chaveDia(envio.dia), TTL_DIA),
+      redis.expire(chaveDia(envio.dia), TTL_CONTAGEM_SEG),
       redis.zremrangebyscore(CHAVE_ABERTAS, 0, agora - TTL_MENSAGEM * 1000),
     ]);
     if (await redis.get(chaveEntregue(messageId))) await contarEntrega(messageId, envio);

@@ -24,7 +24,7 @@ it("quem confirmou vem do maior para o menor, sem contar duas vezes a conferênc
 });
 it("sem Pix e sem tempos não inventa número", () => {
   const r = resumirPix(painel({ resumo: { encontrados: 0, confirmados: 0, pendentes: 0, expirados: 0, taxaConfirmacao: null }, latencia: { amostras: 0, mediaMs: null, p50Ms: null, p95Ms: null, p99Ms: null, faixas: { ate5s: 0, de5a10s: 0, de10a30s: 0, de30sa2min: 0, acimaDe2min: 0 } } }));
-  expect(r.titulo).toBe("Nenhum Pix na lista de pedidos");
+  expect(r.titulo).toBe("Nenhum Pix neste período");
   expect(r.tempo).toBeNull();
   expect(r.situacao.some((s) => s.perda)).toBe(false);
 });

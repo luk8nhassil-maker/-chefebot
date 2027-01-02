@@ -83,7 +83,7 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
       guardar('whatsapp', ler('/api/dev/whatsapp/monitoramento', signal, async (v: SnapshotMonitor) => resumirCentral(v, await sinal))),
       guardar('fila', ler('/api/dev/whatsapp/inbox-status', signal, (v: DadosFilaEntrada) => resumirFilaEntrada(v))),
       guardar('travada', ler('/api/dev/assinatura-bloqueio', signal, (v: { bloqueioManual: { blocked: unknown } }) => typeof v.bloqueioManual.blocked === 'boolean' ? v.bloqueioManual.blocked : null)),
-      guardar('pix', ler('/api/dev/pix', signal, (v: PainelPixDashboard) => resumirPix(v))),
+      guardar('pix', ler('/api/dev/pix?periodo=mes', signal, (v: PainelPixDashboard) => resumirPix(v))),
       lerLogs(signal),
     ])
     if (!signal.aborted) { setEm(Date.now()); setCarregando(false) }
@@ -137,7 +137,7 @@ export default function DevHome({ dados, montar, preview = false }: { dados: Dad
   const { gps, mapa } = dados
   const { pix } = conferido
   const numeros = [
-    { nome: 'Pix', id: 'pix-dev', conteudo: <Pix />, tela: cheia('/dev/pix'), valor: pix === undefined ? 'Lendo…' : pix === null ? 'Não deu para ler agora' : pix.titulo, texto: pix?.frase ?? 'Na lista de pedidos guardada' },
+    { nome: 'Pix', id: 'pix-dev', conteudo: <Pix />, tela: cheia('/dev/pix'), valor: pix === undefined ? 'Lendo…' : pix === null ? 'Não deu para ler agora' : pix.titulo, texto: pix?.frase ? `Nos últimos 30 dias. ${pix.frase}` : 'Nos últimos 30 dias' },
     {
       nome: 'Lugar da entrega', id: 'entrega-dev', conteudo: <TelaServidor montar={montar.localizacao} caminho="/dev/analytics/localizacao" />, tela: cheia('/dev/analytics/localizacao'),
       valor: !gps.ativo ? 'A contagem está desligada' : gps.visitas === null || gps.marcaram === null ? 'Não deu para ler agora' : gps.visitas === 0 ? 'Nenhuma visita' : `${br(gps.marcaram)} de ${br(gps.visitas)} visitas marcaram o lugar`,

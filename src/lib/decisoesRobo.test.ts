@@ -10,7 +10,7 @@ describe("contagem do que o robô decidiu", () => {
     await contarDecisao({ hincrby, expire }, "endereco-horario", AGORA);
     await contarDecisao({ hincrby, expire }, "endereco-horario", AGORA);
     expect(hincrby).toHaveBeenCalledWith("robo:decisoes:2027-01-01", "endereco-horario", 1);
-    expect(expire).toHaveBeenCalledExactlyOnceWith("robo:decisoes:2027-01-01", 30 * 24 * 60 * 60);
+    expect(expire).toHaveBeenCalledExactlyOnceWith("robo:decisoes:2027-01-01", 400 * 24 * 60 * 60);
   });
   it("falha ao contar não sai daqui", async () => {
     await expect(contarDecisao({ hincrby: vi.fn().mockRejectedValue(new Error("fora")), expire: vi.fn() }, "erro")).resolves.toBeUndefined();

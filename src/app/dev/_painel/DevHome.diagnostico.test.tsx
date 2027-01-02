@@ -41,7 +41,7 @@ const fake = vi.fn<typeof fetch>()
 const json = (v: unknown, status = 200) => Response.json(v, { status })
 function servidor(troca: Record<string, Resposta> = {}) {
   fake.mockImplementation(async (url, init) => {
-    const u = String(url)
+    const u = String(url).split('?')[0]
     return troca[u] ? troca[u](init) : u in BOAS ? json(BOAS[u]) : json({}, 503)
   })
 }
