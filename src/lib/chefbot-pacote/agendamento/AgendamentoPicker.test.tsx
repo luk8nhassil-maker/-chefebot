@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarioAgendamento, FluxoReceber } from "./AgendamentoPicker";
 import type { ConfigAgendamento } from "./tipos";
 
-afterEach(cleanup);
-
 // Agora fixo: 31/12/2026 15:00 local. Loja 18h–23h; 01/01 feriado.
 const AGORA = "2026-12-31T18:00:00.000Z";
+// O componente usa o mais novo entre o relógio real e o agoraISO: sem parar o
+// relógio, os testes quebram sozinhos depois destas datas.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(AGORA) }); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
 const config: ConfigAgendamento = {
   horarioDaLoja: () => ({ inicioMin: 18 * 60, fimMin: 23 * 60 }),
   diaFechado: (dia) => (dia === "2027-01-01" ? "Dia 01/01 a loja não abre." : null),
