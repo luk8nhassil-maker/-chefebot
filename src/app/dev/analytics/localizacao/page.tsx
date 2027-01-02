@@ -1,16 +1,18 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { AtualizarLink, Barras, Bloco, botao, Detalhes, Faixa, lista, muted, Numeros, Painel, panel, TelaSimples, texto } from '@/components/TelaSimples';
-import { Abre, LinkAqui } from '@/components/TelaAqui';
+import { AtualizarLink, Barras, Bloco, Detalhes, Faixa, FiltroPeriodo, lista, muted, Numeros, Painel, panel, TelaSimples, texto } from '@/components/TelaSimples';
+import { Abre } from '@/components/TelaAqui';
 import TelaServidor from '../../_painel/TelaServidor';
 import { abrirMapa } from '../mapa-colaborativo/abrirAqui';
 import { verifyToken } from '@/lib/auth';
 import { analyticsLocalizacaoAtivo } from '@/lib/localizacaoCheckoutToken';
 import { lerLocalizacaoCheckout } from '@/lib/localizacaoCheckoutStore';
 import { consultarTentativas, medicaoTentativasAtiva } from '@/lib/localizacaoTentativasStore.server';
+import { lerPeriodo, PERIODOS } from '@/lib/periodo';
 import { resumirContagemAntiga, resumirEvolucao, resumirTentativas } from '@/lib/resumoLocalizacao';
 
-const PERIODOS = [{ dias: 1, nome: 'Hoje' }, { dias: 7, nome: '7 dias' }, { dias: 30, nome: '30 dias' }] as const;
+// Sem "Ano": a página de privacidade promete apagar estes totais em 30 dias.
+const OPCOES = ['hoje', 'semana', 'mes'] as const;
 const forte = { color: 'var(--foreground)' };
 const br = (n: number) => n.toLocaleString('pt-BR');
 
@@ -18,8 +20,9 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
   const token = (await cookies()).get('auth-token')?.value;
   const auth = token ? await verifyToken(token) : null;
   if (!auth || auth.role !== 'dev') redirect('/login');
-  const { periodo } = await searchParams;
-  const dias = periodo === '1' ? 1 : periodo === '30' ? 30 : 7;
+  const pedido = lerPeriodo((await searchParams).periodo, 'semana');
+  const periodo = pedido === 'ano' ? 'mes' : pedido;
+  const dias = PERIODOS[periodo].dias;
   const diasAntiga = Math.min(dias, 7);
   const ativa = medicaoTentativasAtiva(), antigaAtiva = analyticsLocalizacaoAtivo();
   const agora = new Date().getTime();
@@ -35,17 +38,14 @@ export default async function AnalyticsLocalizacao({ searchParams }: { searchPar
   const a = antiga && resumirContagemAntiga(antiga);
 
   return <TelaSimples nome="Analytics de localização" pergunta="Na hora do pedido, os clientes conseguem marcar o lugar da entrega?">
-    <nav aria-label="Período" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-      {PERIODOS.map(p => <LinkAqui key={p.dias} href={`?periodo=${p.dias}`} aria-current={dias === p.dias ? 'page' : undefined}
-        style={{ ...botao, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', ...(dias === p.dias && { background: 'var(--foreground)', color: 'var(--surface)' }) }}>{p.nome}</LinkAqui>)}
-    </nav>
+    <FiltroPeriodo atual={periodo} opcoes={OPCOES} href={p => `?periodo=${p}`} />
     {r
       ? <Faixa rotulo="Resumo da localização" nivel="neutro" titulo={r.titulo} acao={r.frase}>
           {r.visitas > 0 && <div style={{ padding: '8px 16px', background: 'var(--surface)' }}><Numeros linhas={r.situacao} /></div>}
         </Faixa>
       : <Faixa rotulo="Resumo da localização" nivel="atencao" titulo={ativa ? 'Não consegui abrir os números' : 'A contagem está desligada'}
           acao={ativa ? 'Tente de novo daqui a pouco.' : 'O sistema não está contando as visitas agora.'} />}
-    <AtualizarLink em={r ? agora : null} href={`?periodo=${dias}`} />
+    <AtualizarLink em={r ? agora : null} href={`?periodo=${periodo}`} />
 
     {ev && <Painel nome="Está melhorando?">
       <p style={{ ...texto, marginBottom: 6 }}><strong style={forte}>{ev.titulo}</strong></p>

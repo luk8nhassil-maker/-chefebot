@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { verifyToken } from "@/lib/auth";
+import { inicioDoPeriodo, lerPeriodo, type Periodo } from "@/lib/periodo";
 import { montarPainelPixDashboard, type PainelPixDashboard } from "@/lib/pixDashboardMetricas";
 
 // Cache curto em memória do processo — só evita reler "pedidos" inteiro em
@@ -14,7 +15,7 @@ import { montarPainelPixDashboard, type PainelPixDashboard } from "@/lib/pixDash
 // (a resposta não contém PII), nunca é usado para decisão financeira, e
 // nunca impede uma leitura fresca além da janela abaixo.
 const CACHE_TTL_MS = 15_000;
-let cache: { dados: PainelPixDashboard; expiraEm: number } | null = null;
+const cache = new Map<Periodo | null, { dados: PainelPixDashboard; expiraEm: number }>();
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const token = req.cookies.get("auth-token")?.value ?? null;
@@ -31,12 +32,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 
   const agora = Date.now();
-  if (cache && cache.expiraEm > agora) {
-    return NextResponse.json(cache.dados);
+  const periodo = lerPeriodo(new URL(req.url ?? "", "http://x").searchParams.get("periodo"), null);
+  const guardado = cache.get(periodo);
+  if (guardado && guardado.expiraEm > agora) {
+    return NextResponse.json(guardado.dados);
   }
 
-  const dados = await montarPainelPixDashboard(agora);
-  cache = { dados, expiraEm: agora + CACHE_TTL_MS };
+  const dados = await montarPainelPixDashboard(agora, periodo && inicioDoPeriodo(periodo, agora));
+  cache.set(periodo, { dados, expiraEm: agora + CACHE_TTL_MS });
   return NextResponse.json(dados);
 }
 

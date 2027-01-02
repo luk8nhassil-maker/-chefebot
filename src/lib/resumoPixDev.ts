@@ -52,7 +52,7 @@ export function resumirPix(d: PainelPixDashboard) {
   const e = d.eficiencia;
   const ultima = d.saude.ultimaConfirmacaoAutomatica?.ts ?? null;
   return {
-    titulo: r.encontrados === 0 ? "Nenhum Pix na lista de pedidos" : `${r.confirmados.toLocaleString("pt-BR")} de ${plural(r.encontrados, "Pix foi pago", "Pix foram pagos")}`,
+    titulo: r.encontrados === 0 ? "Nenhum Pix neste período" : `${r.confirmados.toLocaleString("pt-BR")} de ${plural(r.encontrados, "Pix foi pago", "Pix foram pagos")}`,
     frase: r.pendentes > 0 ? `${plural(r.pendentes, "cliente ainda está", "clientes ainda estão")} no prazo para pagar.` : null,
     situacao,
     origem,

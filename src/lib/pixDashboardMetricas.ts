@@ -252,6 +252,8 @@ function somarSerie(pontos: PontoSeriePix[]): number {
 export type PainelPixDashboard = {
   geradoEm: string;
   metricasTemporaisDesde: string; // aviso: buckets não têm reconstrução histórica
+  /** Pix mais antigo entre os contados. */
+  primeiroPixEm?: number | null;
   resumo: ResumoPixDashboard;
   origem: OrigemPixDashboard;
   latencia: HistogramaLatenciaPix;
@@ -262,14 +264,18 @@ export type PainelPixDashboard = {
 
 // Orquestração somente-leitura — uma única leitura de "pedidos", uma única
 // leitura dos contadores cumulativos, uma leitura em lote dos buckets.
-export async function montarPainelPixDashboard(agora: number = Date.now()): Promise<PainelPixDashboard> {
-  const [pedidosBrutos, contadores, ultimoEvento, ultimaConfirmacaoAutomatica, series] = await Promise.all([
+export async function montarPainelPixDashboard(agora: number = Date.now(), desde: number | null = null): Promise<PainelPixDashboard> {
+  const [pedidosTodos, contadores, ultimoEvento, ultimaConfirmacaoAutomatica, series] = await Promise.all([
     redis.get<PedidoDashboard[]>("pedidos").then((v) => v || []),
     obterContadoresPix(),
     obterUltimoEventoPix(),
     obterUltimaConfirmacaoAutomaticaPix(),
     obterSeriesTemporaisPix(agora),
   ]);
+
+  // Com período, conta só o Pix criado nele. Sem data não dá para saber: fica fora.
+  const pedidosBrutos = desde === null ? pedidosTodos : pedidosTodos.filter((p) => Date.parse(p.pix?.criadoEm ?? "") >= desde);
+  const maisAntigo = Math.min(...pedidosMercadoPago(pedidosBrutos).map((p) => Date.parse(p.pix?.criadoEm ?? "")).filter(Number.isFinite));
 
   const serieConfirmou = series.find((s) => s.nome === "sentinela_confirmou");
   const serieCooldown = series.find((s) => s.nome === "sentinela_bloqueio_cooldown");
@@ -281,6 +287,7 @@ export async function montarPainelPixDashboard(agora: number = Date.now()): Prom
 
   return {
     geradoEm: new Date(agora).toISOString(),
+    primeiroPixEm: Number.isFinite(maisAntigo) ? maisAntigo : null,
     metricasTemporaisDesde:
       "As métricas temporais começaram a ser coletadas a partir da implantação desta versão. Dados anteriores não foram reconstruídos.",
     resumo: calcularResumoPixDashboard(pedidosBrutos, agora),

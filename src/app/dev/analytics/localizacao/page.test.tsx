@@ -19,11 +19,17 @@ it('só abre para dev', async () => {
   expect(m.consultar).not.toHaveBeenCalled()
 })
 it('respeita o período e avisa que a contagem antiga vai só até 7 dias', async () => {
-  const html = await abrir('30')
+  const html = await abrir('mes')
   expect(m.consultar).toHaveBeenCalledWith(30); expect(m.consultar).toHaveBeenCalledTimes(3); expect(m.antiga).toHaveBeenCalledWith(7)
   expect(html).toContain('1 de 2 visitas marcaram o lugar da entrega')
   expect(html).toContain('Mostra só os últimos 7 dias.')
   expect(html).toContain('Não consegui abrir estes números')
+})
+it('não oferece nem aceita o ano: a privacidade promete apagar em 30 dias', async () => {
+  const html = await abrir('ano')
+  expect(m.consultar).toHaveBeenCalledWith(30)
+  expect(html).not.toContain('>Ano<')
+  expect(html).toContain('aria-current="page"')
 })
 it('separa desligada, sem resposta e vazia', async () => {
   m.ativa.mockReturnValue(false); expect(await abrir()).toContain('A contagem está desligada')

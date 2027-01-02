@@ -1,9 +1,9 @@
 import { diaLocalizacaoCheckout as diaDaLoja } from "./localizacaoCheckoutMetricas";
+import { TTL_CONTAGEM_SEG } from "./periodo";
 
 // Conta, por dia, o que o robô decidiu em cada mensagem. Guarda só o nome da
 // decisão e quantas vezes: nunca telefone, nome ou texto do cliente.
 
-const TTL_SEG = 30 * 24 * 60 * 60;
 const DIA_MS = 24 * 60 * 60_000;
 const chave = (dia: string) => `robo:decisoes:${dia}`;
 
@@ -24,7 +24,7 @@ export async function contarDecisao(redis: RedisContador, motivo: string, agora 
   try {
     const k = chave(diaDaLoja(agora));
     const total = await redis.hincrby(k, limparMotivo(motivo), 1);
-    if (Number(total) === 1) await redis.expire(k, TTL_SEG);
+    if (Number(total) === 1) await redis.expire(k, TTL_CONTAGEM_SEG);
   } catch { /* só estatística */ }
 }
 

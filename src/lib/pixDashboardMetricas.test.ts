@@ -152,6 +152,17 @@ describe("montarPainelPixDashboard — orquestração somente leitura", () => {
     expect(nomes).not.toContain("sentinela_confirmou");
   });
 
+  test("com período conta só o Pix criado nele; sem data fica fora", async () => {
+    const agora = Date.now(), ha = (h: number) => new Date(agora - h * 3_600_000).toISOString();
+    const pix = (criadoEm?: string) => ({ pixConfirmado: true, pix: { provider: "mercadopago", status: "confirmado", confirmadoPor: "webhook", criadoEm } });
+    store.set("pedidos", [pix(ha(1)), pix(ha(50)), pix()]);
+    expect((await montarPainelPixDashboard(agora)).resumo.encontrados).toBe(3);
+    const painel = await montarPainelPixDashboard(agora, agora - 24 * 3_600_000);
+    expect(painel.resumo.encontrados).toBe(1);
+    expect(painel.origem.webhook).toBe(1);
+    expect(painel.primeiroPixEm).toBe(Date.parse(ha(1)));
+  });
+
   test("payload nunca contém pedidoId, telefone, paymentId, QR code, copia-e-cola ou chave Pix", async () => {
     store.set("pedidos", [
       {
